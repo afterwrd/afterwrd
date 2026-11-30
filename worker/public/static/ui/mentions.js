@@ -35,6 +35,14 @@ function candidates(box) {
     const there = [.../** @type {NodeListOf<HTMLElement>} */ (thread.querySelectorAll(".comment[data-who], .comment[data-person]"))].map(who);
     return [{ name: form.dataset.ownerName ?? "", origin: form.dataset.ownerWho ?? "", person: form.dataset.ownerPerson ?? "", note: "" }, ...there].filter(once);
   }
+  // A post for chosen friends, or the owner alone (a new one: compose.js; one of the owner's, and its comments:
+  // views/items.js): only those, so nobody else is told it exists.
+  const holder = form?.dataset.mentionOnly !== undefined ? form : form?.closest("[data-mention-only]");
+  if (holder instanceof HTMLElement) {
+    let only = [];
+    try { only = JSON.parse(holder.dataset.mentionOnly ?? "[]"); } catch { /* nobody */ }
+    return friends.map((p) => ({ person: "", ...p, note: "" })).filter((p) => p.person && only.includes(p.person)).filter(once);
+  }
   const near = box.closest("[data-region], article, .info, main") ?? document.body;
   const shown = [.../** @type {NodeListOf<HTMLElement>} */ (near.querySelectorAll("[data-who], [data-person]"))].map(who);
   const list = group

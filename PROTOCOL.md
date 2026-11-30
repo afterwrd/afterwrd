@@ -1760,10 +1760,12 @@ A post is an item whose content has `type: "post"`. It may hold words, up to 20 
 What the host checks before taking a new post (`checkNewPost`):
 
 - The first record is of kind `item`, authored by the owner, and its content `type` is `"post"` or `"event"`.
-- A post has no `audience` field (7.7).
+- A post with an `audience` field comes with its guests and salt, which check against it (7.7). Without one, it's for
+  every friend.
 - A post has at least one of: words, photos, a poll.
 - The number of photos listed equals the number of photo records sent with it, and each one matches (7.3).
-- Mentions are as above, and only name approved friends with an identity (not limited to an event's guests).
+- Mentions are as above, and only name approved friends with an identity; on a post or event with an audience, only
+  its guests (7.7).
 - Any poll passes `pollTrouble` (7.4).
 
 Two size limits also apply to every record (section 5): the record itself is at most 4,096 bytes, and its content at
@@ -2016,11 +2018,19 @@ There are two audiences on a person's site:
 
 | Item | First record's `audience` | Who may see it |
 |---|---|---|
-| A post (and its photos) | absent | Every friend: every connection that is approved and connected. |
+| A post (and its photos) for every friend | absent | Every friend: every connection that is approved and connected. |
+| A post for chosen friends, or for its owner alone | `{"kind": "invited", "fp": "<43 characters>"}` | Only the friends on the host's guest list for the item. An empty list ("Only me") means nobody but the owner. |
 | An event | `{"kind": "invited", "fp": "<43 characters>"}` | Only the friends invited to it: the host's guest list for the item. |
 
-In a group, every item is for all members, and a record with `audience` is refused. There is no "chosen list"
-audience for posts: only events are for a chosen list.
+In a group, every item is for all members, and a record with `audience` is refused.
+
+A post's audience is fixed by its first record. A `change` to a post may not carry `audience` (refused: "Who a post is
+for can't be changed."). The host may later take friends off a post's guest list without anything being signed, since
+a host may always show a friend less: the owner's site does this when the owner takes someone off one of their own
+friend lists and chooses to hide earlier posts from them. Those taken off are told as for an event invitation taken
+back (`item_uninvited`, a `gone` note). Nobody is ever added to a post's list after it's posted, since that would show
+the post to someone its signed fingerprint doesn't name. The owner's friend lists, and their names, are the owner's own
+and never sent anywhere.
 
 **The audience fingerprint** commits the owner's browser to exactly who is invited, without the record naming them:
 
@@ -2039,7 +2049,8 @@ and `DW07_7A_ZNElAe_WYh6clXZOPln3dxhRUMiGBeL360A` gives
 `3CGB2QH5cDMwVYUm90X1xQv9ZHge1zoO4AE-oozH4J0` (made with `records.js` `audienceOf`).
 
 **How the host checks it.** The owner's browser sends its own site the guests' connection ids and the salt, alongside
-the signed record. The host checks that all of these hold (`guestsFor`):
+the signed record (for a post, in `POST /_admin/items`, between the owner's browser and their own site). The host checks
+that all of these hold (`guestsFor`):
 
 - every guest is a friend who is approved, connected and has an identity;
 - there are no more than 100 guests;
@@ -2051,14 +2062,19 @@ Friends taken off the list are told the event is gone, and so are new readers of
 **What each friend may see** (`SEES`, `mayCallerSee`):
 
 - every item with no audience;
-- events whose guest list holds that friend's connection;
+- posts and events whose guest list holds that friend's connection;
 - photo items, which go by the post they're in.
+
+**Mentions.** On a post or event with an audience, the owner may mention only its guests, and nobody may mention someone
+who has been taken off its guest list, so a mention receipt never tells anyone else the item exists (`wrongMentions`).
 
 This one rule decides what `GET /_p/items` lists, whether `GET /_p/items/<id>` answers or returns 404, and whether
 `POST /_p/records` takes a record (404 "That post isn't here any more.").
 
 **What a reader can check.** A reader can check that the first record says the item is for those invited. A friend's
-site keeps an event from a friend only if its first record has `audience`, and a group's only if it has none. A reader
+site keeps an event from a friend only if its first record has `audience`, and a group's only if it has none. A post
+from a friend whose first record has `audience` is shown as "Shared with some of their friends", never with who or how
+many. Sites from before posts could have an audience keep such a post as an ordinary one. A reader
 learns it is invited by being sent the item. It cannot check that it is in the fingerprinted list, or who else is: the
 salt is never sent to anyone. Guests do see the person ids of everyone who has answered, through the tally and the
 event's list. They also see how many are invited (`tally.invited`), but not who.
@@ -2067,6 +2083,7 @@ The host uses the salt for that one check and doesn't keep it, so the fingerprin
 moment the host takes the record.
 
 Source: `public/static/records.js` `audienceOf`, `parseRecord`; `public/static/ui/sign.js` `signEvent`;
+`public/static/compose.js`; `src/friendlists.js`;
 `src/items.js` `guestsFor`, `createItem`, `kindPlan`, `recordOn`; `src/friendhost.js` `SEES`, `mayCallerSee`,
 `handleFriendItems`; `src/friendcopies.js` `keepCopy`; `src/notes.js` `queueItemNote`, `noteFor`.
 

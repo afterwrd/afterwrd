@@ -287,6 +287,8 @@ export async function keepCopy(env, { connection = null, group = null, host, aut
     photos: (Array.isArray(item.content?.photos) ? item.content.photos : []).slice(0, 20),
     ...(Array.isArray(got.content?.mentions) && { mentions: shownMentions(got.record, got.content) }),
     ...(group && got.content?.here === true && { here: true }),
+    // A friend's post for some of their friends, not all (its first record's audience, 7.7): said on it, never who.
+    ...(!group && got.content?.type !== "event" && got.record.audience && { limited: true }),
     ...(got.content?.poll && !pollTrouble(got.content.poll, written) && { poll: got.content.poll }),
     ...(event && { type: "event", event: { ...event, ...(event.cancelled && Number.isSafeInteger(item.content.event.cancelled_at) ? { cancelled_at: item.content.event.cancelled_at } : {}),
       ...(skipped.length && { skipped }) } }),
@@ -526,7 +528,7 @@ export function copyFromRow(r, { names = new Map(), me = null, known = null } = 
     poll: content.poll ? pollShown(content.poll, tally, { viewer: me, names, me, known }) : null,
     event: content.event ? eventShown(content, tally, { viewer: me, names, me, version: content.version ?? null, invited: tally?.invited ?? null, known }) : null,
     author: String(r.author), text: content.text ?? "", photos: content.photos ?? [], mentions: Array.isArray(content.mentions) ? content.mentions : [],
-    here: content.here === true, earlier: r.earlier ? JSON.parse(String(r.earlier)) : [],
+    here: content.here === true, limited: content.limited === true, earlier: r.earlier ? JSON.parse(String(r.earlier)) : [],
     edited_at: r.edited_at ? Number(r.edited_at) : null, comments: Number(r.comments), created_at: Number(r.created_at), changed_at: Number(r.changed_at),
     checked: r.checked_n ? { n: Number(r.checked_n), head: String(r.checked_head) } : null };
 }

@@ -5,7 +5,8 @@ import { aspect, EMOJI, fmtAgo, fmtDate, fmtDatetime, linkify, mediaUrl, number,
 import { MAX_OPTION } from "../polls.js";
 import { asset, integrity, icon, initial } from "./nav.js";
 import { html, raw } from "./html.js";
-import { guestsBlock, ownEventBlock } from "./events.js";
+import { guestPicker, guestsBlock, ownEventBlock } from "./events.js";
+import { mentionData } from "./layout.js";
 import { notFriend } from "./friends.js";
 import { readMentions } from "../mentions.js";
 
@@ -298,11 +299,18 @@ export const feed = (items, render, empty) =>
 
 /** The owner's box for a new post, top of Posts. compose.js does the work; without it, it does nothing. */
 /** Write a post, with photos. In a group, `action` is where it goes, and `max` how many photos it takes. */
-export function composer({ action = null, max = null, placeholder = "Write something, or add photos", host = null } = {}) {
+export function composer({ action = null, max = null, placeholder = "Write something, or add photos", host = null, audience = null } = {}) {
   // The owner's own composer signs its posts (afterwrd 2: compose.js), so its @ list is of people with an identity; so
-  // does a signed group's (step 6c: `host`, the group's identity, with `action` where it goes).
+  // does a signed group's (step 6c: `host`, the group's identity, with `action` where it goes). The owner's own can be
+  // for every friend, the owner alone, one of their lists, or friends picked (`audience`: friendlists.js
+  // audienceChoices): always every friend to start with, so a choice made once is never left on by mistake.
+  const own = audience && !action && !host;
   return html`<form class="card composer" id="composer" ${action ? html`data-action="${action}" data-max="${max}"` : raw(" data-signs")}${host ? html` data-host="${host}" data-signs` : ""}>
   <textarea name="text" data-draft="post:${action ?? "here"}" rows="2" maxlength="5000" placeholder="${placeholder}" aria-label="New post"></textarea>
+  ${own && guestPicker(audience.friends, { legend: "Who can see this", hidden: true, note: "Only the friends you tick, and you, see this post.",
+    extra: html`<label class="save-list"><span>Save them as a list called <span class="meta">(if you like)</span></span>
+      <input name="save" maxlength="60" placeholder="Close friends" autocomplete="off"></label>` })}
+  ${own && mentionData("audience-choices", audience)}
   <ul class="picked" hidden></ul>
   <fieldset class="poll-maker" hidden>
     <legend class="hidden">Poll</legend>
@@ -318,6 +326,12 @@ export function composer({ action = null, max = null, placeholder = "Write somet
   <div class="actions">
     <label class="chip">${raw(icon("photos"))}<span>Add photos</span><input type="file" accept="image/*" multiple class="hidden"></label>
     <button type="button" class="chip add-poll">${raw(icon("poll"))}<span>Poll</span></button>
+    ${own && html`<select name="audience" class="chip audience-choice" aria-label="Who can see this">
+      <option value="friends" selected>Friends</option>
+      <option value="me">Only me</option>
+      ${audience.lists.filter((l) => l.members.length).map((l) => html`<option value="list:${l.id}">${l.name}</option>`)}
+      ${audience.friends.length > 0 && html`<option value="pick">Choose friends…</option>`}
+    </select>`}
     <span class="status meta" role="status"></span>
     <button class="post">Post</button>
   </div>

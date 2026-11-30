@@ -517,6 +517,27 @@ form.stack .guest-options input[type=checkbox] { flex: none; width: 1.15rem; hei
 .guest-list form { margin-left: auto; }
 .invite-more { margin-top: 0.5rem; }
 
+/* Who a post is for, when not every friend: chosen in the composer, said on the post, listed on its page */
+.composer .guest-picker { margin: 0.5rem 0; }
+.composer .guest-options input[type=checkbox] { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--accent); }
+.composer .save-list { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.9rem; }
+/* A menu, so it has an arrow (drawn in the text's colour, light or dark) */
+.composer select.audience-choice { font: inherit; border: 0; cursor: pointer; max-width: 12rem; appearance: none; padding-right: 1.9rem;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 1.05rem) 55%, calc(100% - 0.75rem) 55%; background-size: 0.3rem 0.3rem; background-repeat: no-repeat; }
+.composer .save-list input { font: inherit; color: inherit; background: var(--bg, transparent); border: 1px solid var(--border);
+  border-radius: 10px; padding: 0.45rem 0.65rem; }
+form.list-form + form { margin-top: 1rem; }
+.social > header .what a.audience { color: var(--muted); }
+.who-sees { margin: 0.25rem 0 0.75rem; }
+.who-sees summary { cursor: pointer; font: 800 0.95rem var(--round); }
+.who-sees p { margin: 0.4rem 0 0; }
+.list-form .guest-picker { margin: 0.25rem 0; }
+.list-form .tick { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; }
+.list-form .tick input { width: auto; }
+.friend-lists .card { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.friend-lists .what { display: flex; flex-direction: column; }
+
 /* Invitations still to answer, on Events */
 .invitations h2 { margin: 0 0 0.6rem; }
 .invitation-list { list-style: none; margin: 0 0 1.25rem; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }

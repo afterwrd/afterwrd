@@ -18,6 +18,42 @@ const picked = picker(input, /** @type {HTMLElement} */ (form.querySelector(".pi
   onChange: (list) => { error.textContent = list.length > MAX_PHOTOS ? `Up to ${MAX_PHOTOS} photos in a post.` : ""; },
 });
 
+// Who it's for (the owner's own posts only): every friend unless chosen otherwise, which signs a salted fingerprint of
+// who into the post (records.js audienceOf) and sends the site who, to check against it (src/items.js createItem).
+// Mentions are offered only from those (ui/mentions.js, data-mention-only).
+const choices = (() => {
+  try { return JSON.parse(document.getElementById("audience-choices")?.textContent ?? "null"); } catch { return null; }
+})();
+const choice = /** @type {HTMLSelectElement | null} */ (form.querySelector("select[name=audience]"));
+const pickBox = /** @type {HTMLFieldSetElement | null} */ (form.querySelector(".guest-picker"));
+const ticked = () => [.../** @type {NodeListOf<HTMLInputElement>} */ (form.querySelectorAll("input[name=guest]:checked"))].map((b) => Number(b.value));
+
+/** Who the post is for: null for every friend; otherwise their connection ids, and the list it came from or is saved as. */
+function readAudience() {
+  const value = choice?.value ?? "friends";
+  if (!choices || value === "friends") return null;
+  if (value === "me") return { ids: [], list: null, save: null };
+  if (value.startsWith("list:")) {
+    const list = choices.lists.find((l) => `list:${l.id}` === value);
+    return { ids: list?.members ?? [], list: list?.id ?? null, save: null };
+  }
+  const save = /** @type {HTMLInputElement | null} */ (form.querySelector("input[name=save]"))?.value.trim() || null;
+  return { ids: ticked(), list: null, save };
+}
+
+function audienceChanged() {
+  if (!choice) return;
+  if (pickBox) pickBox.hidden = choice.value !== "pick";
+  const chosen = readAudience();
+  if (!chosen) delete form.dataset.mentionOnly;
+  else form.dataset.mentionOnly = JSON.stringify(choices.friends.filter((f) => chosen.ids.includes(f.id)).map((f) => f.person));
+}
+choice?.addEventListener("change", () => {
+  audienceChanged();
+  if (choice.value === "pick") /** @type {HTMLInputElement | null} */ (form.querySelector(".guest-filter, input[name=guest]"))?.focus();
+});
+pickBox?.addEventListener("change", audienceChanged);
+
 // The poll: hidden until asked for.
 const poll = /** @type {HTMLFieldSetElement} */ (form.querySelector(".poll-maker"));
 const addPoll = /** @type {HTMLButtonElement} */ (form.querySelector(".add-poll"));
@@ -68,6 +104,8 @@ function busy(on) {
   input.disabled = on;
   poll.disabled = on;
   addPoll.disabled = on;
+  if (choice) choice.disabled = on;
+  if (pickBox) pickBox.disabled = on;
 }
 
 form.addEventListener("submit", async (event) => {
@@ -79,8 +117,11 @@ form.addEventListener("submit", async (event) => {
   }
   if (picked.length > MAX_PHOTOS) return;
   let question;
+  let audience;
   try {
     question = readPoll(text);
+    audience = readAudience();
+    if (audience && choice?.value === "pick" && !audience.ids.length) throw new Error("Tick at least one friend, or choose Only me.");
   } catch (err) {
     error.textContent = err.message;
     return;
@@ -95,7 +136,8 @@ form.addEventListener("submit", async (event) => {
     if (!ACTION || HOST) {
       // The owner's own post (and any poll in it) is a record signed here, with this browser's key (src/items.js); so
       // is a post in a signed group (src/groupcopies.js), hosted by the group.
-      const [{ makeRecord, pickedMentions, says }, { savedKey }, { CANT_SIGN }] = await Promise.all([import("./records.js"), import("./browserkey.js"), import("./ui/sign.js")]);
+      const [{ audienceOf, makeRecord, pickedMentions, says }, { savedKey }, { CANT_SIGN }, { b64url }] = await Promise.all([import("./records.js"),
+        import("./browserkey.js"), import("./ui/sign.js"), import("./signed.js")]);
       const key = await savedKey();
       if (!key?.person || key.expires < Date.now() / 1000) throw new Error(CANT_SIGN);
       // Each photo is an item of its own (its own page and comments), signed first; the post lists them.
@@ -111,13 +153,18 @@ form.addEventListener("submit", async (event) => {
         multiple: question.multiple ? 1 : 0, closes_at: question.closes_at ?? null };
       // In a group, @here (if the words say it) is for everyone in it: the group decides whether it's allowed.
       const here = Boolean(HOST && says(text, "here"));
-      const made = await makeRecord({ ...own, ...(picked.mentions.length && { mentions: picked.mentions }) },
+      // For chosen friends, or the owner alone: a salted fingerprint of who, whose salt goes to the site with them.
+      const salt = audience ? b64url(crypto.getRandomValues(new Uint8Array(16))) : null;
+      const people = audience ? choices.friends.filter((f) => audience.ids.includes(f.id)).map((f) => f.person) : [];
+      const fp = audience ? await audienceOf(salt, people) : null;
+      const made = await makeRecord({ ...own, ...(picked.mentions.length && { mentions: picked.mentions }), ...(fp && { audience: { kind: "invited", fp } }) },
         { type: "post", text, photos: listed, ...(poll && { poll }), ...(picked.shown.length && { mentions: picked.shown }), ...(here && { here: true }) }, key);
       if (HOST) {
         // The photos were uploaded to this site; it sends the group links to them (files), and lets them go afterwards.
         await call(ACTION, { sent: made.sent, photos: madePhotos.map((m) => m.sent), files: photos.map((p) => ({ ...Object.fromEntries(fields.map((f) => [f, p[f]])) })) });
       } else {
-        await call("/_admin/items", { sent: made.sent, photos: madePhotos.map((m) => m.sent) });
+        await call("/_admin/items", { sent: made.sent, photos: madePhotos.map((m) => m.sent),
+          ...(audience && { guests: choices.friends.filter((f) => audience.ids.includes(f.id)).map((f) => f.id), salt, list: audience.list, save: audience.save }) });
       }
     } else {
       await call(ACTION, { text, photos, ...(question && { poll: question }), ...(mentions && { mentions }) });

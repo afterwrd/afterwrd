@@ -10,6 +10,7 @@ import { host } from "../sites.js";
 import { html, raw } from "./html.js";
 import { layout, page } from "./layout.js";
 import { blockButton, feed, has, moreMenu, muteButton, pager } from "./parts.js";
+import { guestPicker } from "./events.js";
 
 // --- a friend's shared Facebook archive and albums, read from their site (friends.js) ----------------------------
 
@@ -106,7 +107,8 @@ export function friendsIndexPage(ctx, { friends, facebook, requests = [], introd
   return page(ctx, "Friends", html`
 <div class="feed-head">
   <h1>Friends</h1>
-  <a class="chip primary" href="/_admin/connections">${raw(icon("connections"))}<span>Add a friend</span></a>
+  <span class="actions-row"><a class="chip" href="/friend/lists">Lists</a>
+  <a class="chip primary" href="/_admin/connections">${raw(icon("connections"))}<span>Add a friend</span></a></span>
 </div>
 <p class="meta">Only you see this page.${friends.filter((f) => f.reached_at).length >= 3
   ? html` <a href="/_admin/connections/together">Introduce friends to each other</a>.` : ""}</p>
@@ -374,4 +376,52 @@ export function friendProblem(ctx, { friend: c, message }) {
   return page(ctx, c.name, html`
 ${friendHead(ctx, c, "")}
 <p class="notice">${friendSilence(c) ?? html`Couldn't load this from ${c.name}'s site: ${message}`}</p>`);
+}
+
+// --- friend lists (friendlists.js) -------------------------------------------------------------------------------------
+
+const PRIVATE_LISTS = "Only you see your lists. Nobody is told they're on one, or what it's called.";
+
+/** Who's on a list, by name. */
+const onList = (list, friends) => friends.filter((f) => list.members.includes(f.id)).map((f) => f.name);
+
+/** Lists: the owner's own lists of friends, for choosing who sees a post, and making a new one. */
+export function friendListsPage(ctx, { lists, friends }) {
+  return page(ctx, "Lists", html`
+<p class="crumbs"><a href="/friend">Friends</a> /</p>
+<h1>Lists</h1>
+<p class="meta">Lists let you share a post with some friends, not all: choose one under "Who can see this" when you post.
+${PRIVATE_LISTS}</p>
+${lists.length ? html`<ul class="friend-list friend-lists">${lists.map((l) => html`<li class="card">
+  <span class="what"><strong>${l.name}</strong><span class="meta">${onList(l, friends).join(", ") || "Nobody on it"}</span></span>
+  <a class="chip" href="/friend/lists/${l.id}">Change</a>
+</li>`)}</ul>` : html`<p class="empty">No lists yet.</p>`}
+<h2>New list</h2>
+${friends.length ? html`<form method="post" action="/_admin/lists" class="stack list-form">
+  <label><span>Its name</span><input name="name" required maxlength="60" placeholder="Family" autocomplete="off"></label>
+  ${guestPicker(friends, { legend: "Who's on it", note: "" })}
+  <div class="actions-row"><button class="chip primary">Make the list</button></div>
+</form>` : html`<p class="meta">When you have friends on afterwrd, you can put them on lists here.</p>`}`);
+}
+
+/**
+ * One list: its name and who's on it, changed. Anyone taken off can be taken off the earlier posts it was used for too
+ * (ticked to start with); anyone added sees only posts from now on.
+ */
+export function friendListPage(ctx, { list, friends }) {
+  return page(ctx, list.name, html`
+<p class="crumbs"><a href="/friend">Friends</a> / <a href="/friend/lists">Lists</a> /</p>
+<h1>${list.name}</h1>
+<form method="post" action="/_admin/lists/${list.id}" class="stack list-form">
+  <input type="hidden" name="back" value="/friend/lists/${list.id}">
+  <label><span>Its name</span><input name="name" required maxlength="60" value="${list.name}" autocomplete="off"></label>
+  ${guestPicker(friends, { legend: "Who's on it", checked: list.members,
+    note: "Anyone you add sees posts shared with this list from now on, not earlier ones." })}
+  <label class="tick"><input type="checkbox" name="earlier" value="1" checked> Also hide earlier ${list.name} posts from anyone you take off</label>
+  <div class="actions-row"><button class="chip primary">Save</button><a class="chip" href="/friend/lists">Not now</a></div>
+</form>
+<form method="post" action="/_admin/lists/${list.id}/delete" data-confirm="Delete ${list.name}? Posts already shared with it stay with the same people." data-confirm-ok="Delete">
+  <button class="chip danger">Delete this list</button>
+</form>
+<p class="meta">${PRIVATE_LISTS}</p>`);
 }

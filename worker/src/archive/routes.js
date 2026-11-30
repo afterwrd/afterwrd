@@ -1,6 +1,7 @@
 // The site's pages for the owner: their posts and photos (made on afterwrd, and from their Facebook download, in the
 // same tables, told apart by `source`), Facebook's record of their life there (facebook_*), friends, groups and
 // events. Of the Facebook download, only the sections chosen when importing are served.
+import { audienceChoices } from "../friendlists.js";
 import { blockedAmong, blockedList } from "../blocks.js";
 import { friendshipsOf } from "../connect.js";
 import { friendsSee } from "../share.js";
@@ -120,6 +121,9 @@ const ROUTES = [
   [/^\/people\/(\d+)$/, "friends", person, views.personPage],
   [/^\/activity$/, null, activity, views.activityPage],
   [/^\/friend$/, null, friendsIndex, views.friendsIndexPage],
+  // The owner's lists of friends, for who sees a post (friendlists.js).
+  [/^\/friend\/lists$/, null, (ctx) => audienceChoices(ctx.db), views.friendListsPage],
+  [/^\/friend\/lists\/(\d{1,15})$/, null, friendListEdit, views.friendListPage],
   [/^\/friend\/(\d+)$/, null, friendHome, null],
   [/^\/friend\/(\d+)\/posts$/, null, friendPosts, views.friendPostsPage],
   [/^\/friend\/(\d+)\/posts\/(post-\d+-[0-9a-f]{8})$/, null, friendPost, views.friendPostPage],
@@ -431,7 +435,7 @@ async function posts(ctx, params) {
     if (paging.page === 1 || before !== null) items = await ownItemsWhere(db, { from: oldest, to: before, q, year });
   }
   const hasItems = (await ownItemCount(db)) > 0;
-  return { posts: await loadPosts(db, rows), items, paging, q, year, kind, years: postYears,
+  return { posts: await loadPosts(db, rows), items, paging, q, year, kind, years: postYears, audience: await audienceChoices(db),
     kinds: hasItems && !kinds.includes(AFTERWRD_KIND) ? [...kinds, AFTERWRD_KIND] : kinds };
 }
 
@@ -740,7 +744,25 @@ async function itemPost(ctx, params, id) {
     item.invitable = (await all(ctx.db, `SELECT id, name FROM connections WHERE approved_at IS NOT NULL AND connected_at IS NOT NULL
       AND identity IS NOT NULL ORDER BY name COLLATE NOCASE`)).filter((f) => !asked.has(f.id));
   }
+  // A post for chosen friends: who, by name, and whether the list it came from has changed since (friendlists.js).
+  if (item.audience) {
+    const guests = await all(ctx.db, `SELECT g.connection_id AS id, c.name FROM item_guests g JOIN connections c ON c.id = g.connection_id
+      WHERE g.item = ? ORDER BY c.name COLLATE NOCASE`, [id]);
+    item.audience.who = guests.map((g) => String(g.name));
+    if (item.audience.list !== null) {
+      const now_ = (await all(ctx.db, "SELECT connection_id AS id FROM friend_list_members WHERE list_id = ?", [item.audience.list])).map((m) => Number(m.id));
+      const then = new Set(guests.map((g) => Number(g.id)));
+      item.audience.changed = now_.length !== then.size || now_.some((m) => !then.has(m));
+    }
+  }
   return { item, thread: comments, list: { ...item.list, seen: list.seen } };
+}
+
+/** One of the owner's lists of friends, to change: it, and the friends who can be on it. */
+async function friendListEdit(ctx, params, id) {
+  const { lists, friends } = await audienceChoices(ctx.db);
+  const list = lists.find((l) => l.id === Number(id));
+  return list ? { list, friends } : null;
 }
 
 /** Changing the owner's own signed event. */
@@ -814,7 +836,7 @@ async function home(ctx, params) {
   const { db } = ctx;
   await pullNew(ctx.env, ctx.url.origin); // friends whose signed posts this site has never had (friendcopies.js)
   const [own, friendKept, ownOld, friendRows, onThisDayPosts, newDevicesFound, newNotifying, securityFix, auto, checkFailure,
-    friendChecks, checkGrantState, asking, introductions, recovered, lookAfterFound, archiveDropped, identity, gone, movingRows, sent, busy] = await Promise.all([
+    friendChecks, checkGrantState, asking, introductions, recovered, lookAfterFound, archiveDropped, identity, gone, movingRows, sent, busy, audience] = await Promise.all([
     ownItems(db), // afterwrd 2: the owner's own posts, signed (items.js)
     friendItems(db), // …and friends', kept here (friendcopies.js): asked for again below, after the page has gone
     // …and their posts from before signing: theirs alone, read-only, until migration (docs/signed-conversations.md).
@@ -849,6 +871,8 @@ async function home(ctx, params) {
     sentTrouble(db),
     // The Cloudflare account busy (this site and its groups) on 3 days this week: said calmly (allowances.js).
     busyAccount(ctx.env).catch(() => null),
+    // Who a new post can be for: friends, and the owner's lists (friendlists.js).
+    audienceChoices(db),
   ]);
   // Friends' posts whose photo links run out or soon will, asked for again first (friendcopies.js refreshLinks).
   const friendOwn = (await refreshLinks(ctx.env, ctx.url.origin, friendKept, { work: ctx.work })) ? await friendItems(db) : friendKept;
@@ -884,11 +908,11 @@ async function home(ctx, params) {
   const notifyKey = await pushKey(ctx.env).catch(() => null);
   // Self-hosted (hosting.js), there are no checks either way, nor automatic updates: nothing about them on Home.
   if (selfHosted(ctx.env)) {
-    return { own, friendOwn, ownOld, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting,
+    return { own, friendOwn, ownOld, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience,
       newDevices: newDevicesFound, newNotifying, securityFix, recovered, asking, introductions, archiveDropped, identityChange, moved, friendsMoving, sent, bringOver, statusAway, pushKey: notifyKey };
   }
   return {
-    own, friendOwn, ownOld, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting,
+    own, friendOwn, ownOld, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience,
     newDevices: newDevicesFound, newNotifying, securityFix, auto, recovered, identityChange, moved, friendsMoving, sent, bringOver, statusAway,
     pushKey: notifyKey,
     // A friend's site that checked this one and found something; this one's checks of friends' sites that did (or

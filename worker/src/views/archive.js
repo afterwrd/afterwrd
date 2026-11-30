@@ -106,7 +106,7 @@ function profileHeader(ctx) {
 </section>`;
 }
 
-export function postsPage(ctx, { posts, items = [], paging, q, year, kind, years, kinds }) {
+export function postsPage(ctx, { posts, items = [], paging, q, year, kind, years, kinds, audience = null }) {
   // The owner's signed posts (views/items.js) among the archive's, newest first.
   const cards = [...posts.map((p) => ({ at: p.created_at, card: postCard(ctx, p) })), ...items.map((i) => ({ at: i.created_at, card: itemCard(ctx, i) }))]
     .sort((a, b) => b.at - a.at);
@@ -114,7 +114,7 @@ export function postsPage(ctx, { posts, items = [], paging, q, year, kind, years
   return page(ctx, "Posts", html`
 ${fresh && profileHeader(ctx)}
 <h1>Posts</h1>
-${fresh && composer()}
+${fresh && composer({ audience })}
 <form class="filters">
   <input type="search" name="q" value="${q}" placeholder="Search posts">
   <select name="kind" data-autosubmit>

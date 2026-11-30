@@ -42,7 +42,8 @@ export const MOVED = ["settings", "albums", "posts", "media", "facebook_people",
   "comment_versions"];
 // With an identity, these come too: its signed posts and their lists, what the owner sent to friends' posts, their
 // friends, and the browser keys behind it all (checked before they're taken: movein.js).
-const SIGNED = ["items", "item_photos", "item_guests", "item_uninvited", "lists", "list_pages", "sent", "connections", "known_delegations"];
+const SIGNED = ["items", "item_photos", "item_guests", "item_uninvited", "lists", "list_pages", "sent", "connections", "known_delegations",
+  "friend_lists", "friend_list_members"];
 // Only to check the download by: the identities of everyone who wrote in it, learnt again here as they're met.
 const CHECK_ONLY = ["identities"];
 /** The tables a download brings: with its identity, or (a site that never had one) without. */
@@ -67,7 +68,8 @@ const PAST_RE = /^(created|edited|replaced|voted|changed|cancelled|closed|taken)
 // Looked up when used, not when this file starts: limits read from other files as it starts could be found before
 // they're set, if a change elsewhere altered the order files start in, and silently fall back to MAX_TEXT.
 const longest = (column) => ({ "comments.text": MAX_COMMENT, "comment_versions.text": MAX_COMMENT, "post_versions.text": MAX_POST_TEXT,
-  "comments.author_name": MAX_NAME, "poll_votes.name": MAX_NAME, "connections.name": MAX_NAME,
+  "comments.author_name": MAX_NAME, "poll_votes.name": MAX_NAME, "connections.name": MAX_NAME, "friend_lists.name": MAX_NAME,
+  "items.audience_label": MAX_NAME,
   // 50 entries of a list, each up to a record and its content (lists.js)
   "list_pages.entries": 3_000_000 })[column];
 // What a row of one table points at in another, as in the Facebook import (schema.js refs): after the move, pointers
@@ -77,7 +79,10 @@ const POINTERS = [["media", "album_id", "albums", "id"], ["media", "post_id", "p
   ["facebook_people", "profile_media_id", "media", "id"], ["facebook_people", "cover_media_id", "media", "id"],
   ["facebook_post_tags", "post_id", "posts", "id", true], ["facebook_post_tags", "person_id", "facebook_people", "id", true],
   ["polls", "post_id", "posts", "id", true], ["poll_votes", "post_id", "polls", "post_id", true], ["events", "post_id", "posts", "id", true],
-  ["post_versions", "post_id", "posts", "id", true], ["comment_versions", "comment_id", "comments", "id", true]];
+  ["post_versions", "post_id", "posts", "id", true], ["comment_versions", "comment_id", "comments", "id", true],
+  // The owner's lists of friends (friendlists.js): of friends who came, and posts naming a list that did.
+  ["friend_list_members", "list_id", "friend_lists", "id", true], ["friend_list_members", "connection_id", "connections", "id", true],
+  ["items", "audience_list", "friend_lists", "id"]];
 
 export async function handleMove(request, env, url, owner) {
   const path = url.pathname.slice("/_admin/import/move".length);

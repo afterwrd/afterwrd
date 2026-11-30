@@ -64,16 +64,21 @@ export function eventBlock(ctx, e, { href, full = false, answer = null, ics = nu
 }
 
 /**
- * Friends to tick, to invite to an event, with a box to find one by name when there are many. `none`: what to say if
- * there's nobody to invite.
+ * Friends to tick, to invite to an event (or, with `legend` and `note`, for a post or a list), with a box to find one by
+ * name when there are many. `none`: what to say if there's nobody to pick. `checked`: ids ticked already. `extra`: more
+ * inside the box, after the note.
+ * @param {{ id: number, name: string }[]} friends
+ * @param {{ none?: string, legend?: string, checked?: number[], extra?: any, hidden?: boolean, note?: string }} [options]
  */
-export function guestPicker(friends, { none = "" } = {}) {
+export function guestPicker(friends, { none = "", legend = "Who's invited", checked = [], extra = "", hidden = false,
+  note = "Only the friends you invite see the event. Everyone invited sees who's going and who might." } = {}) {
   if (!friends.length) return none && html`<p class="meta">${none}</p>`;
-  return html`<fieldset class="guest-picker">
-  <legend>Who's invited</legend>
+  return html`<fieldset class="guest-picker"${hidden && raw(" hidden")}>
+  <legend>${legend}</legend>
   ${friends.length > 8 && html`<input type="search" class="guest-filter" placeholder="Find a friend" aria-label="Find a friend">`}
-  <div class="guest-options">${friends.map((f) => html`<label><input type="checkbox" name="guest" value="${f.id}"><span>${f.name}</span></label>`)}</div>
-  <p class="meta">Only the friends you invite see the event. Everyone invited sees who's going and who might.</p>
+  <div class="guest-options">${friends.map((f) => html`<label><input type="checkbox" name="guest" value="${f.id}"${checked.includes(f.id) && raw(" checked")}><span>${f.name}</span></label>`)}</div>
+  ${note && html`<p class="meta">${note}</p>`}
+  ${extra}
 </fieldset>
 <script nonce="${nonce()}">
   for (const box of document.querySelectorAll(".guest-filter")) {

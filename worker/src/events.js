@@ -22,6 +22,7 @@ export const friendGone = (db, connectionId) => [
     WHERE audience = 'invited' AND tally IS NOT NULL AND id IN (SELECT item FROM item_guests WHERE connection_id = ?1)
     AND (SELECT identity FROM connections WHERE id = ?1) IS NOT NULL`).bind(connectionId),
   db.prepare("DELETE FROM item_guests WHERE connection_id = ?").bind(connectionId),
+  db.prepare("DELETE FROM friend_list_members WHERE connection_id = ?").bind(connectionId),
   db.prepare("DELETE FROM item_uninvited WHERE connection_id = ?").bind(connectionId),
   db.prepare("DELETE FROM copies WHERE connection_id = ?").bind(connectionId),
   db.prepare("DELETE FROM notices WHERE connection_id = ?").bind(connectionId),

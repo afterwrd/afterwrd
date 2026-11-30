@@ -25,6 +25,7 @@ import { ANSWERS, cleanEvent, eventChanged, finishedAt, hasDate, onDate, ruleDat
 import { choicesMask } from "./polls.js";
 import { markRemoved } from "./reports.js";
 import { audienceOf, writtenAt } from "../public/static/records.js";
+import { canMakeList, makeList } from "./friendlists.js";
 
 export const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 /** Until when an item brought over from afterwrd 1 takes no new comments (before.js), if that's still to come; else null. */
@@ -122,7 +123,7 @@ const PHOTO_FIELDS = ["hash", "thumb_hash", "width", "height", "size"];
  * A new post and its photos as the composer sends them (each photo an item of its own, signed first, then the post
  * listing them): a message saying what's wrong, or null. Checked in full before anything is taken.
  */
-async function checkNewPost(env, host, post, photos) {
+async function checkNewPost(env, host, post, photos, audience = null) {
   const type = post?.content?.type;
   if (!post?.record || post.record.kind !== "item" || post.record.author !== host.person || (type !== "post" && type !== "event")) return "That isn't a post of yours.";
   const text = typeof post.content.text === "string" ? post.content.text : "";
@@ -136,7 +137,8 @@ async function checkNewPost(env, host, post, photos) {
     const wrong = eventTrouble(post.content.event, now());
     if (wrong) return wrong;
   } else {
-    if (post.record.audience) return "That isn't a post of yours.";
+    // A post may be for chosen friends, or the owner alone (7.7): its guests are checked against the record first.
+    if (post.record.audience && !audience) return "That isn't a post of yours.";
     const wrong = pollTrouble(post.content.poll, now());
     if (wrong) return wrong;
     if (!text && !listed.length && !post.content.poll) return "Write something, or add photos.";
@@ -144,7 +146,7 @@ async function checkNewPost(env, host, post, photos) {
   }
   if (!text && !listed.length && type === "post") return "Write something, or add photos.";
   if (listed.length !== photos.length) return "That post's photos aren't all here.";
-  const wrong = await wrongMentions(env, post, text, null);
+  const wrong = await wrongMentions(env, post, text, null, audience);
   if (wrong) return wrong;
   for (let i = 0; i < photos.length; i++) {
     const p = photos[i];
@@ -167,7 +169,8 @@ export async function handleItems(request, env, url, owner) {
     const body = await request.json().catch(() => ({}));
     if (!host) return json({ error: "Set up signing first, in Your devices." }, 409);
     try {
-      const made = await createItem(env, host, body.sent, Array.isArray(body.photos) ? body.photos : [], { guests: body.guests, salt: body.salt });
+      const made = await createItem(env, host, body.sent, Array.isArray(body.photos) ? body.photos : [],
+        { guests: body.guests, salt: body.salt, list: body.list, save: body.save });
       await queueItemNote(env, url.origin, made.id);
       return json(made);
     } catch (error) {
@@ -224,9 +227,10 @@ const MAX_HOSTING = 100; // events the owner has coming up
  * audience fingerprint with), checked: approved friends with an identity, no more than MAX_GUESTS, and exactly the
  * people the fingerprint (`fp`) says. Returns [{connection, person}], or a message saying what's wrong.
  */
-export async function guestsFor(env, ids, salt, fp) {
+export async function guestsFor(env, ids, salt, fp, { post = false } = {}) {
   const list = Array.isArray(ids) ? [...new Set(ids.map(Number).filter(Number.isSafeInteger))] : [];
-  if (list.length > MAX_GUESTS) return `You can invite up to ${MAX_GUESTS} friends to an event.`;
+  if (list.length > MAX_GUESTS) return post ? `A post can be for up to ${MAX_GUESTS} friends. To share with everyone, choose Friends.`
+    : `You can invite up to ${MAX_GUESTS} friends to an event.`;
   if (typeof salt !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(salt)) return "That invitation list didn't work. Try again.";
   const { results } = list.length ? await env.DB.prepare(`SELECT id, identity FROM connections WHERE approved_at IS NOT NULL AND connected_at IS NOT NULL
     AND identity IS NOT NULL AND id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(list)).all() : { results: [] };
@@ -236,22 +240,47 @@ export async function guestsFor(env, ids, salt, fp) {
   return guests;
 }
 
-/** A new post with its photos (each an item, taken first): rows for each, and each photo's file. Returns {id}. */
-async function createItem(env, host, sent, photosSent, { guests: guestIds = null, salt = null } = {}) {
+/**
+ * A new post with its photos (each an item, taken first): rows for each, and each photo's file. Returns {id}. An event,
+ * or a post for chosen friends (or the owner alone), comes with who it's for (`guests`: connection ids, and the `salt`
+ * of its record's audience fingerprint). A post's may come from one of the owner's lists (`list`), or be saved as a new
+ * one (`save`: its name), which is what the owner sees it was for (friendlists.js).
+ */
+async function createItem(env, host, sent, photosSent, { guests: guestIds = null, salt = null, list = null, save = null } = {}) {
   const post = sentRecord(sent);
   const photos = photosSent.slice(0, 21).map(sentRecord);
-  const wrong = await checkNewPost(env, host, post, photos);
-  if (wrong) throw new Refusal(wrong, 400);
+  const isEvent = post?.content?.type === "event";
   let guests = [];
-  if (post.content.type === "event") {
-    const upcoming = (await env.DB.prepare("SELECT content FROM items WHERE audience = 'invited'").all()).results
-      .filter((r) => finishedAt(JSON.parse(String(r.content)).event) > now()).length;
-    if (upcoming >= MAX_HOSTING) throw new Refusal(`You can have up to ${MAX_HOSTING} events coming up.`, 400);
-    const checked = await guestsFor(env, guestIds, salt, post.record.audience.fp);
+  if (post?.record?.audience) {
+    const checked = await guestsFor(env, guestIds, salt, post.record.audience.fp, { post: !isEvent });
     if (typeof checked === "string") throw new Refusal(checked, 400);
     guests = checked;
   }
-  return takePost(env, host, { sent, post, photosSent, photos, guests });
+  const wrong = await checkNewPost(env, host, post, photos, post?.record?.audience ? guests.map((g) => g.person) : null);
+  if (wrong) throw new Refusal(wrong, 400);
+  if (isEvent) {
+    const upcoming = (await env.DB.prepare("SELECT content FROM items WHERE audience = 'invited'").all()).results
+      .filter((r) => finishedAt(JSON.parse(String(r.content)).event) > now()).length;
+    if (upcoming >= MAX_HOSTING) throw new Refusal(`You can have up to ${MAX_HOSTING} events coming up.`, 400);
+  }
+  // What the owner sees a post was for: "Only you", or the list's name as it is now (null: friends picked one by one).
+  let audience = null;
+  if (post.record.audience && !isEvent) {
+    if (!guests.length) audience = { label: "Only you", list: null };
+    else if (typeof save === "string" && save.trim()) audience = { label: await canMakeList(env.DB, save), list: null, save: true };
+    else {
+      const named = Number.isSafeInteger(Number(list)) && Number(list) > 0
+        ? await env.DB.prepare("SELECT id, name FROM friend_lists WHERE id = ?").bind(Number(list)).first() : null;
+      audience = { label: named ? String(named.name) : null, list: named ? Number(named.id) : null };
+    }
+  }
+  const made = await takePost(env, host, { sent, post, photosSent, photos, guests, audience });
+  // Saved as a list only once the post is in, so a post that's refused leaves no list behind.
+  if (audience?.save) {
+    const id = await makeList(env.DB, audience.label, guests.map((g) => String(g.connection)));
+    await env.DB.prepare("UPDATE items SET audience_list = ? WHERE id = ?").bind(id, made.id).run();
+  }
+  return made;
 }
 
 /**
@@ -261,10 +290,11 @@ async function createItem(env, host, sent, photosSent, { guests: guestIds = null
  * pointed at their items rather than added again. `frozen`: until when it takes no new comments (hosted.js). Returns
  * {id, photos (their item ids)}.
  * @param {Env} env @param {{ person: string, privateKey: CryptoKey }} host
- * @param {{ sent: any, post: any, photosSent: any[], photos: any[], guests: { connection: number, person: string }[] }} what
+ * @param {{ sent: any, post: any, photosSent: any[], photos: any[], guests: { connection: number, person: string }[],
+ *   audience?: { label: string | null, list: number | null } | null }} what
  * @param {{ bringing?: boolean, media?: number[] | null, frozen?: number | null }} [options]
  */
-export async function takePost(env, host, { sent, post, photosSent, photos, guests }, { bringing = false, media = null, frozen = null } = {}) {
+export async function takePost(env, host, { sent, post, photosSent, photos, guests, audience = null }, { bringing = false, media = null, frozen = null } = {}) {
   const lookups = lookupsFor(env);
   const taken = [];
   for (let i = 0; i < photos.length; i++) {
@@ -286,11 +316,11 @@ export async function takePost(env, host, { sent, post, photosSent, photos, gues
   await db.batch([
     // The "Posted on afterwrd" album, if there are photos and it isn't there yet.
     ...(taken.length && !media ? [roleAlbum(db, "posts")] : []),
-    db.prepare(`INSERT INTO items (id, author, type, content, created_at, changed_at, author_last, audience, version, tally, before_until)
-      VALUES (?, ?, 'post', ?, ?, ?, ?, ?, ?, ?, ?)`)
+    db.prepare(`INSERT INTO items (id, author, type, content, created_at, changed_at, author_last, audience, version, tally, before_until,
+      audience_label, audience_list) VALUES (?, ?, 'post', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(id, host.person, JSON.stringify(post.content), written, answer.entry.taken, id,
         post.record.audience ? "invited" : "friends", id, post.content.poll ? JSON.stringify({ votes: {}, ended_at: null })
-          : post.content.type === "event" ? JSON.stringify({ answers: {} }) : null, frozen),
+          : post.content.type === "event" ? JSON.stringify({ answers: {} }) : null, frozen, audience?.label ?? null, audience?.list ?? null),
     ...(post.record.audience ? [db.prepare("UPDATE lists SET invited = 1 WHERE id = ?").bind(id)] : []),
     ...guests.map((g) => db.prepare("INSERT INTO item_guests (item, connection_id, person, added_at) VALUES (?, ?, ?, ?)")
       .bind(id, g.connection, g.person, answer.entry.taken)),
@@ -333,9 +363,11 @@ export async function itemGone(env, id) {
  * What's wrong with who a record mentions (`got`: {record, content}), or null. Its content's `mentions` ({name, person})
  * must be in the record's and said in `text`. Who may be mentioned: on the owner's own new post (`item` null) or by
  * the owner on one of their items, their friends and anyone already in its thread; by someone else, the item's owner
- * and anyone already in its thread (as before: all the site tells).
+ * and anyone already in its thread (as before: all the site tells). On a post or event for chosen friends, the owner
+ * may mention only those (`audience`: their person ids, for a new one; the item's own guests otherwise), so a mention
+ * never tells anyone else it exists.
  */
-async function wrongMentions(env, got, text, item) {
+async function wrongMentions(env, got, text, item, audience = null) {
   const listed = got.record.mentions ?? [];
   const shown = Array.isArray(got.content?.mentions) ? got.content.mentions : [];
   if (!listed.length && !shown.length) return null;
@@ -350,10 +382,21 @@ async function wrongMentions(env, got, text, item) {
       if (r) allowed.add(r.author);
     }
   }
-  if (got.record.author === own?.person) {
-    const { results } = await env.DB.prepare("SELECT identity FROM connections WHERE approved_at IS NOT NULL AND identity IS NOT NULL").all();
-    for (const r of results) allowed.add(String(r.identity));
+  // Who it's for, if not every friend: a new post's chosen friends, or an item's guests (a photo's, its post's).
+  let guests = audience;
+  if (!guests && item) {
+    const row = await env.DB.prepare(`SELECT id, audience FROM items WHERE id = COALESCE((SELECT post FROM item_photos WHERE photo = ?1), ?1)`).bind(item).first();
+    if (row?.audience === "invited") {
+      guests = (await env.DB.prepare("SELECT person FROM item_guests WHERE item = ?").bind(String(row.id)).all()).results.map((r) => String(r.person));
+    }
   }
+  if (got.record.author === own?.person) {
+    const who = guests ?? (await env.DB.prepare("SELECT identity FROM connections WHERE approved_at IS NOT NULL AND identity IS NOT NULL").all())
+      .results.map((r) => String(r.identity));
+    for (const p of who) allowed.add(p);
+  }
+  // Someone in its thread who has since been taken off who it's for can't be told about it either.
+  if (guests) for (const p of [...allowed]) if (p !== own?.person && !guests.includes(p)) allowed.delete(p);
   allowed.delete(got.record.author);
   return listed.every((p) => allowed.has(p)) ? null : "You can only mention people who can see this.";
 }
@@ -469,6 +512,8 @@ export async function recordOn(env, host, id, sent, origin = null, { guests: gue
   }
   // An event's words change with the event (its form: a change), at any time, not by the 15-minute edit.
   if (record.kind === "edit" && record.about === id && now_.type === "event") return { refused: "An event's words change with the event: use Change it." };
+  // Who a post is for is fixed when it's posted (only narrowed later, by the owner's lists: friendlists.js).
+  if (record.audience && now_.type !== "event") return { refused: "Who a post is for can't be changed." };
   // Votes, answers, a poll's end and an event's changes (itemkinds.js).
   const plan = await kindPlan(env, item, now_, got, { guestIds, salt });
   if (plan.refused) return plan;
@@ -713,13 +758,20 @@ async function itemFromRow(db, r) {
         answer: tally?.answers?.[String(g.person)]?.answer ?? null })) };
     event.waiting = event.guests.filter((g) => !g.answer);
   }
+  // A post for chosen friends, or the owner alone: what it was for, as posted, and how many it's for now.
+  let audience = null;
+  if (r.audience === "invited" && content.type !== "event") {
+    const people = (await db.prepare("SELECT person FROM item_guests WHERE item = ?").bind(String(r.id)).all()).results.map((g) => String(g.person));
+    audience = { label: r.audience_label ? String(r.audience_label) : null, list: r.audience_list === null || r.audience_list === undefined ? null : Number(r.audience_list),
+      size: people.length, people };
+  }
   // A post's photos, each an item of its own, in the post's order: their files as pages draw them (media rows).
   const { results: media } = r.type === "post"
     ? await db.prepare(`SELECT m.id, m.hash, m.thumb_hash, m.width, m.height, m.kind, m.item_id FROM item_photos ip JOIN media m ON m.item_id = ip.photo
       WHERE ip.post = ? ORDER BY ip.position`).bind(String(r.id)).all()
     : { results: [] };
   return {
-    poll, event, version: r.version ? String(r.version) : String(r.id),
+    poll, event, audience, version: r.version ? String(r.version) : String(r.id),
     id: String(r.id), author, type: String(r.type), text: content.text ?? "",
     media, photos: content.photos ?? [], mentions: Array.isArray(content.mentions) ? content.mentions : [],
     created_at: Number(r.created_at), edited_at: r.edited_at ? Number(r.edited_at) : null,

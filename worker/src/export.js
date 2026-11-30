@@ -53,6 +53,9 @@ export const TABLES = {
   // Who's invited to the owner's signed events, and whose invitation was taken back (step 4d).
   item_guests: { columns: "*" },
   item_uninvited: { columns: "*" },
+  // The owner's lists of friends, for who sees a post (friendlists.js): theirs alone, like the friends on them.
+  friend_lists: { columns: "*" },
+  friend_list_members: { columns: "*" },
   lists: { columns: "*" },
   list_pages: { columns: "*" },
   sent: { columns: "*" },

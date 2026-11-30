@@ -164,6 +164,23 @@ const commentsSwitch = (id, off, back) => html`<form method="post" action="/_adm
     <input type="hidden" name="off" value="${off ? "0" : "1"}"><input type="hidden" name="back" value="${back}">
     <button>${off ? "Turn comments on" : "Turn comments off"}</button></form>`;
 
+/** What one of the owner's posts was for, if not every friend: "Only you", "Family · 6 friends", or "6 friends". */
+export function audienceLabel(a) {
+  if (!a) return "";
+  if (a.label === "Only you" || (!a.size && !a.label)) return "Only you";
+  const count = a.size === 1 ? "1 friend" : `${a.size} friends`;
+  return a.label ? `${a.label} · ${count}` : count;
+}
+
+/** On a post's own page: exactly who it's for, and whether the list it came from has changed since. */
+const whoSees = (a) => html`<details class="who-sees" id="who">
+  <summary>Who can see this</summary>
+  ${a.who?.length ? html`<p>You, and ${a.who.join(", ")}.</p>` : html`<p>Only you.</p>`}
+  ${a.changed && html`<p class="meta">${a.label} has changed since you posted. This post stays with the people above.</p>`}
+  ${a.list !== null && a.list !== undefined && html`<p class="meta">To stop someone seeing it, take them off ${a.label} on <a href="/friend/lists">Lists</a>
+    and leave "Also hide earlier posts" ticked.</p>`}
+</details>`;
+
 /**
  * One of the owner's own items, as Home and its page show it. `open`: its comments shown (its own page, or Home once
  * they've been opened); otherwise "Comments" or "Comment", which opens them in place (ui/threads.js), from its page.
@@ -172,10 +189,11 @@ export function itemCard(ctx, item, { thread = null, list = item.list ?? null, o
   const back = ctx.url.pathname + ctx.url.search;
   const action = `/_admin/items/${item.id}/records`;
   const sign = list && { item: item.id, host: list.host, seen: list.seen, prev: list.mine, about: item.id };
-  return html`<article class="card social own" id="i-${item.id}" data-region="/posts/${item.id}" data-own-page>
+  return html`<article class="card social own" id="i-${item.id}" data-region="/posts/${item.id}" data-own-page${item.audience
+    && html` data-mention-only="${JSON.stringify(item.audience.people)}"`}>
   <header>
     ${ownerFace(ctx)}
-    <span class="what"><strong>You</strong></span>
+    <span class="what"><strong>You</strong>${item.audience && html`<a class="meta audience" href="/posts/${item.id}#who">${audienceLabel(item.audience)}</a>`}</span>
     <a class="when" href="/posts/${item.id}" title="${fmtDatetime(item.created_at)}"><time>${fmtAgo(item.created_at)}</time></a>
     ${sign && moreMenu([item.editable && !item.event && menuEdit(`edit-i-${item.id}`), commentsSwitch(item.id, Boolean(list?.commentsOff), back),
       signedDelete(action, "Delete this post, its photos and its comments? This can’t be undone.", sign, { back, inplace: "remove" })], "More")}
@@ -191,6 +209,7 @@ export function itemCard(ctx, item, { thread = null, list = item.list ?? null, o
     cancel: list ? action : null, cancelSign: list ? signAttrs("event-cancel", list, item.id) : "",
     cancelNote: "Call this event off? Everyone invited who hasn't said no will be told.", note: "Your event. Only the people you invite can see it." })}
   ${item.event && open && list && guestsSigned(ctx, item, list)}
+  ${item.audience && open && item.audience.who && whoSees(item.audience)}
   <details class="comments"${open && raw(" open")} data-thread="/posts/${item.id}">
     ${commentsButton(item.comments)}
     ${thread && list ? itemThread(ctx, item, thread, list, { moderate: OWN }) : html`<section class="thread" id="t-${item.id}" aria-label="Comments"></section>`}
@@ -238,7 +257,8 @@ export function friendItemCard(ctx, item, { thread = null, list = null, open = f
   return html`<article class="card social from-friend" id="fi${c.id}-${item.id}" data-region="${page}" data-own-page data-who="${c.origin}" data-name="${c.name}">
   <header>
     ${friendFace(ctx, c)}
-    <span class="what"><a href="/friend/${c.id}/posts"><strong>${c.name}</strong></a></span>
+    <span class="what"><a href="/friend/${c.id}/posts"><strong>${c.name}</strong></a>${item.limited && !item.event
+      && html`<span class="meta audience">Shared with some of ${c.name}'s friends</span>`}</span>
     <a class="when" href="${page}" title="${fmtDatetime(item.created_at)}"><time>${fmtAgo(item.created_at)}</time></a>
     ${!item.muted && moreMenu([muteButton({ person: item.author, name: c.name, back: `${ctx.url.pathname}${ctx.url.search}` })], "More")}
   </header>
