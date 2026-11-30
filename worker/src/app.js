@@ -26,6 +26,7 @@ import { handleGroupActions, handleMember } from "./membership.js";
 import { checkNewer, databaseIsNewer, ensureSchema } from "./migrate.js";
 import { friendCallRoute, handleFriendCalls } from "./friendcalls.js";
 import { messagePage } from "./views/pages.js";
+import { keepError, placeOf } from "./errors.js";
 import { signedFor } from "./share.js";
 import { PUBLIC_APP, PUBLIC_FONT, PUBLIC_SIGNING, serveStatic } from "./static.js";
 import { html, json } from "./util.js";
@@ -95,8 +96,13 @@ export const handle = (request, env, work) => measure(async () => {
     // A site past its allowance here today (allowances.js): refused until the day ends, and told when that is.
     if (error instanceof OverAllowance) response = json({ error: error.message, ...error.more }, 429);
     // A newer version may have changed the database under this one (migrate.js): say so, rather than fail.
-    else if (!(await checkNewer(env))) throw error;
-    else response = withNonce(nonce, () => beingUpdated(request));
+    else if (await checkNewer(env)) response = withNonce(nonce, () => beingUpdated(request));
+    // Anything else afterwrd didn't expect: kept, for the owner to copy from Help (errors.js), and said plainly.
+    else {
+      console.error(error);
+      await keepError(env, placeOf(request.method, new URL(request.url).pathname), error);
+      response = withNonce(nonce, () => wentWrong(request));
+    }
   }
   // The rows this request read, charged to whoever it was from; counts saved now and then (allowances.js).
   await settle(env).catch((error) => console.error("Counting:", error.message));
@@ -118,7 +124,22 @@ export async function daily(env) {
     const { on, origin } = await autoState(env.DB);
     // (On this computer a test can have every friend checked at once.)
     if (on && origin) await runFriendChecks(env, origin, { everyone: Boolean(env.ALLOW_LOCAL_SITES && env.TEST_CHECK_EVERYONE) });
-  }).catch((error) => console.error("Daily run:", error.message));
+  }).catch(async (error) => {
+    console.error("Daily run:", error.message);
+    await keepError(env, "the daily run", error);
+  });
+}
+
+/**
+ * What the site answers when something it didn't expect goes wrong: to a person, a page pointing at Help, where the
+ * details can be copied; to anything else (another site, a page's own script), a JSON error.
+ */
+function wentWrong(request) {
+  const page = request.method === "GET" && (request.headers.get("Accept") ?? "").includes("text/html");
+  return page
+    ? html(messagePage("Something went wrong here. Try again in a moment. If it keeps happening, Help has details you can copy and send to whoever helps you with afterwrd.",
+      { href: "/help#details", label: "Go to Help" }), 500)
+    : json({ error: "Something went wrong on that site. Try again in a moment." }, 500);
 }
 
 /**
@@ -151,6 +172,8 @@ async function route(request, env, work) {
     return new Response(UNREGISTER_WORKER, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" } });
   }
   await ensureSchema(env);
+  // Only on a test site (ALLOW_LOCAL_SITES): something going wrong on purpose, to test what's kept of it (errors.js).
+  if (env.ALLOW_LOCAL_SITES && url.pathname === "/_test/fail") throw new Error("Test failure asking https://bob.example/_p/items for sam@example.com");
   // On a newer version's database, only which version this is, an update's own steps (they only use settings), and the
   // stylesheet and fonts for the page saying so.
   if (url.pathname !== "/_version" && !/^\/(_auto|static)\//.test(url.pathname) && await databaseIsNewer(env)) return beingUpdated(request);

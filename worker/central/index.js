@@ -17,7 +17,7 @@
 // (afterwrd.app/check/) and a friend's check (src/checks.js) are the second key.
 import pkg from "../package.json";
 import { CLIENT_ID, CODE_RE, exchangeCode, pkce, readCookie, SCOPES, testingHere } from "../src/cloudflare.js";
-import { api, databaseInUse, deployVersion, FILES_AT_ONCE, findOrCreateDatabase, loadRelease, uploadAssets, useApiBase,
+import { api, databaseInUse, deployVersion, existingDatabase, FILES_AT_ONCE, findOrCreateDatabase, loadRelease, uploadAssets, useApiBase,
   workerSettings } from "../src/deploy.js";
 import { signedList } from "../src/signing.js";
 import { forSite, sitePage } from "./site.js";
@@ -32,7 +32,12 @@ const ERRORS = {
   expired: "That connection expired or wasn't started here. Connect again.",
   failed: "Cloudflare didn't finish connecting. Connect again.",
 };
+// The same words on the repair page, where nothing is installed.
+const REPAIR_ERRORS = { ...ERRORS, denied: "You didn't allow it, so nothing was changed." };
 const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+// Workers looked at for afterwrd sites in one request (repair's sites step): with an account's own two calls, never
+// near the 50 calls Cloudflare's free plan allows a request.
+const SITES_LOOKED = 25;
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
 export default {
@@ -73,6 +78,11 @@ async function route(request, here) {
     return new Response(page(Boolean(readCookie(request, TOKEN)), url.searchParams.get("go") === "1", ERRORS[url.searchParams.get("error")] ?? null),
       { headers: { "Content-Type": "text/html; charset=utf-8" } });
   }
+  // Putting an existing site back as released (a friend's check found its code changed, or it's broken).
+  if (request.method === "GET" && url.pathname === "/repair") {
+    return new Response(repairPage(Boolean(readCookie(request, TOKEN)), url.searchParams.get("go") === "1", REPAIR_ERRORS[url.searchParams.get("error")] ?? null),
+      { headers: { "Content-Type": "text/html; charset=utf-8" } });
+  }
   if (request.method === "GET" && url.pathname === "/connect") return connect(request, here);
   if (request.method === "GET" && url.pathname === "/done") return done(request, here);
   const step = /^\/step\/([a-z]+)$/.exec(url.pathname)?.[1];
@@ -89,7 +99,9 @@ async function route(request, here) {
 
 // --- connecting ----------------------------------------------------------------------------------------------------
 
-async function connect(request, { home }) {
+async function connect(request, { home, url }) {
+  // What it's for: installing (the default), or putting an existing site back as released (/repair).
+  const purpose = url.searchParams.get("for") === "repair" ? "repair" : "install";
   // Only from this page, afterwrd.app's Install button (the same site: afterwrd.app and its subdomains, which are
   // all afterwrd's), or typed in. A connection started from anywhere else would end in the steps running by themselves.
   const from = request.headers.get("Sec-Fetch-Site");
@@ -104,13 +116,14 @@ async function connect(request, { home }) {
   auth.searchParams.set("code_challenge", challenge);
   auth.searchParams.set("code_challenge_method", "S256");
   // Lax, so it comes back with the browser from Cloudflare.
-  return withCookie(Response.redirect(auth.toString(), 302), `${START}=${state}.${verifier}; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax`);
+  return withCookie(Response.redirect(auth.toString(), 302), `${START}=${state}.${verifier}.${purpose}; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax`);
 }
 
 async function done(request, { url, env, home }) {
-  const [state, verifier] = (readCookie(request, START) ?? "").split(".");
+  const [state, verifier, purpose] = (readCookie(request, START) ?? "").split(".");
+  const page_ = purpose === "repair" ? "/repair" : "/";
   // Only a word goes in the address, and the page shows fixed words for it: a link can't make this page say anything else.
-  const back = (error) => withCookie(Response.redirect(`${url.origin}/?error=${error}`, 303), clear(START, "Lax"));
+  const back = (error) => withCookie(Response.redirect(`${url.origin}${page_}?error=${error}`, 303), clear(START, "Lax"));
   if (url.searchParams.get("error")) {
     return back(url.searchParams.get("error") === "access_denied" ? "denied" : "failed");
   }
@@ -129,8 +142,8 @@ async function done(request, { url, env, home }) {
   // can never set the steps running) wouldn't be sent. Moving on from this page counts as coming from here.
   const ready = withCookie(new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connected</title><style>body{margin:0;padding:24px;background:#16201b;color:#ede6da;font:16px/1.5 system-ui,sans-serif}a{color:#ffab73}</style>
-<p>Connected to Cloudflare. <a id="on" href="/?go=1">Carry on installing</a></p>
-<script>location.replace("/?go=1");</script>`, { headers: { "Content-Type": "text/html; charset=utf-8" } }), clear(START, "Lax"));
+<p>Connected to Cloudflare. <a id="on" href="${page_}?go=1">Carry on</a></p>
+<script>location.replace("${page_}?go=1");</script>`, { headers: { "Content-Type": "text/html; charset=utf-8" } }), clear(START, "Lax"));
   return withCookie(ready, `${TOKEN}=${data.access_token}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Strict`);
 }
 
@@ -240,8 +253,58 @@ const STEPS = {
     return { ready: typeof answer?.id === "string" && answer.id.length > 0 };
   },
 
+  // --- putting a site back as released (repairPage) ---
+
+  // The afterwrd sites (and groups' sites) in the accounts allowed, each with its address, to choose from.
+  async sites(token, _body, here) {
+    const found = [];
+    let looked = 0;
+    for (const a of (await api(token, "/accounts")).slice(0, 10)) {
+      const domain = await workersDev(token, a.id);
+      if (!domain) continue;
+      const scripts = await api(token, `/accounts/${a.id}/workers/scripts`).catch(() => []);
+      for (const script of (Array.isArray(scripts) ? scripts : []).map((x) => String(x?.id ?? "")).filter((x) => NAME_RE.test(x))) {
+        if (++looked > SITES_LOOKED) break;
+        const kind = afterwrdKind(await workerSettings(token, a.id, script).catch(() => null));
+        if (kind) found.push({ account: a.id, script, group: kind === "group", site: siteAddress(here, script, domain), accountName: String(a.name ?? "").slice(0, 100) });
+      }
+    }
+    return { sites: found };
+  },
+
+  // That it's an afterwrd site, and which release it'll get: the newest signed one.
+  async repaircheck(token, { account, name }, here) {
+    await ownAccount(token, account);
+    const script = siteName(name);
+    if (!afterwrdKind(await workerSettings(token, account, script))) throw new Error("That Worker doesn't look like an afterwrd site, so it can't be put back.");
+    const domain = await workersDev(token, account);
+    return { version: await latestVersion(here), site: siteAddress(here, script, domain) };
+  },
+
+  // The newest signed release over the site's code, as an update puts it: its database, stores and secrets kept, so
+  // nothing in it changes but the code (and the site files with it).
+  async repair(token, { account, name, version, jwt }, here) {
+    await ownAccount(token, account);
+    const script = siteName(name);
+    const settings = await workerSettings(token, account, script);
+    if (!afterwrdKind(settings)) throw new Error("That Worker doesn't look like an afterwrd site, so it wasn't changed.");
+    if (typeof jwt !== "string" || !jwt) throw new Error("The site files weren't uploaded. Try again.");
+    await deployVersion(token, account, script, await release(here, version), { jwt, databaseId: existingDatabase(settings), settings });
+    return { ok: true };
+  },
+
   finish() {}, // handled in route: drops the token
 };
+
+/**
+ * Whether a Worker's settings are afterwrd's: its database and its site object. "group" for a group's site (it has
+ * a GROUP_KEY), "site" for a person's, or null.
+ */
+function afterwrdKind(settings) {
+  const bindings = Array.isArray(settings?.bindings) ? settings.bindings : [];
+  if (!existingDatabase({ bindings }) || !bindings.some((b) => b.type === "durable_object_namespace" && b.class_name === "Outbox")) return null;
+  return bindings.some((b) => b.type === "secret_text" && b.name === "GROUP_KEY") ? "group" : "site";
+}
 
 // The newest signed release only: the version comes back from the page, so it's checked against the signed list again.
 async function latestVersion(here) {
@@ -282,17 +345,8 @@ const clear = (name, sameSite) => `${name}=; Path=/; Max-Age=0; HttpOnly; Secure
 
 // --- the page ------------------------------------------------------------------------------------------------------
 
-const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-
-function page(connected, go, error) {
-  return `<!doctype html>
-<html lang="en-GB">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Install afterwrd</title>
-<link rel="icon" href="data:,">
-<style>
+// The installer's look, shared by its two pages (installing, and putting a site back as released).
+const STYLES = `<style>
   :root { --bg: #16201b; --surface: #1f2b25; --raised: #263329; --sunken: #121a16; --text: #ede6da; --muted: #a9a092;
           --border: #2e3d35; --accent: #ff8a3d; --accent-strong: #ffab73; --on-accent: #16201b; --moss: #8fbf7f;
           --round: ui-rounded, "SF Pro Rounded", "Nunito", "Quicksand", system-ui, sans-serif; color-scheme: dark; }
@@ -330,7 +384,19 @@ function page(connected, go, error) {
   .foot { margin-top: 22px; }
   details.more { margin-top: 10px; }
   details.more summary { cursor: pointer; }
-</style>
+</style>`;
+
+const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+function page(connected, go, error) {
+  return `<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install afterwrd</title>
+<link rel="icon" href="data:,">
+${STYLES}
 </head>
 <body>
 <main>
@@ -559,6 +625,124 @@ function page(connected, go, error) {
   if (${connected && go}) {
     history.replaceState(null, "", "/");
     install();
+  }
+</script>
+</body>
+</html>`;
+}
+
+/**
+ * Putting a site back as released (GET /repair): for when a friend's check finds its code changed, or it's broken.
+ * Connect, choose the site, and the newest signed release goes over its code, keeping everything in it. It runs here,
+ * not on the site, because a site whose code has changed can't be trusted to put itself right.
+ */
+function repairPage(connected, go, error) {
+  return `<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Put your site back as released · afterwrd</title>
+<link rel="icon" href="data:,">
+${STYLES}
+</head>
+<body>
+<main>
+<p class="brand" aria-label="afterwrd">afterw<svg class="o" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-4.7 14.5L3.8 20l1.2-3.6A8 8 0 0 1 12 4z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>rd</p>
+<h1>Put your site back as released</h1>
+
+<section id="start"${connected && go ? " hidden" : ""}>
+  <p>If a friend's check found your site's code has changed, or your site has stopped working, this puts afterwrd's own
+  signed code back on it. Your posts, photos, friends and settings stay as they are: only the code is replaced.</p>
+  <p class="meta">It's done from here, not from your site, because a site whose code has changed can't be trusted to put
+  itself right. Cloudflare will ask you to <b>Allow</b>; afterwrd's access runs out by itself within the hour, and nothing is kept.</p>
+  <a class="button" id="connect" href="/connect?for=repair">Connect Cloudflare</a>
+  <p class="meta">Afterwards, sign in to Cloudflare and look for anything you didn't do: see
+  <a href="https://afterwrd.app/help/#checks">If a check finds something</a>.</p>
+</section>
+
+<section id="choose" hidden>
+  <h2>Which site?</h2>
+  <div id="sites"></div>
+  <p class="meta">It gets afterwrd <b id="version"></b>, the newest signed release. If you updated your site in the last
+  day or so to a release that isn't signed yet, wait a day and try again.</p>
+  <button id="use-site">Put it back as released</button>
+</section>
+
+<ol id="log"></ol>
+<p id="error" role="alert">${error ? escapeHtml(error) : ""}</p>
+<button id="again" class="secondary" hidden>Try again</button>
+
+<section id="ready" class="ready" hidden>
+  <h2>Done</h2>
+  <p><b id="address"></b> is running afterwrd's own code again. Your friends' sites check it again within a day or so.</p>
+  <a class="button" id="open" href="/">Open your site</a>
+</section>
+
+<p class="meta foot">This is part of afterwrd and its code is public:
+<a href="https://github.com/${REPO}">github.com/${REPO}</a>.</p>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const logList = $("log");
+  const tick = (li) => { if (li) { li.classList.add("done"); li.textContent = li.textContent.replace(/…$/, ""); } };
+  const log = (text) => { tick(logList.lastElementChild); const li = document.createElement("li"); li.textContent = text; logList.append(li); };
+  async function step(name, body = {}) {
+    const res = await fetch("/step/" + name, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Something went wrong.");
+    return data;
+  }
+  const waitFor = (button) => new Promise((resolve) => button.addEventListener("click", resolve, { once: true }));
+  async function repair() {
+    $("error").textContent = "";
+    $("again").hidden = true;
+    logList.textContent = "";
+    try {
+      log("Looking for your afterwrd site…");
+      const { sites } = await step("sites");
+      if (!sites.length) throw new Error("There's no afterwrd site in the Cloudflare account you allowed. Connect again and choose the account your site is in.");
+      tick(logList.lastElementChild);
+      $("sites").innerHTML = "";
+      sites.forEach((s, i) => {
+        const label = document.createElement("label");
+        label.className = "account";
+        const radio = Object.assign(document.createElement("input"), { type: "radio", name: "site", value: String(i), checked: i === 0 });
+        label.append(radio, document.createTextNode(new URL(s.site).host + (s.group ? " (a group's site)" : "")));
+        $("sites").append(label);
+      });
+      const first = await step("repaircheck", { account: sites[0].account, name: sites[0].script });
+      $("version").textContent = first.version;
+      $("choose").hidden = false;
+      await waitFor($("use-site"));
+      $("choose").hidden = true;
+      const chosen = sites[Number(document.querySelector("input[name=site]:checked").value)];
+      const { version, site } = await step("repaircheck", { account: chosen.account, name: chosen.script });
+      log("Copying afterwrd " + version + " to your account…");
+      let jwt = null;
+      for (let i = 0; i < 30 && !jwt; i++) ({ jwt } = await step("assets", { account: chosen.account, name: chosen.script, version }));
+      if (!jwt) throw new Error("Couldn't finish uploading afterwrd's site files. Try again in a minute.");
+      log("Putting it back on " + new URL(site).host + "…");
+      await step("repair", { account: chosen.account, name: chosen.script, version, jwt });
+      log("Waiting for it to answer…");
+      for (let i = 0; i < 60; i++) {
+        if ((await step("ready", { account: chosen.account, name: chosen.script }).catch(() => ({}))).ready) break;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+      tick(logList.lastElementChild);
+      await step("finish").catch(() => {});
+      $("address").textContent = new URL(site).host;
+      $("open").href = site;
+      $("ready").hidden = false;
+    } catch (err) {
+      $("error").textContent = err.message;
+      $("again").hidden = false;
+    }
+  }
+  $("again").addEventListener("click", repair);
+  if (${connected && go}) {
+    history.replaceState(null, "", "/repair");
+    repair();
   }
 </script>
 </body>

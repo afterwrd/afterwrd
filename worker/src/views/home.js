@@ -2,6 +2,7 @@
 import { friendItemCard, groupItemCard, itemCard } from "./items.js";
 import { identityChange as identityChangeWords } from "./devices.js";
 import { fmtDate, summary, thumbUrl } from "./format.js";
+import { nonce } from "../nonce.js";
 
 import { asset, integrity, icon } from "./nav.js";
 import { host } from "../sites.js";
@@ -214,11 +215,42 @@ export function homePage(ctx, { own, friendOwn = [], ownOld = [], groupOwn = [],
 
 /** Memories: the sections of the Facebook download that were published, and what happened on this day. */
 /** Help (views/help.js): how afterwrd works, staying safe, and something not working. Behind the owner's picture. */
-export function helpPage(ctx) {
+export function helpPage(ctx, { errors = [], hosting = "Cloudflare", versionId = null } = {}) {
   return page(ctx, "Help", html`<div class="help">
 <h1>Help</h1>
-${helpBody({ version: pkg.version })}
+${helpBody({ version: pkg.version, details: helpDetails({ errors, hosting, versionId }) })}
 </div>`);
+}
+
+/**
+ * "Copy details for help" (errors.js): the site's version, where it runs, this browser, and what went wrong lately,
+ * as plain text the owner can read before copying it. Nothing else: no names, addresses, friends or posts.
+ */
+function helpDetails({ errors, hosting, versionId }) {
+  const when = (at) => `${new Date(at * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  const text = [
+    `afterwrd ${pkg.version}${versionId ? ` (${versionId})` : ""}, on ${hosting}`,
+    "Browser: (filled in when this page has loaded)",
+    errors.length ? "What went wrong in the last week, newest first:" : "Nothing has gone wrong on this site in the last week.",
+    ...errors.flatMap((e) => [`${when(e.at)} · ${e.place}${e.version !== pkg.version ? ` · on ${e.version}` : ""}`, `  ${e.message.replace(/\n/g, "\n  ")}`]),
+  ].join("\n");
+  return html`<strong>Send these details with it</strong>, so whoever helps can see what your site saw. It's all that's
+  copied: your site's version, where it runs, your browser, and anything that went wrong on your site in the last week,
+  with names, addresses and posts left out.
+  <div class="details" id="details">
+    <textarea readonly rows="${Math.min(14, 4 + errors.length * 2)}" id="details-text" aria-label="Details for help">${text}</textarea>
+    <div class="actions-row"><button type="button" class="chip primary" id="details-copy">Copy details</button>
+      <span class="meta" id="details-said" role="status"></span></div>
+  </div>
+  <script nonce="${nonce()}">
+    const box = document.getElementById("details-text");
+    box.value = box.value.replace("Browser: (filled in when this page has loaded)", "Browser: " + navigator.userAgent);
+    document.getElementById("details-copy").addEventListener("click", async () => {
+      const said = document.getElementById("details-said");
+      try { await navigator.clipboard.writeText(box.value); said.textContent = "Copied. Paste it into your email or issue."; }
+      catch { box.select(); said.textContent = "Select it all and copy it yourself: this browser wouldn't let the page."; }
+    });
+  </script>`;
 }
 
 export function memoriesPage(ctx, { onThisDay, friendsSee = [] }) {

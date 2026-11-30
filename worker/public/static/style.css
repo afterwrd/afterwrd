@@ -988,3 +988,8 @@ details.more .menu .menu-info { margin: 0 0 0.2rem; padding: 0.5rem 0.75rem; bor
 /* Home's one offer of notifications, in the home-screen app (public/static/notifications.js). */
 .notify-offer .notify-said:empty { display: none; }
 .notify-offer .notify-said { display: block; margin-top: 0.4rem; }
+
+/* Help's details to copy for whoever's helping (views/home.js helpDetails) */
+.help .details { margin: 0.6rem 0 0.25rem; }
+.help .details textarea { width: 100%; box-sizing: border-box; font: 0.8rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: inherit; background: var(--raised); border: 1px solid var(--border); border-radius: 10px; padding: 0.6rem 0.7rem; resize: vertical; }

@@ -2,6 +2,7 @@
 // same tables, told apart by `source`), Facebook's record of their life there (facebook_*), friends, groups and
 // events. Of the Facebook download, only the sections chosen when importing are served.
 import { audienceChoices } from "../friendlists.js";
+import { recentErrors } from "../errors.js";
 import { blockedAmong, blockedList } from "../blocks.js";
 import { friendshipsOf } from "../connect.js";
 import { friendsSee } from "../share.js";
@@ -92,7 +93,7 @@ const ROUTES = [
   [/^\/overview$/, "overview", overview, views.overviewPage],
   [/^\/memories$/, null, memories, views.memoriesPage],
   // Where to turn when something's wrong that afterwrd can't put right (views/help.js).
-  [/^\/help$/, null, async () => ({}), views.helpPage],
+  [/^\/help$/, null, helpData, views.helpPage],
   // Telling a friend, or a group's admins, about something; and what's been raised with the owner, or a group they run.
   [/^\/friend\/(\d+)\/report$/, null, friendReportForm, views.reportFormPage],
   [/^\/groups\/(\d+)\/report$/, null, groupReportForm, views.reportFormPage],
@@ -768,6 +769,12 @@ async function itemPost(ctx, params, id) {
     }
   }
   return { item, thread: comments, list: { ...item.list, seen: list.seen } };
+}
+
+/** Help's details to copy (errors.js): what went wrong lately, where the site runs, and which upload of it this is. */
+async function helpData(ctx) {
+  return { errors: await recentErrors(ctx.db), hosting: selfHosted(ctx.env) ? "its own server" : "Cloudflare",
+    versionId: ctx.env.VERSION?.id ? String(ctx.env.VERSION.id).slice(0, 8) : null };
 }
 
 /** One of the owner's lists of friends, to change: it, and the friends who can be on it. */

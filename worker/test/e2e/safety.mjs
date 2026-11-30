@@ -397,6 +397,27 @@ check("Help is behind Ann's picture: how it works, where to turn, and reporting 
   && helpWords.includes("116 123") && helpWords.includes("0345 6000 459") && helpWords.includes("0300 323 0169"));
 check("…and says who looks after what on afterwrd", helpWords.includes("afterwrd has no company behind it"));
 
+// --- Copy details for help (errors.js) ---------------------------------------------------------------------------------
+const quiet = await ann.$eval("#details-text", (t) => t.value);
+check("Help's details say the version, where it runs and the browser, and that nothing's gone wrong",
+  /^afterwrd \d+\.\d+\.\d+/.test(quiet) && quiet.includes("on Cloudflare") && quiet.includes("Browser: Mozilla") && quiet.includes("Nothing has gone wrong"), quiet);
+const failedPage = await ann.evaluate(async () => { const r = await fetch("/_test/fail", { headers: { Accept: "text/html" } }); return { status: r.status, text: await r.text() }; });
+check("something going wrong shows a plain page pointing at Help", failedPage.status === 500 && failedPage.text.includes("Something went wrong here")
+  && failedPage.text.includes("/help#details"));
+const failedCall = await ann.evaluate(async () => { const r = await fetch("/_test/fail", { method: "POST" }); return { status: r.status, body: await r.json().catch(() => null) }; });
+check("…or, to a script or another site, a JSON error", failedCall.status === 500 && /Something went wrong/.test(failedCall.body?.error ?? ""));
+const kept = sql(stateA, "SELECT place, message FROM errors ORDER BY id");
+check("both are kept, where and what, with the address and email blanked", kept.length === 2 && kept[0].place === "GET /_test/fail" && kept[1].place === "POST /_test/fail"
+  && kept[0].message.includes("<address>") && kept[0].message.includes("<email>") && !kept.some((k) => /bob\.example|sam@/.test(k.message)), JSON.stringify(kept));
+await ann.browserContext().overridePermissions(A, ["clipboard-read", "clipboard-write", "clipboard-sanitized-write"]);
+await ann.goto(`${A}/help`);
+const loud = await ann.$eval("#details-text", (t) => t.value);
+check("Help now lists them, newest first", loud.includes("What went wrong in the last week") && loud.indexOf("POST /_test/fail") < loud.indexOf("GET /_test/fail")
+  && !loud.includes("bob.example"), loud);
+await ann.click("#details-copy");
+const copied = await ann.evaluate(() => navigator.clipboard.readText()).catch(() => "");
+check("Copy details copies exactly what's shown", copied === loud && (await text(ann, "#details-said")).includes("Copied"));
+
 check("no errors in the pages", errors.length === 0, errors.join(" | "));
 await browser.close();
 const failed = results.filter((r) => !r).length;

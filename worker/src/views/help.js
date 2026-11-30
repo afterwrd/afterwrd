@@ -14,7 +14,7 @@ const tel = (number) => html`<a class="tel" href="tel:${number.replace(/\s/g, ""
  * The page's words, after its heading: the same on a site and on afterwrd.app. `version`: the site's, to say in
  * "Something not working?" (afterwrd.app's own pages say theirs in their footer).
  */
-export const helpBody = ({ version = null } = {}) => html`<nav class="contents" aria-label="On this page">
+export const helpBody = ({ version = null, details = null } = {}) => html`<nav class="contents" aria-label="On this page">
   <a href="#how">How afterwrd works</a> · <a href="#site">Looking after your site</a> · <a href="#safe">Staying safe</a> ·
   <a href="#bugs">Something not working?</a>
 </nav>
@@ -75,8 +75,8 @@ export const helpBody = ({ version = null } = {}) => html`<nav class="contents" 
   check looks at whether your site is running exactly a signed afterwrd release, set up as afterwrd sets it up, and
   whether every version of its code uploaded since the last check was one too. It never reads anything else in your
   Cloudflare account.</p>
-  <p><strong>Only ever press Allow on Cloudflare's page after pressing a button on your own site.</strong> afterwrd never
-  sends you there from a link, not even a friend's. A site with an address made to look like yours could get your
+  <p><strong>Only ever press Allow on Cloudflare's page after pressing a button on your own site, or on
+  install.afterwrd.app.</strong> afterwrd never sends you there from a link, not even a friend's. A site with an address made to look like yours could get your
   Cloudflare access that way.</p>
   <h3 id="checks">If a check finds something</h3>
   <p>Home tells you, and <strong>Update</strong> shows what it found.</p>
@@ -92,8 +92,11 @@ export const helpBody = ({ version = null } = {}) => html`<nav class="contents" 
         <li>Sign in to Cloudflare. Check your password and two-step sign-in, and look in the account's Audit Log (under
           Manage Account) for sign-ins or changes you didn't make. Remove any API tokens (My Profile → API Tokens) or
           Connected Applications (My Profile → Connected Applications) you don't recognise.</li>
+        <li>Put afterwrd's own code back: on <strong>Update</strong>, press <strong>Put your site back as released</strong>, or
+          type <strong>install.afterwrd.app/repair</strong> into your browser yourself. It's done from there, not from your
+          site, and keeps your posts, photos, friends and settings.</li>
         <li>Tell us privately, at <a href="mailto:security@afterwrd.app">security@afterwrd.app</a>, with what it found.
-          We'll help you put it right.</li>
+          We'll help you with anything else.</li>
       </ol></li>
     <li>A site you've only just installed, and haven't used yet? Start again cleanly instead: see
       <a href="https://afterwrd.app/check/#wrong">what to do with a new site</a>.</li>
@@ -180,6 +183,7 @@ export const helpBody = ({ version = null } = {}) => html`<nav class="contents" 
       account, <a href="https://github.com/afterwrd/afterwrd/issues">open an issue</a>. Say what you were doing, what you
       expected and what happened instead, and which phone or computer and browser you were using. A screenshot helps.
       ${version ? html`This site runs afterwrd <strong>${version}</strong>.` : html`Your site's version is at the bottom of the menu behind your picture.`}</li>
+    ${details && html`<li>${details}</li>`}
     <li>Please don't send passwords, recovery codes or anything private, and don't post other people's names or words in a
       public issue.</li>
     <li><strong>A security problem?</strong> Don't post it in public: email <a href="mailto:security@afterwrd.app">security@afterwrd.app</a>

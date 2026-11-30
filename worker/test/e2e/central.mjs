@@ -54,10 +54,22 @@ const accountsFor = (token) => (token === "tok-twoaccounts"
 const fail = (status, message) => ({ status, body: { success: false, errors: [{ code: 1, message }], result: null } });
 const ok = (result) => ({ status: 200, body: { success: true, errors: [], result } });
 
+// An afterwrd site's Worker as Cloudflare describes it (src/deploy.js), for putting a site back as released.
+const SITE_BINDINGS = [{ type: "d1", name: "DB", id: "site-db" }, { type: "durable_object_namespace", name: "MEDIA", class_name: "MediaStore" },
+  { type: "durable_object_namespace", name: "OUTBOX", class_name: "Outbox" }, { type: "secret_text", name: "OUTBOX_KEY" }, { type: "secret_text", name: "SETUP_CODE" }];
+
 async function cloudflare(token, method, path, body, contentType) {
   const s = (state[token] ??= { domains: { [B]: "ann-afterwrd", ...(token.startsWith("tok-fresh") ? {} : { [A]: "ann" }) }, workers: {}, deployed: [] });
   let m;
+  // Someone with a site already (repair): their site, a group's site they made, and a Worker that isn't afterwrd.
+  if (token === "tok-repair" && !s.settings) {
+    s.settings = { [`${A}/afterwrd`]: SITE_BINDINGS, [`${A}/walkers`]: [...SITE_BINDINGS, { type: "secret_text", name: "GROUP_KEY" }], [`${A}/blog`]: [] };
+    for (const key of Object.keys(s.settings)) s.workers[key] = true;
+  }
   if (path === "/accounts") return ok(accountsFor(token));
+  if ((m = /^\/accounts\/(\w+)\/workers\/scripts$/.exec(path)) && method === "GET") {
+    return ok(Object.keys(s.workers).filter((k) => k.startsWith(`${m[1]}/`)).map((k) => ({ id: k.split("/")[1] })));
+  }
   if ((m = /^\/accounts\/(\w+)\/workers\/subdomain$/.exec(path))) {
     if (token === "tok-flakyname" && method === "GET") return fail(503, "Service unavailable");
     if (method === "PUT") {
@@ -68,7 +80,9 @@ async function cloudflare(token, method, path, body, contentType) {
     }
     return s.domains[m[1]] ? ok({ subdomain: s.domains[m[1]] }) : fail(404, "No subdomain registered.");
   }
-  if ((m = /^\/accounts\/(\w+)\/workers\/scripts\/([\w-]+)\/settings$/.exec(path))) return s.workers[`${m[1]}/${m[2]}`] ? ok({ bindings: [] }) : fail(404, "Not found");
+  if ((m = /^\/accounts\/(\w+)\/workers\/scripts\/([\w-]+)\/settings$/.exec(path))) {
+    return s.workers[`${m[1]}/${m[2]}`] ? ok({ bindings: s.settings?.[`${m[1]}/${m[2]}`] ?? [] }) : fail(404, "Not found");
+  }
   if ((m = /^\/accounts\/(\w+)\/d1\/database$/.exec(path.split("?")[0]))) {
     if (method === "POST") return ok({ uuid: "new-database", name: JSON.parse(body).name });
     return ok(token === "tok-leftover" ? [{ uuid: "old-database", name: "afterwrd" }] : []);
@@ -339,6 +353,58 @@ const fallback = await sitePath("/");
 check("when the signed list can't be used, the install page still names the last signed release it saw", fallback.status === 200
   && (await fallback.text()).includes("9.9.9"), String(fallback.status));
 signing.releases = realSigning;
+
+// --- putting a site back as released (/repair) ------------------------------------------------------------------------
+{
+  const context = await browser.createBrowserContext();
+  const page = await context.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (/Content Security Policy/.test(m.text())) errors.push(m.text()); });
+  await page.setRequestInterception(true);
+  page.on("request", (req) => {
+    const at = new URL(req.url());
+    if (at.hostname.endsWith("cloudflare.com")) {
+      if (at.pathname !== "/oauth2/auth") return req.respond({ status: 200, body: "" });
+      const back = `${at.searchParams.get("redirect_uri")}?${new URLSearchParams({ code: "repair.one-time-code", state: at.searchParams.get("state") })}`;
+      return req.respond({ status: 200, contentType: "text/html", body: `<title>Allow stand-in</title><a id="allow" href="${back}">Allow</a>` });
+    }
+    req.continue();
+  });
+  await page.goto(`${BASE}/repair`);
+  const said = await page.$eval("main", (m) => m.textContent.replace(/\s+/g, " "));
+  check("the repair page says what it does, and why it isn't done from the site", said.includes("only the code is replaced")
+    && said.includes("can't be trusted to put itself right"));
+  await Promise.all([page.waitForFunction(() => document.title === "Allow stand-in"), page.click("#connect")]);
+  await Promise.all([page.waitForNavigation(), page.click("#allow")]);
+  await page.waitForSelector("#choose:not([hidden])", { timeout: 15000 })
+    .catch(async () => { throw new Error(`No site choice: ${await page.$eval("#error", (e) => e.textContent)}`); });
+  check("after Allow it comes back to the repair page, not the installer", new URL(page.url()).pathname === "/repair");
+  const offered = await page.$$eval("#sites label", (l) => l.map((x) => x.textContent.trim()));
+  // (Here every site's address is the stand-in's.)
+  check("it offers the afterwrd sites in the account (a group's said so), not other Workers", offered.length === 2
+    && !offered[0].includes("group") && offered[1].includes("(a group's site)"), offered.join(" | "));
+  check("…and says which release it'll get", (await page.$eval("#version", (b) => b.textContent)) === "9.9.9");
+  const before = state["tok-repair"].deployed.length;
+  // A Worker that isn't afterwrd is never touched, whatever the page is made to ask.
+  const refusedRepair = await page.evaluate(async () => {
+    const r = await fetch("/step/repair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ account: "a".repeat(32), name: "blog", version: "9.9.9", jwt: "x" }) });
+    return r.json();
+  });
+  check("a Worker that isn't afterwrd can't be put back over", /doesn't look like an afterwrd site/.test(refusedRepair.error ?? "") && state["tok-repair"].deployed.length === before,
+    JSON.stringify(refusedRepair));
+  await page.click("#use-site");
+  await page.waitForSelector("#ready:not([hidden])", { timeout: 30000 })
+    .catch(async () => { throw new Error(`Repair didn't finish: ${await page.$eval("#error", (e) => e.textContent)}`); });
+  const put = state["tok-repair"].deployed.slice(before);
+  const meta = put[0]?.metadata ?? {};
+  check("it puts the signed release over that site's code, keeping its database and secrets", put.length === 1 && put[0].script === "afterwrd"
+    && meta.bindings.some((b) => b.type === "d1" && b.id === "site-db") && meta.keep_bindings?.includes("secret_text")
+    && !meta.bindings.some((b) => b.type === "secret_text") && !meta.migrations, JSON.stringify(meta).slice(0, 300));
+  check("…and says it's done, with the way to the site", (await page.$eval("#ready", (r) => r.textContent)).includes("running afterwrd's own code again"));
+  const deniedRepair = await (await browser.createBrowserContext()).newPage();
+  await deniedRepair.goto(`${BASE}/repair?error=denied`);
+  check("…and not allowing it says nothing was changed", (await deniedRepair.$eval("#error", (e) => e.textContent)) === "You didn't allow it, so nothing was changed.");
+}
 
 // Refusals.
 const denied = await (await browser.createBrowserContext()).newPage();
