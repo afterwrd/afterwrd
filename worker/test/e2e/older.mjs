@@ -138,9 +138,12 @@ const made = await signedGroupPost(bob, bobGroup, sql(stateB, `SELECT identity F
 check("Bob posts in Ann's group", made.status === 200 || Boolean(made.id), JSON.stringify(made));
 await ann.goto(`${A}/groups/${annGroup}`);
 check("Ann's site has it", await waitFor(() => n(stateA, `copies WHERE group_id = ${annGroup}`) >= 1));
+// Bob is Ann's friend, so his picture (as his site gave Ann's) shows on what he writes in the group; nobody else's would.
+sql(stateA, `UPDATE connections SET avatar_url = '${B}/files/bob-face.jpg', avatar_exp = 4102444800 WHERE origin = '${B}'`);
 await ann.goto(`${A}/`);
 const groupCard = await ann.$eval(`#gi-${made.id}`, (a) => a.innerText).catch(() => "");
 check("it's on Ann's Home, saying which group", groupCard.includes("Walk on Sunday?") && groupCard.includes("in Walkers"), groupCard);
+check("…with Bob's picture, since he's Ann's friend", (await ann.$eval(`#gi-${made.id} header img.who`, (i) => i.getAttribute("src")).catch(() => "")) === `${B}/files/bob-face.jpg`);
 await ann.goto(`${A}/groups/${annGroup}/members`);
 await Promise.all([ann.waitForNavigation(), ann.click("#on-home button")]);
 check("Ann keeps the group off Home", sql(stateA, `SELECT off_home FROM groups WHERE id = ${annGroup}`)[0].off_home === 1);

@@ -14,7 +14,7 @@
 //   gone    "deleted" or "removed": what became of it (a reader checks there's a signed record saying so)
 // A signed head ({v: 2, kind: "head", host, list, n, head}, signed by the host's hosting key) is a receipt when handed
 // to a writer, and a checkpoint every CHECKPOINT entries, so a new reader of a long list starts from one.
-import { ABOUT, DATE_RE, parseRecord } from "../public/static/records.js";
+import { ABOUT, DATE_RE, OFF_LIST, parseRecord } from "../public/static/records.js";
 import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, signAs, utf8 } from "../public/static/signed.js";
 import { recordTrouble } from "./records.js";
 
@@ -103,6 +103,8 @@ export class Rules {
    * @param {{ checkpointed?: number }} [options] @returns {string | null}
    */
   refuse({ record, fp, byHost }, taken, { checkpointed = 0 } = {}) {
+    // A like is kept apart by its host (likes.js), never on a list: one on a list is a host's mistake, or worse.
+    if (OFF_LIST.has(record.kind)) return "A like isn't part of a conversation.";
     const n = this.n + 1;
     // The cap stops anyone filling a list up; it never stops its item being deleted, removed or closed.
     const ends = ((record.kind === "delete" || record.kind === "remove") && record.about === this.item) || record.kind === "close";

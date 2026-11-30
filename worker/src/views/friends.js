@@ -26,6 +26,16 @@ export function remoteMedia(m, { full = false } = {}) {
     alt="${m.description || ""}" ${m.width && html`width="${m.width}" height="${m.height}"`}>`;
 }
 
+/**
+ * Someone known by their identity (a group member, a commenter): their picture if they're a friend here (as every page
+ * knows friends: ctx.people, ctx.friendFaces), otherwise the first letter of their name. Nobody's picture is passed on
+ * through a group: only friends' sites hand them over.
+ */
+export function personFace(ctx, person, name, n) {
+  const origin = person ? ctx.people?.find((p) => p.person === person)?.origin : null;
+  return faceFor(ctx, origin ?? "", name, n);
+}
+
 /** A friend's profile picture, or the first letter of their name. */
 export const friendFace = (ctx, c) => faceFor(ctx, c.origin, c.name, c.id, c.avatar?.thumbSrc);
 

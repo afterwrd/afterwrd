@@ -74,6 +74,10 @@ export async function signForm(form, body) {
   if (!key?.person || key.expires < Date.now() / 1000) throw new Error(CANT_SIGN);
   const d = form.dataset;
   if (d.sign.startsWith("event-")) return /** @type {Record<string, string>} */ (await signEvent(form, body, key));
+  // A like, or taking one back (src/likes.js): it names only what it's about, since it never goes on its list.
+  if (d.sign === "like" || d.sign === "unlike") {
+    return { sent: JSON.stringify((await makeRecord({ kind: d.sign, author: key.person, host: d.signHost, item: d.signItem }, undefined, key)).sent) };
+  }
   // A vote (the options chosen: none takes it back), an answer (going, maybe or no), a poll's end.
   if (d.sign === "vote" || d.sign === "answer" || d.sign === "end") {
     const content = d.sign === "vote" ? { choices: body.getAll("choice").map(Number) } : d.sign === "answer" ? { answer: String(body.get("answer") ?? "") } : undefined;

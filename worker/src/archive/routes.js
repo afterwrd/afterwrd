@@ -3,6 +3,7 @@
 // events. Of the Facebook download, only the sections chosen when importing are served.
 import { audienceChoices } from "../friendlists.js";
 import { recentErrors } from "../errors.js";
+import { likedHere } from "../likes.js";
 import { blockedAmong, blockedList } from "../blocks.js";
 import { friendshipsOf } from "../connect.js";
 import { friendsSee } from "../share.js";
@@ -737,7 +738,9 @@ async function friendItemPhoto(ctx, params, connectionId, id, index) {
   const back = params.get("back") ? safeNext(params.get("back"), ctx.url) : `/#fi${connection.id}-${id}`;
   // A post with one photo: its photo's page is the post's, with the post's comments (as Facebook does).
   const onPost = item.photos.length === 1 ? await friendComments(ctx, connection, id, item.author) : null;
-  return { item, index: at, back, ...(await friendComments(ctx, connection, item.photos[at - 1].item, item.author)),
+  const photo = item.photos[at - 1].item;
+  return { item, index: at, back, ...(await friendComments(ctx, connection, photo, item.author)),
+    photoLiked: (await likedHere(ctx.db, [photo])).has(photo), // the heart on it, filled if the owner here likes it (likes.js)
     ...(onPost && { postThread: onPost.thread && { thread: onPost.thread, list: onPost.list }, postProblem: onPost.problem }) };
 }
 
@@ -1392,7 +1395,10 @@ async function groupItemPost(ctx, params, id, itemId, photo = null) {
       void _;
       // A post with one photo: its photo's page is the post's, with the post's comments (as Facebook does).
       const onPost = item.photos.length === 1 ? await groupComments(ctx, g, itemId, item.author, info?.people) : null;
-      return { group: info, item, index: at, back, ...photoComments,
+      const photoId = item.photos[at - 1].item;
+      // Its heart (likes.js): filled if the owner here likes it; on the owner's own, who likes it, as the group told them alone.
+      const photoLiked = (await likedHere(ctx.db, [photoId])).has(photoId);
+      return { group: info, item, index: at, back, ...photoComments, photoLiked,
         ...(onPost && { postThread: onPost.thread && { thread: onPost.thread, list: onPost.list }, postProblem: onPost.problem }) };
     }
     const shown = await groupComments(ctx, g, itemId, item.author, info?.people);
@@ -1443,6 +1449,7 @@ async function groupComments(ctx, g, id, owner, people = []) {
     r: e.record ? { record: e.record, content: e.content } : null }));
   const comments = itemComments(read, { owner, item: id });
   const name = (p) => t.names.get(p) ?? "Someone";
+  const photoLikes = t.likes ? { count: t.likes.count, names: t.likes.people.map(name) } : null;
   const blocked = await blockedAmong(ctx.db, comments.map((c) => c.author));
   for (const c of comments) {
     c.blocked = blocked.has(c.author); // folded away (blocks.js)
@@ -1463,7 +1470,7 @@ async function groupComments(ctx, g, id, owner, people = []) {
     : t.changed ? `${g.name}'s site has changed this conversation since you last saw it.` : null;
   const counted = read[0]?.n === 1 ? read.map((e) => ({ e, r: e.failed ? null : e.r })) : null; // as friendComments
   return { thread: comments, list: { host: t.host, me: me?.person, seen: t.seen, mine: t.mine, commentsOff: t.commentsOff === true,
-    askVia: { group: g.id } }, problem, counted, admins: t.admins };
+    askVia: { group: g.id } }, problem, counted, admins: t.admins, photoLikes };
 }
 
 /** Changing an event the owner here added to a signed group. */

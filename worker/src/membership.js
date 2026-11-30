@@ -23,6 +23,7 @@
 //   POST /_groups/<id>/forget             a group from before signing, or one that's closed and gone: off the list here
 // Groups made on afterwrd 1 (no identity) are no longer asked anything: the owner here sees their own posts and comments
 // there (group_mine), read-only, until migration (docs/signed-conversations.md, step 10).
+import { relayLike } from "./likes.js";
 import { groupId } from "../public/static/activity.js";
 import { safeNext } from "./auth.js";
 import { cleanName, closedGroup, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES } from "./groups.js";
@@ -311,6 +312,9 @@ export async function handleGroupActions(request, env, url) {
       throw error;
     }
   }
+  // Liking a post or photo in the group, or taking it back (likes.js).
+  const liking = /^\/items\/([A-Za-z0-9_-]{43})\/like$/.exec(action);
+  if (liking) return relayLike(request, env, url, { group, id: liking[1] });
   const onItem = /^\/items\/([A-Za-z0-9_-]{43})\/records$/.exec(action);
   if (onItem) return relayToGroup(request, env, url, group, onItem[1]);
   try {

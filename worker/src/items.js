@@ -26,6 +26,7 @@ import { choicesMask } from "./polls.js";
 import { markRemoved } from "./reports.js";
 import { audienceOf, writtenAt } from "../public/static/records.js";
 import { canMakeList, makeList } from "./friendlists.js";
+import { likesShown } from "./likes.js";
 
 export const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 /** Until when an item brought over from afterwrd 1 takes no new comments (before.js), if that's still to come; else null. */
@@ -346,6 +347,8 @@ export async function itemGone(env, id) {
   const db = env.DB;
   const files = (await db.prepare("SELECT hash, thumb_hash FROM media WHERE item_id = ?").bind(id).all()).results;
   await db.batch([
+    // Its likes go with it (likes.js).
+    db.prepare("DELETE FROM likes WHERE item = ?").bind(id),
     // An event for those invited: only they hear it's gone (friendhost.js `gone`), so nobody else learns it existed.
     db.prepare("UPDATE lists SET invited = 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM items WHERE id = ?1 AND audience = 'invited')").bind(id),
     db.prepare("INSERT OR REPLACE INTO item_uninvited (item, connection_id, at) SELECT item, connection_id, ? FROM item_guests WHERE item = ?").bind(now(), id),
@@ -770,8 +773,10 @@ async function itemFromRow(db, r) {
     ? await db.prepare(`SELECT m.id, m.hash, m.thumb_hash, m.width, m.height, m.kind, m.item_id FROM item_photos ip JOIN media m ON m.item_id = ip.photo
       WHERE ip.post = ? ORDER BY ip.position`).bind(String(r.id)).all()
     : { results: [] };
+  // Who likes it (likes.js): for the owner alone.
+  const likes = (await likesShown(db, [String(r.id)])).get(String(r.id)) ?? null;
   return {
-    poll, event, audience, version: r.version ? String(r.version) : String(r.id),
+    poll, event, audience, likes, version: r.version ? String(r.version) : String(r.id),
     id: String(r.id), author, type: String(r.type), text: content.text ?? "",
     media, photos: content.photos ?? [], mentions: Array.isArray(content.mentions) ? content.mentions : [],
     created_at: Number(r.created_at), edited_at: r.edited_at ? Number(r.edited_at) : null,

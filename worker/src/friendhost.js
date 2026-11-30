@@ -23,6 +23,7 @@ import { friendCalling } from "./calls.js";
 import { DAILY_RECORDS_SAID, listEntries, overDailyRecords, readList } from "./hosted.js";
 import { checkProfile, identityState, keepNewerProfile } from "./identities.js";
 import { ownHost, recordOn, sentDelegationOf } from "./items.js";
+import { takeLike } from "./likes.js";
 import { signedFile } from "./share.js";
 import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
@@ -223,6 +224,17 @@ export async function handleFriendItems(request, env, url, work) {
     let asked = null;
     try { asked = JSON.parse(new TextDecoder().decode(body)); } catch {}
     return answerBefore(env, caller, asked);
+  }
+  // A friend liking one of the owner's posts or photos, or taking it back (likes.js): kept apart, for the owner alone.
+  if (request.method === "POST" && url.pathname === "/_p/like") {
+    let parsed = null;
+    try { parsed = JSON.parse(new TextDecoder().decode(body)); } catch {}
+    if (await isBlocked(db, caller.person)) return json({ error: "That wasn't taken." }, 409);
+    const host = await ownHost(env);
+    if (!host) return json({ error: "Not found." }, 404);
+    const taken = await takeLike(env, { person: caller.person, host: host.person, body: parsed,
+      mayLike: (item) => mayCallerSee(db, item, caller.connection.id) });
+    return taken.error ? json({ error: taken.error }, taken.status) : json({ ok: true, liked: taken.liked });
   }
   if (request.method === "POST" && url.pathname === "/_p/records") {
     let sent = null, delegation = null, profile = null;

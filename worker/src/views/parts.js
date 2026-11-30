@@ -356,3 +356,20 @@ export const blockButton = ({ person, name, back, friend = false, look = "block"
     data-confirm="Block ${name}? ${friend ? "You'll stop being friends. " : ""}You won't see what they write, or hear from them. They won't be told you've blocked them."
     data-confirm-ok="Block"><input type="hidden" name="person" value="${person}"><input type="hidden" name="name" value="${name}">
     <input type="hidden" name="back" value="${back}"><button class="${look}">Block</button></form>`;
+
+// --- likes (likes.js) ------------------------------------------------------------------------------------------------
+
+/**
+ * The heart under a friend's or a group's post or photo: filled once the owner here has liked it, and pressed again to
+ * take it back. No count: nobody but its writer sees how many. Signed in the browser (ui/sign.js) and sent in place.
+ * `action`: where this site passes it on; `host`: the item's host's identity.
+ */
+export const likeButton = ({ action, item, host, liked, back }) => html`<form method="post" action="${action}" class="like-form" data-inplace
+  data-sign="${liked ? "unlike" : "like"}" data-sign-item="${item}" data-sign-host="${host}"><input type="hidden" name="back" value="${back}">
+  <button class="like${liked ? " liked" : ""}" aria-pressed="${liked ? "true" : "false"}" title="${liked ? "You like this. Press again to take it back." : "Like"}">${raw(icon("heart"))}<span class="hidden">Like</span></button></form>`;
+
+/** On the owner's own post or photo: how many like it, and who, for them alone (likes.js). Nothing until someone does. */
+export const likesFor = (likes) => likes?.count > 0 && html`<details class="likes-count">
+  <summary title="Only you see this">${raw(icon("heart"))}<span class="n">${likes.count}</span><span class="hidden"> ${likes.count === 1 ? "like" : "likes"}</span></summary>
+  <p>${likes.names.join(", ")}</p><p class="meta">Only you see who likes what you post, or how many.</p>
+</details>`;

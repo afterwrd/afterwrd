@@ -11,7 +11,7 @@ import {
 import { icon } from "./nav.js";
 import { html, raw } from "./html.js";
 import { layout, page } from "./layout.js";
-import { commentCard, composer, feed, has, justified, mediaImg, options, ownerPhrase, pager, personLink, postCard, reactionRow, thread, yearSelect } from "./parts.js";
+import { commentCard, composer, feed, has, justified, likesFor, mediaImg, options, ownerPhrase, pager, personLink, postCard, reactionRow, thread, yearSelect } from "./parts.js";
 import { olderLink } from "./friends.js";
 import { readMentions } from "../mentions.js";
 
@@ -295,6 +295,7 @@ export function photoPage(ctx, { m, setKey, setTitle, prev, next, index, total, 
       ${photoItem && photoDelete(photoItem, itemPost)}
     </div>
     ${key && html`<h2>Comments</h2>${thread(ctx, key, comments, { region: true })}`}
+    ${photoItem && likesFor(photoItem.photo.likes)}
     ${photoItem && photoComments(ctx, { post: itemPost, photo: photoItem.photo, thread: photoItem.thread, list: photoItem.list, postThread: photoItem.postThread,
       opts: { moderate: OWN } })}
     ${post && html`<h2>Posted with</h2>${postCard(ctx, post)}`}

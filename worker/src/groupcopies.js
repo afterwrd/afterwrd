@@ -12,13 +12,14 @@
 //     POST /_groups/<id>/items/<item>/records   form: sent (JSON), back: a comment, edit, delete, vote, answer, end,
 //                                               change, or (an admin) remove or calloff
 // - notes from the group (POST /_p/notes, notes.js): receiveGroupNote.
+import { likedHere } from "./likes.js";
 import { rateWindow } from "./limits.js";
 import { blockedAmong, isBlocked } from "./blocks.js";
 import { mutedAmong } from "./mutes.js";
 import { busyUntil, callFriend } from "./calls.js";
 import { ANSWERS, cleanEvent, eventChanged, eventWhen, finishedAt, hasDate, onDate } from "./calendar.js";
 import { dateTally } from "./itemkinds.js";
-import { cleanTally, commentCount, copyFromRow, keepCopy, LINKS_AGAIN, linksRunningOut, lookupsWith } from "./friendcopies.js";
+import { cleanLikes, cleanTally, commentCount, copyFromRow, keepCopy, LINKS_AGAIN, linksRunningOut, lookupsWith } from "./friendcopies.js";
 import { identityState, learnPeopleIn, signersIn } from "./identities.js";
 import { frozenUntil, ID_RE, keepKnown, namesFor, ownHost } from "./items.js";
 import { checkHead, checkList, dateList, headOf } from "./lists.js";
@@ -228,7 +229,8 @@ export async function groupCopiesShown(env, group, rows, people = []) {
   const names = memberNames(people);
   people = rows.flatMap((r) => {
     const t = r.tally ? JSON.parse(String(r.tally)) : null;
-    return [String(r.author), ...Object.keys(t?.votes ?? t?.answers ?? {}), ...Object.values(t?.dates ?? {}).flatMap((d) => Object.keys(d?.answers ?? {}))];
+    return [String(r.author), ...Object.keys(t?.votes ?? t?.answers ?? {}), ...Object.values(t?.dates ?? {}).flatMap((d) => Object.keys(d?.answers ?? {})),
+      ...(JSON.parse(String(r.content)).likes?.people ?? [])];
   });
   const [known, mine, friends] = await Promise.all([namesFor(db, people),
     rows.length ? db.prepare(`SELECT item, fp FROM sent WHERE item IN (SELECT value FROM json_each(?)) AND ${TAKEN_SQL} ORDER BY created_at, rowid`)
@@ -240,6 +242,7 @@ export async function groupCopiesShown(env, group, rows, people = []) {
   // Someone the owner's muted (mutes.js): their posts fold to one line, with a way to see each.
   const muted = await mutedAmong(db, rows.map((r) => String(r.author)));
   const last = new Map(mine.results.map((r) => [String(r.item), String(r.fp)]));
+  const liked = await likedHere(db, rows.map((r) => String(r.id)));
   // The owner's newest record on each date of a repeating event (step 6d: each date's list is its own).
   const repeating = rows.filter((r) => JSON.parse(String(r.content)).event?.rrule).map((r) => String(r.id));
   for (const id of repeating) {
@@ -256,7 +259,10 @@ export async function groupCopiesShown(env, group, rows, people = []) {
       event.dates = event.dates.map((d) => ({ ...d, list: { host: String(group.identity), me: me.person,
         seen: d.list ? { n: d.list.n, h: d.list.head } : null, mine: last.get(dateList(String(r.id), d.date)) ?? null } }));
     }
-    return { ...shown, connection: null, name, mine: String(r.author) === me?.person,
+    // Likes on the owner's own posts here, as the group told them alone (likes.js), named.
+    const kept = JSON.parse(String(r.content)).likes;
+    const likes = String(r.author) === me?.person && kept ? { count: kept.count, names: kept.people.map((p) => names.get(p) ?? "Someone") } : null;
+    return { ...shown, likes, liked: liked.has(String(r.id)), connection: null, name, mine: String(r.author) === me?.person,
       list: r.list_n && me ? { host: String(group.identity), me: me.person, seen: { n: Number(r.list_n), h: String(r.list_head) },
         mine: last.get(String(r.id)) ?? null, frozenUntil: frozenUntil(JSON.parse(String(r.content)).before_until) } : null };
   });
@@ -465,7 +471,7 @@ export async function groupThread(env, from, group, id, people = []) {
   return { entries: result.entries.map((e) => ({ ...e, name: e.by ? shown.names.get(e.by) ?? names.get(e.by) ?? "Someone" : null,
     ...(e.by && shown.tags.get(e.by)) })),
   problem: result.problem, changed, seen: last ? { n: last.n, h: last.head } : null, mine, host, owner, admins, names: new Map([...names, ...shown.names]), tags: shown.tags,
-    commentsOff: data?.commentsOff === true };
+    commentsOff: data?.commentsOff === true, likes: cleanLikes(data?.likes) };
 }
 
 /** The owner's signed record, with the delegation behind it and their signed name, ready to pass on to `group`. */

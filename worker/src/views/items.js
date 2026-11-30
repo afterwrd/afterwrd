@@ -8,11 +8,11 @@ import { MAX_COMMENT } from "../archive/comments.js";
 import { frozenSaid } from "../hosted.js";
 import { MAX_POST_TEXT } from "../edits.js";
 import { fmtAgo, fmtDatetime, linkify } from "./format.js";
-import { icon, initial } from "./nav.js";
+import { icon } from "./nav.js";
 import { html, raw } from "./html.js";
 import { layout, page } from "./layout.js";
-import { friendFace } from "./friends.js";
-import { blockButton, collage, edited, moreMenu, menuEdit, muteButton, ownerFace, pollBlock } from "./parts.js";
+import { friendFace, personFace } from "./friends.js";
+import { blockButton, collage, edited, likeButton, likesFor, moreMenu, menuEdit, muteButton, ownerFace, pollBlock } from "./parts.js";
 import { eventBlock, eventForm, guestPicker, repeatingSigned } from "./events.js";
 import { eventFormValues, finishedAt } from "../calendar.js";
 
@@ -131,7 +131,7 @@ export function itemThread(ctx, item, comments, list, { region = false, action =
   return html`<section class="thread" id="t-${item.id}" aria-label="Comments"${region && raw(' data-region=""')}>
   ${comments.map((c) => (c.state === "ok" && c.blocked ? html`<p class="comment gone meta" id="c-${c.fp}">Hidden: someone you've blocked.</p>`
     : c.state === "ok" ? html`<div class="comment" id="c-${c.fp}"${c.author !== list.me && raw(` data-person="${c.author}"`)}${c.author !== list.me && html` data-name="${name(c)}"`}>
-    ${c.author === list.me ? ownerFace(ctx) : html`<span class="who who-${c.n % 6}" aria-hidden="true">${initial(name(c))}</span>`}
+    ${c.author === list.me ? ownerFace(ctx) : personFace(ctx, c.author, name(c), c.n)}
     <div class="bubble">${c.author === list.me ? html`<strong>${name(c)}</strong>` : commenterName(c, name(c), list, back)}${c.author !== list.me && whoTags(c)}<span class="said">${linkify(c.text, c.mentions)}</span></div>
     <div class="under">
       <time title="${fmtDatetime(c.taken)}">${fmtAgo(c.taken)}</time>
@@ -210,6 +210,7 @@ export function itemCard(ctx, item, { thread = null, list = item.list ?? null, o
     cancelNote: "Call this event off? Everyone invited who hasn't said no will be told.", note: "Your event. Only the people you invite can see it." })}
   ${item.event && open && list && guestsSigned(ctx, item, list)}
   ${item.audience && open && item.audience.who && whoSees(item.audience)}
+  ${likesFor(item.likes)}
   <details class="comments"${open && raw(" open")} data-thread="/posts/${item.id}">
     ${commentsButton(item.comments)}
     ${thread && list ? itemThread(ctx, item, thread, list, { moderate: OWN }) : html`<section class="thread" id="t-${item.id}" aria-label="Comments"></section>`}
@@ -274,6 +275,7 @@ export function friendItemCard(ctx, item, { thread = null, list = null, open = f
     answer: signing_ ? { action: relay, sign: signAttrs("answer", signing_, item.id, { version: item.version }) } : null,
     note: `${c.name}'s event. Only the people ${c.name} invited can see it.` })}
   ${problem && html`<p class="notice alert">${problem}</p>`}
+  ${likeButton({ action: `/_admin/friend/${c.id}/items/${item.id}/like`, item: item.id, host: item.author, liked: Boolean(item.liked), back: `${ctx.url.pathname}${ctx.url.search}` })}
   <details class="comments"${open && raw(" open")} data-thread="${page}">
     ${commentsButton(item.comments)}
     ${thread && list ? itemThread(ctx, item, thread, list, { action: `/_admin/friend/${c.id}/items/${item.id}/records`, owner: { name: c.name, person: item.author },
@@ -295,7 +297,7 @@ export function friendItemPage(ctx, { item, thread, list, problem }) {
  * paging through the post's photos, ✕ back to where it was opened from, and the photo's own comments (its own item,
  * read from their site and checked), then the post it's in.
  */
-export function friendItemPhotoPage(ctx, { item, index, back, thread, list, problem, postThread = null, postProblem = null }) {
+export function friendItemPhotoPage(ctx, { item, index, back, thread, list, problem, postThread = null, postProblem = null, photoLiked = false }) {
   const c = item.connection;
   const m = item.photos[index - 1];
   const stay = `?${new URLSearchParams({ in: "post", back })}`;
@@ -315,6 +317,7 @@ export function friendItemPhotoPage(ctx, { item, index, back, thread, list, prob
     <p class="meta"><a href="/friend/${c.id}/posts">${c.name}</a></p>
     ${postWords(item, postThread)}
     ${(postProblem ?? problem) && html`<p class="notice alert">${postProblem ?? problem}</p>`}
+    ${likeButton({ action: `/_admin/friend/${c.id}/items/${m.item}/like`, item: m.item, host: item.author, liked: photoLiked, back: `${ctx.url.pathname}${ctx.url.search}` })}
     ${photoComments(ctx, { post: item, photo: { id: m.item }, thread, list, postThread, action: `/_admin/friend/${c.id}/items/${m.item}/records`,
       postAction: `/_admin/friend/${c.id}/items/${item.id}/records`, opts: { owner: { name: c.name, person: item.author },
         report: { href: `/friend/${c.id}/report`, label: `Tell ${c.name}`, post: item.id } } })}
@@ -408,7 +411,7 @@ export function groupItemCard(ctx, g, item, { thread = null, list = null, open =
   }
   return html`<article class="card social in-group" id="gi-${item.id}" data-region="${base}" data-own-page data-person="${item.author}" data-name="${item.mine ? ctx.ownerName : item.name}">
   <header>
-    ${item.mine ? ownerFace(ctx) : html`<span class="who who-${item.created_at % 6}" aria-hidden="true">${initial(item.name)}</span>`}
+    ${item.mine ? ownerFace(ctx) : personFace(ctx, item.author, item.name, item.created_at)}
     <span class="what"><strong>${item.mine ? "You" : item.name}</strong>${showGroup && html`<a class="meta in-group-name" href="/groups/${g.id}">in ${g.name}</a>`}</span>
     <a class="when" href="${base}" title="${fmtDatetime(item.created_at)}"><time>${fmtAgo(item.created_at)}</time></a>
     ${sign && moreMenu([editable && menuEdit(`edit-gi-${item.id}`),
@@ -445,6 +448,8 @@ export function groupItemCard(ctx, g, item, { thread = null, list = null, open =
       : signAttrs("calloff", signing_, item.id, { about: item.id, group: g.id }),
     cancelNote: "Call this event off? Everyone going, or who might, will be told.", note: "Everyone in the group can see it." })}
   ${problem && html`<p class="notice alert">${problem}</p>`}
+  ${item.mine ? likesFor(item.likes) : signing_ && likeButton({ action: `/_groups/${g.id}/items/${item.id}/like`, item: item.id, host: signing_.host,
+    liked: Boolean(item.liked), back: here })}
   <details class="comments"${open && raw(" open")} data-thread="${base}">
     ${commentsButton(item.comments)}
     ${thread && list ? itemThread(ctx, item, thread, list, { action: relay, moderate: { group: g.id, may },
@@ -458,7 +463,8 @@ export function groupItemCard(ctx, g, item, { thread = null, list = null, open =
  * A photo in a signed group's post: the photo, from the group's site by its link, paging through the post's photos,
  * ✕ back to where it was opened from, and the photo's own comments (its own item, read from the group and checked).
  */
-export function signedGroupPhoto(ctx, { membership: g, group: info, item, index, back, thread, list, problem, ownerPerson, postThread = null, postProblem = null }) {
+export function signedGroupPhoto(ctx, { membership: g, group: info, item, index, back, thread, list, problem, ownerPerson, postThread = null, postProblem = null,
+  photoLiked = false, photoLikes = null }) {
   const m = item.photos[index - 1];
   const stay = `?${new URLSearchParams({ in: "post", back })}`;
   const base = `/groups/${g.id}/posts/${item.id}/photos`;
@@ -476,6 +482,8 @@ export function signedGroupPhoto(ctx, { membership: g, group: info, item, index,
     <time class="when">${fmtDatetime(item.created_at)}</time>
     ${postWords(item, postThread)}
     ${(postProblem ?? problem) && html`<p class="notice alert">${postProblem ?? problem}</p>`}
+    ${item.mine ? likesFor(photoLikes) : (list?.host ?? item.list?.host) && likeButton({ action: `/_groups/${g.id}/items/${m.item}/like`, item: m.item,
+      host: list?.host ?? item.list?.host, liked: photoLiked, back: `${ctx.url.pathname}${ctx.url.search}` })}
     ${photoComments(ctx, { post: item, photo: { id: m.item }, thread, list, postThread, action: `/_groups/${g.id}/items/${m.item}/records`,
       postAction: `/_groups/${g.id}/items/${item.id}/records`, opts: { moderate: { group: g.id, may: mayModerate(g, ownerPerson, (postThread?.list ?? list)?.me) },
         report: { href: `/groups/${g.id}/report`, label: "Tell the admins", post: item.id } } })}

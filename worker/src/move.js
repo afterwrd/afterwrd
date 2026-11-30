@@ -43,7 +43,7 @@ export const MOVED = ["settings", "albums", "posts", "media", "facebook_people",
 // With an identity, these come too: its signed posts and their lists, what the owner sent to friends' posts, their
 // friends, and the browser keys behind it all (checked before they're taken: movein.js).
 const SIGNED = ["items", "item_photos", "item_guests", "item_uninvited", "lists", "list_pages", "sent", "connections", "known_delegations",
-  "friend_lists", "friend_list_members"];
+  "friend_lists", "friend_list_members", "likes", "liked"];
 // Only to check the download by: the identities of everyone who wrote in it, learnt again here as they're met.
 const CHECK_ONLY = ["identities"];
 /** The tables a download brings: with its identity, or (a site that never had one) without. */
@@ -82,7 +82,7 @@ const POINTERS = [["media", "album_id", "albums", "id"], ["media", "post_id", "p
   ["post_versions", "post_id", "posts", "id", true], ["comment_versions", "comment_id", "comments", "id", true],
   // The owner's lists of friends (friendlists.js): of friends who came, and posts naming a list that did.
   ["friend_list_members", "list_id", "friend_lists", "id", true], ["friend_list_members", "connection_id", "connections", "id", true],
-  ["items", "audience_list", "friend_lists", "id"]];
+  ["items", "audience_list", "friend_lists", "id"], ["likes", "item", "items", "id", true]];
 
 export async function handleMove(request, env, url, owner) {
   const path = url.pathname.slice("/_admin/import/move".length);
@@ -251,7 +251,8 @@ const RULES = {
   // afterwrd 2's: ids are fingerprints; addresses are sites' (each list is checked in full before it's taken: movein.js).
   ...Object.fromEntries(["items.id", "items.author", "items.author_last", "item_photos.photo", "item_photos.post", "item_guests.item",
     "item_guests.person", "item_uninvited.item", "lists.id", "lists.owner", "lists.head", "list_pages.list", "sent.fp", "sent.host",
-    "sent.item", "connections.identity", "known_delegations.key", "known_delegations.person", "identities.person", "media.item_id"]
+    "sent.item", "connections.identity", "known_delegations.key", "known_delegations.person", "identities.person", "media.item_id",
+    "likes.item", "likes.person", "liked.item"]
     .map((c) => [c, (v) => ID_RE.test(v)])),
   "items.type": (v) => v === "post" || v === "photo",
   "items.audience": (v) => v === "friends" || v === "invited",

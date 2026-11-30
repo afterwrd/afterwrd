@@ -56,6 +56,9 @@ export const TABLES = {
   // The owner's lists of friends, for who sees a post (friendlists.js): theirs alone, like the friends on them.
   friend_lists: { columns: "*" },
   friend_list_members: { columns: "*" },
+  // Likes on the owner's posts and photos, as their friends signed them, and what the owner has liked (likes.js).
+  likes: { columns: "*" },
+  liked: { columns: "*" },
   lists: { columns: "*" },
   list_pages: { columns: "*" },
   sent: { columns: "*" },

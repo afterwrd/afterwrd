@@ -10,6 +10,7 @@ import { handleKeys, identitySummary } from "./keys.js";
 import { handleItems } from "./items.js";
 import { handleBefore } from "./before.js";
 import { relayRecord } from "./friendcopies.js";
+import { relayLike } from "./likes.js";
 import { forgetDeviceById, listDevices, pushDevicesSeen, pushKey } from "./push.js";
 import { handleCheckAdmin } from "./checks.js";
 import { handleConnections } from "./connect.js";
@@ -33,6 +34,9 @@ export async function handleAdmin(request, env, url, owner) {
   // afterwrd 2, step 10: the owner's browser bringing over what they wrote on afterwrd 1 (before.js).
   if (url.pathname === "/_admin/before") return handleBefore(request, env, url);
   // afterwrd 2: the owner's signed comments on friends' posts, passed on to their sites (friendcopies.js).
+  // …and their likes on friends' posts and photos (likes.js).
+  const liking = /^\/_admin\/friend\/(\d+)\/items\/([A-Za-z0-9_-]{43})\/like$/.exec(url.pathname);
+  if (liking && request.method === "POST") return relayLike(request, env, url, { connectionId: Number(liking[1]), id: liking[2] });
   const relayed = /^\/_admin\/friend\/(\d+)\/items\/([A-Za-z0-9_-]{43})\/records$/.exec(url.pathname);
   if (relayed && request.method === "POST") return relayRecord(request, env, url, Number(relayed[1]), relayed[2]);
   if (url.pathname === "/_admin/import" || url.pathname.startsWith("/_admin/import/")) {

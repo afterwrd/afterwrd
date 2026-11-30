@@ -167,8 +167,9 @@ check("…and the scripts' own imports go by their fingerprints too", /^\/static
 // Prefetch on tap (views/nav.js): the owner's own pages that only read this site.
 const prefetched = await ann.$eval("script[type=speculationrules]", (s) => JSON.parse(s.textContent).prefetch[0].where.and[0].or.map((r) => r.href_matches)).catch(() => []);
 check("Prefetch on tap covers the owner's own pages and the list of groups, not Home, Events, friends', a group's or Notifications",
-  ["/posts/*", "/photos", "/memories", "/groups"].every((p) => prefetched.includes(p))
-  && !prefetched.some((p) => p === "/" || /^\/(friend\/|groups\/|events|activity|_)/.test(p)), JSON.stringify(prefetched));
+  ["/posts/*", "/photos", "/memories", "/groups", "/friend/lists"].every((p) => prefetched.includes(p))
+  // (Lists, under /friend/lists, are the owner's own: friends' pages are /friend/<number>/….)
+  && !prefetched.some((p) => p === "/" || /^\/(friend\/(?!lists(\/|$))|groups\/|events|activity|_)/.test(p)), JSON.stringify(prefetched));
 
 // Each sees the other's new posts, and only those.
 let bobFeed = await feedCards(bob);

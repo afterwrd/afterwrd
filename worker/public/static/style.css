@@ -993,3 +993,17 @@ details.more .menu .menu-info { margin: 0 0 0.2rem; padding: 0.5rem 0.75rem; bor
 .help .details { margin: 0.6rem 0 0.25rem; }
 .help .details textarea { width: 100%; box-sizing: border-box; font: 0.8rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: inherit; background: var(--raised); border: 1px solid var(--border); border-radius: 10px; padding: 0.6rem 0.7rem; resize: vertical; }
+
+/* Likes (views/parts.js): a heart beside the comments, filled once you've liked it; on your own, how many and who */
+.like-form, details.likes-count { float: left; margin: 0.75rem 0.15rem 0 -0.5rem; }
+.like-form + details.comments, details.likes-count + details.comments { margin-left: 0; }
+details.comments .thread, details.likes-count > p { clear: both; }
+button.like, details.likes-count > summary { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.75rem; padding: 0.35rem 0.75rem;
+  border: 0; border-radius: 999px; background: none; color: var(--soft); font: 800 0.92rem var(--round); cursor: pointer; list-style: none; }
+details.likes-count > summary::-webkit-details-marker { display: none; }
+button.like:hover, details.likes-count > summary:hover { background: var(--raised); color: var(--text); }
+button.like .icon, details.likes-count .icon { width: 1.25rem; height: 1.25rem; }
+button.like.liked { color: var(--accent); }
+button.like.liked .icon, details.likes-count .icon { fill: currentColor; }
+details.likes-count[open] { float: none; margin-left: -0.5rem; }
+details.likes-count > p { margin: 0.25rem 0.75rem 0.5rem; }

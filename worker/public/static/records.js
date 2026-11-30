@@ -21,6 +21,7 @@
 //   body                    SHA-256 of a 16-byte salt then the content: the content itself travels beside the
 //                           record, so it can be thrown away for good while the signature still checks
 //   at                      when the writer says they wrote it (shown nowhere: hosts' "taken at" times are)
+//   (like and unlike: v, kind, author, key, host, item and at only: never on a list, so no seen or prev)
 //   before                  for item and comment brought over from afterwrd 1 (step 10: src/before.js): when it was
 //                           first written, shown in place of the host's time. A host takes it only for its own old row
 //                           with that time, so the writer and the host both say so
@@ -31,8 +32,12 @@ import { b64url, concat, decode, encode, fingerprint, fingerprintOf, fromB64url,
 // A group's members list (step 6b: src/members.js): `join` (by the member; content {name}, as they call themselves),
 // `approve` and `remove` (by an admin), `role` (by the owner: content {role: "admin" | "member"}), `leave` (by the member).
 // In a group's post (step 6c), an admin's `remove` and `calloff` (an event called off, about the event) carry `role_at`.
+// `like` and `unlike` (PROTOCOL.md 7.10): a writer liking a post or photo, or taking it back. Signed like any record, but
+// never on a list: its host keeps it apart, for the item's writer alone (src/likes.js).
 export const KINDS = /** @type {const} */ (["item", "change", "comment", "edit", "delete", "vote", "answer", "close", "remove", "end",
-  "join", "approve", "leave", "role", "calloff"]);
+  "join", "approve", "leave", "role", "calloff", "like", "unlike"]);
+/** Kinds that never go on an item's list: kept apart by its host (src/likes.js). */
+export const OFF_LIST = new Set(["like", "unlike"]);
 /** Kinds that carry content (and so a body). */
 export const WITH_CONTENT = new Set(["item", "change", "comment", "edit", "vote", "answer", "role", "join"]);
 /** Kinds that act on another record (about). */
@@ -90,7 +95,10 @@ export function parseRecord(bytes) {
   if (!r || r.v !== 2 || !KINDS.includes(r.kind) || !ID_RE.test(r.author ?? "") || !ID_RE.test(r.key ?? "") || !ID_RE.test(r.host ?? "")) return null;
   if (!Number.isSafeInteger(r.at)) return null;
   if (r.kind === "item" ? r.item !== undefined : !ID_RE.test(r.item ?? "")) return null;
-  if (r.kind !== "item" && (!point(r.seen) || !(r.prev === null || ID_RE.test(r.prev ?? "")))) return null;
+  // A like names only its item: no point in its list (it isn't on one), no previous record of the writer's, no mentions.
+  if (OFF_LIST.has(r.kind)) {
+    if (r.seen !== undefined || r.prev !== undefined || r.mentions !== undefined) return null;
+  } else if (r.kind !== "item" && (!point(r.seen) || !(r.prev === null || ID_RE.test(r.prev ?? "")))) return null;
   if (WITH_CONTENT.has(r.kind) !== ID_RE.test(r.body ?? "")) return null;
   if (ABOUT.has(r.kind) !== ID_RE.test(r.about ?? "")) return null;
   if (VERSIONED.has(r.kind) !== ID_RE.test(r.version ?? "")) return null;

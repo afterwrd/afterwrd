@@ -1212,7 +1212,7 @@ Source: `src/lists.js` `listOf`, `dateList`, `parseListId`.
 
 ### 5.5 The kinds
 
-There are 15 kinds. "Owner" means the item's writer (the author of its `item` record; for a members list, the group's
+There are 17 kinds. "Owner" means the item's writer (the author of its `item` record; for a members list, the group's
 owner as its identity names them). Content shapes belonging to posts, polls and events are in section 7; the members
 list is in section 10.
 
@@ -1233,9 +1233,13 @@ list is in section 10.
 | `approve` | – | yes | members | The group's owner or an admin. |
 | `role` | yes | yes | members | The group's owner. |
 | `leave` | – | – | members | A member, or someone waiting. |
+| `like`, `unlike` | – | – | never on a list (7.10) | Anyone the host lets see the post or photo, apart from its writer. |
 
 Kind by kind:
 
+- **`like`** and **`unlike`** carry only `v`, `kind`, `author`, `key`, `host`, `item` and `at`: no `seen`, `prev` or
+  `mentions`, since they never go on a list. A list's rules refuse them (`"A like isn't part of a conversation."`), at
+  the host and at every reader. Section 7.10 has how they travel.
 - **`item`** makes an item: a post, a photo, an event. Content is the post itself, `{type: "post" | "event" | "photo",
   …}` (section 7). On a person's site an event's `item` carries `audience`; a post's must not, and nothing in a group may. The record must be the list's first entry,
   and its fingerprint is the list's id.
@@ -2163,6 +2167,45 @@ The reader also caps what it keeps: `text` at 5,000 characters, 20 photos, 20 `e
 
 Source: `src/friendhost.js` `itemForFriend`, `handleFriendItems`, `delegationsFor`; `src/friendcopies.js` `keepItem`,
 `keepCopy`, `signedNow`, `cleanTally`, `stripCancelled`; `src/notes.js` `noteFor`; `src/groupposts.js` `memberItem`.
+
+### 7.10 Likes
+
+A like is one kind, on posts and photos (never comments), with no visible count: someone who likes something sees
+that they do, its writer sees how many and who, and nobody else sees either.
+
+A like is a signed record of kind `like` (or `unlike`, taking it back), made in the liker's browser like everything
+else they write (5.5). It isn't put on the item's list, because the list is read and checked by everyone who can see the
+item, who could then count the likes. Its host keeps it apart, and shows it only to whoever wrote what's liked.
+
+**Sending one: `POST /_p/like`**, a signed call from the liker's site (2.3), to a person's site from an approved friend,
+or to a group's site from a member:
+
+```json
+{ "sent": { "record": "<base64url>", "sig": "<base64url>" }, "delegation": { "bytes": "<base64url>", "proof": { … } } }
+```
+
+The host takes it only if all of these hold, and answers `{"ok": true, "liked": true | false}`, what it now holds for
+that person and item:
+
+- the record parses as `like` or `unlike`, its `author` is the caller, and its `host` is this site's identity;
+- its `at` is within an hour of the host's clock (it's sent as it's made, so an older one is being sent again);
+- its `item` is a post or photo here that the caller may see (7.7), and that the caller didn't write;
+- the delegation allows the key that signed it, and the record checks (5.3);
+- the record hasn't been taken here before (by its fingerprint, for an hour).
+
+The host keeps, for each person and item, the newest they signed (by `at`; in the same second, the one that came last).
+So a like sent again can't undo a later `unlike`. A friend the owner has blocked is refused (409), as for records.
+
+A site from before likes answers `404 {"error": "Not found."}`, and the liker's site says theirs needs updating.
+
+**Who sees them.** On a person's site, the owner reads their likes there. A group's site tells a post's or photo's
+writer, and nobody else, in what it sends their site: `likes: {count, people}` on each of their own posts in
+`GET /_p/items` (10.9), and on `GET /_p/items/<id>` for their own post or photo. A like makes the post count as changed
+(its `changed_at`), so the writer's site asks for it again. Nothing else changes for anyone else. A like is never news:
+no note, notice or notification.
+
+Source: `public/static/records.js` `OFF_LIST`, `parseRecord`; `src/likes.js` `takeLike`, `likesOf`, `relayLike`;
+`src/lists.js` `refuse`; `src/friendhost.js`; `src/groupposts.js` `memberItem`.
 
 ## 8. Friends
 
@@ -4120,6 +4163,7 @@ owner's browser and their own site, and aren't part of the protocol.
 | `POST /_p/disconnect` | a friend, approved or waiting | 8.6 |
 | `GET /_p/items?since=<t>` | an approved friend | 8.7 |
 | `GET /_p/items?before=<t>` | an approved friend | 8.7 |
+| `POST /_p/like` | an approved friend | 7.10 |
 | `GET /_p/items/<id>[?after=<n>]` | an approved friend who may see the item | 8.8 |
 | `POST /_p/records` | an approved friend | 8.10 |
 | `POST /_p/records/check` | an approved friend | 8.11 |
@@ -4156,6 +4200,7 @@ owner's browser and their own site, and aren't part of the protocol.
 | `POST /_p/items` | members | 10.9 |
 | `POST /_p/records` | members | 10.9 |
 | `POST /_p/records/check` | members | 10.9 |
+| `POST /_p/like` | members | 7.10 |
 | `POST /_p/report` | members | 8.15 |
 | `POST /_p/reports/check` | anyone, unsigned (by report id) | 8.15 |
 | `POST /_p/people` | members | 10.9 |

@@ -21,6 +21,8 @@ export const friendGone = (db, connectionId) => [
   db.prepare(`UPDATE items SET tally = json_remove(tally, '$.answers."' || (SELECT identity FROM connections WHERE id = ?1) || '"')
     WHERE audience = 'invited' AND tally IS NOT NULL AND id IN (SELECT item FROM item_guests WHERE connection_id = ?1)
     AND (SELECT identity FROM connections WHERE id = ?1) IS NOT NULL`).bind(connectionId),
+  // …and their likes on the owner's posts (likes.js), while who they were is still known.
+  db.prepare("DELETE FROM likes WHERE person = (SELECT identity FROM connections WHERE id = ?)").bind(connectionId),
   db.prepare("DELETE FROM item_guests WHERE connection_id = ?").bind(connectionId),
   db.prepare("DELETE FROM friend_list_members WHERE connection_id = ?").bind(connectionId),
   db.prepare("DELETE FROM item_uninvited WHERE connection_id = ?").bind(connectionId),

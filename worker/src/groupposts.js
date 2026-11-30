@@ -28,6 +28,7 @@
 // from here (fat notes, through the Outbox, groupNoteFor): a comment to the post's writer, those who've commented and
 // those it mentions; a new post that mentions people to them; @here to everyone; an event's change or calling off to
 // those going or who might.
+import { likesOf, takeLike } from "./likes.js";
 import { MAX_COMMENT } from "./archive/comments.js";
 import { finishedAt } from "./calendar.js";
 import { delegationsFor, itemForFriend, keyOf, learntSince, peopleFor } from "./friendhost.js";
@@ -159,6 +160,17 @@ export async function handleGroupItems(request, env, url) {
   const shut = Boolean(closedGroup(group));
   if (request.method === "POST" && url.pathname === "/_p/items") return shut ? json({ error: "This group has closed." }, 409) : newPost(env, url, self, group, member, body);
   if (request.method === "POST" && url.pathname === "/_p/records") return memberRecord(env, url, self, member, body, { shut });
+  // A member liking a post or photo here, or taking it back (likes.js): kept apart, for its writer alone. The post counts
+  // as changed, so its writer's site asks for it again and hears; everyone else's hears nothing new about it.
+  if (request.method === "POST" && url.pathname === "/_p/like") {
+    if (shut) return json({ error: "This group has closed." }, 409);
+    const taken = await takeLike(env, { person: String(member.identity), host: self.person, body,
+      mayLike: async (item) => Boolean(await db.prepare("SELECT 1 FROM lists WHERE id = ? AND deleted_at IS NULL").bind(item).first()) });
+    if (taken.error) return json({ error: taken.error }, taken.status);
+    const record = parseRecord(fromB64url(body.sent.record));
+    await db.prepare("UPDATE items SET changed_at = ?2 WHERE id = COALESCE((SELECT post FROM item_photos WHERE photo = ?1), ?1)").bind(record?.item, now()).run();
+    return json({ ok: true, liked: taken.liked });
+  }
   // What became of the member's records here (sentchecks.js): while closing, too.
   // People and delegations a member's site is missing, after a pull that sent only those new since it last asked.
   if (request.method === "POST" && url.pathname === "/_p/people") {
@@ -255,8 +267,11 @@ export async function handleGroupItems(request, env, url) {
     const roleKeys = Object.values(roles).flatMap((p) => [p.join, p.role]).map((s) => keyOf(s));
     // Comments turned off (hosted.js; docs/safety-plan.md: admins' switch for it comes later): said, as a friend's site does.
     const off = !one[2] && (await db.prepare("SELECT 1 FROM items WHERE id = ? AND comments_off_at IS NOT NULL").bind(one[1]).first());
+    // Likes on it, to the member who wrote it alone (likes.js).
+    const writer = !one[2] && (await db.prepare("SELECT author FROM items WHERE id = ?").bind(one[1]).first());
+    const likes = writer && String(writer.author) === String(member.identity) ? (await likesOf(db, [one[1]])).get(one[1]) ?? { count: 0, people: [] } : null;
     return json({ v: 2, owner: list.owner, entries: list.entries, signedHead: list.signedHead, checkpoint: list.checkpoint ?? null, roles,
-      ...(off && { commentsOff: true }),
+      ...(off && { commentsOff: true }), ...(likes && { likes }),
       delegations: await delegationsFor(db, [...records.map((r) => r.key), ...roleKeys]),
       people: await peopleFor(db, [...new Set([...records.map((r) => r.author), self.owner])]) });
   }
@@ -284,6 +299,11 @@ async function memberItem(env, origin, row, member, entries = null) {
     if (!d?.off) continue;
     const e = (await listEntries(env.DB, dateList(String(row.id), date))).find((x) => x.sent && parseRecord(fromB64url(x.sent.record))?.kind === "calloff");
     if (e) records.push({ n: e.n, fp: e.fp, taken: e.taken, date, sent: e.sent });
+  }
+  // Likes on it (likes.js): to the member who wrote it, and to nobody else.
+  if (String(row.author) === String(member.identity)) {
+    const l = (await likesOf(env.DB, [String(row.id)])).get(String(row.id));
+    return { ...item, records, likes: { count: l?.count ?? 0, people: l?.people ?? [] } };
   }
   return { ...item, records };
 }

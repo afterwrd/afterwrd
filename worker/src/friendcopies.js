@@ -6,6 +6,7 @@
 // - commenting on it: signed in the browser, passed on by this site in a signed call, and kept in `sent` with the host's
 //   receipt (relayRecord):
 //     POST /_admin/friend/<connection>/items/<id>/records   form: sent (JSON), back
+import { likedHere } from "./likes.js";
 import { rateWindow } from "./limits.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./threads.js";
 import { busyUntil, callFriend, friendPerson, switchConnection } from "./calls.js";
@@ -39,6 +40,9 @@ const PAGES = 3;
 const PAGE_ITEMS = 60;
 const COPIES_A_DAY = 600;
 export const KEEP = 200;
+/** Likes as a group's site says them (likes.js): {count, people}, tidied, or null. */
+export const cleanLikes = (l) => (l && Number.isSafeInteger(l.count) && l.count >= 0 && Array.isArray(l.people)
+  ? { count: Math.min(l.count, 1e6), people: l.people.filter((p) => typeof p === "string" && /^[A-Za-z0-9_-]{43}$/.test(p)).slice(0, 200) } : null);
 const OLDER_KEPT = 86400; // an older post read from a friend's site, kept this long (olderItems)
 const FOLLOW_SECONDS = 14 * 86400;
 const ID_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -289,6 +293,8 @@ export async function keepCopy(env, { connection = null, group = null, host, aut
     photos: (Array.isArray(item.content?.photos) ? item.content.photos : []).slice(0, 20),
     ...(Array.isArray(got.content?.mentions) && { mentions: shownMentions(got.record, got.content) }),
     ...(group && got.content?.here === true && { here: true }),
+    // Likes on it, which a group tells only its writer (likes.js): how many, and who, by identity.
+    ...(group && cleanLikes(item.likes) && { likes: cleanLikes(item.likes) }),
     // A friend's post for some of their friends, not all (its first record's audience, 7.7): said on it, never who.
     ...(!group && got.content?.type !== "event" && got.record.audience && { limited: true }),
     ...(got.content?.poll && !pollTrouble(got.content.poll, written) && { poll: got.content.poll }),
@@ -542,13 +548,14 @@ async function copiesShown(db, rows) {
     const t = r.tally ? JSON.parse(String(r.tally)) : null;
     return Object.keys(t?.votes ?? t?.answers ?? {});
   });
+  const liked = await likedHere(db, rows.map((r) => String(r.id)));
   const [names, me, mine, known, muted] = await Promise.all([namesFor(db, people), db.prepare("SELECT person FROM own_identity WHERE id = 1").first(),
     // The owner's newest record on each (what their next one follows: lists.js prev).
     rows.length ? db.prepare(`SELECT item, fp FROM sent WHERE item IN (SELECT value FROM json_each(?)) AND ${TAKEN_SQL} ORDER BY created_at, rowid`)
       .bind(JSON.stringify(rows.map((r) => String(r.id)))).all() : { results: [] }, friendsAmong(db, people),
     mutedAmong(db, rows.map((r) => String(r.author)))]);
   const last = new Map(mine.results.map((r) => [String(r.item), String(r.fp)]));
-  return rows.map((r) => ({ ...copyFromRow(r, { names, me: me ? String(me.person) : null, known }), muted: muted.has(String(r.author)),
+  return rows.map((r) => ({ ...copyFromRow(r, { names, me: me ? String(me.person) : null, known }), muted: muted.has(String(r.author)), liked: liked.has(String(r.id)),
     list: r.list_n && me ? { host: String(r.author), me: String(me.person), seen: { n: Number(r.list_n), h: String(r.list_head) },
       mine: last.get(String(r.id)) ?? null, frozenUntil: frozenUntil(JSON.parse(String(r.content)).before_until) } : null }));
 }
