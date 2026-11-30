@@ -390,7 +390,7 @@ export const mayModerate = (g, ownerPerson, me) => (person) => ROLE_RUNS.has(g.r
  * drawn (friendItemCard), with its writer named, and, for the owner here, Edit and Delete on their own, and, running the
  * group, Remove on others' (and calling off their events).
  */
-export function groupItemCard(ctx, g, item, { thread = null, list = null, open = false, problem = null, back = null, ownerPerson = null } = {}) {
+export function groupItemCard(ctx, g, item, { thread = null, list = null, open = false, problem = null, back = null, ownerPerson = null, showGroup = false } = {}) {
   const base = `/groups/${g.id}/posts/${item.id}`;
   const relay = `/_groups/${g.id}/items/${item.id}/records`;
   const signing_ = list ?? item.list ?? null;
@@ -404,12 +404,12 @@ export function groupItemCard(ctx, g, item, { thread = null, list = null, open =
   if (item.blocked && !item.mine) return html`<p class="card meta blocked" id="gi-${item.id}">Hidden: a post from someone you've blocked.</p>`;
   // From someone the owner's muted (mutes.js): one line, except on the post's own page, where it's what they came for.
   if (item.muted && !item.mine && !open) {
-    return html`<p class="card meta muted" id="gi-${item.id}">A post from ${item.name}, whom you've muted. <a href="${base}">Show it</a></p>`;
+    return html`<p class="card meta muted" id="gi-${item.id}">A post from ${item.name}, whom you've muted${showGroup && html`, in ${g.name}`}. <a href="${base}">Show it</a></p>`;
   }
   return html`<article class="card social in-group" id="gi-${item.id}" data-region="${base}" data-own-page data-person="${item.author}" data-name="${item.mine ? ctx.ownerName : item.name}">
   <header>
     ${item.mine ? ownerFace(ctx) : html`<span class="who who-${item.created_at % 6}" aria-hidden="true">${initial(item.name)}</span>`}
-    <span class="what"><strong>${item.mine ? "You" : item.name}</strong></span>
+    <span class="what"><strong>${item.mine ? "You" : item.name}</strong>${showGroup && html`<a class="meta in-group-name" href="/groups/${g.id}">in ${g.name}</a>`}</span>
     <a class="when" href="${base}" title="${fmtDatetime(item.created_at)}"><time>${fmtAgo(item.created_at)}</time></a>
     ${sign && moreMenu([editable && menuEdit(`edit-gi-${item.id}`),
       item.mine && signedDelete(relay, "Delete this post, its photos and its comments? This can’t be undone.", sign, { back: `/groups/${g.id}`, inplace: "remove" }),

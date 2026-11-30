@@ -300,14 +300,29 @@ ${friendHead(ctx, c, "posts")}
 <div class="feed">${remoteCard(ctx, c, p)}</div>`);
 }
 
-export function friendPostsPage(ctx, { friend: c, posts, paging, items = [] }) {
+export function friendPostsPage(ctx, { friend: c, posts, paging, items = [], older = { next: null, said: null } }) {
   // Their signed posts (views/items.js) among their Facebook posts, if they share those, newest first.
   const cards = [...posts.map((p) => ({ at: p.created_at, card: remoteCard(ctx, c, p) })), ...items.map((i) => ({ at: i.created_at, card: friendItemCard(ctx, i) }))]
     .sort((a, b) => b.at - a.at);
+  const before = ctx.url.searchParams.has("before");
   return page(ctx, c.name, html`
 ${friendHead(ctx, c, "posts")}
-${feed(cards, (x) => x.card, "Nothing posted yet.")}
-${(paging.page > 1 || paging.hasNext) && pager(ctx, paging)}`);
+${feed(cards, (x) => x.card, before ? "Nothing older." : "Nothing posted yet.")}
+${older.said && html`<p class="notice">${older.said}</p>`}
+${olderLink(ctx, older.next, before)}
+${paging && (paging.page > 1 || paging.hasNext) && pager(ctx, paging)}`);
+}
+
+/** "Older posts", carrying on from `next` (a time), and back to the newest once further back than the first page. */
+export function olderLink(ctx, next, back) {
+  if (!next && !back) return "";
+  const url = new URL(ctx.url);
+  url.searchParams.delete("page");
+  url.searchParams.set("before", String(next));
+  return html`<nav class="pager older">
+  ${back ? html`<a href="${ctx.url.pathname}">← Newest</a>` : raw("<span></span>")}
+  ${next ? html`<a href="${url.pathname}${url.search}" rel="next">Older posts →</a>` : html`<span class="meta">That's everything.</span>`}
+</nav>`;
 }
 
 export function friendPhotosPage(ctx, { friend: c, albums }) {

@@ -148,6 +148,8 @@ run_limits() {
 run_events() { three_sites events.mjs group; }
 # Who sees a post: chosen friends, Only me, and friend lists (src/friendlists.js).
 run_audiences() { three_sites audiences.mjs; }
+# Older posts (a friend's from their site, Home, Posts), and groups' posts on Home.
+run_older() { three_sites older.mjs group; }
 # Hosts that misbehave (docs/signed-conversations.md step 9a): Cat's site checks what she sent with a "day" of 8 seconds.
 run_hosts() { EXTRA_C="--var TEST_SENT_SECONDS:8" three_sites hosts.mjs group; }
 run_central() { # the installer at install.afterwrd.app, on 8791, with stand-ins on 8797 and 8799 (central.mjs runs them)
@@ -244,10 +246,10 @@ run_upgrade() { # $1: an older release tag
   git -C "$WORKER" worktree remove --force "$OUT/old"
 }
 
-if [ $# -eq 0 ]; then set -- core fresh albums notifications update auto friendchecks feed move groups polls mentions safety limits events audiences hosts selfhosted recover central forged; fi
+if [ $# -eq 0 ]; then set -- core fresh albums notifications update auto friendchecks feed move groups polls mentions safety limits events audiences older hosts selfhosted recover central forged; fi
 while [ $# -gt 0 ]; do
   case "$1" in
-    core|fresh|albums|update|auto|friendchecks|feed|move|groups|recover|central|forged|screenshots|notifications|polls|mentions|safety|limits|events|audiences|hosts|selfhosted) "run_$1" ;;
+    core|fresh|albums|update|auto|friendchecks|feed|move|groups|recover|central|forged|screenshots|notifications|polls|mentions|safety|limits|events|audiences|older|hosts|selfhosted) "run_$1" ;;
     upgrade) shift; run_upgrade "${1:?give an older release tag, e.g. v0.12.0}" ;;
     crossover) shift; run_crossover "${1:?give an older release tag, e.g. v0.58.2}" ;;
     *) echo "Unknown suite: $1" >&2; FAILED=1 ;;

@@ -78,6 +78,7 @@ import m0063 from "../migrations/0063_introduce_log.sql";
 import m0064 from "../migrations/0064_links_asked.sql";
 import m0065 from "../migrations/0065_no_check_links.sql";
 import m0066 from "../migrations/0066_post_audiences.sql";
+import m0067 from "../migrations/0067_older_posts.sql";
 import pkg from "../package.json";
 
 // Every file in migrations/, in order. A new migration needs adding here too.
@@ -148,6 +149,7 @@ const MIGRATIONS = [
   ["0064_links_asked.sql", m0064],
   ["0065_no_check_links.sql", m0065],
   ["0066_post_audiences.sql", m0066],
+  ["0067_older_posts.sql", m0067],
 ];
 const VERSION = pkg.version;
 /** The database this code makes: its newest migration. Two sites have the same tables exactly when this matches. */

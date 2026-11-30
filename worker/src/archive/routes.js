@@ -6,7 +6,7 @@ import { blockedAmong, blockedList } from "../blocks.js";
 import { friendshipsOf } from "../connect.js";
 import { friendsSee } from "../share.js";
 import { isMuted, mutedList } from "../mutes.js";
-import { connectionById, friendEvents, friendItem, friendItems, friendThread, noteAnswer, pullFriends, pullItems, pullNew, refreshLinks, rememberPicture, renewPictures } from "../friendcopies.js";
+import { connectionById, friendEvents, friendItem, friendItems, friendThread, noteAnswer, olderItems, pullFriends, pullItems, pullNew, refreshLinks, rememberPicture, renewPictures } from "../friendcopies.js";
 import { dateOver, namesFor, ownHost } from "../items.js";
 import { callFriend } from "../calls.js";
 import { broughtUntil, commentsToBring, leftToBring, windowOf } from "../before.js";
@@ -56,6 +56,8 @@ import * as homeViews from "../views/home.js";
 const views = { ...archiveViews, ...homeViews, ...friendViews, ...groupViews, ...eventViews, ...itemViews, ...reportViews };
 
 const PAGE_SIZE = 50;
+const FRIEND_PAGE = 30; // a friend's signed posts a page (their page; older ones read from their site)
+const HOME_PAGE = 30; // posts a page on Home
 export const AFTERWRD_KIND = "afterwrd"; // the Posts filter's choice for posts written here
 const PHOTO_PAGE_SIZE = 150;
 
@@ -407,6 +409,13 @@ async function timeline(ctx, params) {
 async function posts(ctx, params) {
   const { db } = ctx;
   const [q, year, kind] = ["q", "year", "kind"].map((k) => params.get(k) ?? "");
+  // Further back than the last page of the archive's (?before=<time>): the owner's signed posts alone, a page at a time.
+  const olderThan = Number(params.get("before")) || null;
+  if (olderThan && (kind === AFTERWRD_KIND || !kind)) {
+    const found = await ownItemsWhere(db, { to: olderThan, q, year, limit: PAGE_SIZE + 1 });
+    return { posts: [], items: found.slice(0, PAGE_SIZE), paging: null, q, year, kind, years: [], kinds: [], audience: null,
+      next: found.length > PAGE_SIZE ? found[PAGE_SIZE - 1].created_at : null };
+  }
   const chosen = await ctx.chosen;
   const f = new Filters();
   if (!chosen.includes("posts")) f.add("p.source = 'afterwrd'");
@@ -432,10 +441,13 @@ async function posts(ctx, params) {
     const before = paging.page > 1
       ? (await all(db, `${POST_SQL} ${f.sql} ORDER BY p.created_at DESC LIMIT 1 OFFSET ?`, [...f.params, (paging.page - 1) * PAGE_SIZE - 1]))[0]?.created_at ?? null
       : null;
-    if (paging.page === 1 || before !== null) items = await ownItemsWhere(db, { from: oldest, to: before, q, year });
+    if (paging.page === 1 || before !== null) items = await ownItemsWhere(db, { from: oldest, to: before, q, year, limit: PAGE_SIZE + 1 });
   }
+  // On the archive's last page, more of the owner's own than fit: the rest a page at a time, from the oldest shown.
+  const next = !paging.hasNext && items.length > PAGE_SIZE ? items[PAGE_SIZE - 1].created_at : null;
+  items = items.slice(0, PAGE_SIZE);
   const hasItems = (await ownItemCount(db)) > 0;
-  return { posts: await loadPosts(db, rows), items, paging, q, year, kind, years: postYears, audience: await audienceChoices(db),
+  return { posts: await loadPosts(db, rows), items, paging, next, q, year, kind, years: postYears, audience: await audienceChoices(db),
     kinds: hasItems && !kinds.includes(AFTERWRD_KIND) ? [...kinds, AFTERWRD_KIND] : kinds };
 }
 
@@ -832,15 +844,50 @@ const INTRODUCTIONS_SQL = `SELECT i.id, i.origin, i.name, i.note, c.name AS by_n
  * Home: write something, then the owner's own posts written here and their friends' newest, together. Everything's
  * asked at once (all read-only), so the page waits for the slowest friend's site or query, not for them all in turn.
  */
+/**
+ * Home's posts, newest first: the owner's own (signed, and from before signing), friends' and groups', HOME_PAGE of them
+ * across all four, made before `before` (null: the newest); and the `before` for the page after (null: there's none).
+ * Cut at the HOME_PAGE-th one's time, keeping every post made in that same second, so nothing falls between pages.
+ */
+async function homeStream(ctx, before = null) {
+  const { db } = ctx;
+  const take = HOME_PAGE + 1;
+  const [own, friendOwn, ownOld, groupOwn] = await Promise.all([
+    ownItems(db, { limit: take, before }), // afterwrd 2: the owner's own posts, signed (items.js)
+    friendItems(db, { limit: take, before }), // …and friends', kept here (friendcopies.js)
+    // …and their posts from before signing: theirs alone, read-only, until migration (docs/signed-conversations.md).
+    all(db, `${POST_SQL} WHERE p.source = 'afterwrd' ${before !== null ? "AND p.created_at < ?" : ""} ORDER BY p.created_at DESC LIMIT ?`,
+      [...(before !== null ? [before] : []), take]).then((rows) => loadPosts(db, rows)),
+    // …and posts in the owner's groups, kept here (groupcopies.js), unless they've taken a group off Home.
+    groups_.homeGroupPosts(ctx.env, { before, limit: take }),
+  ]);
+  const times = [...own, ...friendOwn, ...ownOld].map((x) => Number(x.created_at)).concat(groupOwn.map((x) => x.item.created_at)).sort((a, b) => b - a);
+  if (times.length <= HOME_PAGE) return { own, friendOwn, ownOld, groupOwn, next: null };
+  const cut = times[HOME_PAGE - 1];
+  return { own: own.filter((x) => x.created_at >= cut), friendOwn: friendOwn.filter((x) => x.created_at >= cut),
+    ownOld: ownOld.filter((x) => Number(x.created_at) >= cut), groupOwn: groupOwn.filter((x) => x.item.created_at >= cut), next: cut };
+}
+
+/** Home's friends' and groups' posts whose photo links run out or soon will, asked for again: whether any were. */
+async function renewLinks(ctx, stream) {
+  const [friends, groups] = await Promise.all([refreshLinks(ctx.env, ctx.url.origin, stream.friendOwn, { work: ctx.work }),
+    groups_.refreshHomeGroupLinks(ctx.env, ctx.url.origin, stream.groupOwn).catch(() => false)]);
+  return friends || groups;
+}
+
 async function home(ctx, params) {
   const { db } = ctx;
+  // An older page of Home (?before=<time>): its posts, and nothing else.
+  const before = Number(params.get("before")) || null;
+  if (before) {
+    let older = await homeStream(ctx, before);
+    if (await renewLinks(ctx, older)) older = await homeStream(ctx, before);
+    return { ...older, onThisDay: [], older: true };
+  }
   await pullNew(ctx.env, ctx.url.origin); // friends whose signed posts this site has never had (friendcopies.js)
-  const [own, friendKept, ownOld, friendRows, onThisDayPosts, newDevicesFound, newNotifying, securityFix, auto, checkFailure,
+  const [stream, friendRows, onThisDayPosts, newDevicesFound, newNotifying, securityFix, auto, checkFailure,
     friendChecks, checkGrantState, asking, introductions, recovered, lookAfterFound, archiveDropped, identity, gone, movingRows, sent, busy, audience] = await Promise.all([
-    ownItems(db), // afterwrd 2: the owner's own posts, signed (items.js)
-    friendItems(db), // …and friends', kept here (friendcopies.js): asked for again below, after the page has gone
-    // …and their posts from before signing: theirs alone, read-only, until migration (docs/signed-conversations.md).
-    all(db, `${POST_SQL} WHERE p.source = 'afterwrd' ORDER BY p.created_at DESC LIMIT 30`).then((rows) => loadPosts(db, rows)),
+    homeStream(ctx), // the owner's posts, friends' and groups': friends' asked for again below, after the page has gone
     // Friends: whose site has gone quiet or said no (friendcopies.js gone) shows on Friends instead of Home.
     all(db, "SELECT * FROM connections WHERE connected_at IS NOT NULL AND approved_at IS NOT NULL ORDER BY name COLLATE NOCASE"),
     onThisDay(ctx, 2),
@@ -875,7 +922,7 @@ async function home(ctx, params) {
     audienceChoices(db),
   ]);
   // Friends' posts whose photo links run out or soon will, asked for again first (friendcopies.js refreshLinks).
-  const friendOwn = (await refreshLinks(ctx.env, ctx.url.origin, friendKept, { work: ctx.work })) ? await friendItems(db) : friendKept;
+  const { own, friendOwn, ownOld, groupOwn, next } = (await renewLinks(ctx, stream)) ? await homeStream(ctx) : stream;
   const identityChange = identity?.pending ?? null;
   const moved = gone?.done ? gone : null;
   // Home's line about friends' sites (views/home.js friendsStatus), if the owner put it away as it is now.
@@ -908,11 +955,11 @@ async function home(ctx, params) {
   const notifyKey = await pushKey(ctx.env).catch(() => null);
   // Self-hosted (hosting.js), there are no checks either way, nor automatic updates: nothing about them on Home.
   if (selfHosted(ctx.env)) {
-    return { own, friendOwn, ownOld, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience,
+    return { own, friendOwn, ownOld, groupOwn, next, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience,
       newDevices: newDevicesFound, newNotifying, securityFix, recovered, asking, introductions, archiveDropped, identityChange, moved, friendsMoving, sent, bringOver, statusAway, pushKey: notifyKey };
   }
   return {
-    own, friendOwn, ownOld, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience,
+    own, friendOwn, ownOld, groupOwn, next, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience,
     newDevices: newDevicesFound, newNotifying, securityFix, auto, recovered, identityChange, moved, friendsMoving, sent, bringOver, statusAway,
     pushKey: notifyKey,
     // A friend's site that checked this one and found something; this one's checks of friends' sites that did (or
@@ -1091,15 +1138,36 @@ async function friendHome(ctx, params, id) {
 
 async function friendPosts(ctx, params, id) {
   return fromFriend(ctx, id, async (c) => {
+    // Older posts (?before=<time>): read from their site, further back than this one keeps (friendcopies.js
+    // olderItems); if their site can't say, those kept here.
+    const before = Number(params.get("before")) || null;
+    if (before) {
+      if (c.avatar_url && Number(c.avatar_exp) > now()) c.avatar = { thumbSrc: String(c.avatar_url) };
+      const older = await olderItems(ctx.env, ctx.url.origin, c, before);
+      let { items, next } = older;
+      let said = null;
+      if (older.outdated || older.unreachable) {
+        const kept = await friendItems(ctx.db, { connection: c.id, before, limit: FRIEND_PAGE + 1 });
+        items = kept.slice(0, FRIEND_PAGE);
+        next = kept.length > FRIEND_PAGE ? items.at(-1).created_at : null;
+        said = older.outdated ? `${c.name}'s site needs updating before it can show posts older than ${items.length ? "these" : "this"}.`
+          : `${c.name}'s site isn't answering just now${items.length ? ", so these are the older posts kept here" : ""}.`;
+      }
+      if (await refreshLinks(ctx.env, ctx.url.origin, items, { work: ctx.work })) items = await friendItems(ctx.db, { connection: c.id, ids: items.map((i) => i.id) });
+      return { posts: [], paging: null, items, older: { next, said } };
+    }
     const { posts, paging, avatar, cover } = await friend.friendPosts(ctx.env, ctx.url.origin, c, pageNumber(params));
     Object.assign(c, { avatar, cover });
     if (avatar) await rememberPicture(ctx.db, c, avatar)?.run();
-    // Their signed posts, kept here (friendcopies.js), on the first page, asked for afresh first.
+    // Their signed posts, kept here (friendcopies.js), on the first page, asked for afresh first: the newest, then
+    // older ones a page at a time (above).
     if (pageNumber(params) === 1) await pullItems(ctx.env, ctx.url.origin, c).catch(() => null);
-    let items = pageNumber(params) === 1 ? await friendItems(ctx.db, { connection: c.id }) : [];
+    const read = () => (pageNumber(params) === 1 ? friendItems(ctx.db, { connection: c.id, limit: FRIEND_PAGE + 1 }) : Promise.resolve([]));
+    let items = await read();
     // Those whose photo links run out or soon will, asked for again (friendcopies.js refreshLinks).
-    if (await refreshLinks(ctx.env, ctx.url.origin, items, { work: ctx.work })) items = await friendItems(ctx.db, { connection: c.id });
-    return { posts, paging, items };
+    if (await refreshLinks(ctx.env, ctx.url.origin, items, { work: ctx.work })) items = await read();
+    const next = items.length > FRIEND_PAGE ? items[FRIEND_PAGE - 1].created_at : null;
+    return { posts, paging, items: items.slice(0, FRIEND_PAGE), older: { next, said: null } };
   });
 }
 

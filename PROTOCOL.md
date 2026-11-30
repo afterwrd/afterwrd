@@ -2489,6 +2489,25 @@ over 2,000,000 bytes are not read.
 Source: `src/friendhost.js` `handleFriendItems`, `itemForFriend`, `mayCallerSee`, `delegationsFor`;
 `src/friendcopies.js` `pullItems`, `pullFriends`, `pullNew`, `keepCopy`; `src/calls.js` `callFriend`.
 
+#### Older posts: `GET /_p/items?before=<t>`
+
+A reader's site keeps a friend's newest 200 posts. For older ones, it asks with `before` (Unix seconds): the posts made
+before `t` that the caller may see (7.7), newest first by when they were written, 20 at a time.
+
+```json
+{ "v": 2, "before": 1795000000, "items": [ … ], "more": true, "delegations": { … } }
+```
+
+- `items` are as for `?since` (8.7), and checked the same way.
+- `before` is the `t` asked for, said back. A site from before 2.5 doesn't know `before` and answers as for `?since=0`.
+  A reader that doesn't get `before` back treats the answer as "can't say" and shows what it keeps instead.
+- `more`: there are older ones. The next page asks with the oldest `taken` time in this one.
+- No `gone`, `until`, `mine` or `profile`: nothing here changes what the reader keeps beyond the posts themselves.
+
+The reader keeps what it's sent for a day, so each post opens like any other, then trims it as usual.
+
+Source: `src/friendhost.js` `handleFriendItems`; `src/friendcopies.js` `olderItems`, `trimFriend`.
+
 ### 8.8 Reading one item: `GET /_p/items/<id>[?after=<n>]`
 
 `<id>` is a 43-character item id: a post, or a photo in one (a photo goes by its post). The whole list of that item,
@@ -4100,6 +4119,7 @@ owner's browser and their own site, and aren't part of the protocol.
 | `POST /_p/ask-through` | an approved friend | 8.5 |
 | `POST /_p/disconnect` | a friend, approved or waiting | 8.6 |
 | `GET /_p/items?since=<t>` | an approved friend | 8.7 |
+| `GET /_p/items?before=<t>` | an approved friend | 8.7 |
 | `GET /_p/items/<id>[?after=<n>]` | an approved friend who may see the item | 8.8 |
 | `POST /_p/records` | an approved friend | 8.10 |
 | `POST /_p/records/check` | an approved friend | 8.11 |

@@ -35,6 +35,7 @@ import { notifyLater } from "./push.js";
 import { tidyBefore } from "./clearout.js";
 
 const PAGE = 50;
+const OLDER = 20; // older posts a page (?before)
 const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 
 /** The delegations behind records signed with `keys` (browser keys): the owner's own, or ones friends' sites sent. */
@@ -139,6 +140,18 @@ export async function handleFriendItems(request, env, url, work) {
   const caller = await friendCalling(request, env, url, body);
   if (caller instanceof Response) return caller;
   const db = env.DB;
+  // ?before=<time>: the posts made before then that this friend may see, newest first, OLDER at a time (a friend's
+  // page, further back than their site keeps: friendcopies.js olderItems). `before` is said back, so the asking site
+  // knows this site understood (one from before 2.5 answers as for ?since).
+  if (request.method === "GET" && url.pathname === "/_p/items" && url.searchParams.has("before")) {
+    const before = Math.max(0, Number(url.searchParams.get("before")) || 0);
+    const { results } = await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
+      WHERE i.type = 'post' AND i.created_at < ?2 AND ${SEES()} ORDER BY i.created_at DESC LIMIT ?3`).bind(caller.connection.id, before, OLDER + 1).all();
+    const rows = results.slice(0, OLDER);
+    const items = await Promise.all(rows.map((r) => itemForFriend(env, url.origin, r, caller.connection.id)));
+    return json({ v: 2, before, items, more: results.length > OLDER,
+      delegations: await delegationsFor(db, items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map(keyOf)) });
+  }
   if (request.method === "GET" && url.pathname === "/_p/items") {
     const since = Number(url.searchParams.get("since") ?? 0) || 0;
     // Posts brought over from afterwrd 1 whose 30 days are up: their comments from before go in first (before.js), and

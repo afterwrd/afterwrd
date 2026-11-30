@@ -39,6 +39,7 @@ const PAGES = 3;
 const PAGE_ITEMS = 60;
 const COPIES_A_DAY = 600;
 export const KEEP = 200;
+const OLDER_KEPT = 86400; // an older post read from a friend's site, kept this long (olderItems)
 const FOLLOW_SECONDS = 14 * 86400;
 const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -237,7 +238,7 @@ export function countCopies(db, connectionId, n) {
  */
 export async function trimFriend(env, connection) {
   const db = env.DB;
-  const { results } = await db.prepare("SELECT id, content FROM copies WHERE connection_id = ? ORDER BY created_at DESC LIMIT -1 OFFSET ?")
+  const { results } = await db.prepare("SELECT id, content, kept_until FROM copies WHERE connection_id = ? ORDER BY created_at DESC LIMIT -1 OFFSET ?")
     .bind(connection.id, KEEP).all();
   await db.prepare("DELETE FROM copy_allowance WHERE day < ?").bind(today() - 1).run();
   if (!results.length) return;
@@ -246,7 +247,8 @@ export async function trimFriend(env, connection) {
     .results.map((r) => String(r.item).split("/")[0]) : []);
   const old = results.filter((r) => {
     const content = JSON.parse(String(r.content));
-    return !acted.has(String(r.id)) && !(content.event && !content.event.cancelled && finishedAt(content.event) > now());
+    // (Not an older post read in the last day, either: olderItems.)
+    return !acted.has(String(r.id)) && !(Number(r.kept_until) > now()) && !(content.event && !content.event.cancelled && finishedAt(content.event) > now());
   }).map((r) => String(r.id));
   if (old.length) await db.prepare("DELETE FROM copies WHERE connection_id = ? AND id IN (SELECT value FROM json_each(?))").bind(connection.id, JSON.stringify(old)).run();
 }
@@ -479,13 +481,46 @@ export async function renewPictures(env, from) {
 }
 
 /** Friends' posts kept here, newest first, with who they're from. */
-export async function friendItems(db, { limit = 100, connection = null } = {}) {
-  // All friends' (Home): not those the owner's muted (mutes.js). One friend's (their page): everything.
+export async function friendItems(db, { limit = 100, connection = null, before = null, ids = null } = {}) {
+  // All friends' (Home): not those the owner's muted (mutes.js). One friend's (their page): everything. `before`: only
+  // those made before then (older pages); `ids`: only those.
   const { results } = await db.prepare(`SELECT c.*, k.name, k.origin, CASE WHEN k.avatar_exp > ? THEN k.avatar_url END AS avatar_url FROM copies c JOIN connections k ON k.id = c.connection_id
     WHERE k.approved_at IS NOT NULL ${connection ? "AND c.connection_id = ?" : "AND c.author NOT IN (SELECT person FROM mutes)"}
+    ${before !== null ? "AND c.created_at < ?" : ""} ${ids ? "AND c.id IN (SELECT value FROM json_each(?))" : ""}
     ORDER BY c.created_at DESC LIMIT ?`)
-    .bind(now(), ...(connection ? [connection, limit] : [limit])).all();
+    .bind(now(), ...(connection ? [connection] : []), ...(before !== null ? [before] : []), ...(ids ? [JSON.stringify(ids)] : []), limit).all();
   return copiesShown(db, results);
+}
+
+/**
+ * A friend's posts made before `before` (a time), further back than this site keeps: read from their site (GET
+ * /_p/items?before), checked as every copy is, and kept for a day, so each opens like any other (trimFriend leaves them
+ * that long). Returns {items, next (the `before` for the page after, or null at the end), outdated (their site can't
+ * answer that yet), unreachable}.
+ */
+export async function olderItems(env, from, connection, before) {
+  const db = env.DB;
+  const person = await friendPerson(env, connection);
+  if (!person) return { items: [], next: null, outdated: false, unreachable: true };
+  let data;
+  try {
+    data = await callFriend(env, from, String(connection.origin), `/_p/items?before=${Number(before)}`);
+  } catch {
+    return { items: [], next: null, outdated: false, unreachable: true };
+  }
+  if (data.before !== Number(before)) return { items: [], next: null, outdated: true, unreachable: false };
+  const statements = [];
+  const ids = [];
+  for (const item of Array.isArray(data.items) ? data.items.slice(0, 20) : []) {
+    const kept = await keepItem(env, connection, person, item, data.delegations);
+    if (!kept) continue;
+    statements.push(kept.statement,
+      db.prepare("UPDATE copies SET kept_until = ? WHERE id = ? AND connection_id = ?").bind(now() + OLDER_KEPT, item.id, connection.id));
+    ids.push(String(item.id));
+  }
+  if (statements.length) await db.batch(statements);
+  const items = ids.length ? await friendItems(db, { connection: Number(connection.id), ids }) : [];
+  return { items, next: data.more === true && items.length ? Math.min(...items.map((i) => i.created_at)) : null, outdated: false, unreachable: false };
 }
 
 /** Friends' events kept here (copies), as pages show them: for the calendar and invitations (Events). */

@@ -324,7 +324,10 @@ export async function handleGroupActions(request, env, url) {
   const form = await request.formData().catch(() => new FormData());
   const back = new URL(safeNext(String(form.get("back") ?? `/groups/${group.id}/members`), url), site);
   try {
-    if (action === "/here") {
+    if (action === "/home") {
+      // Whether its posts are on the owner's Home (views/home.js), or only on its own page: theirs alone to choose.
+      await db.prepare("UPDATE groups SET off_home = ? WHERE id = ?").bind(form.get("on") === "1" ? 0 : 1, group.id).run();
+    } else if (action === "/here") {
       // Whether anyone in it may use @here, or only its owner and admins (mentions.js).
       await admin(env, group, "here", { on: form.get("anyone") === "1" });
     } else if (action === "/about") {

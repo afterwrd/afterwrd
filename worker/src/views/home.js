@@ -1,12 +1,12 @@
 // Home, Memories and Add to home screen. Views only draw: they read nothing and change nothing.
-import { friendItemCard, itemCard } from "./items.js";
+import { friendItemCard, groupItemCard, itemCard } from "./items.js";
 import { identityChange as identityChangeWords } from "./devices.js";
 import { fmtDate, summary, thumbUrl } from "./format.js";
 
 import { asset, integrity, icon } from "./nav.js";
 import { host } from "../sites.js";
 import { html, raw } from "./html.js";
-import { askedBecause, friendFace, introductionCard } from "./friends.js";
+import { askedBecause, friendFace, introductionCard, olderLink } from "./friends.js";
 import { gone, waitingFor } from "../friendcopies.js";
 import { MEMORIES, page } from "./layout.js";
 import { helpBody } from "./help.js";
@@ -64,12 +64,22 @@ function friendsStatus(unreachable, unmoved, away) {
  * @param {any} ctx
  * @param {Record<string, any> & { auto?: AutoState, checkGrant?: CheckGrant }} data
  */
-export function homePage(ctx, { own, friendOwn = [], ownOld = [], reportsWaiting = 0, onThisDay, friends: all = [], newDevices = { devices: [], canConfirm: false }, newNotifying = [], securityFix = null, asking = [], introductions = [], auto = { on: false }, checkFailure = null, friendChecks = [], checkGrant = {}, recovered = null, lookAfter = null, archiveDropped = false, identityChange = null, moved = null, friendsMoving = [], sent = { waiting: [], forged: [] }, busy = null, bringOver = null, statusAway = "", pushKey = null, audience = null }) {
+export function homePage(ctx, { own, friendOwn = [], ownOld = [], groupOwn = [], next = null, older = false, reportsWaiting = 0, onThisDay, friends: all = [], newDevices = { devices: [], canConfirm: false }, newNotifying = [], securityFix = null, asking = [], introductions = [], auto = { on: false }, checkFailure = null, friendChecks = [], checkGrant = {}, recovered = null, lookAfter = null, archiveDropped = false, identityChange = null, moved = null, friendsMoving = [], sent = { waiting: [], forged: [] }, busy = null, bringOver = null, statusAway = "", pushKey = null, audience = null }) {
   const stream = [
     ...own.map((item) => ({ at: item.created_at, card: itemCard(ctx, item) })),
     ...ownOld.map((p) => ({ at: p.created_at, card: postCard(ctx, p) })),
     ...friendOwn.map((item) => ({ at: item.created_at, card: friendItemCard(ctx, item) })),
+    ...groupOwn.map(({ group, item }) => ({ at: item.created_at, card: groupItemCard(ctx, group, item, { showGroup: true }) })),
   ].sort((a, b) => b.at - a.at);
+  // An older page: its posts, and the way on, and back.
+  if (older) {
+    return page(ctx, "Home", html`<div class="home"><section class="stream" aria-label="Posts">
+    <h1 class="hidden">Older posts</h1>
+    ${stream.length ? stream.map((s) => s.card) : html`<p class="empty">Nothing older here.</p>`}
+    ${olderLink(ctx, next, true)}
+    ${!next && html`<p class="meta">Older posts by a friend are on their page, and older group posts on the group's.</p>`}
+  </section></div>`);
+  }
   // A friend whose site has gone quiet for a day, or says it doesn't know this one, is on Friends instead (friendcopies.js).
   const friends = all.filter((c) => !gone(c));
   const unreachable = friends.filter((c) => c.missing_since);
@@ -185,6 +195,7 @@ export function homePage(ctx, { own, friendOwn = [], ownOld = [], reportsWaiting
     ${(bringOver?.owned ?? []).map((g) => html`<p class="notice bring-group">${g.name} is from before afterwrd 2.
       <a href="/groups/${g.id}">Bring it over</a>, so its members can carry on there.</p>`)}
     ${stream.length ? stream.map((s) => s.card) : html`<div class="empty"><p>Nothing here yet. Write your first post above.</p></div>`}
+    ${next && olderLink(ctx, next, false)}
   </section>
   <aside class="side">
     ${onThisDayCard(ctx, onThisDay)}

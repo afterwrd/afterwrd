@@ -19,7 +19,7 @@ export const asset = (path) => `${path}?v=${Object.hasOwn(HASHES, path) ? HASHES
 // pointer goes down on it (or rests on it, with a mouse), which saves 100–300 ms. Only pages that just read this site:
 // not Home (it can ask friends' sites whose copies have run out), Events (it asks groups' sites), friends' or a group's own
 // pages (the list of groups reads only this site), Notifications (opening it marks things seen), or anything under /_ (actions, sign-in).
-const OWN_PAGES = ["/posts", "/posts/*", "/photos", "/photos/*", "/memories", "/friend", "/timeline", "/overview",
+const OWN_PAGES = ["/posts", "/posts/*", "/photos", "/photos/*", "/memories", "/friend", "/friend/lists", "/friend/lists/*", "/timeline", "/overview",
   "/comments", "/likes", "/friends", "/people/*", "/groups", "/help"];
 const PREFETCH_RULES = JSON.stringify({ prefetch: [{
   where: { and: [{ or: OWN_PAGES.map((page) => ({ href_matches: page })) }, { not: { href_matches: "/*.ics" } }] },

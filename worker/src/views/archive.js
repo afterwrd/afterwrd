@@ -12,6 +12,7 @@ import { icon } from "./nav.js";
 import { html, raw } from "./html.js";
 import { layout, page } from "./layout.js";
 import { commentCard, composer, feed, has, justified, mediaImg, options, ownerPhrase, pager, personLink, postCard, reactionRow, thread, yearSelect } from "./parts.js";
+import { olderLink } from "./friends.js";
 import { readMentions } from "../mentions.js";
 
 // --- pages -------------------------------------------------------------------
@@ -106,16 +107,17 @@ function profileHeader(ctx) {
 </section>`;
 }
 
-export function postsPage(ctx, { posts, items = [], paging, q, year, kind, years, kinds, audience = null }) {
+export function postsPage(ctx, { posts, items = [], paging, next = null, q, year, kind, years, kinds, audience = null }) {
   // The owner's signed posts (views/items.js) among the archive's, newest first.
   const cards = [...posts.map((p) => ({ at: p.created_at, card: postCard(ctx, p) })), ...items.map((i) => ({ at: i.created_at, card: itemCard(ctx, i) }))]
     .sort((a, b) => b.at - a.at);
-  const fresh = paging.page === 1 && !q && !year && !kind;
+  const older = !paging; // further back than the archive's pages (?before)
+  const fresh = !older && paging.page === 1 && !q && !year && !kind;
   return page(ctx, "Posts", html`
 ${fresh && profileHeader(ctx)}
 <h1>Posts</h1>
 ${fresh && composer({ audience })}
-<form class="filters">
+${!older && html`<form class="filters">
   <input type="search" name="q" value="${q}" placeholder="Search posts">
   <select name="kind" data-autosubmit>
     <option value="">All kinds</option>
@@ -123,9 +125,10 @@ ${fresh && composer({ audience })}
   </select>
   ${yearSelect(years, year)}
   <button>Search</button>
-</form>
-${feed(cards, (c) => c.card, fresh ? "No posts yet." : "No posts match.")}
-${pager(ctx, paging)}`);
+</form>`}
+${feed(cards, (c) => c.card, fresh ? "No posts yet." : older ? "Nothing older." : "No posts match.")}
+${olderLink(ctx, next, older)}
+${!older && pager(ctx, paging)}`);
 }
 
 export function commentsPage(ctx, { comments, paging, q, year, kind, years, kinds }) {

@@ -24,7 +24,7 @@ import { frozenUntil, ID_RE, keepKnown, namesFor, ownHost } from "./items.js";
 import { checkHead, checkList, dateList, headOf } from "./lists.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./threads.js";
 import { CLOSE_SECONDS, MAX_GROUP_PHOTOS } from "./groups.js";
-import { parseGroup, refresh } from "./membership.js";
+import { groupGoneHere, parseGroup, refresh } from "./membership.js";
 import { keepNotice, tellMention } from "./notes.js";
 import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "./notify.js";
 import { checkPhotos, removeUnusedFiles } from "./posts.js";
@@ -38,7 +38,7 @@ import { safeNext } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { DATE_RE, parseRecord, writtenAt } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
-import { html, json, now, Refusal } from "./util.js";
+import { html, json, now, Refusal, withoutKeys } from "./util.js";
 import { keepGroupUsage } from "./allowances.js";
 
 const REPORT_NOTICES = 20; // a day from one group: things raised with its admins (reports.js)
@@ -263,6 +263,30 @@ export async function groupCopiesShown(env, group, rows, people = []) {
 }
 
 /**
+ * Posts from the owner's groups for Home (views/home.js): those made before `before` (null: the newest), newest first,
+ * at most `limit`, each with its group (the membership, keys left out). Not groups from before signing, nor those gone,
+ * nor those the owner has taken off Home (off_home). As kept here: Home doesn't ask groups' sites (pullGroups does,
+ * after the page has gone).
+ * @param {Env} env @param {{ before?: number | null, limit?: number }} [options]
+ */
+export async function homeGroupPosts(env, { before = null, limit = 30 } = {}) {
+  const db = env.DB;
+  const { results } = await db.prepare(`SELECT c.* FROM copies c JOIN groups g ON g.id = c.group_id
+    WHERE g.joined_at IS NOT NULL AND g.identity IS NOT NULL AND g.off_home = 0 ${before !== null ? "AND c.created_at < ?" : ""}
+    ORDER BY c.created_at DESC LIMIT ?`).bind(...(before !== null ? [before] : []), limit).all();
+  if (!results.length) return [];
+  const ids = [...new Set(results.map((r) => Number(r.group_id)))];
+  const { results: groups } = await db.prepare("SELECT * FROM groups WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all();
+  const shown = [];
+  for (const g of groups.filter((x) => !groupGoneHere(x))) {
+    const rows = results.filter((r) => Number(r.group_id) === Number(g.id));
+    const posts = await groupCopiesShown(env, g, rows);
+    for (const item of posts) shown.push({ group: withoutKeys(g), item });
+  }
+  return shown.sort((a, b) => b.item.created_at - a.item.created_at);
+}
+
+/**
  * A group's page of posts: its newest (after asking its site what's changed), or (`before`, a time) older ones, read
  * from its site and checked, not kept. Returns {info, posts, next (the `before` for the page after, or null), error}.
  */
@@ -319,6 +343,19 @@ export async function refreshGroupLinks(env, from, group, copies) {
     await pullGroup(env, from, group, { since: Math.max(0, Math.min(...stale.map((c) => c.changed_at)) - 1) });
     return true;
   } catch { return false; }
+}
+
+/**
+ * Home's group posts (homeGroupPosts) whose photo links run out or soon will, asked for again from each group's site
+ * (refreshGroupLinks). Returns whether any answered, so Home reads them again.
+ */
+export async function refreshHomeGroupLinks(env, from, shown) {
+  let any = false;
+  for (const id of [...new Set(shown.map((s) => s.group.id))]) {
+    const group = await env.DB.prepare("SELECT * FROM groups WHERE id = ?").bind(id).first();
+    if (group && await refreshGroupLinks(env, from, group, shown.filter((s) => s.group.id === id).map((s) => s.item))) any = true;
+  }
+  return any;
 }
 
 /** One of a group's posts kept here, as pages show it; null if it isn't. */

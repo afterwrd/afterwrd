@@ -501,6 +501,13 @@ ${runs(g) && !shut && html`<section class="card" id="about">
     <div class="actions-row"><button class="chip">Save</button></div>
   </form>
 </section>`}
+${g.identity && !gone && html`<section class="card" id="on-home">
+  <h2>On your Home</h2>
+  <p class="meta">${g.off_home ? "Its posts are only here, on its own page." : "Its posts show on your Home, with your friends'. They're always here too."}</p>
+  <form method="post" action="/_groups/${g.id}/home" data-stay><input type="hidden" name="on" value="${g.off_home ? "1" : "0"}">
+    <input type="hidden" name="back" value="/groups/${g.id}/members#on-home">
+    <div class="actions-row"><button class="chip">${g.off_home ? "Show its posts on Home" : "Keep its posts off Home"}</button></div></form>
+</section>`}
 ${owner && !shut ? html`<section class="card" id="close">
   <h2>Close the group</h2>
   <p class="meta">Everyone in it is told. For 30 days it stays as it is, to read, and for people to delete what they wrote,
