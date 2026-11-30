@@ -110,7 +110,7 @@ async function readForSigning(env, form, zone) {
     }
     const item = group
       ? await db.prepare("SELECT content FROM copies WHERE id = ? AND group_id = ?").bind(String(form.get("item") ?? ""), group).first()
-      : await db.prepare("SELECT content FROM items WHERE id = ? AND audience = 'invited'").bind(String(form.get("item") ?? "")).first();
+      : await db.prepare("SELECT content FROM items WHERE id = ? AND audience = 'invited' AND json_extract(content, '$.type') = 'event'").bind(String(form.get("item") ?? "")).first();
     if (!item) return fail("That event isn't there any more.");
     const content = JSON.parse(String(item.content));
     const was = plain(content.event);

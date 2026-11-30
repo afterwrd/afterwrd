@@ -160,15 +160,17 @@ export async function handleGroupItems(request, env, url) {
   const shut = Boolean(closedGroup(group));
   if (request.method === "POST" && url.pathname === "/_p/items") return shut ? json({ error: "This group has closed." }, 409) : newPost(env, url, self, group, member, body);
   if (request.method === "POST" && url.pathname === "/_p/records") return memberRecord(env, url, self, member, body, { shut });
-  // A member liking a post or photo here, or taking it back (likes.js): kept apart, for its writer alone. The post counts
-  // as changed, so its writer's site asks for it again and hears; everyone else's hears nothing new about it.
+  // A member liking a post or photo here, or taking it back (likes.js): kept apart, for its writer alone.
   if (request.method === "POST" && url.pathname === "/_p/like") {
     if (shut) return json({ error: "This group has closed." }, 409);
     const taken = await takeLike(env, { person: String(member.identity), host: self.person, body,
       mayLike: async (item) => Boolean(await db.prepare("SELECT 1 FROM lists WHERE id = ? AND deleted_at IS NULL").bind(item).first()) });
     if (taken.error) return json({ error: taken.error }, taken.status);
-    const record = parseRecord(fromB64url(body.sent.record));
-    await db.prepare("UPDATE items SET changed_at = ?2 WHERE id = COALESCE((SELECT post FROM item_photos WHERE photo = ?1), ?1)").bind(record?.item, now()).run();
+    // Its writer's site is sent the post again (?since, below), and nobody else's: a like isn't a change for them.
+    if (taken.changed) {
+      const record = parseRecord(fromB64url(body.sent.record));
+      await db.prepare("UPDATE items SET likes_changed_at = ?2 WHERE id = COALESCE((SELECT post FROM item_photos WHERE photo = ?1), ?1)").bind(record?.item, now()).run();
+    }
     return json({ ok: true, liked: taken.liked });
   }
   // What became of the member's records here (sentchecks.js): while closing, too.
@@ -217,8 +219,12 @@ export async function handleGroupItems(request, env, url) {
       : before
       ? await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
         WHERE i.type = 'post' AND i.created_at < ? ORDER BY i.created_at DESC LIMIT ?`).bind(before, BEFORE_PAGE + 1).all()
-      : await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
-        WHERE i.type = 'post' AND i.changed_at > ? ORDER BY i.changed_at LIMIT ?`).bind(since, SINCE_PAGE + 1).all();
+      // A post whose likes changed counts as changed for its writer alone (likes.js): `seen_at` is when, for this member.
+      : await db.prepare(`SELECT * FROM (SELECT i.*, l.n AS list_n, l.head AS list_head,
+          CASE WHEN i.author = ?3 AND COALESCE(i.likes_changed_at, 0) > i.changed_at THEN i.likes_changed_at ELSE i.changed_at END AS seen_at
+          FROM items i JOIN lists l ON l.id = i.id WHERE i.type = 'post')
+        WHERE seen_at > ?1 ORDER BY seen_at LIMIT ?2`).bind(since, SINCE_PAGE + 1, String(member.identity)).all()
+        .then((r) => ({ results: r.results.map((x) => ({ ...x, changed_at: x.seen_at })) }));
     const size = before ? BEFORE_PAGE : SINCE_PAGE;
     const more = results.length > size;
     const rows = results.slice(0, size);

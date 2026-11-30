@@ -260,7 +260,8 @@ async function createItem(env, host, sent, photosSent, { guests: guestIds = null
   const wrong = await checkNewPost(env, host, post, photos, post?.record?.audience ? guests.map((g) => g.person) : null);
   if (wrong) throw new Refusal(wrong, 400);
   if (isEvent) {
-    const upcoming = (await env.DB.prepare("SELECT content FROM items WHERE audience = 'invited'").all()).results
+    // (Posts can be for chosen friends too: only events count here.)
+    const upcoming = (await env.DB.prepare("SELECT content FROM items WHERE audience = 'invited' AND json_extract(content, '$.type') = 'event'").all()).results
       .filter((r) => finishedAt(JSON.parse(String(r.content)).event) > now()).length;
     if (upcoming >= MAX_HOSTING) throw new Refusal(`You can have up to ${MAX_HOSTING} events coming up.`, 400);
   }
@@ -350,7 +351,9 @@ export async function itemGone(env, id) {
     // Its likes go with it (likes.js).
     db.prepare("DELETE FROM likes WHERE item = ?").bind(id),
     // An event for those invited: only they hear it's gone (friendhost.js `gone`), so nobody else learns it existed.
-    db.prepare("UPDATE lists SET invited = 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM items WHERE id = ?1 AND audience = 'invited')").bind(id),
+    // (A photo goes by its post.)
+    db.prepare(`UPDATE lists SET invited = 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM items
+      WHERE id = COALESCE((SELECT post FROM item_photos WHERE photo = ?1), ?1) AND audience = 'invited')`).bind(id),
     db.prepare("INSERT OR REPLACE INTO item_uninvited (item, connection_id, at) SELECT item, connection_id, ? FROM item_guests WHERE item = ?").bind(now(), id),
     db.prepare("DELETE FROM items WHERE id = ?").bind(id),
     db.prepare("DELETE FROM media WHERE item_id = ?").bind(id),

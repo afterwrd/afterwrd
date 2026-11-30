@@ -63,10 +63,16 @@ async function cloudflare(token, method, path, body, contentType) {
   let m;
   // Someone with a site already (repair): their site, a group's site they made, and a Worker that isn't afterwrd.
   if (token === "tok-repair" && !s.settings) {
-    s.settings = { [`${A}/afterwrd`]: SITE_BINDINGS, [`${A}/walkers`]: [...SITE_BINDINGS, { type: "secret_text", name: "GROUP_KEY" }], [`${A}/blog`]: [] };
+    // Their site has a secret afterwrd doesn't use, as someone with their Cloudflare login might plant.
+    s.settings = { [`${A}/afterwrd`]: [...SITE_BINDINGS, { type: "secret_text", name: "ALLOW_LOCAL_SITES" }],
+      [`${A}/walkers`]: [...SITE_BINDINGS, { type: "secret_text", name: "GROUP_KEY" }], [`${A}/blog`]: [] };
     for (const key of Object.keys(s.settings)) s.workers[key] = true;
   }
   if (path === "/accounts") return ok(accountsFor(token));
+  if ((m = /^\/accounts\/(\w+)\/workers\/scripts\/([\w-]+)\/secrets\/(\w+)$/.exec(path)) && method === "DELETE") {
+    (s.removedSecrets ??= []).push(`${m[2]}/${m[3]}`);
+    return ok(null);
+  }
   if ((m = /^\/accounts\/(\w+)\/workers\/scripts$/.exec(path)) && method === "GET") {
     return ok(Object.keys(s.workers).filter((k) => k.startsWith(`${m[1]}/`)).map((k) => ({ id: k.split("/")[1] })));
   }
@@ -397,9 +403,13 @@ signing.releases = realSigning;
     .catch(async () => { throw new Error(`Repair didn't finish: ${await page.$eval("#error", (e) => e.textContent)}`); });
   const put = state["tok-repair"].deployed.slice(before);
   const meta = put[0]?.metadata ?? {};
-  check("it puts the signed release over that site's code, keeping its database and secrets", put.length === 1 && put[0].script === "afterwrd"
-    && meta.bindings.some((b) => b.type === "d1" && b.id === "site-db") && meta.keep_bindings?.includes("secret_text")
-    && !meta.bindings.some((b) => b.type === "secret_text") && !meta.migrations, JSON.stringify(meta).slice(0, 300));
+  check("it puts the signed release over that site's code, keeping its database and its own secrets", put.length === 1 && put[0].script === "afterwrd"
+    && meta.bindings.some((b) => b.type === "d1" && b.id === "site-db") && meta.keep_bindings?.includes("secret_text") && !meta.migrations,
+    JSON.stringify(meta).slice(0, 300));
+  check("…removing a secret afterwrd doesn't use, and making the key to its objects afresh",
+    JSON.stringify(state["tok-repair"].removedSecrets) === JSON.stringify(["afterwrd/ALLOW_LOCAL_SITES"])
+    && meta.bindings.filter((b) => b.type === "secret_text").map((b) => b.name).join() === "OUTBOX_KEY"
+    && (await page.$eval("#log", (l) => l.textContent)).includes("ALLOW_LOCAL_SITES"), JSON.stringify(state["tok-repair"].removedSecrets));
   check("…and says it's done, with the way to the site", (await page.$eval("#ready", (r) => r.textContent)).includes("running afterwrd's own code again"));
   const deniedRepair = await (await browser.createBrowserContext()).newPage();
   await deniedRepair.goto(`${BASE}/repair?error=denied`);

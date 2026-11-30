@@ -190,8 +190,10 @@ async function setKeys(db) {
 }
 
 // Photos that came with a post written on afterwrd before signing are that post's, and the owner's alone for now, so
-// they're never in an album friends are shown. (A signed post's photos are items of their own: sharePhoto.)
-const NOT_CHOSEN = "NOT EXISTS (SELECT 1 FROM posts q WHERE q.id = media.post_id AND q.source = 'afterwrd')";
+// they're never in an album friends are shown. Nor are the photos of a signed post for chosen friends, or the owner alone
+// (PROTOCOL.md 7.7): they're seen only through the post, by those it's for, never through an album.
+const LIMITED = "EXISTS (SELECT 1 FROM item_photos ip JOIN items i ON i.id = ip.post WHERE ip.photo = media.item_id AND i.audience = 'invited')";
+const NOT_CHOSEN = `NOT EXISTS (SELECT 1 FROM posts q WHERE q.id = media.post_id AND q.source = 'afterwrd') AND NOT ${LIMITED}`;
 
 async function setInfo(db, key) {
   const { where, ...rest } = mediaSet(key);
@@ -249,6 +251,8 @@ const postById = (db, id) => db.prepare("SELECT * FROM posts WHERE id = ?").bind
 async function photoShared(db, m) {
   const post = m.post_id ? await postById(db, m.post_id) : null;
   if (post?.source === "afterwrd") return false;
+  // A photo of a post for chosen friends: only through that post (friendhost.js mayCallerSee), never by its fingerprint.
+  if (m.item_id && (await db.prepare(`SELECT 1 FROM media WHERE id = ? AND ${LIMITED}`).bind(m.id).first())) return false;
   const key = setKey(m);
   if (key && (await setKeys(db)).includes(key)) return true;
   return Boolean(post) && postShared(db, post);

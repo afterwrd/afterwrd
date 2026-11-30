@@ -2194,15 +2194,20 @@ that person and item:
 - the record hasn't been taken here before (by its fingerprint, for an hour).
 
 The host keeps, for each person and item, the newest they signed (by `at`; in the same second, the one that came last).
-So a like sent again can't undo a later `unlike`. A friend the owner has blocked is refused (409), as for records.
+So a like sent again can't undo a later `unlike`. One that says what's already so changes nothing and isn't counted.
+Each person may send a site at most 200 a day that change something (`429`). A friend the owner has blocked is refused
+(409), as for records.
 
 A site from before likes answers `404 {"error": "Not found."}`, and the liker's site says theirs needs updating.
 
 **Who sees them.** On a person's site, the owner reads their likes there. A group's site tells a post's or photo's
 writer, and nobody else, in what it sends their site: `likes: {count, people}` on each of their own posts in
 `GET /_p/items` (10.9), and on `GET /_p/items/<id>` for their own post or photo. A like makes the post count as changed
-(its `changed_at`), so the writer's site asks for it again. Nothing else changes for anyone else. A like is never news:
-no note, notice or notification.
+for its writer alone (`likes_changed_at`): their site is sent it again in `?since`, and nobody else's is. A like is never
+news: no note, notice or notification.
+
+**Photos of a post for chosen friends** (7.7) are seen only through that post: never in an album a friend's site is
+shown (8.13), nor by their fingerprint (`GET /_p/photos/<sha256>`).
 
 Source: `public/static/records.js` `OFF_LIST`, `parseRecord`; `src/likes.js` `takeLike`, `likesOf`, `relayLike`;
 `src/lists.js` `refuse`; `src/friendhost.js`; `src/groupposts.js` `memberItem`.

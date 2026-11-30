@@ -38,6 +38,9 @@ const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 // Workers looked at for afterwrd sites in one request (repair's sites step): with an account's own two calls, never
 // near the 50 calls Cloudflare's free plan allows a request.
 const SITES_LOOKED = 25;
+// The secrets an afterwrd site has (src/checks.js SECRETS), and a group's site its own key besides: a repair removes any other.
+const SITE_SECRETS = new Set(["SETUP_CODE", "UPDATE_TOKEN", "OUTBOX_KEY"]);
+const GROUP_SECRETS = new Set([...SITE_SECRETS, "GROUP_KEY"]);
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
 export default {
@@ -283,14 +286,24 @@ const STEPS = {
 
   // The newest signed release over the site's code, as an update puts it: its database, stores and secrets kept, so
   // nothing in it changes but the code (and the site files with it).
+  // Secrets afterwrd didn't put there (one planted to switch on test settings, say) are removed first, and the key that
+  // calls to the site's own objects carry is made afresh, so nothing someone else chose survives a repair.
   async repair(token, { account, name, version, jwt }, here) {
     await ownAccount(token, account);
     const script = siteName(name);
     const settings = await workerSettings(token, account, script);
-    if (!afterwrdKind(settings)) throw new Error("That Worker doesn't look like an afterwrd site, so it wasn't changed.");
+    const kind = afterwrdKind(settings);
+    if (!kind) throw new Error("That Worker doesn't look like an afterwrd site, so it wasn't changed.");
     if (typeof jwt !== "string" || !jwt) throw new Error("The site files weren't uploaded. Try again.");
-    await deployVersion(token, account, script, await release(here, version), { jwt, databaseId: existingDatabase(settings), settings });
-    return { ok: true };
+    const keep = kind === "group" ? GROUP_SECRETS : SITE_SECRETS;
+    const planted = settings.bindings.filter((b) => b.type === "secret_text" && !keep.has(b.name)).map((b) => String(b.name)).slice(0, 10);
+    for (const secret of planted) {
+      await api(token, `/accounts/${account}/workers/scripts/${script}/secrets/${encodeURIComponent(secret)}`, { method: "DELETE" });
+    }
+    const fresh = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    await deployVersion(token, account, script, await release(here, version), { jwt, databaseId: existingDatabase(settings),
+      settings: { ...settings, bindings: settings.bindings.filter((b) => !planted.includes(b.name)) }, secrets: { OUTBOX_KEY: fresh } });
+    return { ok: true, removed: planted };
   },
 
   finish() {}, // handled in route: drops the token
@@ -723,7 +736,8 @@ ${STYLES}
       for (let i = 0; i < 30 && !jwt; i++) ({ jwt } = await step("assets", { account: chosen.account, name: chosen.script, version }));
       if (!jwt) throw new Error("Couldn't finish uploading afterwrd's site files. Try again in a minute.");
       log("Putting it back on " + new URL(site).host + "…");
-      await step("repair", { account: chosen.account, name: chosen.script, version, jwt });
+      const done = await step("repair", { account: chosen.account, name: chosen.script, version, jwt });
+      if (done.removed?.length) log("Removed settings afterwrd doesn't use: " + done.removed.join(", ") + ". If you didn't add them, someone else did: sign in to Cloudflare and look at its Audit Log.");
       log("Waiting for it to answer…");
       for (let i = 0; i < 60; i++) {
         if ((await step("ready", { account: chosen.account, name: chosen.script }).catch(() => ({}))).ready) break;

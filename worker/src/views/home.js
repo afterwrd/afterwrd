@@ -236,7 +236,8 @@ function helpDetails({ errors, hosting, versionId }) {
   ].join("\n");
   return html`<strong>Send these details with it</strong>, so whoever helps can see what your site saw. It's all that's
   copied: your site's version, where it runs, your browser, and anything that went wrong on your site in the last week,
-  with names, addresses and posts left out.
+  with names, addresses and posts left out. (These are your site's own notes. Nobody helping you needs your recovery code
+  or a passkey, and afterwrd never asks for them.)
   <div class="details" id="details">
     <textarea readonly rows="${Math.min(14, 4 + errors.length * 2)}" id="details-text" aria-label="Details for help">${text}</textarea>
     <div class="actions-row"><button type="button" class="chip primary" id="details-copy">Copy details</button>

@@ -170,6 +170,9 @@ const catGroup = await letInto(ann, A, annGroup, cat, C, stateC);
 const groupHost = sql(stateB, `SELECT identity FROM groups WHERE id = ${bobGroup}`)[0].identity;
 const made = await signedGroupPost(bob, bobGroup, groupHost, { type: "post", text: "Walk on Sunday?" });
 check("Bob posts in Ann's group", Boolean(made.id), JSON.stringify(made));
+await ann.goto(`${A}/groups/${annGroup}`);
+await waitFor(() => n(stateA, `copies WHERE id = '${made.id}'`) === 1);
+const annSaw = sql(stateA, `SELECT changed_at FROM copies WHERE id = '${made.id}'`)[0]?.changed_at;
 await cat.goto(`${C}/groups/${catGroup}`);
 await press(cat, `#gi-${made.id} .like-form button`);
 check("Cat likes it, and her heart fills in", await waitFor(async () => {
@@ -183,6 +186,7 @@ check("Bob's site hears, and only his", await waitFor(async () => {
 await ann.goto(`${A}/groups/${annGroup}`);
 check("Ann, who runs the group, sees no count on Bob's post", !(await ann.$(`#gi-${made.id} details.likes-count`))
   && !sql(stateA, `SELECT content FROM copies WHERE id = '${made.id}'`)[0]?.content.includes('"likes"'));
+check("…and her site isn't even sent it again: a like isn't a change for her", sql(stateA, `SELECT changed_at FROM copies WHERE id = '${made.id}'`)[0]?.changed_at === annSaw);
 
 // Removing a friend forgets their likes.
 await ann.goto(`${A}/friend/${sql(stateA, `SELECT id FROM connections WHERE origin = '${B}'`)[0].id}/posts`);

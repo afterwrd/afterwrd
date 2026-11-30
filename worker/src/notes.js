@@ -116,10 +116,12 @@ export async function noteFor(env, note, connection, shared = new Map()) {
     if (!shared.has(key)) shared.set(key, work());
     return shared.get(key);
   };
-  // An event's notes go only to those still invited when they're sent.
-  const invited = await once("audience", () => db.prepare("SELECT audience FROM items WHERE id = ?").bind(note.item).first());
+  // An event's notes, or a post's for chosen friends, go only to those it's still for when they're sent. A photo's go
+  // by its post (a comment on one of its photos).
+  const invited = await once("audience", () => db.prepare("SELECT id, audience FROM items WHERE id = COALESCE((SELECT post FROM item_photos WHERE photo = ?1), ?1)")
+    .bind(note.item).first());
   if (invited?.audience === "invited"
-    && !(await db.prepare("SELECT 1 FROM item_guests WHERE item = ? AND connection_id = ?").bind(note.item, connection.id).first())) return null;
+    && !(await db.prepare("SELECT 1 FROM item_guests WHERE item = ? AND connection_id = ?").bind(String(invited.id), connection.id).first())) return null;
   if (note.kind === "item") {
     const base = await once("item", async () => {
       const row = await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id

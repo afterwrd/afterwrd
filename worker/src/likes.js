@@ -18,6 +18,8 @@ const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 // How far from now a like's own time may be when it arrives: it's sent as it's made, so an older one is being sent
 // again by someone, and a newer one's clock is wrong.
 const FRESH_SECONDS = 3600;
+// Likes and unlikes one person may send a site in a day (rows written are what the free plan counts).
+export const LIKES_A_DAY = 200;
 
 /**
  * A like or unlike from `person` (the caller, already recognised), as `body` ({sent, delegation}) carries it, on an item
@@ -42,19 +44,24 @@ export async function takeLike(env, { person, host, body, mayLike }) {
   const got = await checkRecord(sent, { ...withDelegation(lookupsFor(env), allowed), at: now() });
   if (!got) return { error: "That isn't signed by them.", status: 400 };
   const liked = record.kind === "like" ? 1 : 0;
+  const was = await db.prepare("SELECT liked, at FROM likes WHERE item = ? AND person = ?").bind(record.item, person).first();
+  // Saying again what's already so changes nothing, and writes nothing.
+  if (was && Number(was.liked) === liked) return { liked: Boolean(liked), changed: false };
+  // At most LIKES_A_DAY a day from one person, so nobody can wear out the site's daily writes by liking and unliking.
+  const today = Number((await db.prepare("SELECT COUNT(*) AS n FROM likes_taken WHERE person = ? AND at > ?").bind(person, now() - 86400).first())?.n ?? 0);
+  if (today >= LIKES_A_DAY) return { error: "That's a lot of likes for one day. Try again tomorrow.", status: 429 };
   // Each record counts once (likes_taken), and the newest they've signed wins, or, signed in the same second (a quick
   // change of mind), the one that came last: so one sent again can't undo a later change of mind.
-  const fresh = await db.prepare("INSERT OR IGNORE INTO likes_taken (fp, at) VALUES (?, ?) RETURNING fp").bind(got.fp, record.at).first();
-  if (fresh) {
-    await db.batch([
-      db.prepare(`INSERT INTO likes (item, person, liked, at, sent) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT (item, person) DO UPDATE SET liked = excluded.liked, at = excluded.at, sent = excluded.sent WHERE excluded.at >= likes.at`)
-        .bind(record.item, person, liked, record.at, JSON.stringify(sent)),
-      db.prepare("DELETE FROM likes_taken WHERE at < ?").bind(now() - 2 * FRESH_SECONDS),
-    ]);
-  }
-  const now_ = await db.prepare("SELECT liked FROM likes WHERE item = ? AND person = ?").bind(record.item, person).first();
-  return { liked: Boolean(now_?.liked) };
+  const fresh = await db.prepare("INSERT OR IGNORE INTO likes_taken (fp, person, at) VALUES (?, ?, ?) RETURNING fp").bind(got.fp, person, now()).first();
+  if (!fresh || (was && record.at < Number(was.at))) return { liked: Boolean(was?.liked), changed: false };
+  await db.batch([
+    db.prepare(`INSERT INTO likes (item, person, liked, at, sent) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (item, person) DO UPDATE SET liked = excluded.liked, at = excluded.at, sent = excluded.sent`)
+      .bind(record.item, person, liked, record.at, JSON.stringify(sent)),
+    // Kept a day (as long as the count above looks back), then let go: a record that old is refused anyway.
+    db.prepare("DELETE FROM likes_taken WHERE at < ?").bind(now() - 86400 - FRESH_SECONDS),
+  ]);
+  return { liked: Boolean(liked), changed: true };
 }
 
 /**

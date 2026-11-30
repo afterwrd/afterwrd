@@ -114,7 +114,8 @@ export async function itemForFriend(env, origin, r, connectionId, entries = null
   // A poll's votes or an event's answers, as this site counts them (the reader counts again when it opens one), and how
   // many are invited to an event.
   const tally = r.tally ? JSON.parse(String(r.tally)) : null;
-  const invited = r.audience === "invited"
+  // (Only an event's: a post for chosen friends never says how many it's for, PROTOCOL.md 7.7.)
+  const invited = r.audience === "invited" && content.type === "event"
     ? Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM item_guests WHERE item = ?").bind(String(r.id)).first())?.n ?? 0) : null;
   return { id: String(r.id), sent: first.sent, taken: first.taken, content: { ...content, photos },
     earlier: r.earlier ? JSON.parse(String(r.earlier)) : [], edited_at: r.edited_at, comments: Number(r.comments),

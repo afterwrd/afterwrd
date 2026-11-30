@@ -210,6 +210,15 @@ await new Promise((r) => setTimeout(r, 2000));
 check("Cat's site was sent nothing about it", n(stateC, `copies WHERE id = '${family}'`) === 0 && n(stateC, "notices") === 0,
   JSON.stringify(sql(stateC, "SELECT kind FROM notices")));
 
+// Its photo is seen only through the post: never in an album a friend's site is shown, nor by its fingerprint
+// (security review 2026-11-30 H1).
+const photoHash = sql(stateA, `SELECT hash FROM media WHERE item_id = '${familyPhoto}'`)[0]?.hash;
+const albums = await asCat("/_p/albums");
+const pages = await Promise.all((albums.data.items ?? []).map((a) => asCat(`/_p/albums/${a["afterwrd:key"]}`)));
+check("the Family photo isn't in any album Cat's site is shown", Boolean(photoHash) && albums.status === 200
+  && !JSON.stringify([albums.data, ...pages.map((p) => p.data)]).includes(photoHash), `${albums.status} ${(albums.data.items ?? []).length} albums`);
+check("…nor can Cat's site have it by its fingerprint", (await asCat(`/_p/photos/${photoHash}`)).status !== 200);
+
 // The owner's site refuses a Family post mentioning Cat, signed as the composer would sign it.
 const refused = await ann.evaluate(async (bobPerson, catPerson, bobConnection) => {
   const [{ audienceOf, makeRecord }, { savedKey }, { b64url }] = await Promise.all([import("/static/records.js"), import("/static/browserkey.js"), import("/static/signed.js")]);
@@ -264,6 +273,14 @@ await ann.select("#composer select[name=audience]", "pick");
 await ann.click("#composer button.post");
 await ann.waitForFunction(() => document.querySelector("#composer .error")?.textContent, { timeout: 5000 }).catch(() => null);
 check("Choose friends needs someone ticked", (await text(ann, "#composer .error")).includes("Tick at least one friend"));
+
+// With posts for some friends, Ann can still make an event (security review 2026-11-30: counting events took posts too).
+await ann.goto(`${A}/events`);
+await ann.$eval("#make", (d) => { d.open = true; });
+await ann.$eval("#make input[name=title]", (i) => { i.value = "Picnic"; });
+await ann.$eval("#make input[name=start_date]", (i, v) => { i.value = v; }, new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10));
+await Promise.all([ann.waitForNavigation({ timeout: 30_000 }), ann.click("#make button.primary")]);
+check("Ann can still make an event", n(stateA, "items WHERE json_extract(content, '$.type') = 'event'") === 1, ann.url());
 
 // --- for everyone --------------------------------------------------------------------------------------------------------
 

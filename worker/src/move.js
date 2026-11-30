@@ -18,6 +18,7 @@
 // identities now, with nothing secret about them. Groups don't come (they're signed in step 6).
 //   POST /_admin/import/move/identity/…   movein.js
 //   POST /_admin/import/move/verify       {about, after}: checks the next lists in the download -> {next}
+import { MAX_LIST_NAME } from "./friendlists.js";
 import { POST_KEY_RE } from "../public/static/activity.js";
 import { SERVABLE_TYPES } from "../public/static/import/schema.js";
 import { SECTIONS } from "../public/static/import/select.js";
@@ -68,8 +69,8 @@ const PAST_RE = /^(created|edited|replaced|voted|changed|cancelled|closed|taken)
 // Looked up when used, not when this file starts: limits read from other files as it starts could be found before
 // they're set, if a change elsewhere altered the order files start in, and silently fall back to MAX_TEXT.
 const longest = (column) => ({ "comments.text": MAX_COMMENT, "comment_versions.text": MAX_COMMENT, "post_versions.text": MAX_POST_TEXT,
-  "comments.author_name": MAX_NAME, "poll_votes.name": MAX_NAME, "connections.name": MAX_NAME, "friend_lists.name": MAX_NAME,
-  "items.audience_label": MAX_NAME,
+  "comments.author_name": MAX_NAME, "poll_votes.name": MAX_NAME, "connections.name": MAX_NAME, "friend_lists.name": MAX_LIST_NAME,
+  "items.audience_label": MAX_LIST_NAME,
   // 50 entries of a list, each up to a record and its content (lists.js)
   "list_pages.entries": 3_000_000 })[column];
 // What a row of one table points at in another, as in the Facebook import (schema.js refs): after the move, pointers

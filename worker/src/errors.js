@@ -27,6 +27,11 @@ export function messageOf(error) {
   return [said, ...(where.length ? [`  in ${where.join(" < ")}`] : [])].join("\n")
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>)]+/gi, "<address>")
     .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "<email>")
+    // A site's address on its own (ann.example.workers.dev often has a name in it), but not a file name (items.js).
+    .replace(/\b(?:[a-z0-9-]+\.)+(?!m?js\b)[a-z]{2,}\b/gi, "<address>")
+    // Anything quoted, which can be another site's own words (or a piece of what it sent): left out, so nobody can put
+    // words of their choosing in front of the owner here.
+    .replace(/"[^"\n]*"|(?<=^|[\s(:=])'[^'\n]*'(?=$|[\s),.;:])|“[^”\n]*”/g, "<…>")
     .slice(0, 500);
 }
 
