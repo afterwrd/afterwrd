@@ -383,3 +383,15 @@ export async function setUpDiary(page, site) {
     throw new Error(`The diary wasn't set up: ${await page.$eval("#diary-error", (e) => e.textContent).catch(() => "?")} (code ${/** @type {any} */ (page).recoveryCode})`);
   });
 }
+
+/** Chooses who a post is for in the owner's composer (views/parts.js audienceMenu): friends, me, list:<id> or pick. */
+export async function chooseAudience(page, value) {
+  await page.click("#composer .audience-menu summary");
+  await page.waitForSelector("#composer .audience-menu[open] .menu", { timeout: 3000 });
+  await page.click(`#composer .audience-menu button[data-value="${value}"]`);
+}
+
+/** Opens the composer's labels (hidden until "Label" is pressed), if they aren't open already. */
+export async function openLabels(page) {
+  if (await page.$("#composer .add-labels:not([hidden])")) await page.click("#composer .add-labels");
+}

@@ -7,7 +7,7 @@
 //   node audiences.mjs <zip> <fixtures dir> <A state> <B state> <C state>
 import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { befriend, count as n, newOwner, settled, setUpDiary, setUpSigning, siteSql as sql } from "./helpers.mjs";
+import { befriend, chooseAudience, count as n, newOwner, settled, setUpDiary, setUpSigning, siteSql as sql } from "./helpers.mjs";
 import { signCall } from "../../src/signedcalls.js";
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -52,7 +52,7 @@ async function postAs(page, words, { audience = "friends", pick = [], save = "",
   await clearDraft(page);
   await page.type("#composer textarea", words);
   if (photo) await (await page.$("#composer input[type=file]")).uploadFile(photo);
-  await page.select("#composer select[name=audience]", audience);
+  if (audience !== "friends") await chooseAudience(page, audience);
   if (audience === "pick") {
     await tick(page, "#composer", pick);
     if (save) await page.type("#composer input[name=save]", save);
@@ -113,12 +113,18 @@ check("a list needs someone on it", (await text(ann, "body")).includes("Tick at 
 // --- the composer --------------------------------------------------------------------------------------------------------
 
 await ann.goto(`${A}/`);
-const offered = await ann.$$eval("#composer select[name=audience] option", (o) => o.map((x) => [x.value, x.textContent.trim(), x.selected]));
-check("the composer offers Friends (chosen to start with), Only me, Family and Choose friends",
-  JSON.stringify(offered) === JSON.stringify([["friends", "Friends", true], ["me", "Only me", false], [`list:${familyId}`, "Family", false], ["pick", "Choose friends…", false]]),
+const offered = await ann.$$eval("#composer .audience-menu button[data-value]", (o) => o.map((x) => [x.dataset.value, x.querySelector(".name").textContent.trim(), x.getAttribute("aria-checked") === "true"]));
+check("the composer offers Friends (chosen to start with), Diary, Family and Choose friends",
+  JSON.stringify(offered) === JSON.stringify([["friends", "Friends", true], ["me", "Diary", false], [`list:${familyId}`, "Family", false], ["pick", "Choose friends…", false]]),
   JSON.stringify(offered));
+check("…in the site's own menu, not the browser's", !(await ann.$("#composer select")) && (await ann.$eval("#composer input[name=audience]", (i) => i.value)) === "friends");
+await chooseAudience(ann, "me");
+const shown = await ann.$eval("#composer .audience-menu", (d) => [d.querySelector("summary").textContent.trim(), d.open]);
+check("…and choosing Diary says so on its button", shown[0] === "Diary" && !shown[1]
+  && (await ann.$eval("#composer input[name=audience]", (i) => i.value)) === "me", JSON.stringify(shown));
+await ann.goto(`${A}/`);
 check("…with the friends to pick hidden until asked for", await ann.$eval("#composer .guest-picker", (f) => f.hidden));
-await ann.select("#composer select[name=audience]", "pick");
+await chooseAudience(ann, "pick");
 check("…and shown when they are", await ann.$eval("#composer .guest-picker", (f) => !f.hidden));
 await ann.screenshot({ path: `${OUT}/audience-composer.png` });
 await ann.setViewport({ width: 390, height: 844 });
@@ -129,7 +135,7 @@ await ann.setViewport({ width: 1280, height: 800 });
 // Mentions offer only those it's for.
 const mentionable = async (audience) => {
   await ann.goto(`${A}/`);
-  await ann.select("#composer select[name=audience]", audience);
+  if (audience !== "friends") await chooseAudience(ann, audience);
   await clearDraft(ann);
   await ann.type("#composer textarea", "@");
   await ann.waitForSelector("#mention-list:not([hidden])", { timeout: 3000 }).catch(() => null);
@@ -151,7 +157,7 @@ check("Ann posts something for herself only: signed for an empty list", Boolean(
   && n(stateA, `item_guests WHERE item = '${mine}'`) === 0);
 check("…marked as in her diary on her Home, locked before it was signed", (await text(ann, `#i-${mine} header`)).includes("Diary")
   && !sql(stateA, `SELECT content FROM items WHERE id = '${mine}'`)[0].content.includes("note to self"));
-check("…and on the composer, Friends is chosen again", await ann.$eval("#composer select[name=audience]", (s) => s.value === "friends"));
+check("…and on the composer, Friends is chosen again", await ann.$eval("#composer input[name=audience]", (s) => s.value === "friends"));
 let seen = await sees(asBob, mine);
 check("Bob's site can't see it, by the feed or its id", !seen.inFeed && seen.byId === 404, JSON.stringify(seen));
 seen = await sees(asCat, mine);
@@ -242,7 +248,7 @@ check("Cat's site is sent it, and Bob's isn't", await waitFor(() => n(stateC, `c
 await ann.goto(`${A}/`);
 await clearDraft(ann);
 await ann.type("#composer textarea", "For nobody picked.");
-await ann.select("#composer select[name=audience]", "pick");
+await chooseAudience(ann, "pick");
 await ann.click("#composer button.post");
 await ann.waitForFunction(() => document.querySelector("#composer .error")?.textContent, { timeout: 5000 }).catch(() => null);
 check("Choose friends needs someone ticked", (await text(ann, "#composer .error")).includes("Tick at least one friend"));

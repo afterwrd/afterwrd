@@ -4,7 +4,7 @@
 // label the group doesn't have is refused.
 //   node labels.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
 import puppeteer from "puppeteer-core";
-import { befriend, count as n, letInto, newOwner, siteSql as sql, signedGroupPost, startSignedGroup } from "./helpers.mjs";
+import { befriend, count as n, letInto, newOwner, openLabels, siteSql as sql, signedGroupPost, startSignedGroup } from "./helpers.mjs";
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const [, , stateA, stateB, stateC] = process.argv.slice(2);
@@ -35,7 +35,10 @@ async function post(page, words, labels = "") {
   await page.goto(`${A}/`);
   await page.$eval("#composer textarea", (t) => { t.value = ""; localStorage.clear(); });
   await page.type("#composer textarea", words);
-  if (labels) await page.type("#composer input[name=labels]", labels);
+  if (labels) {
+    await openLabels(page);
+    await page.type("#composer input[name=labels]", labels);
+  }
   const before = new Set(sql(stateA, "SELECT id FROM items WHERE type = 'post'").map((r) => r.id));
   await Promise.all([page.waitForNavigation({ timeout: 60_000 }), page.click("#composer button.post")]);
   return sql(stateA, "SELECT id FROM items WHERE type = 'post'").map((r) => r.id).find((id) => !before.has(id));
@@ -82,6 +85,8 @@ const ticks = await bob.$$eval("#composer .label-ticks input", (b) => b.map((x) 
 check("Ann sets the group's labels, and Bob's composer offers them", ticks.join() === "Lifts,Kit", ticks.join());
 await bob.$eval("#composer textarea", (t) => { t.value = ""; localStorage.clear(); });
 await bob.type("#composer textarea", "Anyone need a lift on Sunday?");
+check("…behind Label until asked for", await bob.$eval("#composer .labels-box", (b) => b.hidden));
+await openLabels(bob);
 await bob.click('#composer .label-ticks input[value="Lifts"]');
 await bob.click("#composer button.post");
 check("Bob posts with one", await waitFor(() => sql(stateB, `SELECT content FROM copies WHERE group_id = ${bobGroup}`).some((r) => JSON.parse(r.content).labels?.join() === "Lifts")));
@@ -112,7 +117,10 @@ async function write(words, labels = "") {
   await ann.waitForSelector("#diary-write:not([hidden])", { timeout: 15_000 });
   await ann.$eval("#composer textarea", (t) => { t.value = ""; localStorage.clear(); });
   await ann.type("#composer textarea", words);
-  if (labels) await ann.type("#composer input[name=labels]", labels);
+  if (labels) {
+    await openLabels(ann);
+    await ann.type("#composer input[name=labels]", labels);
+  }
   const before = new Set(sql(stateA, "SELECT id FROM items WHERE type = 'post'").map((r) => r.id));
   const went = ann.waitForNavigation({ timeout: 30_000 }).then(() => null, () => "no navigation");
   await ann.click("#composer button.post");

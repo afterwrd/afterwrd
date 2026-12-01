@@ -521,10 +521,21 @@ form.stack .guest-options input[type=checkbox] { flex: none; width: 1.15rem; hei
 .composer .guest-picker { margin: 0.5rem 0; }
 .composer .guest-options input[type=checkbox] { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--accent); }
 .composer .save-list { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.9rem; }
-/* A menu, so it has an arrow (drawn in the text's colour, light or dark) */
-.composer select.audience-choice { font: inherit; border: 0; cursor: pointer; max-width: 12rem; appearance: none; padding-right: 1.9rem;
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: calc(100% - 1.05rem) 55%, calc(100% - 0.75rem) 55%; background-size: 0.3rem 0.3rem; background-repeat: no-repeat; }
+/* Who can see this: a chip that opens the site's own menu (views/parts.js audienceMenu), the chosen one ticked */
+details.more.audience-menu { line-height: inherit; }
+details.more.audience-menu summary { display: inline-flex; width: auto; height: auto; border-radius: 999px; color: var(--text); max-width: 13rem; }
+details.more.audience-menu summary::after { content: none; }
+details.more.audience-menu summary .chosen { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details.more.audience-menu summary .icon { width: 1.05rem; height: 1.05rem; flex: none; }
+details.more.audience-menu summary .icon:last-child { width: 0.85rem; height: 0.85rem; margin-left: -0.15rem; opacity: 0.7; }
+details.more.audience-menu .menu { left: 0; right: auto; min-width: 14rem; max-height: 60vh; overflow-y: auto; }
+details.more.audience-menu summary .mark { display: inline-flex; }
+details.more.audience-menu .menu button { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 0.6rem; position: relative; padding-right: 2rem; }
+details.more.audience-menu .menu button:has(.meta) .icon { grid-row: span 2; }
+details.more.audience-menu .menu button .icon { width: 1.1rem; height: 1.1rem; color: var(--muted); }
+details.more.audience-menu .menu button .meta { grid-column: 2; font-weight: 400; font-size: 0.8rem; }
+details.more.audience-menu .menu button[aria-checked="true"] { background: var(--surface); }
+details.more.audience-menu .menu button[aria-checked="true"]::after { content: "✓"; position: absolute; right: 0.75rem; top: 50%; translate: 0 -50%; color: var(--accent); }
 .composer .save-list input { font: inherit; color: inherit; background: var(--bg, transparent); border: 1px solid var(--border);
   border-radius: 10px; padding: 0.45rem 0.65rem; }
 form.list-form + form { margin-top: 1rem; }
@@ -533,6 +544,7 @@ form.list-form + form { margin-top: 1rem; }
 .who-sees summary { cursor: pointer; font: 800 0.95rem var(--round); }
 .who-sees p { margin: 0.4rem 0 0; }
 .list-form .guest-picker { margin: 0.25rem 0; }
+.guest-options label.waiting { color: var(--muted); cursor: default; }
 .list-form .tick { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; }
 .list-form .tick input { width: auto; }
 .friend-lists .card { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }

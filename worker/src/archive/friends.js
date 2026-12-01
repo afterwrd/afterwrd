@@ -21,9 +21,9 @@ import { INTRODUCTIONS_SQL, INTRODUCTION_DAYS } from "./home.js";
 
 /** One of the owner's lists of friends, to change: it, and the friends who can be on it. */
 export async function friendListEdit(ctx, params, id) {
-  const { lists, friends } = await audienceChoices(ctx.db);
+  const { lists, friends, waiting } = await audienceChoices(ctx.db);
   const list = lists.find((l) => l.id === Number(id));
-  return list ? { list, friends } : null;
+  return list ? { list, friends, waiting } : null;
 }
 
 /** Only the owner reads friends' sites from here. `load` gets the connection and returns the page's data. */

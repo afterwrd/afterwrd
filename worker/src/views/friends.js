@@ -416,7 +416,7 @@ const PRIVATE_LISTS = "Only you see your lists. Nobody is told they're on one, o
 const onList = (list, friends) => friends.filter((f) => list.members.includes(f.id)).map((f) => f.name);
 
 /** Lists: the owner's own lists of friends, for choosing who sees a post, and making a new one. */
-export function friendListsPage(ctx, { lists, friends }) {
+export function friendListsPage(ctx, { lists, friends, waiting }) {
   return page(ctx, "Lists", html`
 <p class="crumbs"><a href="/friend">Friends</a> /</p>
 <h1>Lists</h1>
@@ -429,7 +429,7 @@ ${lists.length ? html`<ul class="friend-list friend-lists">${lists.map((l) => ht
 <h2>New list</h2>
 ${friends.length ? html`<form method="post" action="/_admin/lists" class="stack list-form">
   <label><span>Its name</span><input name="name" required maxlength="60" placeholder="Family" autocomplete="off"></label>
-  ${guestPicker(friends, { legend: "Who's on it", note: "" })}
+  ${guestPicker(friends, { legend: "Who's on it", note: "", waiting })}
   <div class="actions-row"><button class="chip primary">Make the list</button></div>
 </form>` : html`<p class="meta">When you have friends on afterwrd, you can put them on lists here.</p>`}`);
 }
@@ -438,14 +438,14 @@ ${friends.length ? html`<form method="post" action="/_admin/lists" class="stack 
  * One list: its name and who's on it, changed. Anyone taken off can be taken off the earlier posts it was used for too
  * (ticked to start with); anyone added sees only posts from now on.
  */
-export function friendListPage(ctx, { list, friends }) {
+export function friendListPage(ctx, { list, friends, waiting }) {
   return page(ctx, list.name, html`
 <p class="crumbs"><a href="/friend">Friends</a> / <a href="/friend/lists">Lists</a> /</p>
 <h1>${list.name}</h1>
 <form method="post" action="/_admin/lists/${list.id}" class="stack list-form">
   <input type="hidden" name="back" value="/friend/lists/${list.id}">
   <label><span>Its name</span><input name="name" required maxlength="60" value="${list.name}" autocomplete="off"></label>
-  ${guestPicker(friends, { legend: "Who's on it", checked: list.members,
+  ${guestPicker(friends, { legend: "Who's on it", checked: list.members, waiting,
     note: "Anyone you add sees posts shared with this list from now on, not earlier ones." })}
   <label class="tick"><input type="checkbox" name="earlier" value="1" checked> Also hide earlier ${list.name} posts from anyone you take off</label>
   <div class="actions-row"><button class="chip primary">Save</button><a class="chip" href="/friend/lists">Not now</a></div>

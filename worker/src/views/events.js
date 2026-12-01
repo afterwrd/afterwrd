@@ -66,17 +66,19 @@ export function eventBlock(ctx, e, { href, full = false, answer = null, ics = nu
 /**
  * Friends to tick, to invite to an event (or, with `legend` and `note`, for a post or a list), with a box to find one by
  * name when there are many. `none`: what to say if there's nobody to pick. `checked`: ids ticked already. `extra`: more
- * inside the box, after the note.
+ * inside the box, after the note. `waiting`: friends who can't be picked yet (not on afterwrd 2), shown greyed.
  * @param {{ id: number, name: string }[]} friends
- * @param {{ none?: string, legend?: string, checked?: number[], extra?: any, hidden?: boolean, note?: string }} [options]
+ * @param {{ none?: string, legend?: string, checked?: number[], extra?: any, hidden?: boolean, note?: string, waiting?: { id: number, name: string }[] }} [options]
  */
-export function guestPicker(friends, { none = "", legend = "Who's invited", checked = [], extra = "", hidden = false,
+export function guestPicker(friends, { none = "", legend = "Who's invited", checked = [], extra = "", hidden = false, waiting = [],
   note = "Only the friends you invite see the event. Everyone invited sees who's going and who might." } = {}) {
-  if (!friends.length) return none && html`<p class="meta">${none}</p>`;
+  if (!friends.length && !waiting.length) return none && html`<p class="meta">${none}</p>`;
   return html`<fieldset class="guest-picker"${hidden && raw(" hidden")}>
   <legend>${legend}</legend>
   ${friends.length > 8 && html`<input type="search" class="guest-filter" placeholder="Find a friend" aria-label="Find a friend">`}
-  <div class="guest-options">${friends.map((f) => html`<label><input type="checkbox" name="guest" value="${f.id}"${checked.includes(f.id) && raw(" checked")}><span>${f.name}</span></label>`)}</div>
+  <div class="guest-options">${friends.map((f) => html`<label><input type="checkbox" name="guest" value="${f.id}"${checked.includes(f.id) && raw(" checked")}><span>${f.name}</span></label>`)}
+  ${waiting.map((f) => html`<label class="waiting" title="Their site isn't on afterwrd 2 yet"><input type="checkbox" disabled><span>${f.name} <span class="meta">(not on afterwrd 2 yet)</span></span></label>`)}</div>
+  ${waiting.length > 0 && html`<p class="meta">Greyed out: their sites aren't on afterwrd 2 yet, so they can't be chosen. They can once their site is updated and set up.</p>`}
   ${note && html`<p class="meta">${note}</p>`}
   ${extra}
 </fieldset>

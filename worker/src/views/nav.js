@@ -59,6 +59,8 @@ const ICONS = {
   // groups: three people, one in front
   groups: '<circle cx="12" cy="8" r="3"/><path d="M6 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M5.5 6.5a2.5 2.5 0 0 0 0 5M2 18c0-2 1.2-3.7 3-4.4M18.5 6.5a2.5 2.5 0 0 1 0 5M22 18c0-2-1.2-3.7-3-4.4"/>',
   poll: '<path d="M4 6h9M4 12h16M4 18h6"/>', // answers' bars
+  diary: '<path d="M5 18V5a1 1 0 0 1 1-1h12v13H7a2 2 0 0 0-2 2 2 2 0 0 0 2 2h11"/><path d="M10 4v6l2-1.5 2 1.5V4"/>', // a book, ribboned
+  label: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 12.9V3h9.9l7.7 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>', // a tag
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   events: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M8 14h2M14 14h2M8 17h2"/>',
   profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>',

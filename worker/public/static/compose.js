@@ -25,7 +25,8 @@ const picked = picker(input, /** @type {HTMLElement} */ (form.querySelector(".pi
 const choices = (() => {
   try { return JSON.parse(document.getElementById("audience-choices")?.textContent ?? "null"); } catch { return null; }
 })();
-const choice = /** @type {HTMLSelectElement | null} */ (form.querySelector("select[name=audience]"));
+const choice = /** @type {HTMLInputElement | null} */ (form.querySelector("input[name=audience]"));
+const audienceMenu = /** @type {HTMLDetailsElement | null} */ (form.querySelector(".audience-menu"));
 const pickBox = /** @type {HTMLFieldSetElement | null} */ (form.querySelector(".guest-picker"));
 const ticked = () => [.../** @type {NodeListOf<HTMLInputElement>} */ (form.querySelectorAll("input[name=guest]:checked"))].map((b) => Number(b.value));
 
@@ -68,11 +69,29 @@ function audienceChanged() {
   if (!chosen) delete form.dataset.mentionOnly;
   else form.dataset.mentionOnly = JSON.stringify(choices.friends.filter((f) => chosen.ids.includes(f.id)).map((f) => f.person));
 }
-choice?.addEventListener("change", () => {
+// The menu (views/parts.js audienceMenu; ui/menus.js closes it after a choice): sets the hidden `audience`, and says
+// what's chosen on its button.
+audienceMenu?.querySelector(".menu").addEventListener("click", (e) => {
+  const item = /** @type {HTMLButtonElement | null} */ (/** @type {Element} */ (e.target).closest("button[data-value]"));
+  if (!item || !choice) return;
+  choice.value = String(item.dataset.value);
+  for (const b of audienceMenu.querySelectorAll("button[data-value]")) b.setAttribute("aria-checked", String(b === item));
+  /** @type {HTMLElement} */ (audienceMenu.querySelector(".chosen")).textContent = item.querySelector(".name").textContent;
+  audienceMenu.querySelector(".mark").replaceChildren(item.querySelector("svg").cloneNode(true));
+  audienceMenu.open = false;
   audienceChanged();
   if (choice.value === "pick") /** @type {HTMLInputElement | null} */ (form.querySelector(".guest-filter, input[name=guest]"))?.focus();
 });
 pickBox?.addEventListener("change", audienceChanged);
+
+// Labels: hidden until asked for (views/parts.js composer).
+const labelsBox = /** @type {HTMLElement | null} */ (form.querySelector(".labels-box"));
+const addLabels = /** @type {HTMLButtonElement | null} */ (form.querySelector(".add-labels"));
+addLabels?.addEventListener("click", () => {
+  labelsBox.hidden = false;
+  addLabels.hidden = true;
+  /** @type {HTMLElement | null} */ (labelsBox.querySelector("input[name=labels], input[name=label]"))?.focus();
+});
 
 // The poll: hidden until asked for.
 const poll = /** @type {HTMLFieldSetElement} */ (form.querySelector(".poll-maker"));
@@ -133,7 +152,8 @@ function busy(on) {
   input.disabled = on;
   poll.disabled = on;
   addPoll.disabled = on;
-  if (choice) choice.disabled = on;
+  for (const b of audienceMenu?.querySelectorAll("summary, button") ?? []) b.toggleAttribute("inert", on);
+  if (audienceMenu && on) audienceMenu.open = false;
   if (pickBox) pickBox.disabled = on;
 }
 
@@ -157,7 +177,7 @@ form.addEventListener("submit", async (event) => {
     if (!TO && (DIARY || choice?.value === "me") && (picked.length || question)) {
       throw new Error("Your diary takes words, and labels: photos and polls can't go in it yet.");
     }
-    if (audience && choice?.value === "pick" && !audience.ids.length) throw new Error("Tick at least one friend, or choose Only me.");
+    if (audience && choice?.value === "pick" && !audience.ids.length) throw new Error("Tick at least one friend, or choose Diary to keep it to yourself.");
   } catch (err) {
     error.textContent = err.message;
     return;

@@ -306,18 +306,22 @@ export function composer({ action = null, max = null, placeholder = "Write somet
   // for every friend, the owner alone, one of their lists, or friends picked (`audience`: friendlists.js
   // audienceChoices): always every friend to start with, so a choice made once is never left on by mistake.
   const own = audience && !action && !host && !to;
+  // Labels (the owner's own, typed; or a group's, ticked): out of the way until "Label" is pressed (compose.js).
+  const labelling = Boolean(knownLabels) || groupLabels.length > 0;
   // Written to one friend, from their page (`to`: {id, person, name}): a post on the owner's own site for them alone,
   // which says who it's to (compose.js; PROTOCOL.md 7.7).
   // Written in the diary (`diary`): for nobody but the owner, locked before it's signed (compose.js, static/diary.js).
   return html`<form class="card composer${to ? " to-friend" : ""}${diary ? " diary" : ""}" id="composer" ${action ? html`data-action="${action}" data-max="${max}"` : raw(" data-signs")}${host ? html` data-host="${host}" data-signs` : ""}${to
     && html` data-to-id="${to.id}" data-to-person="${to.person}" data-mention-only="${JSON.stringify([to.person])}"`}${diary && html` data-diary data-mention-only="[]"`}>
   <textarea name="text"${!diary && html` data-draft="post:${action ?? "here"}"`} rows="2" maxlength="5000" placeholder="${placeholder}" aria-label="New post"></textarea>
+  ${labelling && html`<div class="labels-box" hidden>
   ${knownLabels && html`<input name="labels" class="labels-input" list="known-labels" maxlength="100" autocomplete="off"
-    placeholder="Labels, if you like: Garden, Recipes" aria-label="Labels">
+    placeholder="Garden, Recipes" aria-label="Labels">
   <datalist id="known-labels">${knownLabels.map((l) => html`<option value="${l}">`)}</datalist>`}
-  ${groupLabels.length > 0 && html`<fieldset class="label-ticks"><legend class="meta">Label it, if you like</legend>
+  ${groupLabels.length > 0 && html`<fieldset class="label-ticks"><legend class="meta">Label it</legend>
     ${groupLabels.map((l) => html`<label class="chip"><input type="checkbox" name="label" value="${l}"> ${l}</label>`)}</fieldset>`}
-  ${own && guestPicker(audience.friends, { legend: "Who can see this", hidden: true, note: "Only the friends you tick, and you, see this post.",
+  </div>`}
+  ${own && guestPicker(audience.friends, { legend: "Who can see this", hidden: true, waiting: audience.waiting ?? [], note: "Only the friends you tick, and you, see this post.",
     extra: html`<label class="save-list"><span>Save them as a list called <span class="meta">(if you like)</span></span>
       <input name="save" maxlength="60" placeholder="Close friends" autocomplete="off"></label>` })}
   ${own && mentionData("audience-choices", audience)}
@@ -336,12 +340,8 @@ export function composer({ action = null, max = null, placeholder = "Write somet
   <div class="actions">
     <label class="chip"${diary && raw(" hidden")}>${icon("photos")}<span>Add photos</span><input type="file" accept="image/*" multiple class="hidden"></label>
     <button type="button" class="chip add-poll"${diary && raw(" hidden")}>${icon("poll")}<span>Poll</span></button>
-    ${own && html`<select name="audience" class="chip audience-choice" aria-label="Who can see this">
-      <option value="friends" selected>Friends</option>
-      <option value="me">Only me</option>
-      ${audience.lists.filter((l) => l.members.length).map((l) => html`<option value="list:${l.id}">${l.name}</option>`)}
-      ${audience.friends.length > 0 && html`<option value="pick">Choose friends…</option>`}
-    </select>`}
+    ${labelling && html`<button type="button" class="chip add-labels">${icon("label")}<span>Label</span></button>`}
+    ${own && audienceMenu(audience)}
     ${to && html`<span class="meta to-note">Only ${to.name} and you will see it</span>`}
     ${diary && html`<span class="meta to-note">🔒 Locked before it leaves this device</span>`}
     <span class="status meta" role="status"></span>
@@ -349,6 +349,26 @@ export function composer({ action = null, max = null, placeholder = "Write somet
   </div>
 </form>
 <script type="module" src="${asset("/static/compose.js")}" integrity="${integrity("/static/compose.js")}"></script>`;
+}
+
+/**
+ * Who a post is for, in the owner's own composer: a menu of the site's own (not the browser's, which on a phone is a
+ * box of the system's), setting the hidden `audience` (compose.js): every friend, the diary (the owner alone, locked),
+ * one of their lists, or friends picked. Friends to start with.
+ */
+function audienceMenu(audience) {
+  const item = (value, name, mark, note = "") => html`<button type="button" role="menuitemradio" data-value="${value}" aria-checked="${value === "friends" ? "true" : "false"}">
+    ${icon(mark)}<span class="name">${name}</span>${note && html`<span class="meta">${note}</span>`}</button>`;
+  return html`<details class="more audience-menu">
+  <summary class="chip" aria-label="Who can see this" title="Who can see this"><span class="mark">${icon("friends")}</span><span class="chosen">Friends</span>${icon("more")}</summary>
+  <div class="menu" role="menu" aria-label="Who can see this">
+    ${item("friends", "Friends", "friends", "All your friends")}
+    ${item("me", "Diary", "diary", "Just for you, locked")}
+    ${audience.lists.filter((l) => l.members.length).map((l) => item(`list:${l.id}`, l.name, "connected"))}
+    ${audience.friends.length > 0 && item("pick", "Choose friends…", "connected")}
+  </div>
+</details>
+<input type="hidden" name="audience" value="friends" autocomplete="off">`;
 }
 
 /**
