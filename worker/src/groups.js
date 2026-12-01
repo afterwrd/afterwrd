@@ -35,6 +35,7 @@
 // come over (10d), for 30 days:
 //   POST /_group/rejoin/point, /_group/rejoin   its members from before joining again (beforegroups.js)
 //   POST /_group/before                         its posts and comments from before, brought over (beforehistory.js)
+import { MAX_GROUP_LABELS, readLabels } from "../public/static/labels.js";
 import { rejoin, rejoinPoint } from "./beforegroups.js";
 import { windowOf } from "./before.js";
 import { answerGroupBefore } from "./beforehistory.js";
@@ -136,6 +137,8 @@ export async function groupObject(db, site, group, member) {
     "afterwrd:waiting": waiting ? waiting.results[0].n : undefined,
     // Mentions (mentions.js): who's in it, with who they are, to mention, and who may use @here.
     "afterwrd:people": members.results.map((m) => ({ type: "Person", id: actorId(m.origin), name: m.name, ...(m.identity && { "afterwrd:person": m.identity }) })),
+    // The labels members may put on posts here (public/static/labels.js), as its admins set them.
+    "afterwrd:labels": (() => { try { return JSON.parse(String(group.labels ?? "[]")); } catch { return []; } })(),
     "afterwrd:hereAnyone": Boolean(group.here_anyone), "afterwrd:mayHere": isAdmin(member) || Boolean(group.here_anyone),
     // Closed by its owner (step 6e): when, and the `close` on its members list, which members' sites check.
     ...(closed && { "afterwrd:closedAt": iso(closed.at), "afterwrd:goesAt": iso(closed.goes), "afterwrd:close": group.closed_by ?? undefined }),
@@ -444,9 +447,12 @@ export async function handleGroupApi(request, env, url) {
     const body = await request.json().catch(() => ({}));
     const name = typeof body.name === "string" ? body.name.trim().slice(0, MAX_GROUP_NAME) : "";
     if (!name) return json({ error: "Give the group a name." }, 400);
-    // Its rules too (docs/safety-plan.md 3.4), when the form sends them.
-    await db.prepare(`UPDATE groups SET name = ?, about = ?${body.rules !== undefined ? ", rules = ?" : ""} WHERE id = ?`)
-      .bind(name, cleanText(body.about).slice(0, MAX_GROUP_ABOUT) || null, ...(body.rules !== undefined ? [cleanText(body.rules).slice(0, MAX_GROUP_RULES) || null] : []), group.id).run();
+    // Its rules too (docs/safety-plan.md 3.4), and the labels members may put on posts here, when the form sends them.
+    const labels = body.labels !== undefined ? readLabels(body.labels, MAX_GROUP_LABELS) : undefined;
+    if (labels === null) return json({ error: `A group can have up to ${MAX_GROUP_LABELS} labels, each up to 30 characters.` }, 400);
+    await db.prepare(`UPDATE groups SET name = ?, about = ?${body.rules !== undefined ? ", rules = ?" : ""}${labels ? ", labels = ?" : ""} WHERE id = ?`)
+      .bind(name, cleanText(body.about).slice(0, MAX_GROUP_ABOUT) || null, ...(body.rules !== undefined ? [cleanText(body.rules).slice(0, MAX_GROUP_RULES) || null] : []),
+        ...(labels ? [JSON.stringify(labels)] : []), group.id).run();
     return json({ ok: true });
   }
   // Someone removed may ask to join again (docs/safety-plan.md 3.4).

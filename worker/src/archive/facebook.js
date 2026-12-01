@@ -1,8 +1,9 @@
 // The owner's pages of their Facebook download and their own photos and posts (routes.js): Overview, Timeline, Posts,
 // Comments, Likes, Photos and albums, Friends and people from Facebook, Memories.
+import { tidyLabel } from "../../public/static/labels.js";
 import { audienceChoices } from "../friendlists.js";
 import { friendsSee } from "../share.js";
-import { ownItemCount, ownItemsWhere, photoItem } from "../items.js";
+import { ownItemCount, ownItemsWhere, ownLabels, photoItem } from "../items.js";
 import { findTarget, hasOldThread, loadThreads, photoKey } from "./comments.js";
 import { safeNext } from "../auth.js";
 import { fmtDate, fmtMonth } from "../views/format.js";
@@ -72,6 +73,12 @@ export async function timeline(ctx, params) {
 export async function posts(ctx, params) {
   const { db } = ctx;
   const [q, year, kind] = ["q", "year", "kind"].map((k) => params.get(k) ?? "");
+  // With one of the owner's labels (public/static/labels.js): their signed posts that have it.
+  const label = tidyLabel(params.get("label") ?? "") ?? "";
+  if (label) {
+    const found = await ownItemsWhere(db, { label, limit: PAGE_SIZE });
+    return { posts: [], items: found, paging: null, q, year, kind, years: [], kinds: [], audience: null, next: null, label };
+  }
   // Further back than the last page of the archive's (?before=<time>): the owner's signed posts alone, a page at a time.
   const olderThan = Number(params.get("before")) || null;
   if (olderThan && (kind === AFTERWRD_KIND || !kind)) {
@@ -110,7 +117,7 @@ export async function posts(ctx, params) {
   const next = !paging.hasNext && items.length > PAGE_SIZE ? items[PAGE_SIZE - 1].created_at : null;
   items = items.slice(0, PAGE_SIZE);
   const hasItems = (await ownItemCount(db)) > 0;
-  return { posts: await loadPosts(db, rows), items, paging, next, q, year, kind, years: postYears, audience: await audienceChoices(db),
+  return { posts: await loadPosts(db, rows), items, paging, next, q, year, kind, years: postYears, audience: await audienceChoices(db), knownLabels: await ownLabels(db),
     kinds: hasItems && !kinds.includes(AFTERWRD_KIND) ? [...kinds, AFTERWRD_KIND] : kinds };
 }
 

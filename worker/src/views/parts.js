@@ -299,7 +299,8 @@ export const feed = (items, render, empty) =>
 
 /** The owner's box for a new post, top of Posts. compose.js does the work; without it, it does nothing. */
 /** Write a post, with photos. In a group, `action` is where it goes, and `max` how many photos it takes. */
-export function composer({ action = null, max = null, placeholder = "Write something, or add photos", host = null, audience = null, to = null } = {}) {
+export function composer({ action = null, max = null, placeholder = "Write something, or add photos", host = null, audience = null, to = null,
+  knownLabels = null, groupLabels = [] } = {}) {
   // The owner's own composer signs its posts (afterwrd 2: compose.js), so its @ list is of people with an identity; so
   // does a signed group's (step 6c: `host`, the group's identity, with `action` where it goes). The owner's own can be
   // for every friend, the owner alone, one of their lists, or friends picked (`audience`: friendlists.js
@@ -310,6 +311,11 @@ export function composer({ action = null, max = null, placeholder = "Write somet
   return html`<form class="card composer${to ? " to-friend" : ""}" id="composer" ${action ? html`data-action="${action}" data-max="${max}"` : raw(" data-signs")}${host ? html` data-host="${host}" data-signs` : ""}${to
     && html` data-to-id="${to.id}" data-to-person="${to.person}" data-mention-only="${JSON.stringify([to.person])}"`}>
   <textarea name="text" data-draft="post:${action ?? "here"}" rows="2" maxlength="5000" placeholder="${placeholder}" aria-label="New post"></textarea>
+  ${knownLabels && html`<input name="labels" class="labels-input" list="known-labels" maxlength="100" autocomplete="off"
+    placeholder="Labels, if you like: Garden, Recipes" aria-label="Labels">
+  <datalist id="known-labels">${knownLabels.map((l) => html`<option value="${l}">`)}</datalist>`}
+  ${groupLabels.length > 0 && html`<fieldset class="label-ticks"><legend class="meta">Label it, if you like</legend>
+    ${groupLabels.map((l) => html`<label class="chip"><input type="checkbox" name="label" value="${l}"> ${l}</label>`)}</fieldset>`}
   ${own && guestPicker(audience.friends, { legend: "Who can see this", hidden: true, note: "Only the friends you tick, and you, see this post.",
     extra: html`<label class="save-list"><span>Save them as a list called <span class="meta">(if you like)</span></span>
       <input name="save" maxlength="60" placeholder="Close friends" autocomplete="off"></label>` })}
@@ -377,3 +383,9 @@ export const likesFor = (likes) => likes?.count > 0 && html`<details class="like
   <summary title="Only you see this">${icon("heart")}<span class="n">${likes.count}</span><span class="hidden"> ${likes.count === 1 ? "like" : "likes"}</span></summary>
   <p>${likes.names.join(", ")}</p><p class="meta">Only you see who likes what you post, or how many.</p>
 </details>`;
+
+/** A post's labels (public/static/labels.js), each leading to the posts with it there: `base` is that page. */
+export const labelChips = (labels, base) => labels?.length > 0 && html`<p class="labels">${labels.map((l) => html`<a class="label" href="${base}?${new URLSearchParams({ label: l })}">${l}</a>`)}</p>`;
+
+/** Above a list filtered by a label: which, and the way back to everything. `all`: the page without the filter. */
+export const labelShown = (label, all) => label && html`<p class="label-shown">Labelled <span class="label">${label}</span> <a href="${all}">Show everything</a></p>`;

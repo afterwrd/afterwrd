@@ -10,7 +10,7 @@ import { host } from "../sites.js";
 import { html, raw } from "./html.js";
 import { faceFor } from "./friends.js";
 import { mentionData, page } from "./layout.js";
-import { blockButton, composer, feed } from "./parts.js";
+import { blockButton, composer, feed, labelShown } from "./parts.js";
 import { groupItemCard, groupItemEventForm, whoTags, signedGroupPhoto as itemPhotoPage } from "./items.js";
 
 // --- groups, each its own Worker, read from there (membership.js) -----------------------------------------------------
@@ -306,13 +306,16 @@ const ownerPersonOf = (info) => info?.people?.find((p) => p.origin === info.owne
  * A group's page (groupcopies.js): its newest posts as this site keeps them, and older ones a page at a time (`next`: the
  * time the next page goes back from), with a composer that signs (none once it's closed).
  */
-function signedGroupPage(ctx, { membership: g, group: info, posts, next, before, maxPhotos, bringing = false }) {
+function signedGroupPage(ctx, { membership: g, group: info, posts, next, before, maxPhotos, bringing = false, label = "" }) {
   g.ownerFrom = info.ownerFrom;
   const ownerPerson = ownerPersonOf(info);
   return page(ctx, info.name, html`
 ${groupHead(ctx, g, info, "posts")}
 ${bringing && !before && html`<p class="notice bringing">Posts from before afterwrd 2 come back as the people who wrote them bring them over.</p>`}
-${!before && !closedGroup(g) && composer({ action: `/_groups/${g.id}/items`, max: maxPhotos, placeholder: `Write something for ${info.name}`, host: g.identity })}
+${!before && !label && !closedGroup(g) && composer({ action: `/_groups/${g.id}/items`, max: maxPhotos, placeholder: `Write something for ${info.name}`, host: g.identity,
+    groupLabels: info.labels ?? [] })}
+${labelShown(label, groupBase(g))}
+${(info.labels ?? []).length > 0 && !label && html`<p class="labels label-menu">${info.labels.map((l) => html`<a class="label" href="${groupBase(g)}?${new URLSearchParams({ label: l })}">${l}</a>`)}</p>`}
 ${feed(posts, (p) => groupItemCard(ctx, g, p, { ownerPerson }), before ? "Nothing older." : "Nothing posted yet. Write the first post above.")}
 ${(before || next) && html`<nav class="pager">${before ? html`<a class="chip" href="${groupBase(g)}">Newest</a>` : ""}${next ? html`<a class="chip" href="${groupBase(g)}?before=${next}">Older posts</a>` : ""}</nav>`}`);
 }
@@ -482,12 +485,14 @@ ${runs(g) && !shut && removed.length > 0 && html`<section id="removed">
       <input type="hidden" name="back" value="${here}#removed"><button class="chip">Let them ask again</button></form></div></li>`)}</ul>
 </section>`}
 ${runs(g) && !shut && html`<section class="card" id="about">
-  <h2>Name, description and rules</h2>
+  <h2>Name, description, rules and labels</h2>
   <form class="stack" method="post" action="/_groups/${g.id}/about" data-stay>
     <input name="name" required maxlength="100" value="${name}" aria-label="Group name">
     <textarea name="about" rows="2" maxlength="1000" placeholder="What it's for (optional)" aria-label="What it's for">${info.about ?? ""}</textarea>
     <label>The group's rules <span class="meta">(optional: shown to anyone asking to join, and on the group's pages)</span>
       <textarea name="rules" rows="4" maxlength="2000" placeholder="Be kind. No selling. What's said here stays here.">${info.rules ?? ""}</textarea></label>
+    <label>Labels for posts <span class="meta">(optional: up to 12, with commas between, for members to pick from when they post, and to show posts by)</span>
+      <input name="labels" maxlength="600" value="${(info.labels ?? []).join(", ")}" placeholder="Lifts, Photos, Kit" autocomplete="off"></label>
     <div class="actions-row"><button class="chip">Save</button></div>
   </form>
 </section>

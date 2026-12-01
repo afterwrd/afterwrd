@@ -3,6 +3,7 @@
 // form says where it goes and how many photos it takes (src/groups.js); in a signed group (data-host, step 6c), the
 // post is signed here too, hosted by the group (src/groupcopies.js).
 import { call, picker, uploadPhotos } from "./upload.js";
+import { MAX_LABELS, readLabels } from "./labels.js";
 
 const form = /** @type {HTMLFormElement} */ (document.getElementById("composer"));
 const MAX_PHOTOS = Number(form.dataset.max) || 20;
@@ -90,6 +91,15 @@ addOption.addEventListener("click", () => {
   addOption.hidden = n >= MAX_OPTIONS;
 });
 
+/** The post's labels (public/static/labels.js): typed (the owner's own), or ticked (a group's); throws if too many. */
+function readPostLabels() {
+  const box = /** @type {HTMLInputElement | null} */ (form.querySelector("input[name=labels]"));
+  const ticked_ = [.../** @type {NodeListOf<HTMLInputElement>} */ (form.querySelectorAll("input[name=label]:checked"))].map((b) => b.value);
+  const labels = box ? readLabels(box.value) : readLabels(ticked_);
+  if (!labels) throw new Error(`Labels can be up to ${MAX_LABELS}, each up to 30 characters.`);
+  return labels;
+}
+
 /** The poll to send, or null; throws with a message if it isn't ready. */
 function readPoll(text) {
   if (poll.hidden) return null;
@@ -122,8 +132,11 @@ form.addEventListener("submit", async (event) => {
   if (picked.length > MAX_PHOTOS) return;
   let question;
   let audience;
+  /** @type {string[]} */
+  let labels = [];
   try {
     question = readPoll(text);
+    labels = readPostLabels();
     audience = readAudience();
     if (audience && choice?.value === "pick" && !audience.ids.length) throw new Error("Tick at least one friend, or choose Only me.");
   } catch (err) {
@@ -163,7 +176,7 @@ form.addEventListener("submit", async (event) => {
       const fp = audience ? await audienceOf(salt, people) : null;
       const made = await makeRecord({ ...own, ...(picked.mentions.length && { mentions: picked.mentions }), ...(fp && { audience: { kind: "invited", fp } }) },
         { type: "post", text, photos: listed, ...(poll && { poll }), ...(picked.shown.length && { mentions: picked.shown }), ...(here && { here: true }),
-          ...(TO && { to: TO.person }) }, key);
+          ...(TO && { to: TO.person }), ...(labels.length && { labels }) }, key);
       if (HOST) {
         // The photos were uploaded to this site; it sends the group links to them (files), and lets them go afterwards.
         await call(ACTION, { sent: made.sent, photos: madePhotos.map((m) => m.sent), files: photos.map((p) => ({ ...Object.fromEntries(fields.map((f) => [f, p[f]])) })) });

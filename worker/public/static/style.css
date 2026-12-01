@@ -1016,3 +1016,17 @@ details.likes-count > p { margin: 0.25rem 0.75rem 0.5rem; }
 .birthday-form .tick input { width: auto; margin: 0; }
 .birthday-form .birthday-when { display: flex; gap: 1rem; flex-wrap: wrap; }
 .birthday-form .birthday-when label { display: flex; flex-direction: column; gap: 0.25rem; }
+
+/* Labels on posts (public/static/labels.js): small chips, each leading to the posts with it */
+.labels { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.5rem 0 0; }
+.label { display: inline-block; padding: 0.1rem 0.6rem; border-radius: 999px; background: var(--raised); color: var(--soft);
+  font: 700 0.8rem var(--round); text-decoration: none; }
+a.label:hover { color: var(--text); text-decoration: none; }
+.label-shown { margin: 0 0 1rem; }
+.label-menu { margin: 0 0 1rem; }
+.composer .labels-input { display: block; width: 100%; box-sizing: border-box; margin: 0.4rem 0 0; font: inherit; font-size: 0.9rem;
+  color: inherit; background: var(--bg, transparent); border: 1px solid var(--border); border-radius: 10px; padding: 0.4rem 0.65rem; }
+.composer .label-ticks { border: 0; margin: 0.4rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.composer .label-ticks legend { float: left; margin-right: 0.5rem; padding: 0; }
+.composer .label-ticks label { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; }
+.composer .label-ticks input { width: auto; margin: 0; accent-color: var(--accent); }

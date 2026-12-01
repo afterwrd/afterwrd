@@ -1,5 +1,6 @@
 // Groups and events (routes.js): the list of groups, making and joining one, a group's posts, members and calendar
 // (each read from the group's own site), and the Events calendar.
+import { tidyLabel } from "../../public/static/labels.js";
 import { groupProblem } from "../views/groups.js";
 import { likedHere } from "../likes.js";
 import { blockedAmong } from "../blocks.js";
@@ -157,11 +158,13 @@ export async function groupHome(ctx, params, id) {
     if (groups.groupGoneHere(g)) return { gone: true };
     // Its newest posts kept here, after asking what's changed (groupcopies.js); older ones read.
     const before = Number(params.get("before")) || null;
-    const got = await groups_.groupPosts(ctx.env, ctx.url.origin, g, { before });
+    // With one of the group's labels (public/static/labels.js), from what's kept here.
+    const label = tidyLabel(params.get("label") ?? "") ?? "";
+    const got = await groups_.groupPosts(ctx.env, ctx.url.origin, g, { before: label ? null : before, label });
     if (got.error || !got.info) throw got.error ?? new Error("The group's site sent something unexpected.");
     // A group from afterwrd 1, come over lately (step 10e): its posts from before still coming back.
     const bringing = Number(g.brought_at) > 0 && now() < Number(g.brought_at) + windowOf(ctx.env);
-    return { group: got.info, posts: got.posts, next: got.next, before, maxPhotos: MAX_GROUP_PHOTOS, bringing };
+    return { group: got.info, posts: got.posts, next: label ? null : got.next, before, maxPhotos: MAX_GROUP_PHOTOS, bringing, label };
   });
 }
 

@@ -296,14 +296,16 @@ export async function homeGroupPosts(env, { before = null, limit = 30 } = {}) {
  * A group's page of posts: its newest (after asking its site what's changed), or (`before`, a time) older ones, read
  * from its site and checked, not kept. Returns {info, posts, next (the `before` for the page after, or null), error}.
  */
-export async function groupPosts(env, from, group, { before = null } = {}) {
+export async function groupPosts(env, from, group, { before = null, label = "" } = {}) {
   const db = env.DB;
   let info = null;
   let error = null;
-  if (!before) {
+  if (!before || label) {
     try { info = await pullGroup(env, from, group); } catch (e) { error = e; }
+    // With one of the group's labels (public/static/labels.js): those kept here that have it.
     const read = async () => {
-      const { results } = await db.prepare("SELECT * FROM copies WHERE group_id = ? ORDER BY created_at DESC LIMIT ?").bind(group.id, PAGE_SIZE + 1).all();
+      const { results } = await db.prepare(`SELECT * FROM copies WHERE group_id = ? ${label ? "AND EXISTS (SELECT 1 FROM json_each(json_extract(content, '$.labels')) WHERE value = ?)" : ""}
+        ORDER BY created_at DESC LIMIT ?`).bind(group.id, ...(label ? [label] : []), PAGE_SIZE + 1).all();
       const rows = results.slice(0, PAGE_SIZE);
       return { posts: await groupCopiesShown(env, group, rows, info?.people), next: results.length > PAGE_SIZE ? Number(rows.at(-1).created_at) : null };
     };

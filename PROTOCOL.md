@@ -1761,6 +1761,7 @@ A post is an item whose content has `type: "post"`. It may hold words, up to 20 
 | `poll` | object | no | 7.4. If there is a poll, `text` is its question and must not be empty. |
 | `mentions` | array | no | `[{name, person}]`, at most 10. Each `person` must also be in the record's signed `mentions`, and `@name` must appear in `text` as a whole name (`says`). Mentions are covered in section 9. |
 | `here` | `true` | no | Groups only: the post is for everyone in the group (section 10). |
+| `labels` | array of strings | no | Up to 3, each up to 30 characters, already tidied (spaces run together, trimmed) and each once whatever its capitals (`public/static/labels.js` `labelsOk`): the writer's own words on their own site; in a group, only the group's own labels, as its admins set them (`afterwrd:labels` on the Group object, 10.6), or the group refuses the post ("Use the group's own labels."). Whoever can see the post sees them. |
 | `to` | person id | no | Written to one friend (from their page): the post's audience (7.7) must be that friend alone, or the host refuses it ("A post written to someone is for them alone."). That friend's site shows it as written to them, and puts it on their Notifications, never their phone. |
 
 What the host checks before taking a new post (`checkNewPost`):

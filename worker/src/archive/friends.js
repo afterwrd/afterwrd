@@ -1,5 +1,6 @@
 // Friends' pages (routes.js): the list of friends, the owner's lists, a friend's posts and photos (and their shared
 // Facebook archive, read from their site), and telling a friend or a group's admins about something.
+import { tidyLabel } from "../../public/static/labels.js";
 import { friendProblem } from "../views/friends.js";
 import { audienceChoices } from "../friendlists.js";
 import { blockedList } from "../blocks.js";
@@ -165,6 +166,12 @@ export async function friendPosts(ctx, params, id) {
     // Older posts (?before=<time>): read from their site, further back than this one keeps (friendcopies.js
     // olderItems); if their site can't say, those kept here.
     const before = Number(params.get("before")) || null;
+    // With one of their labels (public/static/labels.js): their posts kept here that have it.
+    const label = tidyLabel(params.get("label") ?? "") ?? "";
+    if (label) {
+      if (c.avatar_url && Number(c.avatar_exp) > now()) c.avatar = { thumbSrc: String(c.avatar_url) };
+      return { posts: [], paging: null, items: await friendItems(ctx.db, { connection: c.id, label, limit: 100 }), older: { next: null, said: null }, label };
+    }
     if (before) {
       if (c.avatar_url && Number(c.avatar_exp) > now()) c.avatar = { thumbSrc: String(c.avatar_url) };
       const older = await olderItems(ctx.env, ctx.url.origin, c, before);

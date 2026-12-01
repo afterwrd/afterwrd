@@ -11,7 +11,7 @@ import {
 import { icon } from "./nav.js";
 import { html, raw } from "./html.js";
 import { layout, page } from "./layout.js";
-import { commentCard, composer, feed, has, justified, likesFor, mediaImg, options, ownerPhrase, pager, personLink, postCard, reactionRow, thread, yearSelect } from "./parts.js";
+import { commentCard, composer, feed, has, justified, labelShown, likesFor, mediaImg, options, ownerPhrase, pager, personLink, postCard, reactionRow, thread, yearSelect } from "./parts.js";
 import { olderLink } from "./friends.js";
 import { readMentions } from "../mentions.js";
 
@@ -109,7 +109,7 @@ function profileHeader(ctx) {
 </section>`;
 }
 
-export function postsPage(ctx, { posts, items = [], paging, next = null, q, year, kind, years, kinds, audience = null }) {
+export function postsPage(ctx, { posts, items = [], paging, next = null, q, year, kind, years, kinds, audience = null, knownLabels = [], label = "" }) {
   // The owner's signed posts (views/items.js) among the archive's, newest first.
   const cards = [...posts.map((p) => ({ at: p.created_at, card: postCard(ctx, p) })), ...items.map((i) => ({ at: i.created_at, card: itemCard(ctx, i) }))]
     .sort((a, b) => b.at - a.at);
@@ -118,7 +118,8 @@ export function postsPage(ctx, { posts, items = [], paging, next = null, q, year
   return page(ctx, "Posts", html`
 ${fresh && profileHeader(ctx)}
 <h1>Posts</h1>
-${fresh && composer({ audience })}
+${fresh && composer({ audience, knownLabels })}
+${labelShown(label, "/posts")}
 ${!older && html`<form class="filters">
   <input type="search" name="q" value="${q}" placeholder="Search posts">
   <select name="kind" data-autosubmit>

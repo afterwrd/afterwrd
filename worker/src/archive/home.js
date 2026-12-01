@@ -8,7 +8,7 @@ import { tidyBefore } from "../clearout.js";
 import { groupsToBring, groupsToBringOver } from "../beforegroups.js";
 import { groupWordsToBring } from "../beforehistory.js";
 import { checkSentReports, openCount } from "../reports.js";
-import { ownItems } from "../items.js";
+import { ownItems, ownLabels } from "../items.js";
 import { findTarget, latestComments } from "./comments.js";
 import * as groups_ from "../groupcopies.js";
 import { newDevices } from "../admin.js";
@@ -102,6 +102,7 @@ export async function home(ctx, params) {
   await pullNew(ctx.env, ctx.url.origin); // friends whose signed posts this site has never had (friendcopies.js)
   // The owner's birthday post, if it's due (birthdays.js): up the first time anyone looks on the day.
   await birthdayPostDue(ctx.env, ctx.url.origin).catch(() => null);
+  const knownLabels = await ownLabels(db); // the owner's labels, to suggest as they write (public/static/labels.js)
   const [stream, friendRows, onThisDayPosts, newDevicesFound, newNotifying, securityFix, auto, checkFailure,
     friendChecks, checkGrantState, asking, introductions, recovered, lookAfterFound, archiveDropped, identity, gone, movingRows, sent, busy, audience] = await Promise.all([
     homeStream(ctx), // the owner's posts, friends' and groups': friends' asked for again below, after the page has gone
@@ -172,11 +173,11 @@ export async function home(ctx, params) {
   const notifyKey = await pushKey(ctx.env).catch(() => null);
   // Self-hosted (hosting.js), there are no checks either way, nor automatic updates: nothing about them on Home.
   if (selfHosted(ctx.env)) {
-    return { own, friendOwn, ownOld, groupOwn, next, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience,
+    return { own, friendOwn, ownOld, groupOwn, next, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience, knownLabels,
       newDevices: newDevicesFound, newNotifying, securityFix, recovered, asking, introductions, archiveDropped, identityChange, moved, friendsMoving, sent, bringOver, statusAway, pushKey: notifyKey };
   }
   return {
-    own, friendOwn, ownOld, groupOwn, next, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience,
+    own, friendOwn, ownOld, groupOwn, next, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience, knownLabels,
     newDevices: newDevicesFound, newNotifying, securityFix, auto, recovered, identityChange, moved, friendsMoving, sent, bringOver, statusAway,
     pushKey: notifyKey,
     // A friend's site that checked this one and found something; this one's checks of friends' sites that did (or

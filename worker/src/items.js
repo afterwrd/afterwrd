@@ -27,6 +27,7 @@ import { markRemoved } from "./reports.js";
 import { audienceOf, writtenAt } from "../public/static/records.js";
 import { canMakeList, makeList } from "./friendlists.js";
 import { likesShown } from "./likes.js";
+import { labelsOk } from "../public/static/labels.js";
 
 export const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 /** Until when an item brought over from afterwrd 1 takes no new comments (before.js), if that's still to come; else null. */
@@ -146,6 +147,8 @@ async function checkNewPost(env, host, post, photos, audience = null) {
     if (post.content.poll && !text) return "Write the question your poll asks.";
   }
   if (!text && !listed.length && type === "post") return "Write something, or add photos.";
+  // Labels of the writer's own (public/static/labels.js): a few short words, tidied as the composer tidies them.
+  if (!labelsOk(post.content.labels)) return "Labels can be up to 3, each up to 30 characters.";
   // Written to one friend (`to`: their identity): for them alone, as its signed audience says (7.7).
   if (post.content.to !== undefined && (type !== "post" || typeof post.content.to !== "string" || !audience || audience.length !== 1
     || audience[0] !== post.content.to)) return "A post written to someone is for them alone.";
@@ -788,6 +791,7 @@ async function itemFromRow(db, r) {
   return {
     // The owner's birthday post (birthdays.js): which year's.
     birthday: content.type === "birthday" ? Number(content.year) : null,
+    labels: Array.isArray(content.labels) ? content.labels : [],
     poll, event, audience, likes, version: r.version ? String(r.version) : String(r.id),
     id: String(r.id), author, type: String(r.type), text: content.text ?? "",
     media, photos: content.photos ?? [], mentions: Array.isArray(content.mentions) ? content.mentions : [],
@@ -804,9 +808,13 @@ async function itemFromRow(db, r) {
  * The owner's items for the Posts page (newest first): those from `from` to `to` (seconds; either may be null for no
  * limit), whose words match `q`, in `year` (UTC, as the archive's), at most `limit`, after skipping `offset`.
  */
-export async function ownItemsWhere(db, { from = null, to = null, q = "", year = "", limit = 100, offset = 0 } = {}) {
+export async function ownItemsWhere(db, { from = null, to = null, q = "", year = "", label = "", diary = false, limit = 100, offset = 0 } = {}) {
   const where = ["i.type = 'post'"];
   const params = [];
+  // With one of the owner's labels (public/static/labels.js).
+  if (label) { where.push("EXISTS (SELECT 1 FROM json_each(json_extract(i.content, '$.labels')) WHERE value = ?)"); params.push(label); }
+  // Only their diary: posts for nobody but them (an audience of no one).
+  if (diary) where.push("i.audience = 'invited' AND NOT EXISTS (SELECT 1 FROM item_guests g WHERE g.item = i.id) AND json_extract(i.content, '$.type') != 'event'");
   if (from !== null) { where.push("i.created_at >= ?"); params.push(from); }
   if (to !== null) { where.push("i.created_at < ?"); params.push(to); }
   if (q) { where.push("json_extract(i.content, '$.text') LIKE ?"); params.push(`%${q}%`); }
@@ -862,4 +870,12 @@ export async function namesFor(db, people) {
   }
   for (const r of friends.results) names.set(String(r.person), String(r.name));
   return names;
+}
+
+/** The labels the owner has put on their posts, most used first: to suggest as they write. @param {D1Database} db */
+export async function ownLabels(db, { diary = false } = {}) {
+  const { results } = await db.prepare(`SELECT l.value AS label, COUNT(*) AS n FROM items i, json_each(json_extract(i.content, '$.labels')) l
+    WHERE i.type = 'post' ${diary ? "AND i.audience = 'invited' AND NOT EXISTS (SELECT 1 FROM item_guests g WHERE g.item = i.id)" : ""}
+    GROUP BY l.value ORDER BY n DESC, l.value LIMIT 50`).all();
+  return results.map((r) => String(r.label));
 }

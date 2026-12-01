@@ -6,6 +6,7 @@
 // - commenting on it: signed in the browser, passed on by this site in a signed call, and kept in `sent` with the host's
 //   receipt (relayRecord):
 //     POST /_admin/friend/<connection>/items/<id>/records   form: sent (JSON), back
+import { labelsOk } from "../public/static/labels.js";
 import { birthdayPostFits, checkBirthday, keepFriendBirthday } from "./birthdays.js";
 import { likedHere } from "./likes.js";
 import { rateWindow } from "./limits.js";
@@ -306,6 +307,8 @@ export async function keepCopy(env, { connection = null, group = null, host, aut
     ...(group && got.content?.here === true && { here: true }),
     // Likes on it, which a group tells only its writer (likes.js): how many, and who, by identity.
     ...(group && cleanLikes(item.likes) && { likes: cleanLikes(item.likes) }),
+    // Its labels (public/static/labels.js), as its writer signed them.
+    ...(!got.byHost && got.content?.labels !== undefined && labelsOk(got.content.labels) && { labels: got.content.labels }),
     // A friend's birthday post (birthdays.js): which year's, for the page to say so.
     ...(got.byHost && { birthday: got.content.year }),
     // A friend's post for some of their friends, not all (its first record's audience, 7.7): said on it, never who.
@@ -502,14 +505,16 @@ export async function renewPictures(env, from) {
 }
 
 /** Friends' posts kept here, newest first, with who they're from. */
-export async function friendItems(db, { limit = 100, connection = null, before = null, ids = null } = {}) {
+export async function friendItems(db, { limit = 100, connection = null, before = null, ids = null, label = "" } = {}) {
   // All friends' (Home): not those the owner's muted (mutes.js). One friend's (their page): everything. `before`: only
   // those made before then (older pages); `ids`: only those.
   const { results } = await db.prepare(`SELECT c.*, k.name, k.origin, CASE WHEN k.avatar_exp > ? THEN k.avatar_url END AS avatar_url FROM copies c JOIN connections k ON k.id = c.connection_id
     WHERE k.approved_at IS NOT NULL ${connection ? "AND c.connection_id = ?" : "AND c.author NOT IN (SELECT person FROM mutes)"}
     ${before !== null ? "AND c.created_at < ?" : ""} ${ids ? "AND c.id IN (SELECT value FROM json_each(?))" : ""}
+    ${label ? "AND EXISTS (SELECT 1 FROM json_each(json_extract(c.content, '$.labels')) WHERE value = ?)" : ""}
     ORDER BY c.created_at DESC LIMIT ?`)
-    .bind(now(), ...(connection ? [connection] : []), ...(before !== null ? [before] : []), ...(ids ? [JSON.stringify(ids)] : []), limit).all();
+    .bind(now(), ...(connection ? [connection] : []), ...(before !== null ? [before] : []), ...(ids ? [JSON.stringify(ids)] : []),
+      ...(label ? [label] : []), limit).all();
   return copiesShown(db, results);
 }
 
@@ -585,7 +590,7 @@ export function copyFromRow(r, { names = new Map(), me = null, known = null } = 
     poll: content.poll ? pollShown(content.poll, tally, { viewer: me, names, me, known }) : null,
     event: content.event ? eventShown(content, tally, { viewer: me, names, me, version: content.version ?? null, invited: tally?.invited ?? null, known }) : null,
     author: String(r.author), text: content.text ?? "", photos: content.photos ?? [], mentions: Array.isArray(content.mentions) ? content.mentions : [],
-    here: content.here === true, limited: content.limited === true, birthday: Number.isSafeInteger(content.birthday) ? content.birthday : null, toMe: Boolean(me) && content.to === me, earlier: r.earlier ? JSON.parse(String(r.earlier)) : [],
+    here: content.here === true, limited: content.limited === true, labels: Array.isArray(content.labels) ? content.labels : [], birthday: Number.isSafeInteger(content.birthday) ? content.birthday : null, toMe: Boolean(me) && content.to === me, earlier: r.earlier ? JSON.parse(String(r.earlier)) : [],
     edited_at: r.edited_at ? Number(r.edited_at) : null, comments: Number(r.comments), created_at: Number(r.created_at), changed_at: Number(r.changed_at),
     checked: r.checked_n ? { n: Number(r.checked_n), head: String(r.checked_head) } : null };
 }

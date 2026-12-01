@@ -12,7 +12,7 @@ import { icon } from "./nav.js";
 import { html, raw } from "./html.js";
 import { layout, page } from "./layout.js";
 import { friendFace, personFace } from "./friends.js";
-import { blockButton, collage, edited, likeButton, likesFor, moreMenu, menuEdit, muteButton, ownerFace, pollBlock } from "./parts.js";
+import { blockButton, collage, edited, labelChips, likeButton, likesFor, moreMenu, menuEdit, muteButton, ownerFace, pollBlock } from "./parts.js";
 import { eventBlock, eventForm, guestPicker, repeatingSigned } from "./events.js";
 import { eventFormValues, finishedAt } from "../calendar.js";
 
@@ -201,6 +201,7 @@ export function itemCard(ctx, item, { thread = null, list = item.list ?? null, o
   </header>
   ${item.birthday && html`<div class="text birthday">🎂 It's your birthday! Your friends can write on this post.</div>`}
   ${item.text && html`<div class="text">${linkify(item.text, item.mentions)}</div>`}
+  ${labelChips(item.labels, "/posts")}
   ${edited(item)}
   ${sign && item.editable && !item.event && !item.birthday && signedEdit(`edit-i-${item.id}`, `i-${item.id}`, action, item.text, back, MAX_POST_TEXT, sign,
     { required: !item.media?.length || Boolean(item.poll) })}
@@ -267,6 +268,7 @@ export function friendItemCard(ctx, item, { thread = null, list = null, open = f
   </header>
   ${item.birthday && html`<div class="text birthday">🎂 It's ${c.name}'s birthday!</div>`}
   ${item.text && html`<div class="text">${linkify(item.text, item.mentions)}</div>`}
+  ${labelChips(item.labels, `/friend/${c.id}/posts`)}
   ${edited(item)}
   ${n > 0 && html`<div class="collage collage-${Math.min(n, 4)}">
     ${item.photos.slice(0, 4).map((m, i) => html`<a href="${page}/photos/${i + 1}${stay}" class="tile"><img src="${m.thumbSrc}" alt="" loading="lazy"${m.width && html` width="${Number(m.width)}" height="${Number(m.height)}"`}>
@@ -425,6 +427,7 @@ export function groupItemCard(ctx, g, item, { thread = null, list = null, open =
       !item.mine && muteButton({ person: item.author, name: item.name, back: open ? here : `/groups/${g.id}`, muted: item.muted })], "More")}
   </header>
   ${item.text && html`<div class="text">${linkify(item.text, item.here ? [...item.mentions, { name: "here" }] : item.mentions)}</div>`}
+  ${labelChips(item.labels, `/groups/${g.id}`)}
   ${edited(item)}
   ${sign && editable && signedEdit(`edit-gi-${item.id}`, `gi-${item.id}`, relay, item.text, here, MAX_POST_TEXT, sign, { required: !n || Boolean(item.poll) })}
   ${n > 0 && html`<div class="collage collage-${Math.min(n, 4)}">

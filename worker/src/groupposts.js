@@ -28,6 +28,7 @@
 // from here (fat notes, through the Outbox, groupNoteFor): a comment to the post's writer, those who've commented and
 // those it mentions; a new post that mentions people to them; @here to everyone; an event's change or calling off to
 // those going or who might.
+import { labelsOk } from "../public/static/labels.js";
 import { likesOf, takeLike } from "./likes.js";
 import { MAX_COMMENT } from "./archive/comments.js";
 import { finishedAt } from "./calendar.js";
@@ -376,10 +377,16 @@ async function takeHere(env, group, member) {
 }
 
 /** A new post's words and what it is, checked: a message saying what's wrong, or null. */
-function postTrouble(self, member, post, photos, files) {
+function postTrouble(self, member, post, photos, files, group = null) {
   const type = post?.content?.type;
   if (!post?.record || post.record.kind !== "item" || post.record.host !== self.person || post.record.author !== member.identity
     || post.record.audience || (type !== "post" && type !== "event")) return "That isn't a post for this group.";
+  // Labels: only the group's own, as its admins set them (groups.js about).
+  if (post.content.labels !== undefined) {
+    let allowed = [];
+    try { allowed = JSON.parse(String(group?.labels ?? "[]")); } catch {}
+    if (!labelsOk(post.content.labels) || post.content.labels.some((l) => !allowed.includes(l))) return "Use the group's own labels.";
+  }
   const text = typeof post.content.text === "string" ? post.content.text : "";
   if (text !== text.replace(/\r\n?/g, "\n").trim()) return "That post's words aren't as written.";
   if (text.length > MAX_GROUP_TEXT) return `Posts can be up to ${MAX_GROUP_TEXT} characters.`;
@@ -408,7 +415,7 @@ async function newPost(env, url, self, group, member, body) {
   const photosSent = Array.isArray(body.photos) ? body.photos.slice(0, MAX_GROUP_PHOTOS + 1) : [];
   const photos = photosSent.map(sentRecord);
   const files = Array.isArray(body.files) ? body.files.slice(0, MAX_GROUP_PHOTOS + 1) : [];
-  const trouble = postTrouble(self, member, post, photos, files);
+  const trouble = postTrouble(self, member, post, photos, files, group);
   if (trouble) return json({ error: trouble }, 400);
   const text = String(post.content.text ?? "");
   const listed = Array.isArray(post.content.photos) ? post.content.photos : [];

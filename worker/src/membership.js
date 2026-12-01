@@ -23,6 +23,7 @@
 //   POST /_groups/<id>/forget             a group from before signing, or one that's closed and gone: off the list here
 // Groups made on afterwrd 1 (no identity) are no longer asked anything: the owner here sees their own posts and comments
 // there (group_mine), read-only, until migration (docs/signed-conversations.md, step 10).
+import { MAX_GROUP_LABELS, readLabels } from "../public/static/labels.js";
 import { relayLike } from "./likes.js";
 import { groupId } from "../public/static/activity.js";
 import { safeNext } from "./auth.js";
@@ -76,6 +77,8 @@ export function parseGroup(g, site, n, env) {
     people: (Array.isArray(g["afterwrd:people"]) ? g["afterwrd:people"].slice(0, MAX_LISTED) : [])
       .map((p) => ({ ...person(p, env), person: /^[A-Za-z0-9_-]{43}$/.test(p?.["afterwrd:person"] ?? "") ? p["afterwrd:person"] : null }))
       .filter((p) => p.name && p.from).map((p) => ({ name: p.name, origin: p.from, ...(p.person && { person: p.person }) })),
+    // The labels members may put on posts there (public/static/labels.js), as its admins set them.
+    labels: readLabels(Array.isArray(g["afterwrd:labels"]) ? g["afterwrd:labels"] : [], MAX_GROUP_LABELS) ?? [],
     mayHere: g["afterwrd:mayHere"] === true,
     hereAnyone: g["afterwrd:hereAnyone"] === true,
     // Closed by its owner (step 6e): when. The group's word, until its signed `close` arrives (groupcopies.js).
@@ -338,6 +341,7 @@ export async function handleGroupActions(request, env, url) {
       await admin(env, group, "about", {
         name: String(form.get("name") ?? "").slice(0, MAX_GROUP_NAME), about: String(form.get("about") ?? "").slice(0, MAX_GROUP_ABOUT),
         ...(form.has("rules") && { rules: String(form.get("rules") ?? "").slice(0, MAX_GROUP_RULES) }),
+        ...(form.has("labels") && { labels: String(form.get("labels") ?? "").slice(0, 600) }),
       });
     } else if (action === "/unremove") {
       // Someone removed may ask to join again (docs/safety-plan.md 3.4).
