@@ -42,7 +42,7 @@ function moving(request) {
   const message = "This site is moving to faster storage. Try again in a minute.";
   const headers = { ...HEADERS, "Retry-After": "60", "Cache-Control": "no-store" };
   if ((request.headers.get("Accept") ?? "").includes("text/html")) {
-    return new Response(messagePage(message, { href: "/", label: "Try again" }), {
+    return new Response(String(messagePage(message, { href: "/", label: "Try again" })), {
       status: 503, headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
   }
   return new Response(JSON.stringify({ error: message }), { status: 503, headers: { ...headers, "Content-Type": "application/json" } });

@@ -46,10 +46,10 @@ export function layout(ctx, { title, bodyClass = "", main }) {
   <meta name="theme-color" content="#16201b">
   <title>${title} · afterwrd</title>
   <link rel="stylesheet" href="${asset("/static/style.css")}">
-  ${raw(favicon())}
+  ${favicon()}
 </head>
 <body class="${bodyClass}">
-  ${raw(header(ctx))}
+  ${header(ctx)}
   ${main}
   ${mentionData("mention-people", ctx.people ?? [])}
 </body>

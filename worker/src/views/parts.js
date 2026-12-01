@@ -81,7 +81,7 @@ export function edited(item) {
 export function moreMenu(items, label = "Edit or delete") {
   const shown = items.filter(Boolean);
   if (!shown.length) return "";
-  return html`<details class="more"><summary aria-label="${label}" title="${label}">${raw(icon("more"))}</summary>
+  return html`<details class="more"><summary aria-label="${label}" title="${label}">${icon("more")}</summary>
   <div class="menu">${shown}</div></details>`;
 }
 export const menuEdit = (id) => html`<a href="#${id}">Edit</a>`;
@@ -324,8 +324,8 @@ export function composer({ action = null, max = null, placeholder = "Write somet
   </fieldset>
   <p class="error" role="alert"></p>
   <div class="actions">
-    <label class="chip">${raw(icon("photos"))}<span>Add photos</span><input type="file" accept="image/*" multiple class="hidden"></label>
-    <button type="button" class="chip add-poll">${raw(icon("poll"))}<span>Poll</span></button>
+    <label class="chip">${icon("photos")}<span>Add photos</span><input type="file" accept="image/*" multiple class="hidden"></label>
+    <button type="button" class="chip add-poll">${icon("poll")}<span>Poll</span></button>
     ${own && html`<select name="audience" class="chip audience-choice" aria-label="Who can see this">
       <option value="friends" selected>Friends</option>
       <option value="me">Only me</option>
@@ -366,10 +366,10 @@ export const blockButton = ({ person, name, back, friend = false, look = "block"
  */
 export const likeButton = ({ action, item, host, liked, back }) => html`<form method="post" action="${action}" class="like-form" data-inplace
   data-sign="${liked ? "unlike" : "like"}" data-sign-item="${item}" data-sign-host="${host}"><input type="hidden" name="back" value="${back}">
-  <button class="like${liked ? " liked" : ""}" aria-pressed="${liked ? "true" : "false"}" title="${liked ? "You like this. Press again to take it back." : "Like"}">${raw(icon("heart"))}<span class="hidden">Like</span></button></form>`;
+  <button class="like${liked ? " liked" : ""}" aria-pressed="${liked ? "true" : "false"}" title="${liked ? "You like this. Press again to take it back." : "Like"}">${icon("heart")}<span class="hidden">Like</span></button></form>`;
 
 /** On the owner's own post or photo: how many like it, and who, for them alone (likes.js). Nothing until someone does. */
 export const likesFor = (likes) => likes?.count > 0 && html`<details class="likes-count">
-  <summary title="Only you see this">${raw(icon("heart"))}<span class="n">${likes.count}</span><span class="hidden"> ${likes.count === 1 ? "like" : "likes"}</span></summary>
+  <summary title="Only you see this">${icon("heart")}<span class="n">${likes.count}</span><span class="hidden"> ${likes.count === 1 ? "like" : "likes"}</span></summary>
   <p>${likes.names.join(", ")}</p><p class="meta">Only you see who likes what you post, or how many.</p>
 </details>`;

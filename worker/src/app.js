@@ -150,7 +150,7 @@ function beingUpdated(request) {
   const message = "This site is being updated. Try again in a few minutes.";
   const headers = { "Retry-After": "120", "Cache-Control": "no-store" };
   if ((request.headers.get("Accept") ?? "").includes("text/html")) {
-    return new Response(messagePage(message, { href: "/", label: "Try again" }), {
+    return new Response(String(messagePage(message, { href: "/", label: "Try again" })), {
       status: 503, headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
   }
   return new Response(JSON.stringify({ error: message }), { status: 503, headers: { ...headers, "Content-Type": "application/json" } });

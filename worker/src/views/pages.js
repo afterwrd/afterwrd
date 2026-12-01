@@ -2,7 +2,8 @@
 // behind the login too (apart from the fonts, which are public: see index.js).
 import { nonce } from "../nonce.js";
 import { asset, favicon, importMap, LOGO } from "./nav.js";
-import { escape } from "../util.js";
+import { html, raw } from "./html.js";
+import { mentionData } from "./layout.js";
 
 const STYLE = `
   @font-face { font-family: "Nunito"; src: url("/static/fonts/nunito.woff2") format("woff2"); font-weight: 200 1000; font-display: swap; }
@@ -104,8 +105,12 @@ const SIGNING = `
   const signing = () => Promise.all([import(${JSON.stringify(asset("/static/signed.js"))}), import(${JSON.stringify(asset("/static/browserkey.js"))})]);
 `;
 
+/**
+ * A page for someone who isn't signed in. `body` is html; `script`, the page's own script, is our own words and goes in
+ * as it is, so it's always a constant: anything it needs from the page comes as data (mentionData) or data- attributes.
+ */
 function page(title, body, script = "") {
-  return `<!doctype html>
+  return html`<!doctype html>
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
@@ -114,14 +119,14 @@ function page(title, body, script = "") {
 ${favicon()}
 ${importMap()}
 <title>${title} · afterwrd</title>
-<style>${STYLE}</style>
+<style>${raw(STYLE)}</style>
 </head>
 <body>
 <main>
 <p class="brand" aria-label="afterwrd">${LOGO}</p>
 ${body}
 </main>
-${script && `<script nonce="${nonce()}">${CLIENT}\n${SIGNING}\n${script}</script>`}
+${script && html`<script nonce="${nonce()}">${raw(`${CLIENT}\n${SIGNING}\n${script}`)}</script>`}
 </body>
 </html>`;
 }
@@ -131,19 +136,20 @@ ${script && `<script nonce="${nonce()}">${CLIENT}\n${SIGNING}\n${script}</script
  * self-hosted site (hosting.js), a link from a command on the server.
  */
 export function loginPage(next, { recoverCommand = null } = {}) {
-  return page("Sign in", `
+  return page("Sign in", html`
 <h1>Sign in</h1>
 <p>This is a private afterwrd site. Sign in with your passkey.</p>
 <button id="go">Sign in with a passkey</button>
 <p id="error" role="alert"></p>
-${recoverCommand ? `<details class="small" id="recover"><summary>Lost your device?</summary>
-<p>On your server, run <code>${escape(recoverCommand)}</code> and open the link it gives you on this phone or computer.
+${recoverCommand ? html`<details class="small" id="recover"><summary>Lost your device?</summary>
+<p>On your server, run <code>${recoverCommand}</code> and open the link it gives you on this phone or computer.
 Every device is signed out, and you make a new passkey here.</p></details>`
-  : `<p class="small"><a href="/_auth/recover">Lost your device?</a></p>`}`, `
+  : html`<p class="small"><a href="/_auth/recover">Lost your device?</a></p>`}
+${mentionData("next", next)}`, `
   // Words kept on this device while they were being written (ui/drafts.js) go once it's signed out, however that happened:
   // Sign out here, from another device, or the session running out. This may be a shared phone or computer.
   try { Object.keys(localStorage).filter((k) => k.startsWith("afterwrd-draft:")).forEach((k) => localStorage.removeItem(k)); } catch {}
-  const next = ${JSON.stringify(next).replace(/</g, "\\u003c")};
+  const next = JSON.parse(document.getElementById("next").textContent);
   // Signed out: this browser's key goes too (a shared computer keeps nothing that signs). Signing in makes a new one,
   // which the same passkey prompt lets sign for the owner for 30 days (keys.js). A browser that can't make one
   // (no Ed25519) still signs in, just without it.
@@ -166,7 +172,7 @@ Every device is signed out, and you make a new passkey here.</p></details>`
 
 // Lost every device you sign in with (recover.js): back in through the Cloudflare account the site is in.
 export function recoverPage() {
-  return page("Lost your device?", `
+  return page("Lost your device?", html`
 <h1>Lost your device?</h1>
 <p>If you can't sign in on any of your phones or computers, you can add this one instead, as long as you can still sign
 in to the Cloudflare account your site is in.</p>
@@ -183,8 +189,8 @@ password, or the backup codes it gave you when you turned on two-step sign-in), 
 
 // A link to add one of the owner's devices (from Your devices, or setting up a new site).
 export function deviceLinkPage(name) {
-  return page("Add this device", `
-<h1>Hello, ${escape(name)}</h1>
+  return page("Add this device", html`
+<h1>Hello, ${name}</h1>
 <p>Add this phone or computer to your afterwrd site by creating a passkey on it: it will ask for your face,
 fingerprint or PIN. There's no password, and this link only works once.</p>
 <button id="go">Create a passkey</button>
@@ -212,7 +218,7 @@ fingerprint or PIN. There's no password, and this link only works once.</p>
  * "Not now": without it the site can't reach anyone (app.js sends every page here until it's done).
  */
 export function keysPage(next) {
-  return page("Your recovery code", `
+  return page("Your recovery code", html`
 <style>.code { font: 600 1.35rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; padding: 14px 18px;
   background: var(--sunken); border: 1px solid var(--border); border-radius: 12px; word-break: break-all; }
   .tick { display: flex; gap: 10px; align-items: flex-start; margin: 16px 0; } .tick input { width: auto; min-height: 0; margin-top: 4px; }
@@ -229,8 +235,9 @@ what it was later.</p>
 <button id="go" disabled>Continue</button>
 <p id="error" role="alert"></p>
 <p class="small" id="moving">Moving here from another afterwrd site? <a href="/_admin/import/move">Bring yourself over</a>
-instead, and keep your recovery code, friends and posts.</p>`, `
-  const next = ${JSON.stringify(next).replace(/</g, "\\u003c")};
+instead, and keep your recovery code, friends and posts.</p>
+${mentionData("next", next)}`, `
+  const next = JSON.parse(document.getElementById("next").textContent);
   const fromSetup = location.hash === "#setup";
   (async () => {
     const [S, keys] = await signing();
@@ -267,7 +274,7 @@ instead, and keep your recovery code, friends and posts.</p>`, `
  * lets it, from Your devices; this page waits for that, then one prompt lets this browser sign, as at sign-in.
  */
 export function joinPage() {
-  return page("One more step", `
+  return page("One more step", html`
 <h1>One more step</h1>
 <p>So that what you post and comment from this device is yours: on a phone or computer that already signs for you, open
 Your devices and choose <b>Let it sign for you</b>.</p>
@@ -308,7 +315,7 @@ Your devices and choose <b>Let it sign for you</b>.</p>
  * the new site, which carries on from there (move.js).
  */
 export function moveOutPage() {
-  return page("Move your site", `
+  return page("Move your site", html`
 <h1>Move your site</h1>
 <p id="asking">One moment…</p>
 <div id="offer" hidden>
@@ -354,14 +361,14 @@ here, or with your recovery code. Your friends' sites hear about it within the h
 
 /** The end of a new site's setup, after its permissions (allowed or not): on to a friend's invitation, or Home. */
 export function setupDonePage() {
-  return page("One moment", `
+  return page("One moment", html`
 <style>main { animation: appear 0s 0.5s both; } @keyframes appear { from { visibility: hidden; } }</style>
 <p id="status">One moment…</p>`, `
   afterPasskey(false);`);
 }
 
 export function setupPage() {
-  return page("Set up afterwrd", `
+  return page("Set up afterwrd", html`
 <h1>Your site is ready</h1>
 <p id="given" hidden>It's yours, <b id="given-name"></b> (<a href="#" id="change">change your name</a>).</p>
 <p id="name-box"><input id="name" placeholder="Your name" autocomplete="name" maxlength="100"></p>
@@ -401,14 +408,14 @@ Then you can post, add photos and invite friends.</p>
 }
 
 export function signOutPage() {
-  return page("Sign out", `
+  return page("Sign out", html`
 <h1>Sign out?</h1>
 <p>You'll need your passkey to sign in again.</p>
 <form method="post" action="/_auth/logout"><button>Sign out</button></form>`);
 }
 
 export function messagePage(message, link = { href: "/_auth/login", label: "Go to sign in" }) {
-  return page("afterwrd", `<p>${escape(message)}</p><a class="button" href="${escape(link.href)}">${escape(link.label)}</a>`);
+  return page("afterwrd", html`<p>${message}</p><a class="button" href="${link.href}">${link.label}</a>`);
 }
 
 // Opened from a friend link (connect.js): someone wants to be friends. With a site already, they say where it is and
@@ -416,16 +423,16 @@ export function messagePage(message, link = { href: "/_auth/login", label: "Go t
 // (so neither the installer's server nor any other sees it); their new site then opens "Add … as a friend?" as soon
 // as they've made their passkey. `installer`: install.afterwrd.app, or a stand-in when testing.
 export function connectLinkPage(name, { invitedAs = null, installer = "https://install.afterwrd.app/" } = {}) {
-  return page("Be friends", `
+  return page("Be friends", html`
 <style>main { max-width: 480px; } h2 { font: 900 1.15rem/1.3 var(--round); margin: 26px 0 6px; color: var(--text); }
   .meta { font-size: 0.9rem; } .secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }</style>
-<h1>${escape(name)} would like to be friends</h1>
-<p>${escape(name)} is on afterwrd: a small, private social network where everyone has their own site, free, in their
+<h1>${name} would like to be friends</h1>
+<p>${name} is on afterwrd: a small, private social network where everyone has their own site, free, in their
 own Cloudflare account. Friends see each other's posts and photos, and nobody else does.</p>
 <h2>New to afterwrd?</h2>
 <p>Set up your own site: it takes a few minutes, on a phone or a computer. Once it's ready, you'll be friends with
-${escape(name)} in one step.</p>
-<a class="button" id="install" href="${escape(installer)}" data-name="${escape(invitedAs ?? "")}">Set up your own afterwrd</a>
+${name} in one step.</p>
+<a class="button" id="install" href="${installer}" data-name="${invitedAs ?? ""}">Set up your own afterwrd</a>
 <h2>Already have an afterwrd site?</h2>
 <p>Copy this link, then open your own afterwrd site and paste it into <b>Add a friend</b>.</p>
 <button id="copy-link">Copy this link</button>
@@ -466,9 +473,9 @@ browser instead (usually in the app's ⋯ menu): passkeys often don't work insid
 
 // Opened from a group's invite link (groups.js). Sends them on to their own site to confirm, carrying the link.
 export function groupLinkPage(group, owner) {
-  return page("Join a group", `
-<h1>Join ${escape(group)}</h1>
-<p>${escape(owner)} has invited you to ${escape(group)}, a group on afterwrd. Its members read it from their own
+  return page("Join a group", html`
+<h1>Join ${group}</h1>
+<p>${owner} has invited you to ${group}, a group on afterwrd. Its members read it from their own
 afterwrd sites, and can post and comment there.</p>
 <p>Copy this link, then open your own afterwrd site and paste it into <b>Groups</b>.</p>
 <button id="copy-link">Copy this link</button>

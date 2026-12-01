@@ -118,7 +118,7 @@ export function friendsIndexPage(ctx, { friends, facebook, requests = [], introd
 <div class="feed-head">
   <h1>Friends</h1>
   <span class="actions-row"><a class="chip" href="/friend/lists">Lists</a>
-  <a class="chip primary" href="/_admin/connections">${raw(icon("connections"))}<span>Add a friend</span></a></span>
+  <a class="chip primary" href="/_admin/connections">${icon("connections")}<span>Add a friend</span></a></span>
 </div>
 <p class="meta">Only you see this page.${friends.filter((f) => f.reached_at).length >= 3
   ? html` <a href="/_admin/connections/together">Introduce friends to each other</a>.` : ""}</p>
@@ -185,7 +185,7 @@ ${friends.length ? html`<ul class="friend-list">
   </li>`)}
 </ul>` : html`<div class="empty">
   <p>No friends on afterwrd yet. When a friend has their own afterwrd site, connect with them to see each other's posts and photos.</p>
-  <a class="chip primary" href="/_admin/connections">${raw(icon("connections"))}<span>Add a friend</span></a>
+  <a class="chip primary" href="/_admin/connections">${icon("connections")}<span>Add a friend</span></a>
 </div>`}
 
 ${facebook.length > 0 && html`
@@ -286,7 +286,7 @@ function friendHead(ctx, c, tab) {
 ${c.cover && html`<section class="profile"><div class="cover"><img src="${c.cover.src}" alt=""></div></section>`}
 <div class="feed-head">
   <h1 class="friend-name">${c.avatar && html`<img class="avatar-small" src="${c.avatar.thumbSrc}" alt="">`}${c.name}</h1>
-  <span class="head-tools">${c.facebook && has(ctx, "friends") && html`<a class="chip" href="/people/${c.facebook.id}">${raw(icon("friends"))}<span>Your Facebook history together</span></a>`}
+  <span class="head-tools">${c.facebook && has(ctx, "friends") && html`<a class="chip" href="/people/${c.facebook.id}">${icon("friends")}<span>Your Facebook history together</span></a>`}
   ${moreMenu([
     // Where their site is, out of the way (it was a line under their name): first in the menu, not something to press.
     html`<p class="menu-info">Their site: ${host(c.origin)}${c.selfHosted && html` <span class="self-hosted" title="It runs on their own server, so friends' sites can't check it">(self-hosted, can't be checked)</span>`}</p>`,

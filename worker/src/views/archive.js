@@ -173,7 +173,7 @@ export function photosPage(ctx, { byYear, collections, tagged }) {
   return page(ctx, "Photos", html`
 <div class="feed-head">
   <h1>Photos &amp; videos</h1>
-  <a class="chip primary" href="/_admin/photos/add">${raw(icon("photos"))}<span>Add photos</span></a>
+  <a class="chip primary" href="/_admin/photos/add">${icon("photos")}<span>Add photos</span></a>
 </div>
 
 <div class="albums">
@@ -218,7 +218,7 @@ export function albumPage(ctx, { key, title, info, stats, groups, paging }) {
   <p class="meta">${number(stats.count)} ${key === "videos" ? "videos" : "photos"} · ${dateRange(stats.first_ts, stats.last_ts)}</p>
   ${info?.description && html`<p>${info.description}</p>`}
   ${mine && html`<div class="album-tools">
-    <a class="chip primary" href="/_admin/photos/add?album=${key}">${raw(icon("photos"))}<span>Add photos</span></a>
+    <a class="chip primary" href="/_admin/photos/add?album=${key}">${icon("photos")}<span>Add photos</span></a>
     <details class="edit-album"><summary class="chip">Edit</summary>
       <form class="card" method="post" action="/_admin/albums/${key}/edit">
         <input name="name" value="${title}" maxlength="200" required aria-label="Album name">

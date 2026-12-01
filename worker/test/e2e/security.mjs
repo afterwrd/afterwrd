@@ -124,7 +124,7 @@ check("signing in asks the device to check it's you", loginOptions.userVerificat
 // --- open redirect ------------------------------------------------------------------
 for (const [next, expected] of [["/%5Cevil.example", "/"], ["/%09/evil.example", "/"], ["https://evil.example/", "/"], ["/posts?page=2", "/posts?page=2"]]) {
   const body = await (await fetch(`${BASE}/_auth/login?next=${next}`)).text();
-  const got = JSON.parse(/const next = ("[^"]*")/.exec(body)[1]);
+  const got = JSON.parse(/<script type="application\/json" id="next">("[^"]*")<\/script>/.exec(body)[1]);
   check(`sign-in redirect ${decodeURIComponent(next)} goes to ${expected}`, got === expected, got);
 }
 
@@ -276,7 +276,7 @@ for (const path of ["/friends?sort=constructor", "/friends?sort=__proto__", "/pe
 // --- where sign-in sends you ---------------------------------------------------------------------
 for (const trick of ["/.//evil.example", "/..//evil.example", "/%2e//evil.example", "/./%5Cevil.example", "https://evil.example/"]) {
   const loginPage = await (await fetch(`${BASE}/_auth/login?next=${encodeURIComponent(trick)}`)).text();
-  const next = JSON.parse(/const next = ("[^"]*")/.exec(loginPage)[1]);
+  const next = JSON.parse(/<script type="application\/json" id="next">("[^"]*")<\/script>/.exec(loginPage)[1]);
   check(`sign-in won't send you off the site (${trick})`, new URL(next, BASE).origin === BASE && !next.startsWith("//"), next);
 }
 

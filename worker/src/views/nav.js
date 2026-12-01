@@ -4,7 +4,9 @@
 import { nonce } from "../nonce.js";
 import pkg from "../../package.json";
 import HASHES from "../../generated/asset-hashes.json";
-import { escape, now } from "../util.js";
+import { now } from "../util.js";
+import { html, raw } from "./html.js";
+import { mentionData } from "./layout.js";
 
 /**
  * A site file's address with its fingerprint (the start of its SHA-256), which static.js serves to be kept for good:
@@ -36,8 +38,11 @@ const IMPORTS = JSON.stringify({
   imports: Object.fromEntries(MODULES.map((path) => [path, asset(path)])),
   integrity: Object.fromEntries(MODULES.map((path) => [asset(path), integrity(path)])),
 });
-/** The import map, for a page's head before any module script (siteHeader, and pages.js's pages). */
-export const importMap = () => `<script type="importmap" nonce="${nonce()}">${IMPORTS}</script>`;
+/**
+ * The import map, for a page's head before any module script (siteHeader, and pages.js's pages). Its JSON is our own
+ * (the release's file addresses), so it goes in as it is: escaped, it wouldn't be JSON.
+ */
+export const importMap = () => html`<script type="importmap" nonce="${nonce()}">${raw(IMPORTS)}</script>`;
 
 const ICONS = {
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -72,16 +77,16 @@ const ICONS = {
 };
 
 export const icon = (name) =>
-  `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+  html`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${raw(ICONS[name])}</svg>`;
 
 // The logo: "the missing o". afterwrd drops the o from afterword; the logo puts it back as a speech bubble, so the
 // name reads whole. On its own, the bubble on an ember tile is the site's icon.
 const BUBBLE = "M12 4a8 8 0 1 1-4.7 14.5L3.8 20l1.2-3.6A8 8 0 0 1 12 4z";
-export const LOGO = `<span class="wordmark">afterw<svg class="o" viewBox="0 0 24 24" aria-hidden="true"><path d="${BUBBLE}" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>rd</span>`;
+export const LOGO = html`<span class="wordmark">afterw<svg class="o" viewBox="0 0 24 24" aria-hidden="true"><path d="${BUBBLE}" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>rd</span>`;
 // Dark or light. The choice (Dark, Light, or Auto: as this device is set) is kept in this browser, and set on the page
 // before anything shows, so a light page never flashes dark. ui/look.js changes it from the switch behind your picture
 // and sends "afterwrd-look"; another tab changing it, or the device switching, applies at once too.
-export const look = () => `<script nonce="${nonce()}">
+export const look = () => html`<script nonce="${nonce()}">
 (() => {
   const root = document.documentElement, light = matchMedia("(prefers-color-scheme: light)");
   const apply = () => {
@@ -104,7 +109,7 @@ export const look = () => `<script nonce="${nonce()}">
 
 // On the way from one tab to another (ui/tabs.js), a page passed through only to have its place taken: shown from the
 // browser's cache, it goes on to the tab before it's drawn (its main part hidden meanwhile: style.css).
-const onward = () => `<script nonce="${nonce()}">
+const onward = () => html`<script nonce="${nonce()}">
 (() => {
   const found = document.cookie.match(/(?:^|; )afterwrd_onward=([^;]*)/);
   if (!found) return;
@@ -121,7 +126,7 @@ const onward = () => `<script nonce="${nonce()}">
 // The icon in the browser's tab, and the home-screen app's manifest and icon (public/static/app/), for every page;
 // with them, the look (look()), as every page's head has this. Drawn for each page, as the look script carries the
 // page's nonce (nonce.js).
-export const favicon = () => `${look()}${onward()}
+export const favicon = () => html`${look()}${onward()}
 <link rel="manifest" href="/static/app/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/app/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="afterwrd">
@@ -136,37 +141,37 @@ export const favicon = () => `${look()}${onward()}
  * @param {{ main: MenuItem[], menu: MenuItem[], current?: string, face?: { picture?: string, initial?: string }, updateKnown?: boolean }} options
  */
 export function siteHeader({ main, menu, current, face = {}, updateKnown = true }) {
-  const badge = (b) => (b === true ? '<span class="dot" aria-hidden="true"></span>'
-    : b ? `<span class="count">${Number(b) >= 100 ? "99+" : Number(b)}<span class="hidden"> new</span></span>` : ""); // archive/comments.js NEW_COUNT_MAX
+  const badge = (b) => (b === true ? html`<span class="dot" aria-hidden="true"></span>`
+    : b ? html`<span class="count">${Number(b) >= 100 ? "99+" : Number(b)}<span class="hidden"> new</span></span>` : null); // archive/comments.js NEW_COUNT_MAX
   const link = ({ key, label, href, badge: b }) =>
-    `<a href="${escape(href)}"${key === current ? ' aria-current="page"' : ""}>${icon(key)}<span>${escape(label)}</span>${badge(b)}</a>`;
+    html`<a href="${href}"${key === current && html` aria-current="page"`}>${icon(key)}<span>${label}</span>${badge(b)}</a>`;
   const waiting = menu.some((i) => i.badge);
   const picture = face.picture
-    ? `<img src="${escape(face.picture)}" alt="">`
-    : face.initial ? escape(face.initial) : icon("profile");
+    ? html`<img src="${face.picture}" alt="">`
+    : face.initial || icon("profile");
   // data-now is when the page was made, so live.js can ask what's new since (see live.js).
   // data-ask-soon: this page doesn't know whether an update is waiting, so live.js asks right away.
-  return `<header class="site" data-now="${now()}"${updateKnown ? "" : " data-ask-soon"}><div class="bar">
+  return html`<header class="site" data-now="${now()}"${!updateKnown && html` data-ask-soon`}><div class="bar">
   <a class="brand" href="/" aria-label="afterwrd, home">${LOGO}</a>
-  <nav class="main" aria-label="Main">${main.map(link).join("")}</nav>
+  <nav class="main" aria-label="Main">${main.map(link)}</nav>
   <details class="me">
-    <summary aria-label="Your menu${waiting ? " (something's waiting)" : ""}"><span class="face">${picture}</span>${waiting ? '<span class="dot" aria-hidden="true"></span>' : ""}</summary>
+    <summary aria-label="Your menu${waiting && " (something's waiting)"}"><span class="face">${picture}</span>${waiting && html`<span class="dot" aria-hidden="true"></span>`}</summary>
     <div class="menu">
-      ${menu.map(link).join("")}
-      ${menu.length ? "<hr>" : ""}
+      ${menu.map(link)}
+      ${menu.length > 0 && html`<hr>`}
       <div class="look" role="radiogroup" aria-labelledby="look-name"><span class="name" id="look-name">Look</span><span class="options">
         <label><input type="radio" name="look" value="dark">Dark</label><label><input type="radio" name="look" value="light">Light</label><label title="Dark or light, as this device is set"><input type="radio" name="look" value="auto">Auto</label>
       </span></div>
       <hr>
       <form method="post" action="/_auth/logout"><button>${icon("signout")}<span>Sign out</span></button></form>
-      <p class="about">afterwrd ${escape(pkg.version)} · free software ·
-        <a href="https://github.com/${escape(pkg.afterwrd.releases)}/tree/v${escape(pkg.version)}" target="_blank" rel="noopener">Source</a> ·
+      <p class="about">afterwrd ${pkg.version} · free software ·
+        <a href="https://github.com/${pkg.afterwrd.releases}/tree/v${pkg.version}" target="_blank" rel="noopener">Source</a> ·
         <a href="/static/licenses.txt" target="_blank">Licences</a></p>
     </div>
   </details>
 </div></header>
 ${importMap()}
-<script type="speculationrules" nonce="${nonce()}">${PREFETCH_RULES}</script>
+<script type="speculationrules" nonce="${nonce()}">${raw(PREFETCH_RULES)}</script>
 <script src="${asset("/static/live.js")}" integrity="${integrity("/static/live.js")}" defer></script>
 ${UI_PRELOAD}
 <script type="module" src="${asset("/static/ui/main.js")}" integrity="${integrity("/static/ui/main.js")}"></script>
@@ -205,7 +210,8 @@ export const ownerMenu = ({ memories = true, updateWaiting = false } = {}) => [
 // otherwise wait twice before asking first, in place and the rest work). Keep in step with main.js's imports; one
 // missing here still works, just a moment later.
 const UI_PARTS = ["confirm", "look", "menus", "drafts", "inplace", "sign", "threads", "arriving", "search", "autosubmit", "mentions", "app", "back", "viewer", "tabs"];
-const UI_PRELOAD = UI_PARTS.map((part) => `<link rel="modulepreload" href="${asset(`/static/ui/${part}.js`)}" integrity="${integrity(`/static/ui/${part}.js`)}">`).join("\n");
+const UI_PRELOAD = UI_PARTS.map((part, i) =>
+  html`${i > 0 && "\n"}<link rel="modulepreload" href="${asset(`/static/ui/${part}.js`)}" integrity="${integrity(`/static/ui/${part}.js`)}">`);
 
 /** A name's first letter, for when there's no picture. */
 export const initial = (name) => [...String(name).trim()][0]?.toUpperCase() ?? "?";
@@ -215,8 +221,11 @@ export const initial = (name) => [...String(name).trim()][0]?.toUpperCase() ?? "
  * photos.js headerMe gives them, so the picture (or their initial) shows as on every other page.
  */
 export function ownerHeader(current, me = null) {
-  return siteHeader({ main: ownerMain(), menu: ownerMenu(), current, updateKnown: false,
-    face: me ? { initial: initial(me.name), picture: me.picture } : {} })
-    // The owner's profile, signed by this browser's key in the background when it needs it (keys.js profileToSign).
-    + (me?.signProfile ? `\n<script type="module" nonce="${nonce()}">import(${JSON.stringify(asset("/static/signprofile.js"))}).then((m) => m.signProfile(${JSON.stringify(me.signProfile)})).catch(() => {});</script>` : "");
+  const header = siteHeader({ main: ownerMain(), menu: ownerMenu(), current, updateKnown: false,
+    face: me ? { initial: initial(me.name), picture: me.picture } : {} });
+  // The owner's profile, signed by this browser's key in the background when it needs it (keys.js profileToSign). The
+  // profile reaches the script as data; the script's address is ours, written in as JSON (escaped, it wouldn't be).
+  return html`${header}${me?.signProfile && html`
+${mentionData("sign-profile", me.signProfile)}
+<script type="module" nonce="${nonce()}">import(${raw(JSON.stringify(asset("/static/signprofile.js")))}).then((m) => m.signProfile(JSON.parse(document.getElementById("sign-profile").textContent))).catch(() => {});</script>`}`;
 }

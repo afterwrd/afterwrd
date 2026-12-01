@@ -1,7 +1,8 @@
 // Your devices (admin.js): the owner's passkeys, adding a device with a one-hour link, signing out everywhere, and
 // notifications: turning them on for this device, and the devices that have them.
 import { nonce } from "../nonce.js";
-import { escape } from "../util.js";
+import { html, raw } from "./html.js";
+import { mentionData } from "./layout.js";
 import { asset, favicon, integrity, ownerHeader } from "./nav.js";
 
 function day(ts) {
@@ -29,7 +30,7 @@ export function identityChange(pending) {
  * changes to events the owner hasn't said no to, and mentions. Without scripts it only says it's checking.
  */
 function notificationsSwitch(pushKey) {
-  return `<section class="card notify" id="notify" data-key="${escape(pushKey ?? "")}">
+  return html`<section class="card notify" id="notify" data-key="${pushKey ?? ""}">
   <h3>This device</h3>
   <p id="notify-status">Checking this device…</p>
   <div class="row">
@@ -58,7 +59,7 @@ export function devicesPage({ owner, passkeys, openLinks, sessions, notifying = 
   };
   const canLet = Boolean(identity && thisSigns && !pending);
   const notSigning = passkeys.filter((k) => !signs(k.id)).length;
-  return `<!doctype html>
+  return html`<!doctype html>
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
@@ -86,7 +87,7 @@ ${favicon()}
 ${ownerHeader("devices", me)}
 <main>
 <h1>Your devices</h1>
-<p class="meta">Signed in as ${escape(owner)}. Each phone or computer you use has its own passkey. To add one, make a
+<p class="meta">Signed in as ${owner}. Each phone or computer you use has its own passkey. To add one, make a
 link here and open it on that device: it works once, for an hour, and gives owner access, so open it only on your own.</p>
 <p id="error" role="alert"></p>
 <div class="row"><button class="chip primary" id="new-link">Add a device</button></div>
@@ -97,33 +98,33 @@ link here and open it on that device: it works once, for an hour, and gives owne
   <p class="meta" id="link-note"></p>
 </section>
 <ul class="devices">
-  ${passkeys.map((k, i) => `<li class="card" data-credential="${escape(k.id)}"><span><strong>Passkey ${i + 1}</strong>${k.id === thisCredential ? " (this device)" : ""}<span class="meta"> · added ${day(k.created_at)}${k.last_used_at ? `, last used ${day(k.last_used_at)}` : ""}${status(k)}</span></span>
-    ${passkeys.length > 1 ? `<button class="chip danger" data-action="delete-passkey" data-credential="${escape(k.id)}">Remove</button>` : ""}</li>`).join("")}
+  ${passkeys.map((k, i) => html`<li class="card" data-credential="${k.id}"><span><strong>Passkey ${i + 1}</strong>${k.id === thisCredential && " (this device)"}<span class="meta"> · added ${day(k.created_at)}${k.last_used_at ? `, last used ${day(k.last_used_at)}` : null}${status(k)}</span></span>
+    ${passkeys.length > 1 && html`<button class="chip danger" data-action="delete-passkey" data-credential="${k.id}">Remove</button>`}</li>`)}
 </ul>
-${canLet ? `<div class="row" id="let-sign"${notSigning ? "" : " hidden"}><button class="chip primary" data-sign="allow">${notSigning > 1 ? "Let them sign for you" : "Let it sign for you"}</button></div>` : ""}
+${canLet && html`<div class="row" id="let-sign"${!notSigning && html` hidden`}><button class="chip primary" data-sign="allow">${notSigning > 1 ? "Let them sign for you" : "Let it sign for you"}</button></div>`}
 <div class="row">
-  ${openLinks ? `<button class="chip" data-action="cancel-links">Cancel ${openLinks} unused link${openLinks === 1 ? "" : "s"}</button>` : ""}
-  ${sessions ? '<button class="chip" data-action="sign-out">Sign out everywhere</button>' : ""}
+  ${openLinks ? html`<button class="chip" data-action="cancel-links">Cancel ${openLinks} unused link${openLinks === 1 ? "" : "s"}</button>` : null}
+  ${sessions ? html`<button class="chip" data-action="sign-out">Sign out everywhere</button>` : null}
 </div>
 <h2>Signing</h2>
-${!identity ? `<p class="meta">What you post and comment isn't signed yet. <a href="/_admin/keys?next=/_admin">Set up signing</a>:
-it takes your recovery code and one face, fingerprint or PIN.</p>` : `
+${!identity ? html`<p class="meta">What you post and comment isn't signed yet. <a href="/_admin/keys?next=/_admin">Set up signing</a>:
+it takes your recovery code and one face, fingerprint or PIN.</p>` : html`
 <p class="meta">What you post and comment is signed on the devices above that sign for you, so nobody can change your
 words. ${thisSigns ? "This device's passkey signs for you." : "This device can't sign for you yet: let it from one that does, or use your recovery code below."}</p>
-${thisSigns ? `<div class="notice browser-sign" data-browser-sign hidden><p>This browser can't sign what you write yet, so you can't post
+${thisSigns && html`<div class="notice browser-sign" data-browser-sign hidden><p>This browser can't sign what you write yet, so you can't post
   or comment from it. One face, fingerprint or PIN lets it.</p>
   <div class="row"><button class="chip primary">Let this browser sign</button></div><p class="error" role="alert"></p></div>
-<script type="module" src="${asset("/static/ui/letsign.js")}" integrity="${integrity("/static/ui/letsign.js")}"></script>` : ""}
-${pending ? `<section class="card" id="identity-change"><strong>Waiting until ${day(pending.at)}</strong>
-  <p>${escape(identityChange(pending))}. If that wasn't you, cancel it.</p>
-  <div class="row">${!pending.byRecovery && thisSigns ? '<button class="chip danger" data-sign="cancel">Cancel it</button>' : ""}
-  <span class="meta">${pending.byRecovery ? "Only your recovery code can cancel this:" : "Or with your recovery code:"} below.</span></div></section>` : ""}
+<script type="module" src="${asset("/static/ui/letsign.js")}" integrity="${integrity("/static/ui/letsign.js")}"></script>`}
+${pending && html`<section class="card" id="identity-change"><strong>Waiting until ${day(pending.at)}</strong>
+  <p>${identityChange(pending)}. If that wasn't you, cancel it.</p>
+  <div class="row">${!pending.byRecovery && thisSigns && html`<button class="chip danger" data-sign="cancel">Cancel it</button>`}
+  <span class="meta">${pending.byRecovery ? "Only your recovery code can cancel this:" : "Or with your recovery code:"} below.</span></div></section>`}
 <details class="card" id="recovery"><summary><strong>Your recovery code</strong></summary>
-  ${thisSigns && !pending ? `<p class="meta">Lost it, or think someone else has seen it? Make a new one. Your old code keeps working for 7 days.</p>
+  ${thisSigns && !pending && html`<p class="meta">Lost it, or think someone else has seen it? Make a new one. Your old code keeps working for 7 days.</p>
   <div class="row"><button class="chip" data-sign="new-code">Make a new recovery code</button></div>
   <div id="new-code" hidden><p class="code" id="new-code-text"></p>
     <p class="meta">Write it down, or keep it in your password manager. Your site doesn't keep it.</p>
-    <div class="row"><button class="chip primary" data-sign="new-code-kept">I've kept it: use this code</button></div></div>` : ""}
+    <div class="row"><button class="chip primary" data-sign="new-code-kept">I've kept it: use this code</button></div></div>`}
   <form id="recovery-form"><p class="meta">${pending
     ? "Type your recovery code to cancel the change that's waiting."
     : "Lost every device that signs for you? Type your recovery code to make the passkeys here the ones that sign for you. It takes effect after 7 days, and your other devices are told, in case it isn't you."}</p>
@@ -137,10 +138,10 @@ Each phone or computer is turned on by itself, here, on that device.</p>
 ${notificationsSwitch(pushKey)}
 <h3>Devices they're on for</h3>
 <p class="meta">Removing the passkey a device was signed in with, or signing out there, turns them off too.</p>
-${notifying.length ? `<ul class="devices" id="notifying">
-  ${notifying.map((d) => `<li class="card"><span><strong>${escape(d.name)}</strong><span class="meta"> · on since ${day(d.created_at)}${d.preview ? ", showing events on the lock screen" : ", showing only who they're from"}${d.last_ok_at ? `, last sent ${day(d.last_ok_at)}` : ""}</span></span>
-    <form method="post" action="/_admin/notifications/${Number(d.id)}/forget" data-confirm="Turn off notifications on this device?" data-confirm-ok="Turn off"><button class="chip danger">Turn off</button></form></li>`).join("")}
-</ul>` : '<p id="notifying">None.</p>'}
+${notifying.length ? html`<ul class="devices" id="notifying">
+  ${notifying.map((d) => html`<li class="card"><span><strong>${d.name}</strong><span class="meta"> · on since ${day(d.created_at)}${d.preview ? ", showing events on the lock screen" : ", showing only who they're from"}${d.last_ok_at ? `, last sent ${day(d.last_ok_at)}` : null}</span></span>
+    <form method="post" action="/_admin/notifications/${Number(d.id)}/forget" data-confirm="Turn off notifications on this device?" data-confirm-ok="Turn off"><button class="chip danger">Turn off</button></form></li>`)}
+</ul>` : html`<p id="notifying">None.</p>`}
 </main>
 <script nonce="${nonce()}">
   const error = document.getElementById("error");
@@ -188,11 +189,12 @@ ${notifying.length ? `<ul class="devices" id="notifying">
     share.addEventListener("click", () => navigator.share({ title: "Add a device to afterwrd", url: linkUrl.value }).catch(() => {}));
   }
 </script>
-${identity ? `<script type="application/json" id="signing-data">${JSON.stringify({ identity, thisSigns, passkeys: passkeys.map((k) => k.id) }).replace(/</g, "\\u003c")}</script>
+${identity && html`${mentionData("signing-data", { identity, thisSigns, passkeys: passkeys.map((k) => k.id) })}
 <script type="module" nonce="${nonce()}">
   // Changing the owner's identity (keys.js): a passkey that signs for them, or their recovery code, signs each change.
-  import * as S from ${JSON.stringify(asset("/static/signed.js"))};
-  import { passkeySigns } from ${JSON.stringify(asset("/static/passkey.js"))};
+  // (The scripts' addresses are ours, written in as JSON: escaped, they wouldn't be.)
+  import * as S from ${raw(JSON.stringify(asset("/static/signed.js")))};
+  import { passkeySigns } from ${raw(JSON.stringify(asset("/static/passkey.js")))};
   const { identity, thisSigns, passkeys } = JSON.parse(document.getElementById("signing-data").textContent);
   const error = document.getElementById("error");
   async function post(path, body) {
@@ -258,7 +260,7 @@ ${identity ? `<script type="application/json" id="signing-data">${JSON.stringify
       location.reload();
     } catch (err) { error.textContent = cancelled(err) ? "Cancelled." : err.message; }
   });
-</script>` : ""}
+</script>`}
 </body>
 </html>`;
 }

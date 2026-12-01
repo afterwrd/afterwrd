@@ -9,8 +9,9 @@ export function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 }
 
+/** A page as the reply: `body` is its HTML, as text or as a view draws it (views/html.js). */
 export function html(body, status = 200) {
-  return new Response(body, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+  return new Response(String(body), { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
 // Every signed-in page is a loader and a view (src/views/). The loader gathers what the page shows and returns it as

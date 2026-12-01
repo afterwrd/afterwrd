@@ -207,7 +207,7 @@ export function homePage(ctx, { own, friendOwn = [], ownOld = [], groupOwn = [],
       </ul>
       ${friends.length > SIDE_FRIENDS && html`<p><a href="/friend">All ${friends.length} friends</a></p>`}`
         : html`<p class="meta">Add friends to see their posts here. Anyone can join: your friend link shows them how.</p>`}
-      <p><a class="chip" href="/_admin/connections">${raw(icon("connections"))}<span>Add a friend</span></a></p>
+      <p><a class="chip" href="/_admin/connections">${icon("connections")}<span>Add a friend</span></a></p>
     </section>
   </aside>
 </div>`, "wide");
@@ -262,7 +262,7 @@ export function memoriesPage(ctx, { onThisDay, friendsSee = [] }) {
 <h1>Memories</h1>
 <p class="meta">From your Facebook download.</p>
 ${available.length ? html`<ul class="memory-tiles">
-  ${available.map(([s, label, about]) => html`<li><a href="/${s}">${raw(icon(s))}<strong>${label}</strong><span class="meta">${about}</span></a></li>`)}
+  ${available.map(([s, label, about]) => html`<li><a href="/${s}">${icon(s)}<strong>${label}</strong><span class="meta">${about}</span></a></li>`)}
 </ul>` : html`<p class="empty">Nothing from Facebook has been published here.</p>`}
 ${shareable.length > 0 && html`<form class="card friends-see" id="friends-see" method="post" action="/_admin/friends-see" data-stay data-said="Saved.">
   <h2>Friends can see</h2>

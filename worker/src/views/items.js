@@ -88,7 +88,7 @@ export function photoComments(ctx, { post, photo, thread, list, postThread, acti
  */
 export function commentsButton(count) {
   const n = Number(count) || 0;
-  return html`<summary class="comments-button" aria-label="${n > 0 ? `${n} comment${n === 1 ? "" : "s"}` : "Comment"}">${raw(icon("comments"))}${n > 0 && html`<span class="n">${n}</span>`}</summary>`;
+  return html`<summary class="comments-button" aria-label="${n > 0 ? `${n} comment${n === 1 ? "" : "s"}` : "Comment"}">${icon("comments")}${n > 0 && html`<span class="n">${n}</span>`}</summary>`;
 }
 
 /**

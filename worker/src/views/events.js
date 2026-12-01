@@ -54,7 +54,7 @@ export function eventBlock(ctx, e, { href, full = false, answer = null, ics = nu
     ${lists.filter(([, list]) => list.length).map(([label, list]) => html`<dt>${label}</dt><dd>${names(list)}</dd>`)}
   </dl>
   <div class="actions-row">
-    ${ics && !e.cancelled_at && html`<a class="chip" href="${ics}" download>${raw(icon("calendar"))}<span>Add to my calendar</span></a>`}
+    ${ics && !e.cancelled_at && html`<a class="chip" href="${ics}" download>${icon("calendar")}<span>Add to my calendar</span></a>`}
     ${edit && !e.cancelled_at && !over && html`<a class="chip" href="${edit}">Change it</a>`}
     ${cancel && !e.cancelled_at && !over && html`<form method="post" action="${cancel}" data-inplace
       data-confirm="${cancelNote}" data-confirm-ok="Call it off"${raw(cancelSign)}>
@@ -157,7 +157,7 @@ export function repeatingSigned(ctx, e, { base, relay, full = false, sign, edit 
       <input type="hidden" name="back" value="${back}"><button class="chip danger">Call off this date</button></form>`}
   </li>`)}</ol>
   <div class="actions-row">
-    ${!e.cancelled_at && html`<a class="chip" href="${base}/event.ics" download>${raw(icon("calendar"))}<span>Add to my calendar</span></a>`}
+    ${!e.cancelled_at && html`<a class="chip" href="${base}/event.ics" download>${icon("calendar")}<span>Add to my calendar</span></a>`}
     ${edit && !e.cancelled_at && !over && html`<a class="chip" href="${edit}">Change it</a>`}
     ${all && !e.cancelled_at && !over && html`<form method="post" action="${relay}" data-inplace${raw(all)}
       data-confirm="Call off every date of this event? Everyone going to any of them will be told." data-confirm-ok="Call it all off">
@@ -378,7 +378,7 @@ export function eventsPage(ctx, { view, month, day, week, items, invitations, fr
   return page(ctx, "Events", html`
 <h1>Events</h1>
 <details class="add-event" id="make">
-  <summary class="chip primary">${raw(icon("calendar"))}<span>Make an event</span></summary>
+  <summary class="chip primary">${icon("calendar")}<span>Make an event</span></summary>
   <div class="card">
   <p class="meta">Only the friends you invite see it, on their own sites. They're told you've invited them, and those who
   haven't said no are told if it changes or is called off. Nothing else is sent.</p>
@@ -433,7 +433,7 @@ ${shown.length ? html`<div class="feed">${shown.map(card)}</div>` : html`<p clas
   return page(ctx, `${info?.name ?? g.name}: calendar`, html`
 ${groupHead(ctx, g, info, "calendar")}
 ${!g.closed_at && html`<details class="add-event" ${!upcoming.length && raw("open")}>
-  <summary class="chip primary">${raw(icon("calendar"))}<span>Add an event</span></summary>
+  <summary class="chip primary">${icon("calendar")}<span>Add an event</span></summary>
   <div class="card">
   <p class="meta">Everyone in the group will see it here. No one is sent anything about it; those who say they're
   going, or might, are told if it changes or is called off.</p>

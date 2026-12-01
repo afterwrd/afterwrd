@@ -34,7 +34,7 @@ export function groupsIndexPage(ctx, { groups, unfinished = [], connected = fals
   return page(ctx, "Groups", html`
 <div class="feed-head">
   <h1>Groups</h1>
-  <a class="chip primary" href="/groups/new">${raw(icon("groups"))}<span>Start a group</span></a>
+  <a class="chip primary" href="/groups/new">${icon("groups")}<span>Start a group</span></a>
 </div>
 <form class="filters" id="join" action="/groups/join" method="get">
   <input type="search" name="link" placeholder="Paste an invite link" required autocomplete="off" aria-label="A group's invite link">
@@ -55,7 +55,7 @@ export function groupsIndexPage(ctx, { groups, unfinished = [], connected = fals
 </script>
 ${groups.length ? html`<ul class="group-list">
   ${groups.map((g) => html`<li><a class="card" href="${groupBase(g)}">
-    <span class="icon-tile" aria-hidden="true">${raw(icon("groups"))}</span>
+    <span class="icon-tile" aria-hidden="true">${icon("groups")}</span>
     <span class="what"><strong>${g.name}</strong><span class="meta">${groupWhere(g)}</span></span>
     ${ROLE_NAMES[g.role] && html`<span class="badge as-written">${ROLE_NAMES[g.role]}</span>`}
     ${g.notes > 0 && html`<span class="badge badge-new as-written">${g.notes} new</span>`}

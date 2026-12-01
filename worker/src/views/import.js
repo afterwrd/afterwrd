@@ -1,7 +1,7 @@
 // The owner's import page. The work happens in the browser (public/static/import/main.js): the export is read
 // on this computer and only the ticked sections are uploaded.
 import { asset, integrity, favicon, ownerHeader } from "./nav.js";
-import { escape } from "../util.js";
+import { html } from "./html.js";
 
 const SECTION_CHOICES = [
   ["posts", "Posts", "Everything you've posted, with photos, links and places."],
@@ -15,7 +15,7 @@ const SECTION_CHOICES = [
 const DEFAULT_ON = new Set(["posts", "photos"]);
 
 export function importPage({ owner, me = null, friendsSee = [] }) {
-  return `<!doctype html>
+  return html`<!doctype html>
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
@@ -53,7 +53,7 @@ ${ownerHeader("import", me)}
 <main>
 <h1>Import your Facebook archive</h1>
 <p class="meta">Moving here from another afterwrd site? <a href="/_admin/import/move">Bring everything over</a> instead.</p>
-<p class="meta">Signed in as ${escape(owner)}. Choose the download Facebook gave you, in JSON format.
+<p class="meta">Signed in as ${owner}. Choose the download Facebook gave you, in JSON format.
 Your browser reads it on this computer and uploads only the sections you tick below. Importing replaces
 what you imported before (never what you've posted on afterwrd); the old version stays until the new one is complete.</p>
 
@@ -67,18 +67,18 @@ what you imported before (never what you've posted on afterwrd); the old version
 
 <fieldset>
   <legend>What to publish</legend>
-  ${SECTION_CHOICES.map(([key, label, about]) => `
-  <label><input type="checkbox" name="section" value="${key}" ${DEFAULT_ON.has(key) ? "checked" : ""}>
-    ${label}<span>${about}</span></label>`).join("")}
+  ${SECTION_CHOICES.map(([key, label, about]) => html`
+  <label><input type="checkbox" name="section" value="${key}" ${DEFAULT_ON.has(key) && html`checked`}>
+    ${label}<span>${about}</span></label>`)}
   <p class="meta">Comments, likes and friends are mostly about other people, so they're off by default. Whatever
   you leave unticked stays on this computer.</p>
 </fieldset>
 
 <fieldset>
   <legend>Friends can see</legend>
-  <label><input type="checkbox" name="friends" value="posts" ${friendsSee.includes("posts") ? "checked" : ""}>
+  <label><input type="checkbox" name="friends" value="posts" ${friendsSee.includes("posts") && html`checked`}>
     Your Facebook posts<span>From their own sites, all of them, if you publish Posts.</span></label>
-  <label><input type="checkbox" name="friends" value="photos" ${friendsSee.includes("photos") ? "checked" : ""}>
+  <label><input type="checkbox" name="friends" value="photos" ${friendsSee.includes("photos") && html`checked`}>
     Your Facebook photos and albums<span>If you publish Photos &amp; videos.</span></label>
   <p class="meta">Facebook's privacy settings don't come across: a post you kept to yourself on Facebook would show to
   every friend here too. Leave these unticked to keep it all to yourself; you can change them any time on Memories.
@@ -117,41 +117,41 @@ const day = (at) => new Date(at * 1000).toLocaleDateString("en-GB", { day: "nume
 /** The identity half of the page, by where the move is up to (movein.js moveIn). */
 function identityPart(site, moving, own) {
   if (own && !moving) {
-    return `<p class="meta">This site has an identity of its own, so it can only take a download from a site that never set up
+    return html`<p class="meta">This site has an identity of its own, so it can only take a download from a site that never set up
 signing. To move a site with its identity, start from a new site.</p>`;
   }
-  const old = moving ? escape(new URL(moving.from).host) : "";
+  const old = moving ? new URL(moving.from).host : "";
   if (!moving) {
-    return `<h2>1. Your old site</h2>
+    return html`<h2>1. Your old site</h2>
 <p>Type its address. One face, fingerprint or PIN here asks to move; then you agree on your old site.</p>
 <form id="ask"><input id="from" placeholder="you.example" autocomplete="url" aria-label="Your old site's address">
   <button class="chip primary">Ask to move</button></form>`;
   }
   if (moving.stage === "agree") {
-    return `<h2>1. Agree on your old site</h2>
+    return html`<h2>1. Agree on your old site</h2>
 <p>Open <b>${old}</b>, signed in, and agree to move there. You'll come straight back here.</p>
-<div class="row"><a class="chip primary" id="agree" href="${escape(moving.agree)}">Open ${old}</a>
+<div class="row"><a class="chip primary" id="agree" href="${moving.agree}">Open ${old}</a>
   <button class="chip" data-move="check">I've agreed</button> <button class="chip" data-move="forget">Start again</button></div>`;
   }
   if (moving.stage === "cancelled") {
-    return `<h2>The move was cancelled</h2>
+    return html`<h2>The move was cancelled</h2>
 <p>Your identity on ${old} doesn't say it's moving here any more: it was cancelled there.</p>
 <div class="row"><button class="chip" data-move="forget">Start again</button></div>`;
   }
   if (moving.stage === "waiting") {
-    return `<h2 id="waiting">Moving here on ${day(moving.at)}</h2>
+    return html`<h2 id="waiting">Moving here on ${day(moving.at)}</h2>
 <p>You've agreed on ${old}. Changes of address wait 7 days, so that if it wasn't you, you can cancel it there, from Your
 devices, or with your recovery code. Your friends' sites are told meanwhile.</p>
 <p>${old} carries on as normal until then. On ${day(moving.at)}, make a Download everything there and bring it in here,
 below.</p>
 <div class="row"><button class="chip" data-move="check">Check again</button></div>`;
   }
-  return `<p id="moved-here"><strong>Your identity has moved here from ${old}.</strong> Now bring everything over.</p>`;
+  return html`<p id="moved-here"><strong>Your identity has moved here from ${old}.</strong> Now bring everything over.</p>`;
 }
 
 export function movePage({ me = null, site, moving = null, own = false }) {
   const ready = !moving || moving.stage === "ready";
-  return `<!doctype html>
+  return html`<!doctype html>
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
@@ -183,13 +183,13 @@ ${favicon()}
 ${ownerHeader("import", me)}
 <main>
 <h1>Move here from another afterwrd site</h1>
-<p>Bring yourself over from your old site to this one (${escape(new URL(site).host)}): who you are, so your friends'
+<p>Bring yourself over from your old site to this one (${new URL(site).host}): who you are, so your friends'
 sites know it's you; your friends; your posts, photos and videos, albums, comments (yours and friends'), polls and
 events; and your Facebook archive.</p>
 <section id="identity">${identityPart(site, moving, own)}</section>
 <p id="error" role="alert"></p>
-${ready ? `<section id="everything">
-<h2>${moving ? "2. " : ""}Bring everything over</h2>
+${ready && html`<section id="everything">
+<h2>${moving && "2. "}Bring everything over</h2>
 <ol>
   <li>Make sure both sites run the same version of afterwrd: update whichever is older.</li>
   <li>On your old site, open <strong>Download everything</strong>, leave <strong>Include photos and videos</strong> ticked,
@@ -213,7 +213,7 @@ other people's mouths.</p>
   <progress id="bar" max="1" value="0"></progress>
   <p id="status" class="meta"></p>
 </section>
-</section>` : ""}
+</section>`}
 </main>
 <script src="/static/vendor/zip-2.24.0.min.js" integrity="${integrity("/static/vendor/zip-2.24.0.min.js")}"></script>
 <script type="module" src="${asset("/static/import/move.js")}" integrity="${integrity("/static/import/move.js")}"></script>
