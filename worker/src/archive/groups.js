@@ -1,5 +1,6 @@
 // Groups and events (routes.js): the list of groups, making and joining one, a group's posts, members and calendar
 // (each read from the group's own site), and the Events calendar.
+import { groupProblem } from "../views/groups.js";
 import { likedHere } from "../likes.js";
 import { blockedAmong } from "../blocks.js";
 import { friendshipsOf } from "../connect.js";
@@ -17,7 +18,7 @@ import { selfHosted, serverCommand } from "../hosting.js";
 import { now, withoutKeys } from "../util.js";
 import { safeNext } from "../auth.js";
 import { peopleShown } from "../names.js";
-import { Problem, all, first, views } from "./data.js";
+import { Problem, all, first } from "./data.js";
 import { forgetGoneWords } from "./posts.js";
 
 /** The owner's groups, with comments waiting in each. (What's coming up in them is on Events.) */
@@ -142,7 +143,7 @@ export async function fromGroup(ctx, id, load) {
   try {
     data = await load(membership);
   } catch (error) {
-    throw new Problem(views.groupProblem, { membership: withoutKeys(membership), message: error.message });
+    throw new Problem(groupProblem, { membership: withoutKeys(membership), message: error.message });
   }
   // The membership last, so nothing the group's site said can stand in for it.
   return data instanceof Response ? data : { ...data, membership: withoutKeys(membership) };

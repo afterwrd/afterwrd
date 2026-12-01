@@ -1,5 +1,7 @@
-# Checks the Worker's code on pushes to main and on pull requests: `npm run check` (type checks; see worker/tsconfig.json).
-# It only reads the code, so it has no write access to anything.
+# Checks the Worker's code on pushes to main and on pull requests: `npm run check` (type checks; see worker/tsconfig.json),
+# then `npm run test:quick` (every test that needs no browser and no running site: worker/test/quick.sh). The browser
+# tests (`npm run test:e2e`) run on a computer before a release. It only reads the code, so it has no write access to
+# anything.
 name: Check
 
 on:
@@ -32,3 +34,5 @@ jobs:
       - run: npm ci --ignore-scripts
 
       - run: npm run check
+
+      - run: npm run test:quick

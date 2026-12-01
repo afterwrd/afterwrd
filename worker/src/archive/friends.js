@@ -1,5 +1,6 @@
 // Friends' pages (routes.js): the list of friends, the owner's lists, a friend's posts and photos (and their shared
 // Facebook archive, read from their site), and telling a friend or a group's admins about something.
+import { friendProblem } from "../views/friends.js";
 import { audienceChoices } from "../friendlists.js";
 import { blockedList } from "../blocks.js";
 import { isMuted, mutedList } from "../mutes.js";
@@ -13,7 +14,7 @@ import { onCloudflare } from "../hosting.js";
 import { now } from "../util.js";
 import { safeNext } from "../auth.js";
 import { peopleShown } from "../names.js";
-import { FRIEND_PAGE, Problem, first, pageNumber, views } from "./data.js";
+import { FRIEND_PAGE, Problem, first, pageNumber } from "./data.js";
 import { fromGroup } from "./groups.js";
 import { INTRODUCTIONS_SQL, INTRODUCTION_DAYS } from "./home.js";
 
@@ -50,7 +51,7 @@ export async function fromFriend(ctx, id, load) {
   } catch (error) {
     connection.facebook = await facebook;
     await noteAnswer(ctx.db, connection, error).run();
-    throw new Problem(views.friendProblem, { friend: connection, message: error.message });
+    throw new Problem(friendProblem, { friend: connection, message: error.message });
   }
 }
 

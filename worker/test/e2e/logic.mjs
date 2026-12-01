@@ -1,0 +1,76 @@
+// Pure logic, no browser and no sites (bundled by run.sh into $OUT/bundle.mjs, as forged.mjs is): the calendar's
+// repeating dates across time zones and clock changes, when an event is over, what the error log keeps of an error, the
+// shape of like records, and an audience's fingerprint.
+import { pathToFileURL } from "node:url";
+const { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment, messageOf, placeOf, parseRecord,
+  OFF_LIST, audienceOf, encode } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+let failed = 0;
+const check = (name, ok, extra = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && extra ? `  (${extra})` : ""}`); };
+const at = (zone, year, month, day, hour = 0, minute = 0) => zonedMoment({ year, month, day, hour, minute }, zone);
+const event = (zone, start, more = {}) => ({ title: "x", starts_at: at(zone, ...start), ends_at: null, all_day: 0, time_zone: zone, place: "", ...more });
+
+// --- repeating events ---------------------------------------------------------------------------------------------
+const london = event("Europe/London", [2026, 10, 19, 19, 0], { rrule: "FREQ=WEEKLY;UNTIL=20261109" });
+check("weekly: every Monday up to the end date", ruleDates(london).join() === "2026-10-19,2026-10-26,2026-11-02,2026-11-09", ruleDates(london).join());
+const hours = occurrences(london).map((o) => wallClock(o.starts_at, "Europe/London").hour);
+check("…at 7pm where it's held, either side of the clocks going back", hours.every((h) => h === 19), hours.join());
+check("…so its moments are an hour further apart across the change",
+  occurrences(london)[1].starts_at - occurrences(london)[0].starts_at === 7 * 86400 + 3600);
+const fortnight = event("Europe/London", [2027, 1, 4, 10], { rrule: "FREQ=WEEKLY;INTERVAL=2;UNTIL=20270201" });
+check("fortnightly", ruleDates(fortnight).join() === "2027-01-04,2027-01-18,2027-02-01", ruleDates(fortnight).join());
+const lastFriday = event("Europe/London", [2027, 1, 29, 18], { rrule: "FREQ=MONTHLY;BYDAY=-1FR;UNTIL=20270430" });
+check("the last Friday of each month", ruleDates(lastFriday).join() === "2027-01-29,2027-02-26,2027-03-26,2027-04-30", ruleDates(lastFriday).join());
+const secondTuesday = event("America/New_York", [2027, 3, 9, 20], { rrule: "FREQ=MONTHLY;BYDAY=2TU;UNTIL=20270615" });
+check("the second Tuesday, in another time zone", ruleDates(secondTuesday).join() === "2027-03-09,2027-04-13,2027-05-11,2027-06-08",
+  ruleDates(secondTuesday).join());
+const thirtyFirst = event("Europe/London", [2027, 1, 31, 12], { rrule: "FREQ=MONTHLY;BYMONTHDAY=31;UNTIL=20270630" });
+check("the 31st: months without one are skipped", ruleDates(thirtyFirst).join() === "2027-01-31,2027-03-31,2027-05-31", ruleDates(thirtyFirst).join());
+check("a one-off's only date is ''", ruleDates(event("Europe/London", [2027, 1, 1, 12])).join() === "");
+const window = occurrences(london, { from: at("Europe/London", 2026, 10, 30), to: at("Europe/London", 2026, 11, 5) });
+check("only the dates around a window are worked out", window.map((o) => o.date).join() === "2026-11-02", window.map((o) => o.date).join());
+check("hasDate", hasDate(london, "2026-11-02") && !hasDate(london, "2026-11-03"));
+check("one date as an event of its own, at its own time", onDate(london, "2026-11-09")?.starts_at === at("Europe/London", 2026, 11, 9, 19)
+  && onDate(london, "2026-11-10") === null);
+for (const junk of ["FREQ=DAILY;UNTIL=20270101", "FREQ=WEEKLY", "FREQ=WEEKLY;UNTIL=2027011", "FREQ=MONTHLY;BYDAY=5MO;UNTIL=20270101",
+  `FREQ=WEEKLY;UNTIL=20270101${"x".repeat(80)}`]) check(`a rule that isn't one is refused: ${junk.slice(0, 40)}`, parseRule(junk) === null);
+const skipped = { ...london, skipped: ["2026-11-02"] };
+check("a date called off is marked, not left out", occurrences(skipped).filter((o) => o.cancelled).map((o) => o.date).join() === "2026-11-02");
+
+// --- when an event is over ----------------------------------------------------------------------------------------
+const tea = event("Europe/London", [2027, 1, 1, 15]);
+check("a timed event with no end is over three hours after it starts", finishedAt(tea) === tea.starts_at + 10800);
+const allDay = { ...event("Europe/London", [2027, 1, 1]), all_day: 1 };
+check("an all-day event is over at the end of its day", finishedAt(allDay) === allDay.starts_at + 86400);
+check("…or of its last day", finishedAt({ ...allDay, ends_at: at("Europe/London", 2027, 1, 3) }) === at("Europe/London", 2027, 1, 4));
+
+// --- what the error log keeps (errors.js) -------------------------------------------------------------------------
+check("a page's place has its ids, numbers, hashes and links blanked",
+  placeOf("get", `/friend/12/posts/${"a".repeat(43)}/photos/2`) === "GET /friend/<n>/posts/<id>/photos/<n>"
+  && placeOf("POST", `/_connect/${"t".repeat(40)}/accept`) === "POST /_connect/<link>/accept"
+  && placeOf("GET", `/photos/${"0".repeat(64)}`) === "GET /photos/<hash>");
+const said = messageOf(new Error("Couldn't reach ann-smith.example.workers.dev for sam@example.com: \"send me your recovery code\" at https://evil.example/x"));
+check("an error keeps what went wrong, with addresses, emails and quoted words blanked", said.startsWith("Error: Couldn't reach <address> for <email>") && said.includes("<…> at <address>")
+  && !/ann-smith|sam@|recovery|evil/.test(said), said);
+check("…but not file names, or apostrophes in its own words", messageOf(new Error("it isn't in items.js")).startsWith("Error: it isn't in items.js"));
+
+// --- like records (likes.js) --------------------------------------------------------------------------------------
+const id = (c) => c.repeat(43);
+const record = (fields) => encode({ v: 2, author: id("a"), key: id("k"), host: id("h"), at: 1800000000, ...fields });
+check("likes never go on a list", OFF_LIST.has("like") && OFF_LIST.has("unlike") && !OFF_LIST.has("comment"));
+check("a like names its item and nothing more", parseRecord(record({ kind: "like", item: id("i") }))?.kind === "like");
+check("…a like with a point in a list is refused", parseRecord(record({ kind: "like", item: id("i"), seen: null, prev: null })) === null);
+check("…a like that mentions someone is refused", parseRecord(record({ kind: "like", item: id("i"), mentions: [id("m")] })) === null);
+check("…a like with words is refused", parseRecord(record({ kind: "like", item: id("i"), body: id("b") })) === null);
+check("…a like with no item is refused", parseRecord(record({ kind: "unlike" })) === null);
+check("a comment still needs its point in the list", parseRecord(record({ kind: "comment", item: id("i"), body: id("b") })) === null);
+
+// --- an audience's fingerprint (records.js audienceOf) ------------------------------------------------------------
+const salt = "AAcOFRwjKjE4P0ZNVFtiaQ";
+check("an audience's fingerprint is PROTOCOL.md 7.7's worked example",
+  (await audienceOf(salt, ["YzBZcP6oQxqH-JnBDAEAv7w-GXjIIRcHBz9WBENecAs", "DW07_7A_ZNElAe_WYh6clXZOPln3dxhRUMiGBeL360A"])) === "3CGB2QH5cDMwVYUm90X1xQv9ZHge1zoO4AE-oozH4J0");
+check("…the same whatever order, and once each", (await audienceOf(salt, [id("b"), id("a"), id("a")])) === (await audienceOf(salt, [id("a"), id("b")])));
+check("…different with another salt, so nobody can guess who from it", (await audienceOf("BBcOFRwjKjE4P0ZNVFtiaQ", [id("a")])) !== (await audienceOf(salt, [id("a")])));
+check("…and Only me is a list of nobody", typeof (await audienceOf(salt, [])) === "string");
+
+console.log(failed ? `\n${failed} failed` : "\nAll logic checks passed");
+process.exit(failed ? 1 : 0);

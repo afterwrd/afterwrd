@@ -28,3 +28,8 @@ export { Outbox } from "../../src/outbox.js";
 export { objectNamed } from "../../src/sqlite.js";
 // What sitecheck.mjs tests: a check of a site's code and setup, read from Cloudflare (friends' checks).
 export { checkSite, siteIn } from "../../src/checks.js";
+// What logic.mjs tests: the calendar's repeating dates and time zones, what the error log keeps, and like records.
+export { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment } from "../../src/calendar.js";
+export { messageOf, placeOf } from "../../src/errors.js";
+export { OFF_LIST, audienceOf } from "../../public/static/records.js";
+export { encode } from "../../public/static/signed.js";

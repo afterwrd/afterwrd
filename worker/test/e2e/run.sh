@@ -199,16 +199,8 @@ run_friendchecks() { # friends' automatic checks (src/friendchecks.js): Ann's si
   pkill -f "wrangler dev --name afterwrd-87" 2>/dev/null; sleep 2
 }
 run_screenshots() { three_sites screenshots.mjs group; } # the README's pictures, in docs/screenshots (not a test)
-run_forged() {
-  echo "== forged"
-  node "$WORKER/scripts/asset-hashes.mjs" # the static file hashes src/static.js bundles
-  "$WORKER/node_modules/.bin/esbuild" "$HERE/unit-entry.js" --bundle --format=esm --platform=node --loader:.json=json \
-    --loader:.sql=text --alias:cloudflare:workers="$HERE/workers-stub.js" --outfile="$OUT/bundle.mjs" --log-level=error \
-    || { echo "FAIL  the code for the unit tests didn't build (see above)"; FAILED=1; return; }
-  (cd "$HERE" && node forged.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
-  (cd "$HERE" && node keys.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
-  (cd "$HERE" && node lists.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
-  (cd "$HERE" && node sitecheck.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1 # checks.js checkSite
+run_forged() { # everything without a browser (test/quick.sh): logic, hostile input, keys, records and lists, checks
+  "$WORKER/test/quick.sh" || FAILED=1
 }
 # Groups from afterwrd 1 carried over (step 10d): three people's sites and a group's own Worker on an older release, then
 # all four on this code, with the same databases.

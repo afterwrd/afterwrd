@@ -1,19 +1,10 @@
-// What the owner's pages share (routes.js and the loaders beside it): page sizes, the archive's queries, the views by
-// area, and small helpers for reading the database.
-import * as itemViews from "../views/items.js";
-import * as reportViews from "../views/reports.js";
+// What the owner's pages share (routes.js and the loaders beside it): page sizes, the archive's queries, and small
+// helpers for reading the database.
 import { eventsFor } from "../events.js";
 import { loadThreads } from "./comments.js";
 import { sitePolls } from "../polls.js";
 import { postVersions } from "../edits.js";
-import * as archiveViews from "../views/archive.js";
-import * as eventViews from "../views/events.js";
-import * as friendViews from "../views/friends.js";
-import * as groupViews from "../views/groups.js";
-import * as homeViews from "../views/home.js";
 
-// The signed-in pages' views, by area (each file in views/ draws one area).
-export const views = { ...archiveViews, ...homeViews, ...friendViews, ...groupViews, ...eventViews, ...itemViews, ...reportViews };
 
 export const PAGE_SIZE = 50;
 export const FRIEND_PAGE = 30; // a friend's signed posts a page (their page; older ones read from their site)
