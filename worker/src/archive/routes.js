@@ -25,7 +25,7 @@ import { album, comments, friends, likes, memories, overview, person, photo, pho
 import { friendAlbum, friendHome, friendListEdit, friendPhoto, friendPhotos, friendPost, friendPosts, friendReportForm, friendsIndex, groupReportForm, groupReports, ownReports } from "./friends.js";
 import { eventsIndex, groupCalendar, groupHome, groupItemEventEdit, groupItemEventFile, groupItemPost, groupJoin, groupMembers, groupNew, groupOldPost, groupsIndex } from "./groups.js";
 import { activity, helpData, home } from "./home.js";
-import { friendItemEventFile, friendItemPhoto, friendItemPost, itemEventEdit, itemEventFile, itemPost, ownEventFile } from "./posts.js";
+import { diary, friendItemEventFile, friendItemPhoto, friendItemPost, itemEventEdit, itemEventFile, itemPost, ownEventFile } from "./posts.js";
 
 // The signed-in pages' views, by area (each file in views/ draws one area). Built here, where it's used, and not in a
 // file the loaders share: they import each other, and a list built as one of them loads could be made before the views
@@ -73,6 +73,8 @@ const ROUTES = [
   [/^\/people\/(\d+)$/, "friends", person, views.personPage],
   [/^\/activity$/, null, activity, views.activityPage],
   [/^\/friend$/, null, friendsIndex, views.friendsIndexPage],
+  // The owner's diary: their posts for nobody but them, locked in their browser (diary.js).
+  [/^\/diary$/, null, diary, views.diaryPage],
   // The owner's lists of friends, for who sees a post (friendlists.js).
   [/^\/friend\/lists$/, null, (ctx) => audienceChoices(ctx.db), views.friendListsPage],
   [/^\/friend\/lists\/(\d{1,15})$/, null, friendListEdit, views.friendListPage],

@@ -91,6 +91,92 @@ check("…but a label the group doesn't have is refused", other.status >= 400 &&
 await bob.goto(`${B}/groups/${bobGroup}?label=Lifts`);
 check("Bob shows the group's posts labelled Lifts", (await text(bob, "main .feed")).includes("Anyone need a lift") && (await text(bob)).includes("Labelled"));
 
+// --- the diary ------------------------------------------------------------------------------------------------------
+await ann.goto(`${A}/diary`);
+check("Ann's Diary is behind her picture, and asks her to set it up", Boolean(await ann.$('details.me .menu a[href="/diary"]'))
+  && await ann.$eval("#diary-setup", (d) => !d.hidden));
+await ann.type("#setup-code", "AAAAA-AAAAA-AAAAA-AAAAA-AAAAA");
+await ann.click("#setup-go");
+await ann.waitForFunction(() => document.getElementById("diary-error")?.textContent, { timeout: 10_000 }).catch(() => null);
+check("a recovery code that isn't hers is refused, and nothing's locked with it", (await text(ann, "#diary-error")).includes("isn't your recovery code")
+  && n(stateA, "diary_keys") === 0);
+await ann.$eval("#setup-code", (i) => { i.value = ""; });
+await ann.type("#setup-code", ann.recoveryCode);
+await Promise.all([ann.waitForNavigation(), ann.click("#setup-go")]);
+await ann.waitForSelector("#diary-open:not([hidden])", { timeout: 15_000 });
+check("with hers, the diary's set up: a copy of its key locked with her code, and one with her passkey's own secret",
+  n(stateA, "diary_keys WHERE kind = 'recovery'") === 1 && n(stateA, "diary_keys WHERE kind = 'passkey'") === 1);
+/** Writes in the diary, with `labels`: the new entry's id. */
+async function write(words, labels = "") {
+  await ann.goto(`${A}/diary`);
+  await ann.waitForSelector("#diary-write:not([hidden])", { timeout: 15_000 });
+  await ann.$eval("#composer textarea", (t) => { t.value = ""; localStorage.clear(); });
+  await ann.type("#composer textarea", words);
+  if (labels) await ann.type("#composer input[name=labels]", labels);
+  const before = new Set(sql(stateA, "SELECT id FROM items WHERE type = 'post'").map((r) => r.id));
+  const went = ann.waitForNavigation({ timeout: 30_000 }).then(() => null, () => "no navigation");
+  await ann.click("#composer button.post");
+  const trouble = await Promise.race([went, ann.waitForFunction(() => document.querySelector("#composer .error")?.textContent, { timeout: 30_000 })
+    .then((h) => h.evaluate(() => document.querySelector("#composer .error").textContent)).catch(() => null)]);
+  if (trouble) console.log(`(writing "${words}": ${trouble})`);
+  await went;
+  return sql(stateA, "SELECT id FROM items WHERE type = 'post'").map((r) => r.id).find((id) => !before.has(id));
+}
+const ran = await write("Ran five miles today.", "Health");
+const met = await write("Met the new manager.", "Work");
+const stored = sql(stateA, `SELECT content FROM items WHERE id = '${ran}'`)[0]?.content ?? "";
+check("an entry is kept locked: her site has no words or labels of it", JSON.parse(stored).sealed?.v === 1 && !stored.includes("five miles") && !stored.includes("Health"));
+check("…for her alone", n(stateA, `item_guests WHERE item = '${ran}'`) === 0 && (await (async () => {
+  const { signCall } = await import("../../src/signedcalls.js");
+  const person = sql(stateB, "SELECT person FROM own_identity")[0].person;
+  const privateKey = await crypto.subtle.importKey("pkcs8", Buffer.from(sql(stateB, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"), { name: "Ed25519" }, false, ["sign"]);
+  const url = `${A}/_p/items/${ran}`;
+  return (await fetch(url, { headers: await signCall({ method: "GET", url, body: null, person, from: B, privateKey }) })).status;
+})()) === 404);
+await ann.goto(`${A}/diary`);
+await ann.waitForFunction(() => document.documentElement.dataset.diary === "open", { timeout: 10_000 });
+check("her Diary opens her entries in place, on this device", (await text(ann, "main .feed")).includes("Ran five miles today.")
+  && (await text(ann, "main .feed")).includes("Met the new manager."));
+await ann.$$eval("#diary-labels button", (b) => b.find((x) => x.textContent === "Health")?.click());
+const shown = await ann.$$eval("main .feed > article", (a) => a.filter((x) => !x.hidden).map((x) => x.querySelector(".text")?.textContent.trim()));
+check("…and shows them by label", shown.length === 1 && shown[0] === "Ran five miles today.", shown.join("|"));
+await ann.goto(`${A}/`);
+await ann.waitForFunction(() => document.documentElement.dataset.diary === "open", { timeout: 10_000 }).catch(() => null);
+check("Home opens them too", (await text(ann, `#i-${met}`)).includes("Met the new manager."));
+await ann.goto(`${A}/posts/${ran}`);
+check("an entry has no comments or edit", !(await ann.$("form.say")) && !(await ann.$(`#edit-i-${ran}`)));
+const commented = await ann.evaluate(async (id) => {
+  const [{ makeRecord }, { savedKey }] = await Promise.all([import("/static/records.js"), import("/static/browserkey.js")]);
+  const d = /** @type {HTMLElement} */ (document.querySelector("[data-sign-seen-h]")).dataset;
+  const key = await savedKey();
+  const made = await makeRecord({ kind: "comment", author: key.person, host: d.signHost, item: id, seen: { n: Number(d.signSeenN), h: d.signSeenH },
+    prev: d.signPrev || null }, { text: "Words beside it" }, key);
+  const res = await fetch(`/_admin/items/${id}/records`, { method: "POST", redirect: "manual", body: new URLSearchParams({ sent: JSON.stringify(made.sent), back: "/diary" }) });
+  return res.status;
+}, ran);
+check("…and a comment signed for one anyway is refused", commented === 400 && sql(stateA, `SELECT comments FROM items WHERE id = '${ran}'`)[0]?.comments === 0, String(commented));
+
+// Locked again, a passkey opens it; on a device whose passkey has no copy, her recovery code does, and adds one.
+await ann.goto(`${A}/diary`);
+await Promise.all([ann.waitForNavigation(), ann.click("#lock-go")]);
+check("locked on this device, her entries are locked again", (await text(ann, "main .feed")).includes("unlock your diary") && await ann.$eval("#diary-unlock", (d) => !d.hidden));
+await Promise.all([ann.waitForNavigation(), ann.click("#unlock-go")]);
+await ann.waitForSelector("#diary-open:not([hidden])", { timeout: 15_000 });
+check("…and her passkey unlocks it", (await text(ann, "main .feed")).includes("Ran five miles today."));
+sql(stateA, "DELETE FROM diary_keys WHERE kind = 'passkey'");
+await ann.goto(`${A}/diary`);
+await Promise.all([ann.waitForNavigation(), ann.click("#lock-go")]);
+await ann.click("#unlock-go");
+await ann.waitForSelector("#unlock-code:not([hidden])", { timeout: 15_000 });
+check("with no copy for this passkey, it asks for her recovery code", true);
+await ann.type("#code", ann.recoveryCode);
+await Promise.all([ann.waitForNavigation(), ann.click("#code-go")]);
+await ann.waitForSelector("#diary-open:not([hidden])", { timeout: 15_000 });
+check("…which unlocks it, and adds a copy for this passkey, for next time", (await text(ann, "main .feed")).includes("Met the new manager.")
+  && n(stateA, "diary_keys WHERE kind = 'passkey'") === 1);
+const exported = await ann.evaluate(() => fetch("/_admin/export/rows?table=items").then((r) => r.text()));
+check("Download everything has the entries locked, as the site does", exported.includes("sealed") && !exported.includes("five miles") && !exported.includes("new manager"));
+
 check("no script errors", errors.length === 0, errors.join("; "));
 await browser.close();
 process.exit(results.every(Boolean) ? 0 : 1);

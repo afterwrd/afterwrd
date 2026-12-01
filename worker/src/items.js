@@ -28,6 +28,7 @@ import { audienceOf, writtenAt } from "../public/static/records.js";
 import { canMakeList, makeList } from "./friendlists.js";
 import { likesShown } from "./likes.js";
 import { labelsOk } from "../public/static/labels.js";
+import { sealedOk } from "./diary.js";
 
 export const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 /** Until when an item brought over from afterwrd 1 takes no new comments (before.js), if that's still to come; else null. */
@@ -132,6 +133,13 @@ async function checkNewPost(env, host, post, photos, audience = null) {
   if (text !== text.replace(/\r\n?/g, "\n").trim()) return "That post's words aren't as written.";
   if (text.length > MAX_POST_TEXT) return `Posts can be up to ${MAX_POST_TEXT} characters.`;
   const listed = Array.isArray(post.content.photos) ? post.content.photos : [];
+  // A diary entry (diary.js, 7.12): locked in the owner's browser, for nobody but them, with nothing beside it in the clear.
+  if (post.content.sealed !== undefined) {
+    if (type !== "post" || !sealedOk(post.content.sealed) || !audience || audience.length !== 0 || text || listed.length || photos.length
+      || post.content.poll !== undefined || post.content.labels !== undefined || post.content.mentions !== undefined
+      || post.content.to !== undefined || post.record.mentions !== undefined) return "A diary entry is for you alone, and locked.";
+    return null;
+  }
   // An event (itemkinds.js): its details, for its guests only; a post may ask a poll.
   if (type === "event") {
     if (listed.length || post.content.poll !== undefined) return "An event can't have photos or a poll.";
@@ -515,6 +523,8 @@ export async function recordOn(env, host, id, sent, origin = null, { guests: gue
   const { record, content } = got;
   if (WITH_CONTENT.has(record.kind) !== (content !== undefined)) return { refused: "That didn't work. Try again." };
   const now_ = JSON.parse(String(item.content));
+  // A diary entry is locked in its writer's browser: words beside it (an edit or a comment) would be for the site to read.
+  if (now_.sealed && (record.kind === "edit" || record.kind === "comment")) return { refused: "A diary entry can't be changed or commented on." };
   if (content !== undefined) {
     const text = typeof content?.text === "string" ? content.text : "";
     if (record.kind === "comment" && (!text.trim() || text.length > MAX_COMMENT)) return { refused: `Comments need 1 to ${MAX_COMMENT} characters.` };
@@ -792,6 +802,8 @@ async function itemFromRow(db, r) {
     // The owner's birthday post (birthdays.js): which year's.
     birthday: content.type === "birthday" ? Number(content.year) : null,
     labels: Array.isArray(content.labels) ? content.labels : [],
+    // A diary entry (diary.js): locked, opened in the owner's browser (static/diary.js).
+    sealed: content.sealed ?? null,
     poll, event, audience, likes, version: r.version ? String(r.version) : String(r.id),
     id: String(r.id), author, type: String(r.type), text: content.text ?? "",
     media, photos: content.photos ?? [], mentions: Array.isArray(content.mentions) ? content.mentions : [],

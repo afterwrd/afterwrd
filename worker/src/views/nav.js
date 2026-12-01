@@ -21,7 +21,7 @@ export const asset = (path) => `${path}?v=${Object.hasOwn(HASHES, path) ? HASHES
 // pointer goes down on it (or rests on it, with a mouse), which saves 100–300 ms. Only pages that just read this site:
 // not Home (it can ask friends' sites whose copies have run out), Events (it asks groups' sites), friends' or a group's own
 // pages (the list of groups reads only this site), Notifications (opening it marks things seen), or anything under /_ (actions, sign-in).
-const OWN_PAGES = ["/posts", "/posts/*", "/photos", "/photos/*", "/memories", "/friend", "/friend/lists", "/friend/lists/*", "/timeline", "/overview",
+const OWN_PAGES = ["/posts", "/posts/*", "/photos", "/photos/*", "/memories", "/diary", "/friend", "/friend/lists", "/friend/lists/*", "/timeline", "/overview",
   "/comments", "/likes", "/friends", "/people/*", "/groups", "/help"];
 const PREFETCH_RULES = JSON.stringify({ prefetch: [{
   where: { and: [{ or: OWN_PAGES.map((page) => ({ href_matches: page })) }, { not: { href_matches: "/*.ics" } }] },
@@ -197,6 +197,7 @@ export const ownerMain = (newComments = 0, requests = 0) => [
 /** What's behind the owner's picture. `memories`: whether there's anything from Facebook to show. */
 export const ownerMenu = ({ memories = true, updateWaiting = false } = {}) => [
   { key: "profile", label: "Your profile", href: "/posts" },
+  { key: "diary", label: "Diary", href: "/diary" },
   ...(memories ? [{ key: "memories", label: "Memories", href: "/memories" }] : []),
   { key: "devices", label: "Your devices", href: "/_admin" },
   { key: "app", label: "Add to home screen", href: "/app" }, // hidden in the app itself (ui/app.js)

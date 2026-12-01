@@ -29,12 +29,16 @@ const choice = /** @type {HTMLSelectElement | null} */ (form.querySelector("sele
 const pickBox = /** @type {HTMLFieldSetElement | null} */ (form.querySelector(".guest-picker"));
 const ticked = () => [.../** @type {NodeListOf<HTMLInputElement>} */ (form.querySelectorAll("input[name=guest]:checked"))].map((b) => Number(b.value));
 
+// Written in the diary, from its page (views/parts.js composer `diary`).
+const DIARY = form.dataset.diary !== undefined;
 // Written to one friend from their page (views/parts.js composer `to`): for them alone, saying so.
 const TO = form.dataset.toId ? { id: Number(form.dataset.toId), person: String(form.dataset.toPerson) } : null;
 
 /** Who the post is for: null for every friend; otherwise their connection ids, and the list it came from or is saved as. */
 function readAudience() {
   if (TO) return { ids: [TO.id], people: [TO.person], list: null, save: null };
+  // Written in the diary (its page's composer: data-diary): for nobody but the owner, locked.
+  if (DIARY) return { ids: [], people: [], list: null, save: null };
   const value = choice?.value ?? "friends";
   if (!choices || value === "friends") return null;
   if (value === "me") return { ids: [], list: null, save: null };
@@ -138,6 +142,10 @@ form.addEventListener("submit", async (event) => {
     question = readPoll(text);
     labels = readPostLabels();
     audience = readAudience();
+    // (A diary entry takes words and labels only, for now: said before anything's uploaded.)
+    if (!TO && (DIARY || choice?.value === "me") && (picked.length || question)) {
+      throw new Error("Your diary takes words, and labels: photos and polls can't go in it yet.");
+    }
     if (audience && choice?.value === "pick" && !audience.ids.length) throw new Error("Tick at least one friend, or choose Only me.");
   } catch (err) {
     error.textContent = err.message;
@@ -170,20 +178,29 @@ form.addEventListener("submit", async (event) => {
         multiple: question.multiple ? 1 : 0, closes_at: question.closes_at ?? null };
       // In a group, @here (if the words say it) is for everyone in it: the group decides whether it's allowed.
       const here = Boolean(HOST && says(text, "here"));
+      // For the owner alone: a diary entry (static/diary.js), locked here before it's signed, words and labels together,
+      // so their site never has them in the clear. Words only, for now: no photos or poll.
+      let sealed = null;
+      if (!TO && (DIARY || choice?.value === "me")) {
+        const { diaryKey, seal } = await import("./diary.js");
+        const diary = await diaryKey();
+        if (!diary) throw new Error("Unlock your diary first, on Diary (behind your picture): what's only for you is kept locked there.");
+        sealed = await seal(diary, { text, labels });
+      }
       // For chosen friends, or the owner alone: a salted fingerprint of who, whose salt goes to the site with them.
       const salt = audience ? b64url(crypto.getRandomValues(new Uint8Array(16))) : null;
       const people = audience?.people ?? (audience ? choices.friends.filter((f) => audience.ids.includes(f.id)).map((f) => f.person) : []);
       const fp = audience ? await audienceOf(salt, people) : null;
-      const made = await makeRecord({ ...own, ...(picked.mentions.length && { mentions: picked.mentions }), ...(fp && { audience: { kind: "invited", fp } }) },
-        { type: "post", text, photos: listed, ...(poll && { poll }), ...(picked.shown.length && { mentions: picked.shown }), ...(here && { here: true }),
-          ...(TO && { to: TO.person }), ...(labels.length && { labels }) }, key);
+      const made = await makeRecord({ ...own, ...(!sealed && picked.mentions.length && { mentions: picked.mentions }), ...(fp && { audience: { kind: "invited", fp } }) },
+        sealed ? { type: "post", sealed } : { type: "post", text, photos: listed, ...(poll && { poll }), ...(picked.shown.length && { mentions: picked.shown }),
+          ...(here && { here: true }), ...(TO && { to: TO.person }), ...(labels.length && { labels }) }, key);
       if (HOST) {
         // The photos were uploaded to this site; it sends the group links to them (files), and lets them go afterwards.
         await call(ACTION, { sent: made.sent, photos: madePhotos.map((m) => m.sent), files: photos.map((p) => ({ ...Object.fromEntries(fields.map((f) => [f, p[f]])) })) });
       } else {
         const posted = await call("/_admin/items", { sent: made.sent, photos: madePhotos.map((m) => m.sent),
-          ...(audience && { guests: TO ? audience.ids : choices.friends.filter((f) => audience.ids.includes(f.id)).map((f) => f.id), salt, list: audience.list,
-            save: audience.save }) });
+          ...(audience && { guests: audience.people ? audience.ids : choices.friends.filter((f) => audience.ids.includes(f.id)).map((f) => f.id), salt,
+            list: audience.list, save: audience.save }) });
         // Written to a friend from their page: on to the post, on the owner's own site, where it now is.
         if (TO && posted?.id) {
           window.afterwrdSent?.(form.text);

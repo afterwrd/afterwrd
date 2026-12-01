@@ -154,6 +154,8 @@ ${mentionData("next", next)}`, `
   // which the same passkey prompt lets sign for the owner for 30 days (keys.js). A browser that can't make one
   // (no Ed25519) still signs in, just without it.
   signing().then(([, keys]) => keys.forgetKey()).catch(() => {});
+  // …and so does the unlocked diary key (diary.js): its locked copies stay with the site.
+  try { indexedDB.deleteDatabase("afterwrd-diary"); } catch {}
   run(document.getElementById("go"), async () => {
     let made = null;
     try { made = await (await signing())[1].newBrowserKey(); } catch {}
@@ -199,9 +201,10 @@ fingerprint or PIN. There's no password, and this link only works once.</p>
   const fromSetup = location.hash === "#setup";
   run(document.getElementById("go"), async () => {
     const options = await post("/_auth/register/options", { token });
+    // PRF, where the device has it: a secret this passkey alone can give, which locks the diary (static/diary.js).
     const credential = await navigator.credentials.create({ publicKey: {
       ...options, challenge: dec(options.challenge), user: { ...options.user, id: dec(options.user.id) },
-      excludeCredentials: ids(options.excludeCredentials) } });
+      excludeCredentials: ids(options.excludeCredentials), extensions: { ...options.extensions, prf: {} } } });
     const { first, signing: owned } = await post("/_auth/register/verify", { token, response: credentialJSON(credential) });
     // A site's first passkey: next, the recovery code and signing (keysPage), which then carries on as afterPasskey.
     if (first) return location.replace("/_admin/keys" + (fromSetup ? "#setup" : ""));

@@ -8,11 +8,11 @@ import { MAX_COMMENT } from "../archive/comments.js";
 import { frozenSaid } from "../hosted.js";
 import { MAX_POST_TEXT } from "../edits.js";
 import { fmtAgo, fmtDatetime, linkify } from "./format.js";
-import { icon } from "./nav.js";
+import { asset, icon, integrity } from "./nav.js";
 import { html, raw } from "./html.js";
-import { layout, page } from "./layout.js";
+import { layout, mentionData, page } from "./layout.js";
 import { friendFace, personFace } from "./friends.js";
-import { blockButton, collage, edited, labelChips, likeButton, likesFor, moreMenu, menuEdit, muteButton, ownerFace, pollBlock } from "./parts.js";
+import { blockButton, collage, composer, edited, feed, labelChips, likeButton, likesFor, moreMenu, menuEdit, muteButton, ownerFace, pollBlock } from "./parts.js";
 import { eventBlock, eventForm, guestPicker, repeatingSigned } from "./events.js";
 import { eventFormValues, finishedAt } from "../calendar.js";
 
@@ -164,6 +164,13 @@ const commentsSwitch = (id, off, back) => html`<form method="post" action="/_adm
     <input type="hidden" name="off" value="${off ? "0" : "1"}"><input type="hidden" name="back" value="${back}">
     <button>${off ? "Turn comments on" : "Turn comments off"}</button></form>`;
 
+/**
+ * A diary entry (static/diary.js): locked, as the site has it, until the owner's browser opens it in place. Its script
+ * comes with it (a module runs once, however many entries a page has).
+ */
+const sealedText = (sealed) => html`<div class="text sealed locked" data-sealed="${JSON.stringify(sealed)}">🔒 A diary entry: <a href="/diary">unlock your diary</a> to read it.</div>
+<script type="module" src="${asset("/static/diary.js")}" integrity="${integrity("/static/diary.js")}"></script>`;
+
 /** What one of the owner's posts was for, if not every friend: "Only you", "Family · 6 friends", or "6 friends". */
 export function audienceLabel(a) {
   if (!a) return "";
@@ -194,16 +201,18 @@ export function itemCard(ctx, item, { thread = null, list = item.list ?? null, o
     && html` data-mention-only="${JSON.stringify(item.audience.people)}"`}>
   <header>
     ${ownerFace(ctx)}
-    <span class="what"><strong>You</strong>${item.audience && html`<a class="meta audience" href="/posts/${item.id}#who">${audienceLabel(item.audience)}</a>`}</span>
+    <span class="what"><strong>You</strong>${item.sealed ? html`<a class="meta audience" href="/diary">🔒 Diary</a>`
+      : item.audience && html`<a class="meta audience" href="/posts/${item.id}#who">${audienceLabel(item.audience)}</a>`}</span>
     <a class="when" href="/posts/${item.id}" title="${fmtDatetime(item.created_at)}"><time>${fmtAgo(item.created_at)}</time></a>
-    ${sign && moreMenu([item.editable && !item.event && !item.birthday && menuEdit(`edit-i-${item.id}`), commentsSwitch(item.id, Boolean(list?.commentsOff), back),
+    ${sign && moreMenu([item.editable && !item.event && !item.birthday && !item.sealed && menuEdit(`edit-i-${item.id}`), !item.sealed && commentsSwitch(item.id, Boolean(list?.commentsOff), back),
       signedDelete(action, "Delete this post, its photos and its comments? This can’t be undone.", sign, { back, inplace: "remove" })], "More")}
   </header>
   ${item.birthday && html`<div class="text birthday">🎂 It's your birthday! Your friends can write on this post.</div>`}
+  ${item.sealed && sealedText(item.sealed)}
   ${item.text && html`<div class="text">${linkify(item.text, item.mentions)}</div>`}
   ${labelChips(item.labels, "/posts")}
   ${edited(item)}
-  ${sign && item.editable && !item.event && !item.birthday && signedEdit(`edit-i-${item.id}`, `i-${item.id}`, action, item.text, back, MAX_POST_TEXT, sign,
+  ${sign && item.editable && !item.event && !item.birthday && !item.sealed && signedEdit(`edit-i-${item.id}`, `i-${item.id}`, action, item.text, back, MAX_POST_TEXT, sign,
     { required: !item.media?.length || Boolean(item.poll) })}
   ${collage(item.media, { back: `${back}#i-${item.id}` })}
   ${item.poll && pollBlock(ctx, item.poll, { id: `poll-${item.id}`, action, whoNote: PUBLIC_POLL,
@@ -214,10 +223,10 @@ export function itemCard(ctx, item, { thread = null, list = item.list ?? null, o
   ${item.event && open && list && guestsSigned(ctx, item, list)}
   ${item.audience && open && item.audience.who && whoSees(item.audience)}
   ${likesFor(item.likes)}
-  <details class="comments"${open && raw(" open")} data-thread="/posts/${item.id}">
+  ${!item.sealed && html`<details class="comments"${open && raw(" open")} data-thread="/posts/${item.id}">
     ${commentsButton(item.comments)}
     ${thread && list ? itemThread(ctx, item, thread, list, { moderate: OWN }) : html`<section class="thread" id="t-${item.id}" aria-label="Comments"></section>`}
-  </details>
+  </details>`}
 </article>`;
 }
 
@@ -511,4 +520,44 @@ export function groupItemEventForm(g, item, list) {
   // One that repeats can change how (step 6d), but can't stop; one that doesn't can't start.
   return eventForm({ action: `/_groups/${g.id}/items/${item.id}/records`, back: `/groups/${g.id}/posts/${item.id}`, values: eventFormValues(item.event),
     text: item.text ?? "", submit: "Save", sign: signAttrs("event-change", list, item.id, { group: g.id }), repeats: item.event.rrule ? "only" : false });
+}
+
+/**
+ * The diary (static/diary.js, src/diary.js): the owner's posts for nobody but them, locked in their browser. Setting it
+ * up, unlocking it on this device and locking it again (static/diarypage.js), writing in it, and its entries, opened in
+ * place, by label.
+ */
+export function diaryPage(ctx, { entries, diary }) {
+  return page(ctx, "Diary", html`
+<h1>Diary</h1>
+<p class="meta">Only you can read your diary. Each entry is locked on your device before it goes to your site, so your site,
+Cloudflare, and anyone with a copy of Download everything see only scrambled text. Your passkey unlocks it, and your
+recovery code always can.</p>
+<section class="card diary-lock" id="diary-lock">
+  <div id="diary-setup" hidden>
+    <h2>Set up your diary</h2>
+    <p class="meta">Type your recovery code: your diary is locked with it too, so you can always open it, even if you lose every device.</p>
+    <input id="setup-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" aria-label="Your recovery code">
+    <div class="actions-row"><button class="chip primary" id="setup-go">Set up my diary</button></div>
+  </div>
+  <div id="diary-unlock" hidden>
+    <p>Your diary is locked on this device.</p>
+    <div class="actions-row"><button class="chip primary" id="unlock-go">Unlock it</button></div>
+    <div id="unlock-code" hidden>
+      <p class="meta">Type your recovery code to unlock it here. Next time, your face, fingerprint or PIN will do, if this device can.</p>
+      <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" aria-label="Your recovery code">
+      <div class="actions-row"><button class="chip" id="code-go">Unlock with my recovery code</button></div>
+    </div>
+  </div>
+  <div id="diary-open" hidden>
+    <p class="meta">Your diary is open on this device until you lock it or sign out.</p>
+    <div class="actions-row"><button class="chip" id="lock-go">Lock it on this device</button></div>
+  </div>
+  <p class="error" id="diary-error" role="alert"></p>
+</section>
+<div id="diary-write" hidden>${composer({ diary: true, knownLabels: [], placeholder: "Write in your diary" })}</div>
+<p class="labels diary-labels" id="diary-labels"></p>
+${feed(entries.map((e) => itemCard(ctx, e)), (c) => c, "Nothing in your diary yet.")}
+${mentionData("diary-data", diary)}
+<script type="module" src="${asset("/static/diarypage.js")}" integrity="${integrity("/static/diarypage.js")}"></script>`);
 }

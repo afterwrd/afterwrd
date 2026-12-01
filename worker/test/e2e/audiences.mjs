@@ -7,7 +7,7 @@
 //   node audiences.mjs <zip> <fixtures dir> <A state> <B state> <C state>
 import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { befriend, count as n, newOwner, settled, setUpSigning, siteSql as sql } from "./helpers.mjs";
+import { befriend, count as n, newOwner, settled, setUpDiary, setUpSigning, siteSql as sql } from "./helpers.mjs";
 import { signCall } from "../../src/signedcalls.js";
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -143,11 +143,14 @@ check("…and to everyone, both", forAll.some((t) => t.includes("Bob Example")) 
 
 // --- only me -------------------------------------------------------------------------------------------------------------
 
+// (What's for her alone goes in her diary, locked: so it's set up first.)
+await setUpDiary(ann, A);
 const mine = await postAs(ann, "A note to self.", { audience: "me" });
 check("Ann posts something for herself only: signed for an empty list", Boolean(mine)
   && sql(stateA, `SELECT audience, audience_label FROM items WHERE id = '${mine}'`)[0]?.audience === "invited"
   && n(stateA, `item_guests WHERE item = '${mine}'`) === 0);
-check("…marked Only you on her Home", (await text(ann, `#i-${mine} header`)).includes("Only you"));
+check("…marked as in her diary on her Home, locked before it was signed", (await text(ann, `#i-${mine} header`)).includes("Diary")
+  && !sql(stateA, `SELECT content FROM items WHERE id = '${mine}'`)[0].content.includes("note to self"));
 check("…and on the composer, Friends is chosen again", await ann.$eval("#composer select[name=audience]", (s) => s.value === "friends"));
 let seen = await sees(asBob, mine);
 check("Bob's site can't see it, by the feed or its id", !seen.inFeed && seen.byId === 404, JSON.stringify(seen));

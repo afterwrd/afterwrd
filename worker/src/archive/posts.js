@@ -1,12 +1,13 @@
 // Posts' own pages (routes.js): the owner's signed posts and events, and friends' signed posts and photos, each read
 // and checked from where it's kept.
+import { diaryData } from "../diary.js";
 import { likedHere } from "../likes.js";
 import { blockedAmong } from "../blocks.js";
 import { friendshipsOf } from "../connect.js";
 import { friendItem, friendThread, pullItems, refreshLinks } from "../friendcopies.js";
 import { ownHost } from "../items.js";
 import { workOut } from "../itemkinds.js";
-import { loadThread, ownItem, thread as itemComments } from "../items.js";
+import { loadThread, ownItem, ownItemsWhere, thread as itemComments } from "../items.js";
 import { postId as postAddress } from "../../public/static/activity.js";
 import { icsFile } from "../calendar.js";
 import { findTarget } from "./comments.js";
@@ -169,4 +170,9 @@ export async function ownEventFile(ctx, params, key) {
   return new Response(icsFile(e, { uid: postAddress(ctx.url.origin, key), url: page, about: [found.post.text, page].filter(Boolean).join("\n\n") }), {
     headers: { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": 'attachment; filename="event.ics"',
       "Cache-Control": "private, no-store" } });
+}
+
+/** The diary's page: its entries (locked, opened in the browser), and what unlocking it needs (diary.js). */
+export async function diary(ctx) {
+  return { entries: await ownItemsWhere(ctx.db, { diary: true, limit: 200 }), diary: await diaryData(ctx.env) };
 }

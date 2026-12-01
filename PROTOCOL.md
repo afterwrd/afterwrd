@@ -1762,6 +1762,7 @@ A post is an item whose content has `type: "post"`. It may hold words, up to 20 
 | `mentions` | array | no | `[{name, person}]`, at most 10. Each `person` must also be in the record's signed `mentions`, and `@name` must appear in `text` as a whole name (`says`). Mentions are covered in section 9. |
 | `here` | `true` | no | Groups only: the post is for everyone in the group (section 10). |
 | `labels` | array of strings | no | Up to 3, each up to 30 characters, already tidied (spaces run together, trimmed) and each once whatever its capitals (`public/static/labels.js` `labelsOk`): the writer's own words on their own site; in a group, only the group's own labels, as its admins set them (`afterwrd:labels` on the Group object, 10.6), or the group refuses the post ("Use the group's own labels."). Whoever can see the post sees them. |
+| `sealed` | object | no | A diary entry (7.12): `{v: 1, iv, data}` and nothing else beside `type`. |
 | `to` | person id | no | Written to one friend (from their page): the post's audience (7.7) must be that friend alone, or the host refuses it ("A post written to someone is for them alone."). That friend's site shows it as written to them, and puts it on their Notifications, never their phone. |
 
 What the host checks before taking a new post (`checkNewPost`):
@@ -2256,6 +2257,42 @@ unless it mentions them (9.2).
 
 Source: `src/birthdays.js`; `src/records.js` `recordTrouble`; `src/friendcopies.js` `keepCopy`, `pullItems`;
 `src/friendhost.js`; `src/notes.js` `noticeOwn`, `queueCommentNote`; `public/static/signprofile.js` `signBirthday`.
+
+### 7.12 The diary
+
+A post for nobody but its owner (an `audience` whose guest list is empty, 7.7) is a diary entry, and its words are
+locked in the owner's browser before they're signed: the owner's site keeps, and passes on in Download everything,
+only what it can't read. Nothing here crosses between sites; it is how one owner's browser and site agree.
+
+**The diary key.** One AES-GCM key (256 bits), made in the browser when the owner sets the diary up, locks every entry.
+The site keeps copies of it, each locked (AES-GCM, a 12-byte IV before the ciphertext, base64url, 80 characters) with a
+key made from a secret: SHA-256 of the tagged bytes (3.2) of kind `diary` over the secret.
+
+| Copy | Secret | When it's made |
+|---|---|---|
+| `recovery` (one) | The recovery code (3.7), tidied, as UTF-8. The browser first checks that the code's recovery key is the owner's identity's `recovery` (4.2), so a mistyped code can't lock anything. | At setup. |
+| `passkey` (one per passkey) | The passkey's PRF output (WebAuthn's `prf` extension), asked with the salt SHA-256(`"afterwrd diary prf 1"`). A synced passkey gives the same secret on each device. | At setup, and when the diary is unlocked with the recovery code on a device whose passkey has no copy yet. |
+
+They're sent to `POST /_admin/diary/keys` as `{kind, credential, wrapped}` (the owner's session only; `credential` is the
+passkey's id, `""` for the recovery copy). Unlocked, the key is kept in the browser (IndexedDB, not extractable) until
+the owner locks the diary or signs out.
+
+**An entry.** Its content is
+
+```json
+{ "type": "post", "sealed": { "v": 1, "iv": "<16 characters>", "data": "<base64url, at most 12,000 characters>" } }
+```
+
+where `data` is AES-GCM of the UTF-8 JSON `{text, labels}` under the diary key with that IV. The host takes it
+(`checkNewPost`) only if `sealed` has exactly that shape, the audience's guest list is empty, and there are no words,
+photos, poll, labels, mentions or `to` beside it ("A diary entry is for you alone, and locked."). It refuses an `edit`
+or `comment` on one ("A diary entry can't be changed or commented on."), since those words would be readable.
+
+So a site, or anyone with its database or a download of it, sees that there is an entry and when, never what it says or
+how it's labelled. Losing every device loses nothing while the owner has their recovery code; losing the code too
+loses the diary.
+
+Source: `src/diary.js`; `src/items.js` `checkNewPost`, `recordOn`; `public/static/diary.js`; `public/static/compose.js`.
 
 ## 8. Friends
 

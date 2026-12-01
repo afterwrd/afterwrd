@@ -343,13 +343,15 @@ export async function newOwner(browser, errors, site, name, { signing = true, co
   }
   const cdp = await page.createCDPSession();
   await cdp.send("WebAuthn.enable");
+  // With PRF, as phones' passkeys have: a secret of the passkey's own, which locks the diary (static/diary.js).
   await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
-    hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+    hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, hasPrf: true } });
   await page.goto(`${site}/_auth/setup?code=${SETUP_CODE}`);
   await page.type("#name", name);
   await Promise.all([page.waitForNavigation(), page.click("#go")]);
   await Promise.all([page.waitForNavigation(), page.click("#go")]);
-  if (signing) await setUpSigning(page);
+  // Their recovery code, as shown them once, kept with the page for a test that needs it (the diary).
+  if (signing) /** @type {any} */ (page).recoveryCode = await setUpSigning(page);
   return page;
 }
 
@@ -369,4 +371,15 @@ export async function befriend(inviter, site, friend, friendSite) {
   await Promise.all([friend.waitForNavigation({ timeout: 30_000 }), friend.click("#go")]);
   await inviter.goto(`${site}/`);
   await Promise.all([inviter.waitForNavigation(), inviter.click('.notice.asking button[formaction*="/approve"]')]);
+}
+
+/** Sets up `page`'s owner's diary (static/diary.js) on their site, with the recovery code they were shown. */
+export async function setUpDiary(page, site) {
+  await page.goto(`${site}/diary`);
+  await page.waitForSelector("#diary-setup:not([hidden])", { timeout: 15_000 });
+  await page.type("#setup-code", /** @type {any} */ (page).recoveryCode);
+  await page.click("#setup-go");
+  await page.waitForSelector("#diary-open:not([hidden])", { timeout: 20_000 }).catch(async () => {
+    throw new Error(`The diary wasn't set up: ${await page.$eval("#diary-error", (e) => e.textContent).catch(() => "?")} (code ${/** @type {any} */ (page).recoveryCode})`);
+  });
 }

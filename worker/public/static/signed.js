@@ -11,9 +11,10 @@
 
 export const PROTOCOL = 2;
 // `birthday`: the owner's signed say-so about their birthday (src/birthdays.js): kept apart from `profile`, which reaches
-// people who aren't their friends.
+// people who aren't their friends. `diary`: making the keys that lock the owner's diary (public/static/diary.js). Nothing
+// is signed with it.
 export const KINDS = /** @type {const} */ (["record", "head", "delegation", "identity", "profile", "statements", "recovery", "request", "audience", "move",
-  "birthday"]);
+  "birthday", "diary"]);
 const ED25519 = { name: "Ed25519" };
 const enc = new TextEncoder();
 const dec = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });

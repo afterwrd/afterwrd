@@ -300,7 +300,7 @@ export const feed = (items, render, empty) =>
 /** The owner's box for a new post, top of Posts. compose.js does the work; without it, it does nothing. */
 /** Write a post, with photos. In a group, `action` is where it goes, and `max` how many photos it takes. */
 export function composer({ action = null, max = null, placeholder = "Write something, or add photos", host = null, audience = null, to = null,
-  knownLabels = null, groupLabels = [] } = {}) {
+  knownLabels = null, groupLabels = [], diary = false } = {}) {
   // The owner's own composer signs its posts (afterwrd 2: compose.js), so its @ list is of people with an identity; so
   // does a signed group's (step 6c: `host`, the group's identity, with `action` where it goes). The owner's own can be
   // for every friend, the owner alone, one of their lists, or friends picked (`audience`: friendlists.js
@@ -308,8 +308,9 @@ export function composer({ action = null, max = null, placeholder = "Write somet
   const own = audience && !action && !host && !to;
   // Written to one friend, from their page (`to`: {id, person, name}): a post on the owner's own site for them alone,
   // which says who it's to (compose.js; PROTOCOL.md 7.7).
-  return html`<form class="card composer${to ? " to-friend" : ""}" id="composer" ${action ? html`data-action="${action}" data-max="${max}"` : raw(" data-signs")}${host ? html` data-host="${host}" data-signs` : ""}${to
-    && html` data-to-id="${to.id}" data-to-person="${to.person}" data-mention-only="${JSON.stringify([to.person])}"`}>
+  // Written in the diary (`diary`): for nobody but the owner, locked before it's signed (compose.js, static/diary.js).
+  return html`<form class="card composer${to ? " to-friend" : ""}${diary ? " diary" : ""}" id="composer" ${action ? html`data-action="${action}" data-max="${max}"` : raw(" data-signs")}${host ? html` data-host="${host}" data-signs` : ""}${to
+    && html` data-to-id="${to.id}" data-to-person="${to.person}" data-mention-only="${JSON.stringify([to.person])}"`}${diary && html` data-diary data-mention-only="[]"`}>
   <textarea name="text" data-draft="post:${action ?? "here"}" rows="2" maxlength="5000" placeholder="${placeholder}" aria-label="New post"></textarea>
   ${knownLabels && html`<input name="labels" class="labels-input" list="known-labels" maxlength="100" autocomplete="off"
     placeholder="Labels, if you like: Garden, Recipes" aria-label="Labels">
@@ -333,8 +334,8 @@ export function composer({ action = null, max = null, placeholder = "Write somet
   </fieldset>
   <p class="error" role="alert"></p>
   <div class="actions">
-    <label class="chip">${icon("photos")}<span>Add photos</span><input type="file" accept="image/*" multiple class="hidden"></label>
-    <button type="button" class="chip add-poll">${icon("poll")}<span>Poll</span></button>
+    <label class="chip"${diary && raw(" hidden")}>${icon("photos")}<span>Add photos</span><input type="file" accept="image/*" multiple class="hidden"></label>
+    <button type="button" class="chip add-poll"${diary && raw(" hidden")}>${icon("poll")}<span>Poll</span></button>
     ${own && html`<select name="audience" class="chip audience-choice" aria-label="Who can see this">
       <option value="friends" selected>Friends</option>
       <option value="me">Only me</option>
@@ -342,8 +343,9 @@ export function composer({ action = null, max = null, placeholder = "Write somet
       ${audience.friends.length > 0 && html`<option value="pick">Choose friends…</option>`}
     </select>`}
     ${to && html`<span class="meta to-note">Only ${to.name} and you will see it</span>`}
+    ${diary && html`<span class="meta to-note">🔒 Locked before it leaves this device</span>`}
     <span class="status meta" role="status"></span>
-    <button class="post">${to ? "Send" : "Post"}</button>
+    <button class="post">${to ? "Send" : diary ? "Save" : "Post"}</button>
   </div>
 </form>
 <script type="module" src="${asset("/static/compose.js")}" integrity="${integrity("/static/compose.js")}"></script>`;

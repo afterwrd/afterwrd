@@ -1030,3 +1030,13 @@ a.label:hover { color: var(--text); text-decoration: none; }
 .composer .label-ticks legend { float: left; margin-right: 0.5rem; padding: 0; }
 .composer .label-ticks label { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; }
 .composer .label-ticks input { width: auto; margin: 0; accent-color: var(--accent); }
+
+/* The diary (views/items.js diaryPage, static/diary.js): locked entries until this browser opens them */
+.text.sealed.locked { color: var(--muted); font-style: italic; }
+.diary-lock { display: flex; flex-direction: column; gap: 0.25rem; }
+.diary-lock h2 { margin: 0; }
+.diary-lock input { font: inherit; letter-spacing: 0.05em; padding: 0.5rem 0.7rem; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--bg); color: inherit; max-width: 24rem; }
+.diary-labels { margin: 0 0 1rem; }
+.diary-labels button.label, .labels button.label { border: 0; cursor: pointer; }
+.diary-labels button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
