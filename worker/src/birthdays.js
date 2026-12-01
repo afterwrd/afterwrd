@@ -46,17 +46,22 @@ async function wanted(db) {
  * within a day; null when it's fine, or there's nothing to say. Base64url.
  * @param {D1Database} db
  */
-export async function birthdayToSign(db) {
+export async function birthdayToSign(db, { renew = false } = {}) {
   const want = await wanted(db);
   const own = await db.prepare("SELECT person FROM own_identity WHERE id = 1").first();
   if (!want || !own) return null;
   const kept = await get(db, "birthday_signed");
+  let same = false;
   try {
     const said = kept && decode(fromB64url(kept.bytes));
     const until = kept && decode(fromB64url(kept.delegation.bytes))?.expires;
-    if (said && said.on === want.on && (!want.on || (said.month === want.month && said.day === want.day && said.post === want.post))
-      && until > now() + 86400) return null;
+    same = Boolean(said) && said.on === want.on && (!want.on || (said.month === want.month && said.day === want.day && said.post === want.post));
+    if (same && until > now() + 86400) return null;
   } catch {}
+  // In the background (`renew`), only the same say-so again, as its key runs out: a new one is signed only when the
+  // owner saves it on its page (static/birthdaypage.js), so someone with their session alone can't have their browser
+  // sign a birthday they didn't choose.
+  if (renew && !same) return null;
   return b64url(encode({ v: 2, kind: "birthday", person: String(own.person), ...want, at: now() }));
 }
 
@@ -114,11 +119,12 @@ export async function keepFriendBirthday(db, id, checked) {
  * {type: "birthday", year, month, day}, its day the one the friend's signed say-so (`birthday`, as kept) names, with a
  * post allowed, and put up within a day of that date (anywhere in the world).
  */
-export function birthdayPostFits(content, birthday, taken) {
+export function birthdayPostFits(content, birthday, taken, clock = now()) {
   if (!content || typeof content !== "object" || Object.keys(content).sort().join() !== "day,month,type,year") return false;
   const { type, year, month, day } = content;
   if (type !== "birthday" || !birthday?.on || !birthday.post || month !== birthday.month || day !== birthday.day) return false;
-  if (!Number.isSafeInteger(year) || year < 2026 || year > 3000) return false;
+  // When it was put up is its host's word: never later than now here, give or take the slack (so never a year ahead).
+  if (!Number.isSafeInteger(year) || year < 2026 || !Number.isFinite(taken) || taken > clock + DAY_SLACK) return false;
   const on = Date.UTC(year, month - 1, Math.min(day, daysIn(year, month))) / 1000; // 29 February: the 28th in other years
   return taken >= on - DAY_SLACK && taken < on + 86400 + DAY_SLACK;
 }
@@ -182,6 +188,11 @@ export async function saveBirthday(db, form, zone) {
  */
 export async function handleBirthday(request, env, url, owner) {
   const db = env.DB;
+  // What the page signs once the owner has saved their choices (static/birthdaypage.js).
+  if (url.pathname === "/_admin/birthday/to-sign") {
+    if (request.method !== "GET") return new Response("Not found", { status: 404 });
+    return json({ bytes: await birthdayToSign(db) });
+  }
   if (url.pathname === "/_admin/birthday/sign") {
     if (request.method !== "POST") return new Response("Not found", { status: 404 });
     const kept = await keepBirthday(env, await request.json().catch(() => ({})));

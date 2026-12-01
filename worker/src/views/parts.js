@@ -311,7 +311,7 @@ export function composer({ action = null, max = null, placeholder = "Write somet
   // Written in the diary (`diary`): for nobody but the owner, locked before it's signed (compose.js, static/diary.js).
   return html`<form class="card composer${to ? " to-friend" : ""}${diary ? " diary" : ""}" id="composer" ${action ? html`data-action="${action}" data-max="${max}"` : raw(" data-signs")}${host ? html` data-host="${host}" data-signs` : ""}${to
     && html` data-to-id="${to.id}" data-to-person="${to.person}" data-mention-only="${JSON.stringify([to.person])}"`}${diary && html` data-diary data-mention-only="[]"`}>
-  <textarea name="text" data-draft="post:${action ?? "here"}" rows="2" maxlength="5000" placeholder="${placeholder}" aria-label="New post"></textarea>
+  <textarea name="text"${!diary && html` data-draft="post:${action ?? "here"}"`} rows="2" maxlength="5000" placeholder="${placeholder}" aria-label="New post"></textarea>
   ${knownLabels && html`<input name="labels" class="labels-input" list="known-labels" maxlength="100" autocomplete="off"
     placeholder="Labels, if you like: Garden, Recipes" aria-label="Labels">
   <datalist id="known-labels">${knownLabels.map((l) => html`<option value="${l}">`)}</datalist>`}

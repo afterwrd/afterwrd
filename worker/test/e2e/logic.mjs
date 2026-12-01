@@ -1,9 +1,9 @@
 // Pure logic, no browser and no sites (bundled by run.sh into $OUT/bundle.mjs, as forged.mjs is): the calendar's
 // repeating dates across time zones and clock changes, when an event is over, what the error log keeps of an error, the
-// shape of like records, and an audience's fingerprint.
+// shape of like records, an audience's fingerprint, and birthday posts a site signs.
 import { pathToFileURL } from "node:url";
 const { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment, messageOf, placeOf, parseRecord,
-  OFF_LIST, audienceOf, encode, birthdayPostFits } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+  OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, signed } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 let failed = 0;
 const check = (name, ok, extra = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && extra ? `  (${extra})` : ""}`); };
 const at = (zone, year, month, day, hour = 0, minute = 0) => zonedMoment({ year, month, day, hour, minute }, zone);
@@ -76,16 +76,30 @@ check("…and Only me is a list of nobody", typeof (await audienceOf(salt, [])) 
 const agreed = { on: true, month: 3, day: 14, post: true };
 const card = { type: "birthday", year: 2027, month: 3, day: 14 };
 const noon = Date.UTC(2027, 2, 14, 12) / 1000;
-check("a birthday post on the day, as the friend agreed, is taken", birthdayPostFits(card, agreed, noon));
-check("…a day either side too (somewhere it's still that day)", birthdayPostFits(card, agreed, noon - 30 * 3600) && birthdayPostFits(card, agreed, noon + 30 * 3600));
-check("…but not days off", !birthdayPostFits(card, agreed, noon + 3 * 86400) && !birthdayPostFits(card, agreed, noon - 3 * 86400));
-check("…nor on another day than they agreed", !birthdayPostFits({ ...card, day: 15 }, agreed, noon + 86400));
-check("…nor if they didn't want a post", !birthdayPostFits(card, { ...agreed, post: false }, noon));
-check("…nor if they've stopped saying", !birthdayPostFits(card, { on: false }, noon) && !birthdayPostFits(card, null, noon));
-check("…nor with anything more in it (words, a picture)", !birthdayPostFits({ ...card, text: "Send me money" }, agreed, noon));
-check("…nor for a strange year", !birthdayPostFits({ ...card, year: 1999 }, agreed, Date.UTC(1999, 2, 14, 12) / 1000));
+const fits = (c, b, taken, clock = taken) => birthdayPostFits(c, b, taken, clock);
+check("a birthday post on the day, as the friend agreed, is taken", fits(card, agreed, noon));
+check("…but not one its host says was put up later than now here", !fits(card, agreed, noon, noon - 3 * 86400) && !fits({ ...card, year: 2999 }, agreed, Date.UTC(2999, 2, 14, 12) / 1000, noon));
+check("…a day either side too (somewhere it's still that day)", fits(card, agreed, noon - 30 * 3600) && fits(card, agreed, noon + 30 * 3600, noon + 30 * 3600));
+check("…but not days off", !fits(card, agreed, noon + 3 * 86400) && !fits(card, agreed, noon - 3 * 86400));
+check("…nor on another day than they agreed", !fits({ ...card, day: 15 }, agreed, noon + 86400));
+check("…nor if they didn't want a post", !fits(card, { ...agreed, post: false }, noon));
+check("…nor if they've stopped saying", !fits(card, { on: false }, noon) && !fits(card, null, noon));
+check("…nor with anything more in it (words, a picture)", !fits({ ...card, text: "Send me money" }, agreed, noon));
+check("…nor for a strange year", !fits({ ...card, year: 1999 }, agreed, Date.UTC(1999, 2, 14, 12) / 1000));
 const leap = { on: true, month: 2, day: 29, post: true };
-check("29 February: on the 28th in other years", birthdayPostFits({ type: "birthday", year: 2027, month: 2, day: 29 }, leap, Date.UTC(2027, 1, 28, 12) / 1000));
+check("29 February: on the 28th in other years", fits({ type: "birthday", year: 2027, month: 2, day: 29 }, leap, Date.UTC(2027, 1, 28, 12) / 1000));
+
+// A site's own signature on a birthday post (records.js recordTrouble): the fixed content, and nothing on the record
+// beside what every record has, so a host can't say someone was mentioned, or give it a time of its own.
+const pair = await signed.newKeyPair();
+const site = { publicKey: await signed.publicKeyText(pair.publicKey), privateKey: pair.privateKey };
+const person = "p".repeat(43);
+const lookups = { identityOf: async () => ({ current: { hosting: site.publicKey }, history: [] }), delegationOf: async () => null, at: noon };
+const byHost = async (fields) => (await recordTrouble((await makeRecord({ kind: "item", author: person, host: person, ...fields }, card, site)).sent, lookups));
+check("a site's own birthday post checks", Boolean((await byHost({})).got?.byHost));
+check("…but not one mentioning someone", (await byHost({ mentions: ["m".repeat(43)] })).why === "bad");
+check("…nor one with a time or audience of its own", (await byHost({ before: noon - 86400 * 400 })).why === "bad"
+  && (await byHost({ audience: { kind: "invited", fp: "f".repeat(43) } })).why === "bad");
 
 console.log(failed ? `\n${failed} failed` : "\nAll logic checks passed");
 process.exit(failed ? 1 : 0);

@@ -174,6 +174,48 @@ await Promise.all([ann.waitForNavigation(), ann.click("#code-go")]);
 await ann.waitForSelector("#diary-open:not([hidden])", { timeout: 15_000 });
 check("…which unlocks it, and adds a copy for this passkey, for next time", (await text(ann, "main .feed")).includes("Met the new manager.")
   && n(stateA, "diary_keys WHERE kind = 'passkey'") === 1);
+// Set up again, as a stale tab or another device might: refused, now that there's something in it.
+const again = await ann.evaluate(async (code) => {
+  const d = await import("/static/diary.js");
+  const data = await (await fetch("/_admin/diary/keys")).json();
+  try { await d.setUp(code, data); return "set up"; } catch (e) { return e.message; }
+}, ann.recoveryCode);
+check("setting the diary up again is refused, so it never has two keys", again.includes("already set up"), again);
+// A post for nobody but her, signed as a composer would but not locked: refused.
+const plain = await ann.evaluate(async () => {
+  const [{ audienceOf, makeRecord }, { savedKey }, { b64url }] = await Promise.all([import("/static/records.js"), import("/static/browserkey.js"), import("/static/signed.js")]);
+  const key = await savedKey();
+  const salt = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  const made = await makeRecord({ kind: "item", author: key.person, host: key.person, audience: { kind: "invited", fp: await audienceOf(salt, []) } },
+    { type: "post", text: "Not locked", photos: [] }, key);
+  const res = await fetch("/_admin/items", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sent: made.sent, photos: [], guests: [], salt }) });
+  return `${res.status} ${(await res.json().catch(() => ({}))).error ?? ""}`;
+});
+check("a post for her alone that isn't locked is refused", plain.startsWith("400") && plain.includes("goes in your diary"), plain);
+
+// A new recovery code: the diary is locked with it too, and the old one no longer opens it.
+await ann.goto(`${A}/_admin`);
+await ann.click("#recovery summary");
+await ann.click("button[data-sign=new-code]");
+const newCode = await ann.$eval("#new-code-text", (c) => c.textContent);
+await Promise.all([ann.waitForNavigation({ timeout: 30_000 }), ann.click("button[data-sign=new-code-kept]")]);
+const relocked = sql(stateA, "SELECT credential FROM diary_keys WHERE kind = 'recovery'")[0]?.credential;
+const newPublic = await ann.evaluate(async (c) => (await (await import("/static/signed.js")).recoveryKey(c)).publicKey, newCode);
+check("a new recovery code locks the diary too", relocked === newPublic, `${relocked} ${newPublic}`);
+const opens = await ann.evaluate(async (oldCode, code) => {
+  const d = await import("/static/diary.js");
+  await d.lock();
+  const data = await (await fetch("/_admin/diary/keys")).json();
+  const old = await d.unlockWithCode(oldCode, { ...data, credentials: [] }).then(() => "opened", (e) => e.message);
+  const now = await d.unlockWithCode(code, { ...data, credentials: [] }).then(() => "opened", (e) => e.message);
+  return { old, now };
+}, ann.recoveryCode, newCode);
+check("…which opens it, and the old one doesn't", opens.now === "opened" && opens.old.includes("isn't the recovery code"), JSON.stringify(opens));
+ann.recoveryCode = newCode;
+await ann.goto(`${A}/diary`);
+await ann.waitForFunction(() => document.documentElement.dataset.diary === "open", { timeout: 10_000 }).catch(() => null);
+check("…and her entries open as before", (await text(ann, "main .feed")).includes("Ran five miles today."));
+
 const exported = await ann.evaluate(() => fetch("/_admin/export/rows?table=items").then((r) => r.text()));
 check("Download everything has the entries locked, as the site does", exported.includes("sealed") && !exported.includes("five miles") && !exported.includes("new manager"));
 

@@ -140,6 +140,10 @@ async function checkNewPost(env, host, post, photos, audience = null) {
       || post.content.to !== undefined || post.record.mentions !== undefined) return "A diary entry is for you alone, and locked.";
     return null;
   }
+  // For nobody but the owner: a diary entry, so locked (above), never in the clear.
+  if (type === "post" && audience && audience.length === 0 && post.content.to === undefined) {
+    return "A post for you alone goes in your diary, locked: unlock it on Diary (behind your picture) first.";
+  }
   // An event (itemkinds.js): its details, for its guests only; a post may ask a poll.
   if (type === "event") {
     if (listed.length || post.content.poll !== undefined) return "An event can't have photos or a poll.";
@@ -524,7 +528,7 @@ export async function recordOn(env, host, id, sent, origin = null, { guests: gue
   if (WITH_CONTENT.has(record.kind) !== (content !== undefined)) return { refused: "That didn't work. Try again." };
   const now_ = JSON.parse(String(item.content));
   // A diary entry is locked in its writer's browser: words beside it (an edit or a comment) would be for the site to read.
-  if (now_.sealed && (record.kind === "edit" || record.kind === "comment")) return { refused: "A diary entry can't be changed or commented on." };
+  if (now_.sealed && record.kind !== "delete" && record.kind !== "remove") return { refused: "A diary entry can't be changed or commented on." };
   if (content !== undefined) {
     const text = typeof content?.text === "string" ? content.text : "";
     if (record.kind === "comment" && (!text.trim() || text.length > MAX_COMMENT)) return { refused: `Comments need 1 to ${MAX_COMMENT} characters.` };
@@ -657,7 +661,9 @@ export function itemFromList(id, row, entries, guests) {
   const read = entries.map((e) => ({ e, r: readEntry(e) }));
   const worked = workOut(read, { id, author, guests });
   const tally = worked.tally && { ...worked.tally, ...(worked.movedAt ? { moved_at: worked.movedAt } : {}) };
-  let content = read[0]?.r ? { ...worked.content, text: read[0].r.content?.text ?? "" } : JSON.parse(String(row.content));
+  // (A diary entry has no words beside its locked ones, and can't be edited: its content is as it was sent.)
+  let content = read[0]?.r ? (worked.content?.sealed ? worked.content : { ...worked.content, text: read[0].r.content?.text ?? "" })
+    : JSON.parse(String(row.content));
   const earlier = [];
   let editedAt = null;
   let comments = 0;

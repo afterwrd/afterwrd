@@ -148,6 +148,7 @@ export const recoveryDone = (db, userId, credential) => [
   db.prepare("DELETE FROM credentials WHERE user_id = ? AND id != ?").bind(userId, credential),
   db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId),
   db.prepare("DELETE FROM push_devices"),
+  db.prepare("DELETE FROM diary_keys WHERE kind = 'passkey' AND credential != ?").bind(credential),
   db.prepare("DELETE FROM settings WHERE key = 'recovering'"),
   db.prepare(`INSERT INTO settings (key, value) VALUES ('recovered', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1`)
     .bind(JSON.stringify({ at: now(), credential })),

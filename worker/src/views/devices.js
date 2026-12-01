@@ -195,6 +195,7 @@ ${identity && html`${mentionData("signing-data", { identity, thisSigns, passkeys
   // (The scripts' addresses are ours, written in as JSON: escaped, they wouldn't be.)
   import * as S from ${raw(JSON.stringify(asset("/static/signed.js")))};
   import { passkeySigns } from ${raw(JSON.stringify(asset("/static/passkey.js")))};
+  import { readyToRelock, relock } from ${raw(JSON.stringify(asset("/static/diary.js")))};
   const { identity, thisSigns, passkeys } = JSON.parse(document.getElementById("signing-data").textContent);
   const error = document.getElementById("error");
   async function post(path, body) {
@@ -247,7 +248,11 @@ ${identity && html`${mentionData("signing-data", { identity, thisSigns, passkeys
         return;
       }
       if (button.dataset.sign === "new-code-kept") {
-        await change({ change: "recovery", recovery: (await S.recoveryKey(newCode)).publicKey });
+        // The diary (diary.js) is locked with the recovery code too: opened first, then locked with the new one.
+        const diary = await readyToRelock();
+        const recovery = (await S.recoveryKey(newCode)).publicKey;
+        await change({ change: "recovery", recovery });
+        if (diary) await relock(newCode, recovery);
       } else if (button.dataset.sign) {
         await change({ change: button.dataset.sign });
       } else {

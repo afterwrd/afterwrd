@@ -19,7 +19,7 @@ export const POST_COLUMNS = "id, key, source, created_at, kind, title, text, tar
 
 export const TABLES = {
   // The rest of settings are the site's own keys.
-  settings: { columns: "key, value", where: "key IN ('sections', 'friends_see', 'profile_hash', 'cover_hash', 'birthday')" },
+  settings: { columns: "key, value", where: "key IN ('sections', 'friends_see', 'profile_hash', 'cover_hash', 'birthday', 'diary_check')" },
   // Posts, photos and albums, made on afterwrd and from the Facebook download (`source` says which).
   albums: { columns: "*" },
   // Not changed_at: when friends' sites were last told about a change (migrations/0025), which means nothing elsewhere.
@@ -59,6 +59,9 @@ export const TABLES = {
   // Likes on the owner's posts and photos, as their friends signed them, and what the owner has liked (likes.js).
   likes: { columns: "*" },
   liked: { columns: "*" },
+  // The diary's key, locked with the owner's recovery code (diary.js): a site it moves to can't open it without the code.
+  // The copies locked with this site's passkeys stay: those passkeys work only here.
+  diary_keys: { columns: "kind, credential, wrapped, created_at", where: "kind = 'recovery'" },
   lists: { columns: "*" },
   list_pages: { columns: "*" },
   sent: { columns: "*" },
@@ -67,8 +70,11 @@ export const TABLES = {
   // everyone who wrote any of it, so the download can be checked, and a site it moves to can check it (move.js).
   known_delegations: { columns: "*" },
   identities: { columns: "person, chain, profile" },
-  // Groups: which, and what the owner posted and said in them. No keys.
-  groups: { columns: "id, name, about, origin, remote_id, host_name, joined_at, role, identity", where: "joined_at IS NOT NULL" },
+  // Groups: which, and what the owner posted and said in them. No keys (not `setup`, a group's setup code), and not
+  // where a group they made has its Worker (script, account, database): a site they move to mustn't take a download's
+  // word for what it may update or delete in their Cloudflare account.
+  groups: { columns: "id, name, about, created_at, origin, remote_id, host_name, joined_at, role, here_anyone, "
+    + "identity, closed_at, closed_by, rules, off_home, labels", where: "joined_at IS NOT NULL" },
   group_mine: { columns: "*" },
   friend_links: { columns: "connection_id, person_name" },
   users: { columns: "id, name" },

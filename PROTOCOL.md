@@ -1059,6 +1059,7 @@ any old passkey, or the recovery key, can cancel it.
 | Old site | once in effect | Answers friends' signed calls `410 {"error":"Moved.","moved":"<to>"}`, and refuses further identity changes ("change your identity there"). |
 | A friend's site | on any sign of a change (the chain length in `/_p/items`, or a 410) | Fetches the identity again from the old address. The fetch "fails" there (the document in effect no longer names it), but the chain is learnt, and with it where the person is moving and when. |
 | A friend's site | once in effect by its own clock | Calls the person at the new address, and takes their calls from it. Before then, a call from the new address gets `409 {"error":"Not moved here yet.","moving":true}`, which means "later", not "no". |
+| A group they're in | when told, and once in effect by its own clock | As a friend's site, told at once by the old site (`POST /_group/member/identity`, 10.5); until then their calls from the new address get 401. |
 
 Each reader switches at its own time: 7 days after it first saw the move.
 
@@ -2222,8 +2223,9 @@ An owner may let their friends know their birthday (day and month, never the yea
 their page on the day, where friends' wishes go as comments, together. Nothing else: no reminders, notifications or
 prompts.
 
-**The say-so.** The owner's browser signs, in the background as it does their signed name (4.12), a statement of kind
-`birthday` (tagged bytes, 3.2):
+**The say-so.** The owner's browser signs a statement of kind `birthday` (tagged bytes, 3.2) when they save their
+choice on its page, checking it says what they chose (never a new one in the background, so a stolen session can't
+have it signed); the same again in the background, as its key runs out, as for their signed name (4.12):
 
 ```json
 { "v": 2, "kind": "birthday", "person": "<id>", "on": true, "month": 3, "day": 14, "post": true, "at": 1795000000 }
@@ -2245,9 +2247,11 @@ newest by `at`.
 That is the whole content: no words, photos or anything else. It's an `item` record like any other, with `author` and
 `host` the owner, and its list takes comments as usual. Readers draw its words themselves ("It's Ann's birthday").
 
-- A record's check (5.3) lets a hosting key sign an `item` only with exactly that content.
+- A record's check (5.3) lets a hosting key sign an `item` only with exactly that content, and a record with nothing
+  but `v, kind, author, key, host, body, at` (no mentions, audience or time of its own).
 - A friend's site keeps it only if the owner's say-so it holds is `on`, with `post: true` and the same month and day, and
-  the post was taken within a day either side of that date in `year` (29 February is the 28th in other years).
+  the post was taken within a day either side of that date in `year` (29 February is the 28th in other years), and not
+  later than now by the friend's clock. One a year: another for the same year from the same friend isn't taken.
 - In a group, an item signed by the group's hosting key is never taken.
 
 So the most a site could do with this is put up the fixed birthday post on the day the owner chose, if they said it may.
@@ -2270,12 +2274,17 @@ key made from a secret: SHA-256 of the tagged bytes (3.2) of kind `diary` over t
 
 | Copy | Secret | When it's made |
 |---|---|---|
-| `recovery` (one) | The recovery code (3.7), tidied, as UTF-8. The browser first checks that the code's recovery key is the owner's identity's `recovery` (4.2), so a mistyped code can't lock anything. | At setup. |
-| `passkey` (one per passkey) | The passkey's PRF output (WebAuthn's `prf` extension), asked with the salt SHA-256(`"afterwrd diary prf 1"`). A synced passkey gives the same secret on each device. | At setup, and when the diary is unlocked with the recovery code on a device whose passkey has no copy yet. |
+| `recovery` (one) | The recovery code (3.7), tidied, as UTF-8. The browser first checks that the code's recovery key is the owner's identity's `recovery` (4.2), so a mistyped code can't lock anything. | At setup, and again when the owner makes a new recovery code (the diary is opened first, with a passkey if it isn't open on that device). |
+| `passkey` (one per passkey) | The passkey's PRF output (WebAuthn's `prf` extension), asked with the salt SHA-256(`"afterwrd diary prf 1"`). A synced passkey gives the same secret on each device. | At setup, and when the diary is unlocked with the recovery code (replacing one that doesn't open). Gone with its passkey. |
 
-They're sent to `POST /_admin/diary/keys` as `{kind, credential, wrapped}` (the owner's session only; `credential` is the
-passkey's id, `""` for the recovery copy). Unlocked, the key is kept in the browser (IndexedDB, not extractable) until
-the owner locks the diary or signs out.
+They're sent to `POST /_admin/diary/keys` as `{kind, credential, wrapped, check}` (the owner's session only).
+`credential` is the passkey's id, or for the recovery copy the public half of the recovery key it's locked for: the
+identity's, or the one it's changing to. `check` is the key's own fingerprint, SHA-256 of the tagged bytes of kind
+`diary` over `"check\n"` and the key (it says nothing of the key), kept with the first copy: every later copy must have
+the same, or it's refused ("Your diary's already set up: unlock it instead."), so a second setup can't fork the diary
+into two keys. Once anything is in the diary, the recovery copy is replaced only for a different recovery key, which
+takes a passkey, never the session alone. Unlocked, the key is kept in the browser (IndexedDB) until the owner locks
+the diary or signs out.
 
 **An entry.** Its content is
 
@@ -2285,8 +2294,10 @@ the owner locks the diary or signs out.
 
 where `data` is AES-GCM of the UTF-8 JSON `{text, labels}` under the diary key with that IV. The host takes it
 (`checkNewPost`) only if `sealed` has exactly that shape, the audience's guest list is empty, and there are no words,
-photos, poll, labels, mentions or `to` beside it ("A diary entry is for you alone, and locked."). It refuses an `edit`
-or `comment` on one ("A diary entry can't be changed or commented on."), since those words would be readable.
+photos, poll, labels, mentions or `to` beside it ("A diary entry is for you alone, and locked."); and a post for nobody
+but the owner without `sealed` is refused. It refuses any record on one but a `delete` or `remove` ("A diary entry
+can't be changed or commented on."), since anything else would put something readable beside it. Its words are never
+kept as a draft in the browser.
 
 So a site, or anyone with its database or a download of it, sees that there is an entry and when, never what it says or
 how it's labelled. Losing every device loses nothing while the owner has their recovery code; losing the code too
@@ -3233,6 +3244,7 @@ anything else:
 | `POST /_join/<token>/accept` | a signed call | someone's signed `join` (10.4) |
 | `GET /_group/members`, `GET /_group/members/list` | members | who's in, and the signed members list (10.6) |
 | `POST /_group/records` | members, and people waiting | a signed record for the members list (10.7) |
+| `POST /_group/member/identity` | members, and people waiting | their identity has changed: fetch it again (10.5) |
 | `GET /_group/admin/members`, `POST /_group/admin/*` | admins | running the group (10.8) |
 | `GET /_p/items…`, `POST /_p/items`, `POST /_p/records`, `POST /_p/records/check`, `POST /_p/people` | members | its posts (10.9) |
 | `POST /_p/report` | members | telling the admins (8.15) |
@@ -3482,8 +3494,20 @@ Answers before any route:
 | waiting, anything but `POST /_group/records` | 403 | `{"error": "Waiting for <owner's name> to let you in."}` |
 | a `/_group/admin/` call from someone who isn't an admin | 403 | `{"error": "Only the group's admins can do that."}` |
 
-A member is recognised by both their address and their identity. A member whose site moves to a new address isn't
-recognised at the new one.
+A member is recognised by both their address and their identity.
+
+**A member moving (4.13).** Their site tells each of their groups whenever their identity changes (a passkey, the
+recovery code, a change of address or its cancelling): `POST /_group/member/identity` with `{"length": <documents in
+their chain now>}`. If that's more than the group knows, it fetches their identity again from their address (4.5), so
+a change of address starts its 7 days at the group when it starts for their friends. A call from another address whose
+keyid is a member's is answered as from them once their identity, as the group has it, is at that address (the move is
+in effect by the group's clock), and the signature checks with the hosting key that address serves; the group calls
+them there from then on. Before that it's the 401 above, and the group fetches their identity from that address (at
+most every 10 minutes per member, after answering), so a move it wasn't told of still starts counting. When the group
+calls a member first, it follows a move in effect only once the new address itself gives their identity. Never if
+another member's row has that address already. The site they move to brings their groups (their part in each, which
+the group's own word replaces at the first read, but never where a group they made has its Worker) in Download
+everything (4.13, `move.js`), and reads each group's posts again.
 
 **The group calling a member.** A signed call from the group's address, signed with its hosting key, keyid the group's
 person id, always `POST` with a JSON body. The member's site takes it only if `Afterwrd-From` is the address of a group
@@ -3503,7 +3527,8 @@ The group makes two kinds of call:
   is the one in `receipt`, signed by the group's current hosting key. It never forgets a group it made itself. It
   answers `{"ok": true}` either way.
 
-Source: `src/groupmembers.js` `signedMember`, `callMember`; `src/groups.js` `tellRemoved`; `src/groupjoin.js`
+Source: `src/groupmembers.js` `signedMember`, `identityAgain`, `callMember`; `src/membership.js` `tellGroupsIdentity`;
+`src/groups.js` `tellRemoved`; `src/groupjoin.js`
 `signedGroup`; `src/membership.js` `handleMember`, `removedForSure`; `src/notes.js` `receiveNotes`.
 
 ### 10.6 Reading who's in

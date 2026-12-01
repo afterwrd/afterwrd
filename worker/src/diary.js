@@ -6,10 +6,15 @@ import { ownIdentity } from "./keys.js";
 import { json, now } from "./util.js";
 
 const B64URL_RE = /^[A-Za-z0-9_-]+$/;
-const WRAPPED_LENGTH = 80; // base64url of 12 bytes of IV, 32 of key and 16 of tag
+/** A locked copy of the diary key, as the site keeps it: base64url of 12 bytes of IV, 32 of key and 16 of tag. */
+export const WRAPPED_RE = /^[A-Za-z0-9_-]{80}$/;
+/** The diary key's fingerprint (diary_check), and a recovery copy's credential (a public key): 43 characters. */
+export const CHECK_RE = /^[A-Za-z0-9_-]{43}$/;
 // What a locked entry holds (its content's `sealed`): which way it's locked, its IV, and what's locked.
 const SEALED_IV_LENGTH = 16; // base64url of 12 bytes
-const MAX_SEALED = 12_000;
+// Up to 5,000 characters in any script (4 bytes each at most) and labels, locked: the content's own limit (16 KiB,
+// records.js MAX_CONTENT) is what holds it.
+const MAX_SEALED = 16_000;
 
 /**
  * What a page that may show or write diary entries needs: the locked copies of the key, the owner's passkeys (by id,
@@ -29,25 +34,52 @@ export async function diaryData(env) {
 }
 
 /**
- * POST /_admin/diary/keys {kind, credential?, wrapped}: a locked copy of the diary key, from the owner's browser. The
- * recovery copy is kept once (the first: setting up), a passkey's for each of the owner's passkeys.
+ * GET /_admin/diary/keys: diaryData (the page making a new recovery code locks the diary with it too). POST {kind,
+ * credential, wrapped, check}: a locked copy of the diary key, from the owner's browser. `check` is the key's own
+ * fingerprint (static/diary.js keyCheck: reveals nothing of it), kept with the first copy, and every later copy must
+ * have the same: so a second "set up" (an old tab, another device) can't fork the diary into two keys.
+ *   recovery  `credential`: the recovery key's public half it's locked for, the identity's (or the one it's changing
+ *             to). Set up once; locked again only for a new recovery code, which needs a passkey, never the session
+ *             alone. Until anything's in the diary, setting up again replaces it all.
+ *   passkey   `credential`: one of the owner's passkeys here.
  * @param {Request} request @param {Env} env
  */
 export async function handleDiaryKeys(request, env) {
+  if (request.method === "GET") return json(await diaryData(env));
   if (request.method !== "POST") return new Response("Not found", { status: 404 });
   const db = env.DB;
   const body = await request.json().catch(() => ({}));
-  const wrapped = typeof body.wrapped === "string" && body.wrapped.length === WRAPPED_LENGTH && B64URL_RE.test(body.wrapped) ? body.wrapped : null;
-  if (!wrapped) return json({ error: "That didn't work." }, 400);
+  const wrapped = typeof body.wrapped === "string" && WRAPPED_RE.test(body.wrapped) ? body.wrapped : null;
+  const check = typeof body.check === "string" && CHECK_RE.test(body.check) ? body.check : null;
+  const credential = String(body.credential ?? "");
+  if (!wrapped || !check) return json({ error: "That didn't work." }, 400);
+  const [kept, entries, recovery] = await Promise.all([
+    db.prepare("SELECT value FROM settings WHERE key = 'diary_check'").first(),
+    db.prepare("SELECT 1 FROM items WHERE json_extract(content, '$.sealed') IS NOT NULL LIMIT 1").first(),
+    db.prepare("SELECT credential FROM diary_keys WHERE kind = 'recovery'").first(),
+  ]);
+  const same = kept?.value === check;
+  const already = json({ error: "Your diary's already set up: unlock it instead." }, 409);
   if (body.kind === "recovery") {
-    await db.prepare("INSERT OR IGNORE INTO diary_keys (kind, credential, wrapped, created_at) VALUES ('recovery', '', ?, ?)").bind(wrapped, now()).run();
+    const own = await ownIdentity(db);
+    const codes = [own?.state?.current?.recovery, own?.state?.pending?.recovery].filter(Boolean);
+    if (!codes.includes(credential)) return json({ error: "That isn't your recovery code." }, 400);
+    if (entries && (!same || recovery?.credential === credential)) return already;
+    await db.batch([
+      // A new diary (nothing in it yet): any copies of an earlier key go.
+      ...(same ? [] : [db.prepare("DELETE FROM diary_keys"),
+        db.prepare("INSERT INTO settings (key, value) VALUES ('diary_check', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1").bind(check)]),
+      db.prepare("DELETE FROM diary_keys WHERE kind = 'recovery'"),
+      db.prepare("INSERT INTO diary_keys (kind, credential, wrapped, created_at) VALUES ('recovery', ?, ?, ?)").bind(credential, wrapped, now()),
+    ]);
     return json({ ok: true });
   }
-  if (body.kind !== "passkey" || !(await db.prepare("SELECT 1 FROM credentials WHERE id = ?").bind(String(body.credential ?? "")).first())) {
+  if (body.kind !== "passkey" || !(await db.prepare("SELECT 1 FROM credentials WHERE id = ?").bind(credential).first())) {
     return json({ error: "That didn't work." }, 400);
   }
+  if (!same) return already;
   await db.prepare(`INSERT INTO diary_keys (kind, credential, wrapped, created_at) VALUES ('passkey', ?1, ?2, ?3)
-    ON CONFLICT (kind, credential) DO UPDATE SET wrapped = ?2`).bind(String(body.credential), wrapped, now()).run();
+    ON CONFLICT (kind, credential) DO UPDATE SET wrapped = ?2`).bind(credential, wrapped, now()).run();
   return json({ ok: true });
 }
 

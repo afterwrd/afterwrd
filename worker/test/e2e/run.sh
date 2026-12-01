@@ -114,7 +114,8 @@ three_sites() { # $1: the suite, run against three sites, each with its own data
 run_feed() { EXTRA_A="--var TEST_SENT_SECONDS:8" three_sites feed.mjs; }
 # A whole site moved to a new one, with its identity (src/move.js, src/movein.js): a change of address waits 90 seconds
 # here rather than 7 days (TEST_SLOW_SECONDS, local sites only), so the test sees it take effect.
-run_move() { EXTRA_A="--var TEST_SLOW_SECONDS:90" EXTRA_B="--var TEST_SLOW_SECONDS:90" EXTRA_C="--var TEST_SLOW_SECONDS:90" three_sites move.mjs; }
+# Bob's group (G) follows Ann to her new site.
+run_move() { local slow="--var TEST_SLOW_SECONDS:90"; EXTRA_A="$slow" EXTRA_B="$slow" EXTRA_C="$slow" EXTRA_G="$slow" three_sites move.mjs group; }
 run_selfhosted() { # a self-hosted site (A, HOSTING=self: src/hosting.js) next to one on Cloudflare (B), and a group's site
   local close="--var TEST_CLOSE_SECONDS:30" # a closed group goes 30 seconds after, here (groups.js)
   EXTRA_A="--var HOSTING:self $close" EXTRA_B="--var TEST_SELF_HOSTED:http://localhost:8787" EXTRA_G="$close" three_sites selfhosted.mjs group

@@ -121,6 +121,19 @@ const call = async (env, group, path, body) => {
     ...(/^\/_group\/(admin\/)?members(\/list)?(\?|$)/.test(path) && { maxReply: MEMBERS_REPLY }) });
 };
 
+/**
+ * Tells every group the owner's in that their identity has changed (keys.js appendDocument: a passkey, the recovery
+ * code, a change of address or its cancelling), so each fetches it again from here (groupmembers.js identityAgain).
+ */
+export async function tellGroupsIdentity(env) {
+  const [{ results }, own] = await env.DB.batch([
+    env.DB.prepare("SELECT id, origin, identity FROM groups WHERE joined_at IS NOT NULL AND identity IS NOT NULL AND closed_at IS NULL"),
+    env.DB.prepare("SELECT json_array_length(chain) AS length FROM own_identity WHERE id = 1"),
+  ]);
+  const length = Number(own.results[0]?.length ?? 0);
+  await Promise.all(results.map((g) => call(env, g, "/_group/member/identity", { length }).catch(() => null)));
+}
+
 /** Keeps a group's name, owner, our role and whether it's closed up to date, from what it just said. */
 export async function refresh(db, group, info) {
   const closedAt = group.closed_at ?? info.closedAt ?? null;

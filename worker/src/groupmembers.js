@@ -8,7 +8,7 @@
 //   GET  /_group/members         …with `list`: the members list as signed, for members' sites to check
 import { checkCall, signCall } from "./signedcalls.js";
 import { markMemberRemoved } from "./reports.js";
-import { hostingKeyFor, identityState, checkProfile, keepNewerProfile } from "./identities.js";
+import { fetchIdentity, hostingKeyFor, identityState, checkProfile, keepNewerProfile } from "./identities.js";
 import { keepKnown, lookupsFor, ownHost, sentDelegationOf, withDelegation } from "./items.js";
 import { listEntries, readList, takeRecord } from "./hosted.js";
 import { PAGE } from "./lists.js";
@@ -29,26 +29,92 @@ export async function groupSelf(env) {
   return host ? { ...host, list: host.person } : null;
 }
 
+const KEYID_RE = /keyid="([A-Za-z0-9_-]{43})"/;
+const REFETCH_SECONDS = 600;
+
 /**
  * The member a signed call is from (their row in group_members), or null. Only addresses of members who joined with
- * an identity are looked at, so a stranger can't make this site fetch anything.
+ * an identity are looked at, so a stranger can't make this site fetch anything. A member calling from somewhere else
+ * (the call's keyid names them) is followed there once their identity, as this site has it, is at that address: they
+ * moved (4.13), and that's in effect here, 7 days after this site first saw it. If this site hasn't seen it, their
+ * identity is fetched from there (at most every 10 minutes, after the answer has gone), so it starts counting.
  * @param {Request} request @param {Env} env @param {URL} url @returns {Promise<Row<"group_members"> | null>}
  */
 export async function signedMember(request, env, url) {
   const from = request.headers.get("Afterwrd-From") ?? "";
-  const member = from && (await env.DB.prepare("SELECT * FROM group_members WHERE origin = ? AND identity IS NOT NULL").bind(from).first());
-  if (!member) return null;
+  if (!from) return null;
+  let member = await env.DB.prepare("SELECT * FROM group_members WHERE origin = ? AND identity IS NOT NULL").bind(from).first();
+  let moved = false;
+  if (!member) {
+    const person = KEYID_RE.exec(request.headers.get("Signature-Input") ?? "")?.[1];
+    const known = person && (await env.DB.prepare("SELECT * FROM group_members WHERE identity = ?").bind(person).first());
+    if (!known) return null;
+    const state = await identityState(env, person);
+    if (!state || state.frozen || state.problem || state.current.origin !== from) {
+      await refetchLater(env, person, from);
+      return null;
+    }
+    member = known;
+    moved = true;
+  }
   const body = request.method === "POST" ? new Uint8Array(await request.clone().arrayBuffer()) : null;
   const caller = await checkCall({ method: request.method, url: request.url, headers: request.headers, body },
-    { ownOrigin: url.origin, hostingKeyOf: (person, site, options) => (person === member.identity && site === member.origin ? hostingKeyFor(env, person, site, options) : null) });
+    { ownOrigin: url.origin, hostingKeyOf: (person, site, options) => (person === member.identity && site === from ? hostingKeyFor(env, person, site, options) : null) });
   if (!caller) return null;
+  // Followed to where they've moved (the signature checked with the key their site there serves): called there from now
+  // on, unless someone else is a member from there already.
+  if (moved && (await moveRow(env, member, from))) member.origin = from;
   // Within their allowance here today, or refused (allowances.js); not the group's owner, whose own account it is.
   if (member.role !== "owner") await admit(env, String(member.identity));
   return /** @type {Row<"group_members">} */ (/** @type {unknown} */ (member));
 }
 
+/** A member's row, at `to` from now on, if no one else's is: whether it moved. */
+const moveRow = async (env, member, to) => Boolean((await env.DB.prepare(`UPDATE group_members SET origin = ?1 WHERE id = ?2
+  AND NOT EXISTS (SELECT 1 FROM group_members WHERE origin = ?1)`).bind(to, member.id).run()).meta.changes);
+
+/** A member's identity fetched from `from` once the answer has gone, at most every 10 minutes (signedMember). */
+async function refetchLater(env, person, from) {
+  const row = await env.DB.prepare("SELECT updated_at FROM identities WHERE person = ?").bind(person).first();
+  if (!row || Number(row.updated_at ?? 0) > now() - REFETCH_SECONDS) return;
+  await env.DB.prepare("UPDATE identities SET updated_at = ? WHERE person = ?").bind(now(), person).run();
+  later(fetchIdentity(env, from).catch(() => null));
+}
+
+/**
+ * POST /_group/member/identity {length}: a member's site saying their identity has changed (a passkey, their recovery
+ * code, a change of address: keys.js), and how many documents it has now. If that's more than this site knows, it's
+ * fetched again from where they are, so a change of address starts its 7 days here when it starts for their friends,
+ * not when their new site first calls. (Each call counts towards their allowance here: signedMember.)
+ * @param {Env} env @param {Row<"group_members">} member @param {unknown} body
+ */
+export async function identityAgain(env, member, body) {
+  const length = Number(/** @type {any} */ (body)?.length);
+  const row = await env.DB.prepare("SELECT json_array_length(chain) AS n FROM identities WHERE person = ?").bind(member.identity).first();
+  if (Number.isSafeInteger(length) && length > Number(row?.n ?? 0)) await fetchIdentity(env, String(member.origin)).catch(() => null);
+  return json({ ok: true });
+}
+
+/**
+ * A member whose change of address is in effect here, called there from now on (as signedMember follows them when
+ * they call): the same rules, so the group needn't wait for them to call first.
+ * @param {Env} env @param {{ id: unknown, identity: unknown, origin: unknown }} member
+ */
+async function followMove(env, member) {
+  if (!member.identity) return;
+  const row = await env.DB.prepare("SELECT moving_to FROM identities WHERE person = ?").bind(member.identity).first();
+  const to = row?.moving_to ? String(row.moving_to) : null;
+  if (!to || to === member.origin) return;
+  const state = await identityState(env, String(member.identity));
+  if (!state || state.frozen || state.problem || state.current.origin !== to) return;
+  // Their identity's word for where they are isn't enough (anyone's could name any address): the site there must give it.
+  if ((await fetchIdentity(env, to).catch(() => null))?.id !== member.identity) return;
+  if (await moveRow(env, member, to)) member.origin = to;
+}
+
 /** A call from the group to a member's site, signed by the group (for one that joined with an identity). */
 export async function callMember(env, member, path, body) {
+  await followMove(env, member);
   const self = await ownHost(env);
   const from = await ownOrigin(env.DB);
   const text = JSON.stringify(body ?? {});

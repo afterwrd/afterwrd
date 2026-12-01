@@ -15,7 +15,8 @@
 // afterwrd 2 (step 4f): a site with an identity moves with it. The identity comes first, by a signed change of address
 // that waits 7 days (movein.js, keys.js); then the download brings its signed posts and their lists too, every list
 // checked against that identity before anything is taken (POST /_admin/import/move/verify), and its friends, who are
-// identities now, with nothing secret about them. Groups don't come (they're signed in step 6).
+// identities now, with nothing secret about them, the diary's key locked with the recovery code, and the groups they're in
+// (each group follows them here once it sees their change of address in effect: groupmembers.js signedMember).
 //   POST /_admin/import/move/identity/…   movein.js
 //   POST /_admin/import/move/verify       {about, after}: checks the next lists in the download -> {next}
 import { MAX_LIST_NAME } from "./friendlists.js";
@@ -36,6 +37,9 @@ import { html, json, now, pageData } from "./util.js";
 import { movePage } from "./views/import.js";
 import { handleMoveIdentity, identityStatements, moveIn, sentOk, verifyLists } from "./movein.js";
 import { b64url, utf8 } from "../public/static/signed.js";
+import { CHECK_RE, WRAPPED_RE } from "./diary.js";
+import { MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES } from "./groups.js";
+import { MAX_GROUP_LABELS, readLabels } from "../public/static/labels.js";
 
 /** The tables that move, in the order they go in. */
 export const MOVED = ["settings", "albums", "posts", "media", "facebook_people", "facebook_post_tags", "facebook_comments",
@@ -44,14 +48,14 @@ export const MOVED = ["settings", "albums", "posts", "media", "facebook_people",
 // With an identity, these come too: its signed posts and their lists, what the owner sent to friends' posts, their
 // friends, and the browser keys behind it all (checked before they're taken: movein.js).
 const SIGNED = ["items", "item_photos", "item_guests", "item_uninvited", "lists", "list_pages", "sent", "connections", "known_delegations",
-  "friend_lists", "friend_list_members", "likes", "liked"];
+  "friend_lists", "friend_list_members", "likes", "liked", "diary_keys", "groups"];
 // Only to check the download by: the identities of everyone who wrote in it, learnt again here as they're met.
 const CHECK_ONLY = ["identities"];
 /** The tables a download brings: with its identity, or (a site that never had one) without. */
 const tablesOf = (about) => (about?.person ? [...MOVED, ...SIGNED, ...CHECK_ONLY] : MOVED);
 const ALL = [...MOVED, ...SIGNED, ...CHECK_ONLY];
 // Only the owner's choices move from settings; the rest of it is the site's own keys, which the download hasn't got.
-const SETTINGS = ["sections", "friends_see", "profile_hash", "cover_hash", "birthday"];
+const SETTINGS = ["sections", "friends_see", "profile_hash", "cover_hash", "birthday", "diary_check"];
 // A site that has anything in these isn't new: moving would mix two sites together, and its rows would be replaced.
 const IN_USE = [...MOVED.filter((t) => t !== "settings"), "connections", "groups", "items", "lists", "sent"];
 // Checked again in the same transaction as the move itself, so nothing made in the meantime (in another tab) is lost.
@@ -70,7 +74,8 @@ const PAST_RE = /^(created|edited|replaced|voted|changed|cancelled|closed|taken)
 // they're set, if a change elsewhere altered the order files start in, and silently fall back to MAX_TEXT.
 const longest = (column) => ({ "comments.text": MAX_COMMENT, "comment_versions.text": MAX_COMMENT, "post_versions.text": MAX_POST_TEXT,
   "comments.author_name": MAX_NAME, "poll_votes.name": MAX_NAME, "connections.name": MAX_NAME, "friend_lists.name": MAX_LIST_NAME,
-  "items.audience_label": MAX_LIST_NAME,
+  "items.audience_label": MAX_LIST_NAME, "groups.name": MAX_GROUP_NAME, "groups.about": MAX_GROUP_ABOUT, "groups.rules": MAX_GROUP_RULES,
+  "groups.host_name": MAX_NAME, "groups.labels": 1000,
   // 50 entries of a list, each up to a record and its content (lists.js)
   "list_pages.entries": 3_000_000 })[column];
 // What a row of one table points at in another, as in the Facebook import (schema.js refs): after the move, pointers
@@ -258,6 +263,19 @@ const RULES = {
   "items.type": (v) => v === "post" || v === "photo",
   "items.audience": (v) => v === "friends" || v === "invited",
   "connections.origin": isOrigin,
+  // Only the diary's copy locked with the recovery code moves (export.js): the recovery code moves with the identity.
+  "diary_keys.kind": (v) => v === "recovery",
+  "diary_keys.credential": (v) => CHECK_RE.test(v), // the recovery key's public half
+  "diary_keys.wrapped": (v) => WRAPPED_RE.test(v),
+  // The owner's groups (each its own site, which they're a member of by their identity): where, who, and their part in it.
+  "groups.origin": isOrigin,
+  "groups.identity": (v) => ID_RE.test(v),
+  "groups.closed_by": (v) => ID_RE.test(v),
+  // Only their word, as the download has it, until the group's own says otherwise (membership.js refresh, at the first read).
+  "groups.role": (v) => ["owner", "admin", "member"].includes(v),
+  "groups.here_anyone": (v) => v === 0 || v === 1,
+  "groups.off_home": (v) => v === 0 || v === 1,
+  "groups.labels": (v) => { const l = parsed(v); return Array.isArray(l) && JSON.stringify(readLabels(l, MAX_GROUP_LABELS)) === v; },
 };
 
 /** The settings that moved must hold what afterwrd would put there. */
@@ -271,6 +289,8 @@ function settingOk({ key, value }) {
       && (b.month === null || (Number.isSafeInteger(b.month) && b.month >= 1 && b.month <= 12))
       && (b.day === null || (Number.isSafeInteger(b.day) && b.day >= 1 && b.day <= 31)) && (typeof b.zone === "string" && b.zone.length <= 64);
   }
+  // The diary key's fingerprint (diary.js), which its copies must match.
+  if (key === "diary_check") return CHECK_RE.test(value);
   return HASH_RE.test(value);
 }
 
@@ -310,6 +330,8 @@ async function finish(env, url, about) {
     statements.push(required ? `DELETE FROM ${table} WHERE ${column} NOT IN (SELECT ${id} FROM ${target})`
       : `UPDATE ${table} SET ${column} = NULL WHERE ${column} IS NOT NULL AND ${column} NOT IN (SELECT ${id} FROM ${target})`);
   }
+  // Only groups with an identity (signed: step 6) carry on from here; one from before has nothing left to move with.
+  if (tables.includes("groups")) statements.push("DELETE FROM groups WHERE identity IS NULL OR origin IS NULL");
   statements.push(`DELETE FROM comments WHERE (target LIKE 'post-%' AND target NOT IN (SELECT key FROM posts))
     OR (target LIKE 'photo-%' AND substr(target, 7) NOT IN (SELECT hash FROM media WHERE hash IS NOT NULL))`,
   `DELETE FROM comment_versions WHERE comment_id NOT IN (SELECT id FROM comments)`);

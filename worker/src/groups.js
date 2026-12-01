@@ -18,6 +18,7 @@
 //   GET  /_group/members          who's in it, with the members list as signed
 //   GET  /_group/members/list     the members list as signed, alone; ?after=: only what's after that point
 //   POST /_group/records          a signed approve, remove, role, leave, or (the owner) close
+//   POST /_group/member/identity  their identity has changed: fetch it again from their site (groupmembers.js)
 // Admins (the owner, and members the owner makes admins):
 //   GET  /_group/admin/members    everyone, with requests to join
 //   POST /_group/admin/link       a new invite link (the old one stops working)
@@ -51,7 +52,7 @@ import { removeUnusedFiles } from "./posts.js";
 import { html, json, now, randomToken, sha256 } from "./util.js";
 import { hostingKey } from "./keys.js";
 import { setGroupIdentity } from "./groupidentity.js";
-import { callMember, groupSelf, signedMember, signedMembers, takeJoin, takeMemberRecord } from "./groupmembers.js";
+import { callMember, groupSelf, identityAgain, signedMember, signedMembers, takeJoin, takeMemberRecord } from "./groupmembers.js";
 import { outbox } from "./outbox.js";
 import { leaveIt, raised } from "./reports.js";
 import { bodyBytes, siteCalling } from "./calls.js";
@@ -388,6 +389,8 @@ export async function handleGroupApi(request, env, url) {
     tell: (m, proof) => tellRemoved(env, m, proof), onClose: (entry) => closed(env, url.origin, group, entry),
     // "Remove and clear up" (docs/safety-plan.md 3.4): everything they wrote here goes too, removed by the group itself.
     onRemoved: async (target, body) => { if (body?.clear === true) await clearing(env, String(target.identity)); } });
+  // Their identity changed (a passkey, recovery, a move): fetched again from where they are (groupmembers.js).
+  if (route === "POST /_group/member/identity") return identityAgain(env, member, await request.json().catch(() => ({})));
   // Someone still waiting may take back their request: a signed `leave` (members.js only lets them do that).
   if (!member.approved_at && route === "POST /_group/records") return record(await request.json().catch(() => ({})));
   if (!member.approved_at) return json({ error: `Waiting for ${(await ownerOf(db))?.name ?? "the group"} to let you in.` }, 403);

@@ -42,6 +42,8 @@ import { readChain } from "./identities.js";
 import { readChallenge, safeNext, spendChallenge, withChallenge } from "./auth.js";
 import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, newKeyPair } from "../public/static/signed.js";
 import { html, json, now, randomToken } from "./util.js";
+import { later } from "./later.js";
+import { tellGroupsIdentity } from "./membership.js";
 import { joinPage, keysPage, moveOutPage } from "./views/pages.js";
 
 export const DELEGATION_SECONDS = 30 * 86400; // as long as a session
@@ -296,7 +298,12 @@ async function appendDocument(env, own, entry) {
     env.DB.prepare("UPDATE own_identity SET moving_to = ?, moving_at = ? WHERE id = 1 AND json_array_length(chain) = ?")
       .bind(move?.to ?? null, move?.at ?? null, chain.length),
   ]);
-  return updated.meta.changes ? state : null;
+  if (!updated.meta.changes) return null;
+  // Its groups are told, so each fetches it again now: a change of address starts its 7 days there when it starts for
+  // friends (who learn at their next ask), rather than when the new site first calls (membership.js).
+  const telling = tellGroupsIdentity(env).catch(() => null);
+  if (!later(telling)) await telling;
+  return state;
 }
 
 /** The owner's passkeys on this site, as an identity document lists them. */

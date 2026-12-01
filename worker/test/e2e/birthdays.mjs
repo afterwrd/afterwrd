@@ -85,6 +85,19 @@ check("…and Bob isn't told about Cat's", n(stateB, "notices WHERE kind IN ('co
 await ann.goto(`${A}/posts/${post}`);
 check("Ann reads them together, on her post", (await text(ann)).includes("Happy birthday, Ann!") && (await text(ann)).includes("Have a lovely day."));
 
+// --- someone with her session alone --------------------------------------------------------------------------------------
+// Changing her birthday without the page (as someone with only her session could): her browser doesn't sign it as she
+// goes about her pages, so friends' sites aren't told a day she didn't choose.
+const signedBefore = sql(stateA, "SELECT value FROM settings WHERE key = 'birthday_signed'")[0]?.value;
+await ann.evaluate(async (m, d) => {
+  await fetch("/_admin/birthday", { method: "POST", body: new URLSearchParams({ share: "1", month: String(m), day: String(d), post: "1" }) });
+}, month === 12 ? 1 : month + 1, day > 28 ? 28 : day);
+await ann.goto(`${A}/`);
+await ann.goto(`${A}/posts`);
+await new Promise((r) => setTimeout(r, 2000));
+check("a birthday changed without its page isn't signed by her browser in the background",
+  sql(stateA, "SELECT value FROM settings WHERE key = 'birthday_signed'")[0]?.value === signedBefore);
+
 // --- turning it off ------------------------------------------------------------------------------------------------------
 await ann.goto(`${A}/_admin/birthday`);
 await ann.$eval("input[name=share]", (b) => { b.checked = false; });

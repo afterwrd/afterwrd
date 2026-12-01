@@ -5,7 +5,7 @@
 // back too. Bob posts in Ann's group: it's on Ann's Home, saying which group, until she keeps that group off Home.
 //   node older.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
 import puppeteer from "puppeteer-core";
-import { befriend, count as n, letInto, newOwner, setUpSigning, signedGroupPost, siteSql as sql, startSignedGroup } from "./helpers.mjs";
+import { befriend, count as n, letInto, newOwner, setUpDiary, setUpSigning, signedGroupPost, siteSql as sql, startSignedGroup } from "./helpers.mjs";
 import { signCall } from "../../src/signedcalls.js";
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
@@ -31,13 +31,17 @@ const post = (page, text, { only = false } = {}) => page.evaluate(async (words, 
   const [{ audienceOf, makeRecord }, { savedKey }, { b64url }] = await Promise.all([import("/static/records.js"), import("/static/browserkey.js"), import("/static/signed.js")]);
   const key = await savedKey();
   const salt = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  // One for herself is a diary entry, locked (static/diary.js).
+  const diary = alone ? await import("/static/diary.js") : null;
+  const content = alone ? { type: "post", sealed: await diary.seal(await diary.diaryKey(), { text: words, labels: [] }) } : { type: "post", text: words, photos: [] };
   const made = await makeRecord({ kind: "item", author: key.person, host: key.person, ...(alone && { audience: { kind: "invited", fp: await audienceOf(salt, []) } }) },
-    { type: "post", text: words, photos: [] }, key);
+    content, key);
   const res = await fetch("/_admin/items", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ sent: made.sent, photos: [], ...(alone && { guests: [], salt }) }) });
   return (await res.json()).id;
 }, text, only);
-const cards = (page) => page.$$eval("main .stream > article, main .feed > article", (a) => a.map((x) => x.querySelector(".text")?.textContent.trim() ?? ""));
+// (Waiting for a diary entry to be opened in place, where there is one.)
+const cards = async (page) => (await page.waitForFunction(() => !document.querySelector("[data-sealed]:not([data-opened])"), { timeout: 5000 }).catch(() => null), page.$$eval("main .stream > article, main .feed > article", (a) => a.map((x) => x.querySelector(".text")?.textContent.trim() ?? "")));
 const olderHref = (page) => page.$eval('nav.older a[rel="next"]', (a) => a.getAttribute("href")).catch(() => null);
 
 const personOf = (state) => sql(state, "SELECT person FROM own_identity")[0].person;
@@ -57,6 +61,7 @@ await befriend(ann, A, cat, C);
 const annOnBob = sql(stateB, "SELECT id FROM connections")[0].id;
 
 // One for herself, then 33 for her friends, a second or so apart (pages are cut by time, to the second).
+await setUpDiary(ann, A);
 await ann.goto(`${A}/`);
 const mine = await post(ann, "A note to self.", { only: true });
 for (let i = 1; i <= 33; i++) {

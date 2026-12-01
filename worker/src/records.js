@@ -67,7 +67,10 @@ export async function recordTrouble(sent, { identityOf, delegationOf, at }) {
     const content = sent.content === undefined ? undefined : await contentOf(record, sent.content, sent.salt);
     if (sent.content !== undefined && content === undefined) return { why: "bad" };
     // The only item a host may sign: a birthday post, words-free, of fixed shape (birthdays.js birthdayPostFits).
-    if (byHost && record.kind === "item" && (content?.type !== "birthday" || Object.keys(content).sort().join() !== "day,month,type,year")) return { why: "bad" };
+    // Nor anything on the record beside what every record has: no mentions, audience or time of its own (a host can't
+    // say someone was mentioned, or that it was written another day).
+    if (byHost && record.kind === "item" && (content?.type !== "birthday" || Object.keys(content).sort().join() !== "day,month,type,year"
+      || Object.keys(record).sort().join() !== "at,author,body,host,key,kind,v")) return { why: "bad" };
     return { got: { record, fp: await fingerprintOf("record", bytes), bytes, content, byHost } };
   } catch { return { why: "bad" }; }
 }

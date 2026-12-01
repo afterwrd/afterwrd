@@ -286,6 +286,9 @@ export async function keepCopy(env, { connection = null, group = null, host, aut
     let said = null;
     try { said = row?.birthday ? JSON.parse(String(row.birthday)) : null; } catch {}
     if (!birthdayPostFits(got.content, said, Number(item.taken))) return null;
+    // One a year: another for the same year from the same friend is refused (each has its own id, so a host could make many).
+    if (await env.DB.prepare(`SELECT 1 FROM copies WHERE connection_id = ? AND id != ? AND json_extract(content, '$.type') = 'birthday'
+      AND json_extract(content, '$.year') = ?`).bind(connection, item.id, got.content.year).first()) return null;
   }
   // Its words and details as its signed records make them, never as its host says: a friend's site isn't its writer's
   // browser either, and could be taken over or run by a bad release (section 10).

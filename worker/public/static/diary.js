@@ -33,6 +33,9 @@ export async function diaryKey() {
   try { return (await store("readonly", (s) => s.get("diary"))) ?? null; } catch { return null; }
 }
 const keep = (key) => store("readwrite", (s) => s.put(key, "diary"));
+const asKey = (/** @type {BufferSource} */ raw) => crypto.subtle.importKey("raw", raw, AES, true, ["encrypt", "decrypt"]);
+/** The diary key's own fingerprint, which every copy the site keeps must have (src/diary.js): it says nothing of the key. */
+const keyCheck = async (/** @type {Uint8Array} */ raw) => b64url(await sha256(tagged("diary", concat(utf8("check\n"), raw))));
 /** Locks the diary on this browser: the key goes (its locked copies stay with the site). */
 export const lock = () => store("readwrite", (s) => s.delete("diary"));
 
@@ -44,14 +47,16 @@ async function wrap(lockKey, raw) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   return b64url(concat(iv, new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, lockKey, raw))));
 }
+/** The diary key's bytes from a locked copy, or null if `lockKey` doesn't open it. */
 async function unwrap(lockKey, wrapped) {
-  const bytes = fromB64url(wrapped);
-  const raw = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) }, lockKey, bytes.slice(12));
-  return crypto.subtle.importKey("raw", raw, AES, false, ["encrypt", "decrypt"]);
+  try {
+    const bytes = fromB64url(wrapped);
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) }, lockKey, bytes.slice(12)));
+  } catch { return null; }
 }
 const send = async (body) => {
   const res = await fetch("/_admin/diary/keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!res.ok) throw new Error("Your site didn't keep it. Try again.");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Your site didn't keep it. Try again.");
 };
 
 /** A passkey's own secret (PRF), asking the owner for it (face, fingerprint or PIN): {credential, secret}, or null. */
@@ -70,9 +75,12 @@ async function passkeySecret(credentials) {
 /** Locks a copy of `raw` (the diary key) for a passkey that can give its secret, and hands it to the site. */
 async function addPasskeyCopy(raw, credentials) {
   const got = await passkeySecret(credentials);
-  if (got) await send({ kind: "passkey", credential: got.credential, wrapped: await wrap(await lockKeyFrom(got.secret), raw) });
+  if (got) await send({ kind: "passkey", credential: got.credential, wrapped: await wrap(await lockKeyFrom(got.secret), raw), check: await keyCheck(raw) });
   return Boolean(got);
 }
+/** Locks a copy of `raw` with the recovery code `tidy`, whose recovery key's public half is `recovery`, for the site. */
+const sendRecoveryCopy = async (raw, tidy, recovery) =>
+  send({ kind: "recovery", credential: recovery, wrapped: await wrap(await lockKeyFrom(utf8(tidy)), raw), check: await keyCheck(raw) });
 
 /**
  * Sets the diary up: a new key, a copy locked with the owner's recovery code (`code`, checked first against their
@@ -82,9 +90,9 @@ export async function setUp(code, { recovery, credentials }) {
   const tidy = tidyRecoveryCode(code);
   if (!tidy || (await recoveryKey(tidy))?.publicKey !== recovery) throw new Error("That isn't your recovery code. Check it and try again.");
   const raw = crypto.getRandomValues(new Uint8Array(32));
-  await send({ kind: "recovery", wrapped: await wrap(await lockKeyFrom(utf8(tidy)), raw) });
+  await sendRecoveryCopy(raw, tidy, recovery); // refused if the diary has entries already (another device set it up)
   await addPasskeyCopy(raw, credentials);
-  await keep(await crypto.subtle.importKey("raw", raw, AES, false, ["encrypt", "decrypt"]));
+  await keep(await asKey(raw));
 }
 
 /** Unlocks the diary here with a passkey's secret; throws NEEDS_CODE if none of this browser's passkeys has a copy. */
@@ -92,8 +100,10 @@ export async function unlock({ keys, credentials }) {
   const copies = keys.filter((k) => k.kind === "passkey");
   const got = await passkeySecret(credentials.filter((id) => copies.some((k) => k.credential === id)));
   const copy = got && copies.find((k) => k.credential === got.credential);
-  if (!copy) throw new Error(NEEDS_CODE);
-  await keep(await unwrap(await lockKeyFrom(got.secret), copy.wrapped));
+  const raw = copy && (await unwrap(await lockKeyFrom(got.secret), copy.wrapped));
+  // No copy for this passkey, or one that doesn't open (it's the recovery code's turn, which puts a good one back).
+  if (!raw) throw new Error(NEEDS_CODE);
+  await keep(await asKey(raw));
 }
 
 /**
@@ -104,14 +114,34 @@ export async function unlockWithCode(code, { keys, credentials }) {
   const tidy = tidyRecoveryCode(code);
   const copy = keys.find((k) => k.kind === "recovery");
   if (!tidy || !copy) throw new Error("That isn't your recovery code. Check it and try again.");
-  let raw;
-  try {
-    const lockKey = await lockKeyFrom(utf8(tidy));
-    const bytes = fromB64url(copy.wrapped);
-    raw = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) }, lockKey, bytes.slice(12)));
-  } catch { throw new Error("That isn't the recovery code your diary was set up with."); }
-  await addPasskeyCopy(raw, credentials.filter((id) => !keys.some((k) => k.kind === "passkey" && k.credential === id)));
-  await keep(await crypto.subtle.importKey("raw", raw, AES, false, ["encrypt", "decrypt"]));
+  const raw = await unwrap(await lockKeyFrom(utf8(tidy)), copy.wrapped);
+  if (!raw) throw new Error("That isn't the recovery code your diary was set up with.");
+  // Whichever of this browser's passkeys answers gets a copy (a new one, or one put back that didn't open).
+  await addPasskeyCopy(raw, credentials);
+  await keep(await asKey(raw));
+}
+
+/**
+ * Before making a new recovery code (Your devices): if there's a diary, it's open here, or opened now with a passkey,
+ * so it can be locked with the new code too (relock). Returns whether there's a diary; throws if it can't be opened.
+ */
+export async function readyToRelock() {
+  const data = await (await fetch("/_admin/diary/keys")).json();
+  if (!data.keys?.some((k) => k.kind === "recovery")) return false;
+  if (!(await diaryKey())) {
+    await unlock(data).catch(() => {
+      throw new Error("Your diary is locked with your recovery code too. Unlock it first (Diary, behind your picture), so it can be locked with the new one.");
+    });
+  }
+  return true;
+}
+
+/** Locks the diary with a new recovery code (`code`, whose recovery key's public half is `recovery`), once it's signed. */
+export async function relock(code, recovery) {
+  const key = await diaryKey();
+  const tidy = tidyRecoveryCode(code);
+  if (!key || !tidy) throw new Error("Your diary couldn't be locked with your new recovery code: unlock it on Diary and try again.");
+  await sendRecoveryCopy(new Uint8Array(await crypto.subtle.exportKey("raw", key)), tidy, recovery);
 }
 
 /** Locks an entry ({text, labels}) with the diary key: a post's `sealed` content. */

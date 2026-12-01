@@ -52,7 +52,7 @@ export async function handleAdmin(request, env, url, owner) {
   // The diary's locked keys (diary.js), from the owner's browser.
   if (url.pathname === "/_admin/diary/keys") return handleDiaryKeys(request, env);
   // The owner's birthday (birthdays.js): the choices, and the signed say-so a browser that signs for them makes.
-  if (url.pathname === "/_admin/birthday" || url.pathname === "/_admin/birthday/sign") return handleBirthday(request, env, url, owner);
+  if (/^\/_admin\/birthday(\/sign|\/to-sign)?$/.test(url.pathname)) return handleBirthday(request, env, url, owner);
   // The owner's friend lists, for choosing who sees a post (friendlists.js).
   if (url.pathname === "/_admin/lists" || url.pathname.startsWith("/_admin/lists/")) return handleFriendLists(request, env, url);
   if (/^\/_admin\/(photos|albums|profile)(\/|$)/.test(url.pathname)) return handlePhotos(request, env, url, owner);
@@ -186,6 +186,8 @@ export async function deletePasskey(env, owner, credential) {
     // And browser keys it allowed stop signing for the owner here (keys.js). Taking it out of the owner's identity, so
     // other sites stop believing it too, is a signed change that waits 7 days (docs/signed-conversations.md, 2d).
     env.DB.prepare("DELETE FROM delegations WHERE credential_id = ?").bind(credential),
+    // And the diary's key locked for it (diary.js): no use without it.
+    env.DB.prepare("DELETE FROM diary_keys WHERE kind = 'passkey' AND credential = ?").bind(credential),
   ]);
 }
 

@@ -53,6 +53,17 @@ function readAudience() {
 function audienceChanged() {
   if (!choice) return;
   if (pickBox) pickBox.hidden = choice.value !== "pick";
+  // Words for Only me go in the diary, locked: never kept as a draft in the clear (ui/drafts.js), which could come back
+  // in a box that posts to friends. (The diary's own composer keeps none.)
+  const box = /** @type {HTMLTextAreaElement} */ (form.text);
+  if (choice.value === "me" && box.dataset.draft) {
+    try { localStorage.removeItem(`afterwrd-draft:${box.dataset.draft}`); } catch {}
+    box.dataset.noDraft = box.dataset.draft;
+    delete box.dataset.draft;
+  } else if (choice.value !== "me" && box.dataset.noDraft) {
+    box.dataset.draft = box.dataset.noDraft;
+    delete box.dataset.noDraft;
+  }
   const chosen = readAudience();
   if (!chosen) delete form.dataset.mentionOnly;
   else form.dataset.mentionOnly = JSON.stringify(choices.friends.filter((f) => chosen.ids.includes(f.id)).map((f) => f.person));

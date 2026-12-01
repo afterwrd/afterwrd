@@ -1,6 +1,6 @@
 // The owner's birthday choices (birthdays.js): whether friends may know it, and a birthday post on the day.
 import { html } from "./html.js";
-import { asset, favicon, ownerHeader } from "./nav.js";
+import { asset, favicon, integrity, ownerHeader } from "./nav.js";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 /** "14 March". */
@@ -24,10 +24,11 @@ ${ownerHeader("profile", me)}
 <p class="crumbs"><a href="/posts">Your profile</a> /</p>
 <h1>Your birthday</h1>
 ${choice?.share ? html`<p>Your friends know your birthday is <b>${birthdayWords(choice)}</b>${choice.post ? html`, and a birthday post goes up on your page on the day` : ""}.
-  ${!signed && html`<span class="meta">(It reaches their sites once a browser that signs for you has signed it, which happens by itself.)</span>`}</p>`
+  ${!signed && html`<span class="meta">(It reaches their sites once you save it here on a device that signs for you.)</span>`}</p>`
     : html`<p class="meta">Your friends aren't told your birthday.</p>`}
 ${birthdayForm(choice)}
 </main>
+<script type="module" src="${asset("/static/birthdaypage.js")}" integrity="${integrity("/static/birthdaypage.js")}"></script>
 </body>
 </html>`;
 }
