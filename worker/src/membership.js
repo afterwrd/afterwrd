@@ -27,7 +27,7 @@ import { MAX_GROUP_LABELS, readLabels } from "../public/static/labels.js";
 import { relayLike } from "./likes.js";
 import { groupId } from "../public/static/activity.js";
 import { safeNext } from "./auth.js";
-import { cleanName, closedGroup, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES } from "./groups.js";
+import { cleanName, closedGroup, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES, MAX_PINNED } from "./groups.js";
 import { handleGroupSites } from "./groupsites.js";
 import { handleGroupIdentity } from "./groupidentity.js";
 import { callFriend } from "./calls.js";
@@ -80,6 +80,8 @@ export function parseGroup(g, site, n, env) {
     // The labels members may put on posts there (public/static/labels.js), as its admins set them.
     labels: readLabels(Array.isArray(g["afterwrd:labels"]) ? g["afterwrd:labels"] : [], MAX_GROUP_LABELS) ?? [],
     mayHere: g["afterwrd:mayHere"] === true,
+    // Posts its admins have pinned to the top of its page, newest pin first: the group's word, each post checked as it's shown.
+    pinned: [...new Set((Array.isArray(g["afterwrd:pinned"]) ? g["afterwrd:pinned"] : []).filter((id) => /^[A-Za-z0-9_-]{43}$/.test(id ?? "")))].slice(0, MAX_PINNED),
     hereAnyone: g["afterwrd:hereAnyone"] === true,
     // Closed by its owner (step 6e): when. The group's word, until its signed `close` arrives (groupcopies.js).
     closedAt: seconds(g["afterwrd:closedAt"]),
@@ -137,11 +139,12 @@ export async function tellGroupsIdentity(env) {
 /** Keeps a group's name, owner, our role and whether it's closed up to date, from what it just said. */
 export async function refresh(db, group, info) {
   const closedAt = group.closed_at ?? info.closedAt ?? null;
+  const pinned = JSON.stringify(info.pinned ?? []);
   if (info.name === group.name && info.about === group.about && info.role === group.role && (info.owner ?? group.host_name) === group.host_name
-    && closedAt === (group.closed_at ?? null)) return;
-  Object.assign(group, { name: info.name, about: info.about, role: info.role, host_name: info.owner ?? group.host_name, closed_at: closedAt });
-  await db.prepare("UPDATE groups SET name = ?, about = ?, role = ?, host_name = ?, closed_at = ? WHERE id = ?")
-    .bind(group.name, group.about, group.role, group.host_name, closedAt, group.id).run();
+    && closedAt === (group.closed_at ?? null) && pinned === (group.pinned ?? "[]")) return;
+  Object.assign(group, { name: info.name, about: info.about, role: info.role, host_name: info.owner ?? group.host_name, closed_at: closedAt, pinned });
+  await db.prepare("UPDATE groups SET name = ?, about = ?, role = ?, host_name = ?, closed_at = ?, pinned = ? WHERE id = ?")
+    .bind(group.name, group.about, group.role, group.host_name, closedAt, pinned, group.id).run();
 }
 
 /** Who's in a group, as it says; for an admin, everyone, with requests to join. */
@@ -356,6 +359,11 @@ export async function handleGroupActions(request, env, url) {
         ...(form.has("rules") && { rules: String(form.get("rules") ?? "").slice(0, MAX_GROUP_RULES) }),
         ...(form.has("labels") && { labels: String(form.get("labels") ?? "").slice(0, 600) }),
       });
+    } else if (action === "/pin") {
+      // A post pinned to the top of the group's page, or unpinned (admins: groups.js); kept here as the group now has it.
+      const reply = await admin(env, group, "pin", { item: String(form.get("item") ?? ""), on: form.get("on") === "1" });
+      const pinned = (Array.isArray(reply?.pinned) ? reply.pinned : []).filter((id) => /^[A-Za-z0-9_-]{43}$/.test(id ?? "")).slice(0, MAX_PINNED);
+      await db.prepare("UPDATE groups SET pinned = ? WHERE id = ?").bind(JSON.stringify(pinned), group.id).run();
     } else if (action === "/unremove") {
       // Someone removed may ask to join again (docs/safety-plan.md 3.4).
       await admin(env, group, "unremove", { person: String(form.get("person") ?? "") });

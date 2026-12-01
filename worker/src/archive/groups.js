@@ -164,7 +164,11 @@ export async function groupHome(ctx, params, id) {
     if (got.error || !got.info) throw got.error ?? new Error("The group's site sent something unexpected.");
     // A group from afterwrd 1, come over lately (step 10e): its posts from before still coming back.
     const bringing = Number(g.brought_at) > 0 && now() < Number(g.brought_at) + windowOf(ctx.env);
-    return { group: got.info, posts: got.posts, next: label ? null : got.next, before, maxPhotos: MAX_GROUP_PHOTOS, bringing, label };
+    // Its pinned posts, at the top of its newest page (and not again below them).
+    const pinned = !before && !label ? await groups_.pinnedPosts(ctx.env, ctx.url.origin, g, got.info.pinned ?? [], got.info.people) : [];
+    const pinnedIds = new Set(pinned.map((p) => p.id));
+    return { group: got.info, posts: got.posts.filter((p) => !pinnedIds.has(p.id)), pinned, next: label ? null : got.next, before,
+      maxPhotos: MAX_GROUP_PHOTOS, bringing, label };
   });
 }
 

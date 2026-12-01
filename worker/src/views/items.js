@@ -407,8 +407,17 @@ export const mayModerate = (g, ownerPerson, me) => (person) => ROLE_RUNS.has(g.r
  * drawn (friendItemCard), with its writer named, and, for the owner here, Edit and Delete on their own, and, running the
  * group, Remove on others' (and calling off their events).
  */
+/** The posts a group last said are pinned (membership.js refresh), from its row here. */
+const pinnedIn = (g) => { try { const ids = JSON.parse(String(g.pinned ?? "[]")); return Array.isArray(ids) ? ids : []; } catch { return []; } };
+
+/** Pin a post to the top of its group's page, or unpin it: for the group's admins (groups.js), while it's open. */
+const pinForm = (g, item, pinned, back) => html`<form method="post" action="/_groups/${g.id}/pin" data-stay>
+  <input type="hidden" name="item" value="${item.id}"><input type="hidden" name="on" value="${pinned ? "0" : "1"}">
+  <input type="hidden" name="back" value="${back}"><button>${pinned ? "Unpin" : "Pin to the top"}</button></form>`;
+
 export function groupItemCard(ctx, g, item, { thread = null, list = null, open = false, problem = null, back = null, ownerPerson = null, showGroup = false } = {}) {
   const base = `/groups/${g.id}/posts/${item.id}`;
+  const pinned = pinnedIn(g).includes(item.id);
   const relay = `/_groups/${g.id}/items/${item.id}/records`;
   const signing_ = list ?? item.list ?? null;
   const here = back ?? `${ctx.url.pathname}${ctx.url.search}`;
@@ -426,12 +435,13 @@ export function groupItemCard(ctx, g, item, { thread = null, list = null, open =
   return html`<article class="card social in-group" id="gi-${item.id}" data-region="${base}" data-own-page data-person="${item.author}" data-name="${item.mine ? ctx.ownerName : item.name}">
   <header>
     ${item.mine ? ownerFace(ctx) : personFace(ctx, item.author, item.name, item.created_at)}
-    <span class="what"><strong>${item.mine ? "You" : item.name}</strong>${showGroup && html`<a class="meta in-group-name" href="/groups/${g.id}">in ${g.name}</a>`}</span>
+    <span class="what"><strong>${item.mine ? "You" : item.name}</strong>${showGroup && html`<a class="meta in-group-name" href="/groups/${g.id}">in ${g.name}</a>`}${!showGroup && pinned && html`<span class="meta pin-mark">Pinned</span>`}</span>
     <a class="when" href="${base}" title="${fmtDatetime(item.created_at)}"><time>${fmtAgo(item.created_at)}</time></a>
     ${sign && moreMenu([editable && menuEdit(`edit-gi-${item.id}`),
       item.mine && signedDelete(relay, "Delete this post, its photos and its comments? This can’t be undone.", sign, { back: `/groups/${g.id}`, inplace: "remove" }),
       !item.mine && may(item.author) && signedRemove(relay, "Remove this post, its photos and its comments from the group? This can’t be undone.", sign,
         { back: `/groups/${g.id}`, inplace: "remove", group: g.id }),
+      ROLE_RUNS.has(g.role) && !g.closed_at && pinForm(g, item, pinned, here),
       !item.mine && html`<a href="/groups/${g.id}/report?${new URLSearchParams({ item: item.id, about: item.id, post: item.id, back: here })}">Tell the admins</a>`,
       !item.mine && muteButton({ person: item.author, name: item.name, back: open ? here : `/groups/${g.id}`, muted: item.muted })], "More")}
   </header>

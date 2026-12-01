@@ -3570,6 +3570,8 @@ The `context`, the Group object, also comes with every `GET /_p/items` pull (10.
 | `afterwrd:people` | everyone in: `[{type, id, name, "afterwrd:person"}]`, for mentions |
 | `afterwrd:hereAnyone` | whether any member may use @here |
 | `afterwrd:mayHere` | whether the caller may |
+| `afterwrd:labels` | the labels members may put on posts (section 7, `labels`), as its admins set them |
+| `afterwrd:pinned` | the ids of posts its admins have pinned to the top of its page, newest pin first, at most 3 (10.8); only posts still there |
 | `afterwrd:closedAt`, `afterwrd:goesAt`, `afterwrd:close` | once closed: when, when it goes, the `close`'s fingerprint |
 
 All of this is the group's own word, not signed (the signed list is below). Members' sites use it only to show the
@@ -3644,7 +3646,8 @@ Source: `src/groupmembers.js` `takeMemberRecord`; `src/groups.js` `handleGroupAp
 
 Admins are the owner and members whose role is `admin` in the group's table. That table follows the signed list. The
 calls below other than `GET /_group/admin/members`, `end` and the two reports calls are refused with 409 `{"error": "This group has closed."}` once it's closed. Name, about,
-@here and invite links are not signed records: they're the group's own settings, changed on an admin's signed call.
+@here, labels, pinned posts and invite links are not signed records: they're the group's own settings, changed on an admin's
+signed call. A pinned post is still its writer's signed post: the group chooses which to put first, not what they say.
 
 | Call | Body | Answer | Notes |
 |---|---|---|---|
@@ -3652,6 +3655,7 @@ calls below other than `GET /_group/admin/members`, `end` and the two reports ca
 | `POST /_group/admin/link` | `{}` | `{"link": "<origin>/_join/<token>"}` | replaces any earlier link |
 | `POST /_group/admin/about` | `{"name", "about", "rules"?}` | `{"ok": true}` | name trimmed, cut to 100, required (400); about as in claim; `rules` as about, cut to 2,000, left as they were if absent (10.15) |
 | `POST /_group/admin/here` | `{"on": true \| false}` | `{"ok": true}` | whether any member may use @here; anything but `true` means no |
+| `POST /_group/admin/pin` | `{"item", "on": true \| false}` | `{"ok": true, "pinned": [<id>…]}` | pins a post (`on: true`: first, newest pin first) or unpins it; `item` must be a post or event here (404 otherwise); a fourth pin is refused with 409 until one is unpinned |
 | `GET /_group/admin/reports` | | `{"reports": [...]}` | what members have raised (8.15): one entry for each thing, every open one first, then those dealt with in the last 30 days, at most 200 things; never what's about the asker's own posts and comments |
 | `POST /_group/admin/reports/leave` | `{"about", "word"?}` | `{"ok": true}` | looked at and left, with an optional word back (cut to 300); not for the asker's own |
 | `POST /_group/admin/unremove` | `{"person"}` | `{"ok": true}` | someone removed may ask to join again (10.15) |

@@ -191,8 +191,8 @@ export async function keepSentKeys(env, sentKeys) {
 }
 
 /**
- * Keeps a group's newest KEEP posts here, and its events still to come, and anything the owner here has acted on in the
- * last 30 days; older ones are read from the group when they're wanted.
+ * Keeps a group's newest KEEP posts here, its events still to come, its pinned posts, and anything the owner here has
+ * acted on in the last 30 days; older ones are read from the group when they're wanted.
  */
 async function trim(env, group) {
   const db = env.DB;
@@ -202,6 +202,7 @@ async function trim(env, group) {
   // (`sent.item` is the list: one date's of a repeating event is "<post>/<date>".)
   const acted = new Set((await db.prepare("SELECT DISTINCT item FROM sent WHERE host = ? AND created_at > ?").bind(group.identity, now() - 30 * 86400).all())
     .results.map((r) => String(r.item).split("/")[0]));
+  for (const id of pinnedHere(group)) acted.add(id);
   const old = results.filter((r) => {
     const content = JSON.parse(String(r.content));
     return !acted.has(String(r.id)) && !(content.event && !content.event.cancelled && finishedAt(content.event) > now());
@@ -863,6 +864,29 @@ export async function fetchGroupItem(env, from, group, id, people = []) {
   const kept = item && (await keepCopy(env, { group: Number(group.id), host: String(group.identity), site: String(group.origin), rules: await copyRules(env, group, data) }, item, data.delegations));
   if (kept) await kept.statement.run();
   return kept ? groupCopy(env, group, id, people) : null;
+}
+
+/** The posts a group last said are pinned (membership.js refresh), as kept in its row here. */
+export function pinnedHere(group) {
+  try {
+    const ids = JSON.parse(String(group.pinned ?? "[]"));
+    return Array.isArray(ids) ? ids.filter((id) => ID_RE.test(id ?? "")) : [];
+  } catch { return []; }
+}
+
+/**
+ * A group's pinned posts (`ids`, newest pin first), as pages show them: each from what's kept here, or read from the
+ * group and checked (then kept: trim leaves pinned ones), and read again when its photo links run out. One that isn't
+ * there, or doesn't check, is left out.
+ */
+export async function pinnedPosts(env, from, group, ids, people = []) {
+  const shown = [];
+  for (const id of ids) {
+    let item = await groupCopy(env, group, id, people);
+    if (!item || linksRunningOut(item)) item = (await fetchGroupItem(env, from, group, id, people)) ?? item;
+    if (item) shown.push(item);
+  }
+  return shown;
 }
 
 /** A signed group's events kept here (copies), as pages show them: for its calendar, and the owner's Events. */

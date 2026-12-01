@@ -24,6 +24,7 @@
 //   POST /_group/admin/link       a new invite link (the old one stops working)
 //   POST /_group/admin/about      {name, about}
 //   POST /_group/admin/here       {on}: whether any member may use @here (mentions.js), or only the owner and admins
+//   POST /_group/admin/pin        {item, on}: a post pinned to the top of the group's page, or unpinned (MAX_PINNED)
 //   GET  /_group/admin/reports    what members have raised with the admins (reports.js)
 //   POST /_group/admin/unremove   {person}: someone removed may ask to join again
 //   POST /_group/admin/reports/leave   {about, word?}: looked at, and left
@@ -66,6 +67,7 @@ export const MAX_GROUP_TEXT = 5000;
 export const MAX_GROUP_NAME = 100;
 export const MAX_GROUP_RULES = 2000;
 export const MAX_GROUP_ABOUT = 1000;
+export const MAX_PINNED = 3; // posts pinned to the top of a group's page
 const LINK_SECONDS = 14 * 86400;
 const LINK_REQUESTS = 100; // requests to join one invite link can make
 const WAITING_SECONDS = 7 * 86400; // a request to join no one has answered is dropped after this
@@ -118,9 +120,10 @@ export async function groupObject(db, site, group, member) {
   // SQLite; those waiting are counted only for an admin, who's the only one told.
   const point = await db.prepare("SELECT l.n FROM lists l JOIN own_identity o ON l.id = o.person WHERE o.id = 1").first();
   const known = point && membersKept?.n === Number(point.n) ? membersKept.results : null;
-  const [owner, members, waiting] = await db.batch([
+  const [owner, members, pinned, waiting] = await db.batch([
     db.prepare("SELECT origin, name FROM group_members WHERE role = 'owner' LIMIT 1"),
     known ? db.prepare("SELECT 1 WHERE 0") : db.prepare("SELECT origin, name, identity FROM group_members WHERE approved_at IS NOT NULL"),
+    pinnedQuery(db, group),
     ...(isAdmin(member) ? [db.prepare("SELECT COUNT(*) AS n FROM group_members WHERE approved_at IS NULL")] : []),
   ]);
   if (known) members.results = known;
@@ -141,10 +144,25 @@ export async function groupObject(db, site, group, member) {
     // The labels members may put on posts here (public/static/labels.js), as its admins set them.
     "afterwrd:labels": (() => { try { return JSON.parse(String(group.labels ?? "[]")); } catch { return []; } })(),
     "afterwrd:hereAnyone": Boolean(group.here_anyone), "afterwrd:mayHere": isAdmin(member) || Boolean(group.here_anyone),
+    // Posts its admins have pinned to the top of its page, newest pin first: only those still here.
+    "afterwrd:pinned": pinned.results.map((r) => String(r.id)),
     // Closed by its owner (step 6e): when, and the `close` on its members list, which members' sites check.
     ...(closed && { "afterwrd:closedAt": iso(closed.at), "afterwrd:goesAt": iso(closed.goes), "afterwrd:close": group.closed_by ?? undefined }),
   };
 }
+
+/**
+ * The group's pinned posts that are still here (deleted or removed ones drop out by themselves), in the order pinned:
+ * newest pin first.
+ */
+const pinnedQuery = (db, group) => db.prepare(`SELECT i.id FROM json_each(?) j JOIN items i ON i.id = j.value
+  WHERE i.type = 'post' ORDER BY j.key`).bind(pinnedIds(group));
+const pinnedIds = (group) => {
+  try {
+    const ids = JSON.parse(String(group.pinned ?? "[]"));
+    return JSON.stringify(Array.isArray(ids) ? ids.filter((id) => typeof id === "string").slice(0, MAX_PINNED) : []);
+  } catch { return "[]"; }
+};
 
 /** Clears up what a removed member wrote (groupposts.js clearUp), a go at a time; marked while there's more to go. */
 async function clearing(env, person) {
@@ -445,6 +463,21 @@ export async function handleGroupApi(request, env, url) {
     const body = await request.json().catch(() => ({}));
     await db.prepare("UPDATE groups SET here_anyone = ? WHERE id = ?").bind(body?.on === true ? 1 : 0, group.id).run();
     return json({ ok: true });
+  }
+  // A post pinned to the top of the group's page, or unpinned: a setting of the group's, like its name, not a signed
+  // record. Its newest pin goes first; with MAX_PINNED already, one has to be unpinned first.
+  if (route === "POST /_group/admin/pin") {
+    const body = await request.json().catch(() => ({}));
+    const item = String(body?.item ?? "");
+    const now_ = (await pinnedQuery(db, group).all()).results.map((r) => String(r.id));
+    let next = now_.filter((id) => id !== item);
+    if (body?.on === true) {
+      if (!(await db.prepare("SELECT 1 FROM items WHERE id = ? AND type = 'post'").bind(item).first())) return json({ error: "That post isn't there any more." }, 404);
+      if (!now_.includes(item) && now_.length >= MAX_PINNED) return json({ error: `A group can have ${MAX_PINNED} pinned posts. Unpin one first.` }, 409);
+      next = [item, ...next];
+    }
+    await db.prepare("UPDATE groups SET pinned = ? WHERE id = ?").bind(JSON.stringify(next), group.id).run();
+    return json({ ok: true, pinned: next });
   }
   if (route === "POST /_group/admin/about") {
     const body = await request.json().catch(() => ({}));
