@@ -9,7 +9,7 @@ import { gone } from "../friendcopies.js";
 import { host } from "../sites.js";
 import { html, raw } from "./html.js";
 import { layout, page } from "./layout.js";
-import { blockButton, feed, has, moreMenu, muteButton, pager } from "./parts.js";
+import { blockButton, composer, feed, has, moreMenu, muteButton, pager } from "./parts.js";
 import { guestPicker } from "./events.js";
 
 // --- a friend's shared Facebook archive and albums, read from their site (friends.js) ----------------------------
@@ -315,8 +315,12 @@ export function friendPostsPage(ctx, { friend: c, posts, paging, items = [], old
   const cards = [...posts.map((p) => ({ at: p.created_at, card: remoteCard(ctx, c, p) })), ...items.map((i) => ({ at: i.created_at, card: friendItemCard(ctx, i) }))]
     .sort((a, b) => b.at - a.at);
   const before = ctx.url.searchParams.has("before");
+  // Writing to them (compose.js `to`): a post on the owner's own site, for them alone. Friends with an identity only, as
+  // a signed post names whoever it's for by theirs.
+  const writeTo = !before && (!paging || paging.page === 1) && c.identity && { id: c.id, person: c.identity, name: c.name };
   return page(ctx, c.name, html`
 ${friendHead(ctx, c, "posts")}
+${writeTo && composer({ to: writeTo, placeholder: `Write to ${c.name}` })}
 ${feed(cards, (x) => x.card, before ? "Nothing older." : "Nothing posted yet.")}
 ${older.said && html`<p class="notice">${older.said}</p>`}
 ${olderLink(ctx, older.next, before)}

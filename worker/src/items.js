@@ -146,6 +146,9 @@ async function checkNewPost(env, host, post, photos, audience = null) {
     if (post.content.poll && !text) return "Write the question your poll asks.";
   }
   if (!text && !listed.length && type === "post") return "Write something, or add photos.";
+  // Written to one friend (`to`: their identity): for them alone, as its signed audience says (7.7).
+  if (post.content.to !== undefined && (type !== "post" || typeof post.content.to !== "string" || !audience || audience.length !== 1
+    || audience[0] !== post.content.to)) return "A post written to someone is for them alone.";
   if (listed.length !== photos.length) return "That post's photos aren't all here.";
   const wrong = await wrongMentions(env, post, text, null, audience);
   if (wrong) return wrong;
@@ -269,6 +272,10 @@ async function createItem(env, host, sent, photosSent, { guests: guestIds = null
   let audience = null;
   if (post.record.audience && !isEvent) {
     if (!guests.length) audience = { label: "Only you", list: null };
+    else if (post.content.to) {
+      const named = await env.DB.prepare("SELECT name FROM connections WHERE id = ?").bind(guests[0].connection).first();
+      audience = { label: `To ${named?.name ?? "a friend"}`, list: null };
+    }
     else if (typeof save === "string" && save.trim()) audience = { label: await canMakeList(env.DB, save), list: null, save: true };
     else {
       const named = Number.isSafeInteger(Number(list)) && Number(list) > 0

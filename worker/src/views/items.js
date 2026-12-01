@@ -168,6 +168,7 @@ const commentsSwitch = (id, off, back) => html`<form method="post" action="/_adm
 export function audienceLabel(a) {
   if (!a) return "";
   if (a.label === "Only you" || (!a.size && !a.label)) return "Only you";
+  if (a.label?.startsWith("To ")) return a.label; // written to one friend, from their page
   const count = a.size === 1 ? "1 friend" : `${a.size} friends`;
   return a.label ? `${a.label} · ${count}` : count;
 }
@@ -258,8 +259,8 @@ export function friendItemCard(ctx, item, { thread = null, list = null, open = f
   return html`<article class="card social from-friend" id="fi${c.id}-${item.id}" data-region="${page}" data-own-page data-who="${c.origin}" data-name="${c.name}">
   <header>
     ${friendFace(ctx, c)}
-    <span class="what"><a href="/friend/${c.id}/posts"><strong>${c.name}</strong></a>${item.limited && !item.event
-      && html`<span class="meta audience">Shared with some of ${c.name}'s friends</span>`}</span>
+    <span class="what"><a href="/friend/${c.id}/posts"><strong>${c.name}</strong></a>${item.toMe ? html`<span class="meta audience">Wrote to you</span>`
+      : item.limited && !item.event && html`<span class="meta audience">Shared with some of ${c.name}'s friends</span>`}</span>
     <a class="when" href="${page}" title="${fmtDatetime(item.created_at)}"><time>${fmtAgo(item.created_at)}</time></a>
     ${!item.muted && moreMenu([muteButton({ person: item.author, name: c.name, back: `${ctx.url.pathname}${ctx.url.search}` })], "More")}
   </header>

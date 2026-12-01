@@ -36,10 +36,11 @@ export async function loadThreads(db, keys) {
 // owner wrote it (groups). `date`: which date of a repeating group event, when it's about one date. `mentions`: who a
 // comment here mentions (mentions.js).
 // Signed posts (afterwrd 2: notes.js): comments and mentions on friends' posts the owner's in, and on their own
-// ('own' rows), and friends' invitations to their events and changes to them, from friends still here. (A friend's new
+// ('own' rows), friends' invitations to their events and changes to them, and posts written to the owner, from friends
+// still here. (A friend's new
 // post is a notice too, but only for the live bar.)
 const NOTICES = `FROM notices n JOIN connections co ON co.id = n.connection_id AND co.approved_at IS NOT NULL
-  WHERE n.kind IN ('comment', 'mention', 'hidden', 'invite', 'changed', 'cancelled', 'removed', 'missing', 'reported')`;
+  WHERE n.kind IN ('comment', 'mention', 'hidden', 'invite', 'changed', 'cancelled', 'removed', 'missing', 'reported', 'wrote')`;
 // A group's (groupcopies.js): comments, mentions, @here, changes to events, and its closing, while the owner's in it.
 // One date of a repeating event called off (6d) has its target as "<post>?date=<date>".
 const GROUP_NOTICES = `FROM notices n JOIN groups g ON g.id = n.group_id AND g.joined_at IS NOT NULL

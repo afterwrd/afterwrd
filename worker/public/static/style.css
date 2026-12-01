@@ -1007,3 +1007,6 @@ button.like.liked { color: var(--accent); }
 button.like.liked .icon, details.likes-count .icon { fill: currentColor; }
 details.likes-count[open] { float: none; margin-left: -0.5rem; }
 details.likes-count > p { margin: 0.25rem 0.75rem 0.5rem; }
+
+/* Writing to one friend, from their page (views/parts.js composer `to`) */
+.composer.to-friend .to-note { flex: 1; font-size: 0.85rem; }

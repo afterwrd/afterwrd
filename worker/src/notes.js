@@ -232,6 +232,8 @@ async function receiveItem(env, url, work, { connection, person }, me, note) {
   }
   const text = kept.content.text || (kept.content.photos.length ? "Shared photos." : "");
   await keepNotice(env.DB, { kind: "post", fp: id, connection: connection.id, item: id, target: id, actor: name, text });
+  // Written to the owner here, from their page: on Notifications, never the phone (a post is never a buzz).
+  if (kept.content.to === me.person) await keepNotice(env.DB, { kind: "wrote", fp: `wrote-${id}`, connection: connection.id, item: id, target: id, actor: name, text });
   if ((kept.record.mentions ?? []).includes(me.person)
     && (await keepNotice(env.DB, { kind: "mention", fp: id, connection: connection.id, item: id, target: id, actor: name, text, author: kept.record.author }))) {
     await tellMention(env, url.origin, work, { connection: connection.id, title: name, actor: name, text, author: kept.record.author,

@@ -28,8 +28,12 @@ const choice = /** @type {HTMLSelectElement | null} */ (form.querySelector("sele
 const pickBox = /** @type {HTMLFieldSetElement | null} */ (form.querySelector(".guest-picker"));
 const ticked = () => [.../** @type {NodeListOf<HTMLInputElement>} */ (form.querySelectorAll("input[name=guest]:checked"))].map((b) => Number(b.value));
 
+// Written to one friend from their page (views/parts.js composer `to`): for them alone, saying so.
+const TO = form.dataset.toId ? { id: Number(form.dataset.toId), person: String(form.dataset.toPerson) } : null;
+
 /** Who the post is for: null for every friend; otherwise their connection ids, and the list it came from or is saved as. */
 function readAudience() {
+  if (TO) return { ids: [TO.id], people: [TO.person], list: null, save: null };
   const value = choice?.value ?? "friends";
   if (!choices || value === "friends") return null;
   if (value === "me") return { ids: [], list: null, save: null };
@@ -155,16 +159,24 @@ form.addEventListener("submit", async (event) => {
       const here = Boolean(HOST && says(text, "here"));
       // For chosen friends, or the owner alone: a salted fingerprint of who, whose salt goes to the site with them.
       const salt = audience ? b64url(crypto.getRandomValues(new Uint8Array(16))) : null;
-      const people = audience ? choices.friends.filter((f) => audience.ids.includes(f.id)).map((f) => f.person) : [];
+      const people = audience?.people ?? (audience ? choices.friends.filter((f) => audience.ids.includes(f.id)).map((f) => f.person) : []);
       const fp = audience ? await audienceOf(salt, people) : null;
       const made = await makeRecord({ ...own, ...(picked.mentions.length && { mentions: picked.mentions }), ...(fp && { audience: { kind: "invited", fp } }) },
-        { type: "post", text, photos: listed, ...(poll && { poll }), ...(picked.shown.length && { mentions: picked.shown }), ...(here && { here: true }) }, key);
+        { type: "post", text, photos: listed, ...(poll && { poll }), ...(picked.shown.length && { mentions: picked.shown }), ...(here && { here: true }),
+          ...(TO && { to: TO.person }) }, key);
       if (HOST) {
         // The photos were uploaded to this site; it sends the group links to them (files), and lets them go afterwards.
         await call(ACTION, { sent: made.sent, photos: madePhotos.map((m) => m.sent), files: photos.map((p) => ({ ...Object.fromEntries(fields.map((f) => [f, p[f]])) })) });
       } else {
-        await call("/_admin/items", { sent: made.sent, photos: madePhotos.map((m) => m.sent),
-          ...(audience && { guests: choices.friends.filter((f) => audience.ids.includes(f.id)).map((f) => f.id), salt, list: audience.list, save: audience.save }) });
+        const posted = await call("/_admin/items", { sent: made.sent, photos: madePhotos.map((m) => m.sent),
+          ...(audience && { guests: TO ? audience.ids : choices.friends.filter((f) => audience.ids.includes(f.id)).map((f) => f.id), salt, list: audience.list,
+            save: audience.save }) });
+        // Written to a friend from their page: on to the post, on the owner's own site, where it now is.
+        if (TO && posted?.id) {
+          window.afterwrdSent?.(form.text);
+          location.href = `/posts/${posted.id}`;
+          return;
+        }
       }
     } else {
       await call(ACTION, { text, photos, ...(question && { poll: question }), ...(mentions && { mentions }) });

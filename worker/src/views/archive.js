@@ -402,6 +402,7 @@ ${(paging.page > 1 || paging.hasNext) && pager(ctx, paging)}`);
  */
 function friendActivityItem(c) {
   if (c.kind === "mention") return friendMentionItem(c);
+  if (c.kind === "wrote") return friendWroteItem(c);
   if (c.kind) return friendEventItem(c);
   const isPhoto = c.target.startsWith("photo-");
   // Their page of posts, not the post's own page: a friend's site from before events (0.46.0) has none.
@@ -446,6 +447,7 @@ function noticeItem(c) {
   if (c.kind === "reported") return reportItem(c, `/friend/${c.connection_id}/posts/${c.target}`, "The post");
   // A friend's invitation to their event, or a change to it (as before: friendEventItem).
   if (["invite", "changed", "cancelled"].includes(c.kind)) return friendEventItem(c);
+  if (c.kind === "wrote") return friendWroteItem(c);
   if (c.kind === "removed" || c.kind === "missing") return sentItem(c, `/friend/${c.connection_id}/posts/${c.target}`);
   if (c.kind === "hidden") return hiddenItem(c);
   const own = c.source === "own";
@@ -498,6 +500,20 @@ function friendMentionItem(c) {
     <header>
       <span class="what"><strong>${c.name}</strong>
         ${c.name === c.friend ? html`mentioned you on <a href="${href}">their ${thing}</a>` : html`mentioned you on <a href="${href}">${c.friend}'s ${thing}</a>`}</span>
+      ${c.isNew && raw('<span class="badge badge-new">New</span>')}
+      <time title="${fmtDatetime(c.created_at)}">${fmtAgo(c.created_at)}</time>
+    </header>
+    ${c.text && html`<div class="text">${c.text}</div>`}
+  </div>
+</article>`;
+}
+
+/** A friend writing to the owner, from the owner's page on their site (a post for the owner alone). */
+function friendWroteItem(c) {
+  return html`<article class="card activity${c.isNew ? " new" : ""}">
+  <div class="body">
+    <header>
+      <span class="what"><strong>${c.name}</strong> <a href="/friend/${c.connection_id}/posts/${c.target}">wrote to you</a></span>
       ${c.isNew && raw('<span class="badge badge-new">New</span>')}
       <time title="${fmtDatetime(c.created_at)}">${fmtAgo(c.created_at)}</time>
     </header>

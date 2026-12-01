@@ -252,6 +252,36 @@ await ann.$eval("#make input[name=start_date]", (i, v) => { i.value = v; }, new 
 await Promise.all([ann.waitForNavigation({ timeout: 30_000 }), ann.click("#make button.primary")]);
 check("Ann can still make an event", n(stateA, "items WHERE json_extract(content, '$.type') = 'event'") === 1, ann.url());
 
+// --- written to one friend, from their page ---------------------------------------------------------------------------
+
+await ann.goto(`${A}/friend/${bobId}/posts`);
+check("Bob's page has a box for writing to him, saying only he will see it", (await text(ann, "#composer")).includes("Only Bob Example and you will see it")
+  && (await ann.$eval("#composer textarea", (t) => t.placeholder)) === "Write to Bob Example");
+await ann.$eval("#composer textarea", (t) => { t.value = ""; localStorage.clear(); });
+await ann.type("#composer textarea", "Happy birthday, Bob!");
+await Promise.all([ann.waitForNavigation({ timeout: 60_000 }), ann.click("#composer button.post")]);
+const toBob = new URL(ann.url()).pathname.split("/").pop();
+check("sending it posts it on Ann's own site, for Bob alone, and opens it", /^[A-Za-z0-9_-]{43}$/.test(toBob)
+  && sql(stateA, `SELECT connection_id FROM item_guests WHERE item = '${toBob}'`).map((r) => r.connection_id).join() === String(bobId)
+  && sql(stateA, `SELECT audience_label FROM items WHERE id = '${toBob}'`)[0]?.audience_label === "To Bob Example");
+check("…labelled for Ann as to Bob", (await text(ann, `#i-${toBob} header`)).includes("To Bob Example"));
+check("Bob's site keeps it as written to him", await waitFor(() => JSON.parse(sql(stateB, `SELECT content FROM copies WHERE id = '${toBob}'`)[0]?.content ?? "{}").to === personOf(stateB)));
+await bob.goto(`${B}/`);
+check("…his Home says Ann wrote to him", (await text(bob, `#fi${sql(stateB, "SELECT id FROM connections")[0].id}-${toBob} header`)).includes("Wrote to you"));
+check("…and so do his Notifications, with no phone buzz", n(stateB, "notices WHERE kind = 'wrote'") === 1 && (await bob.goto(`${B}/activity`), (await text(bob)).includes("wrote to you")));
+check("Cat's site gets nothing of it", (await asCat(`/_p/items/${toBob}`)).status === 404 && n(stateC, `copies WHERE id = '${toBob}'`) === 0);
+const toTwo = await ann.evaluate(async (bobPerson, catPerson, bobConnection, catConnection) => {
+  const [{ audienceOf, makeRecord }, { savedKey }, { b64url }] = await Promise.all([import("/static/records.js"), import("/static/browserkey.js"), import("/static/signed.js")]);
+  const key = await savedKey();
+  const salt = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  const made = await makeRecord({ kind: "item", author: key.person, host: key.person, audience: { kind: "invited", fp: await audienceOf(salt, [bobPerson, catPerson]) } },
+    { type: "post", text: "To Bob, honest", photos: [], to: bobPerson }, key);
+  const res = await fetch("/_admin/items", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sent: made.sent, photos: [], guests: [bobConnection, catConnection], salt }) });
+  return { status: res.status, ...(await res.json().catch(() => ({}))) };
+}, personOf(stateB), personOf(stateC), bobId, catId);
+check("a post said to be to Bob but for others too is refused", toTwo.status === 400 && /for them alone/.test(toTwo.error ?? ""), JSON.stringify(toTwo));
+
 // --- for everyone --------------------------------------------------------------------------------------------------------
 
 const open = await postAs(ann, "Hello, everyone.");

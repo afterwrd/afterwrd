@@ -299,13 +299,16 @@ export const feed = (items, render, empty) =>
 
 /** The owner's box for a new post, top of Posts. compose.js does the work; without it, it does nothing. */
 /** Write a post, with photos. In a group, `action` is where it goes, and `max` how many photos it takes. */
-export function composer({ action = null, max = null, placeholder = "Write something, or add photos", host = null, audience = null } = {}) {
+export function composer({ action = null, max = null, placeholder = "Write something, or add photos", host = null, audience = null, to = null } = {}) {
   // The owner's own composer signs its posts (afterwrd 2: compose.js), so its @ list is of people with an identity; so
   // does a signed group's (step 6c: `host`, the group's identity, with `action` where it goes). The owner's own can be
   // for every friend, the owner alone, one of their lists, or friends picked (`audience`: friendlists.js
   // audienceChoices): always every friend to start with, so a choice made once is never left on by mistake.
-  const own = audience && !action && !host;
-  return html`<form class="card composer" id="composer" ${action ? html`data-action="${action}" data-max="${max}"` : raw(" data-signs")}${host ? html` data-host="${host}" data-signs` : ""}>
+  const own = audience && !action && !host && !to;
+  // Written to one friend, from their page (`to`: {id, person, name}): a post on the owner's own site for them alone,
+  // which says who it's to (compose.js; PROTOCOL.md 7.7).
+  return html`<form class="card composer${to ? " to-friend" : ""}" id="composer" ${action ? html`data-action="${action}" data-max="${max}"` : raw(" data-signs")}${host ? html` data-host="${host}" data-signs` : ""}${to
+    && html` data-to-id="${to.id}" data-to-person="${to.person}" data-mention-only="${JSON.stringify([to.person])}"`}>
   <textarea name="text" data-draft="post:${action ?? "here"}" rows="2" maxlength="5000" placeholder="${placeholder}" aria-label="New post"></textarea>
   ${own && guestPicker(audience.friends, { legend: "Who can see this", hidden: true, note: "Only the friends you tick, and you, see this post.",
     extra: html`<label class="save-list"><span>Save them as a list called <span class="meta">(if you like)</span></span>
@@ -332,8 +335,9 @@ export function composer({ action = null, max = null, placeholder = "Write somet
       ${audience.lists.filter((l) => l.members.length).map((l) => html`<option value="list:${l.id}">${l.name}</option>`)}
       ${audience.friends.length > 0 && html`<option value="pick">Choose friends…</option>`}
     </select>`}
+    ${to && html`<span class="meta to-note">Only ${to.name} and you will see it</span>`}
     <span class="status meta" role="status"></span>
-    <button class="post">Post</button>
+    <button class="post">${to ? "Send" : "Post"}</button>
   </div>
 </form>
 <script type="module" src="${asset("/static/compose.js")}" integrity="${integrity("/static/compose.js")}"></script>`;
