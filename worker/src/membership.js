@@ -27,7 +27,7 @@ import { MAX_GROUP_LABELS, readLabels } from "../public/static/labels.js";
 import { relayLike } from "./likes.js";
 import { groupId } from "../public/static/activity.js";
 import { safeNext } from "./auth.js";
-import { cleanName, closedGroup, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES, MAX_PINNED } from "./groups.js";
+import { ALBUM_RE, cleanName, closedGroup, MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_PHOTOS, MAX_GROUP_RULES, MAX_PINNED } from "./groups.js";
 import { handleGroupSites } from "./groupsites.js";
 import { handleGroupIdentity } from "./groupidentity.js";
 import { callFriend } from "./calls.js";
@@ -83,6 +83,12 @@ export function parseGroup(g, site, n, env) {
     // Posts its admins have pinned to the top of its page, newest pin first: the group's word, each post checked as it's shown.
     pinned: [...new Set((Array.isArray(g["afterwrd:pinned"]) ? g["afterwrd:pinned"] : []).filter((id) => /^[A-Za-z0-9_-]{43}$/.test(id ?? "")))].slice(0, MAX_PINNED),
     hereAnyone: g["afterwrd:hereAnyone"] === true,
+    // Its albums (section 10.16), newest first: the group's word, like its name.
+    albums: (Array.isArray(g["afterwrd:albums"]) ? g["afterwrd:albums"].slice(0, MAX_ALBUMS) : [])
+      .filter((a) => ALBUM_RE.test(a?.id ?? "") && text(a?.name, MAX_ALBUM_TITLE)?.trim())
+      .map((a) => ({ id: a.id, name: a.name.trim(), by: /^[A-Za-z0-9_-]{43}$/.test(a["afterwrd:by"] ?? "") ? a["afterwrd:by"] : null })),
+    // How many photos a post there may have: 8 from a group that doesn't say (before afterwrd 2.6).
+    maxPhotos: Number.isSafeInteger(g["afterwrd:maxPhotos"]) && g["afterwrd:maxPhotos"] >= 1 ? Math.min(g["afterwrd:maxPhotos"], MAX_GROUP_PHOTOS) : 8,
     // Closed by its owner (step 6e): when. The group's word, until its signed `close` arrives (groupcopies.js).
     closedAt: seconds(g["afterwrd:closedAt"]),
     closedBy: /^[A-Za-z0-9_-]{43}$/.test(g["afterwrd:close"] ?? "") ? g["afterwrd:close"] : null,
@@ -140,11 +146,12 @@ export async function tellGroupsIdentity(env) {
 export async function refresh(db, group, info) {
   const closedAt = group.closed_at ?? info.closedAt ?? null;
   const pinned = JSON.stringify(info.pinned ?? []);
+  const albums = JSON.stringify(info.albums ?? []);
   if (info.name === group.name && info.about === group.about && info.role === group.role && (info.owner ?? group.host_name) === group.host_name
-    && closedAt === (group.closed_at ?? null) && pinned === (group.pinned ?? "[]")) return;
-  Object.assign(group, { name: info.name, about: info.about, role: info.role, host_name: info.owner ?? group.host_name, closed_at: closedAt, pinned });
-  await db.prepare("UPDATE groups SET name = ?, about = ?, role = ?, host_name = ?, closed_at = ?, pinned = ? WHERE id = ?")
-    .bind(group.name, group.about, group.role, group.host_name, closedAt, pinned, group.id).run();
+    && closedAt === (group.closed_at ?? null) && pinned === (group.pinned ?? "[]") && albums === (group.albums ?? "[]")) return;
+  Object.assign(group, { name: info.name, about: info.about, role: info.role, host_name: info.owner ?? group.host_name, closed_at: closedAt, pinned, albums });
+  await db.prepare("UPDATE groups SET name = ?, about = ?, role = ?, host_name = ?, closed_at = ?, pinned = ?, albums = ? WHERE id = ?")
+    .bind(group.name, group.about, group.role, group.host_name, closedAt, pinned, albums, group.id).run();
 }
 
 /** Who's in a group, as it says; for an admin, everyone, with requests to join. */
@@ -240,11 +247,34 @@ export const forgetGroup = (db, group) => db.batch([
   db.prepare("DELETE FROM groups WHERE id = ?").bind(group.id),
 ]);
 
+/**
+ * A group's albums (groups.js GET /_group/albums), as its site says: each with how many photos it has and a link to its
+ * cover's thumbnail; how many photos the group has; for an admin, how much room its photos take, of how much.
+ */
+export async function albumsOf(env, group) {
+  let data;
+  try { data = await call(env, group, "/_group/albums"); } catch (error) { throw new Refusal(error.message); }
+  const files = `${String(group.origin)}/files/`;
+  const count = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : 0);
+  return {
+    photos: count(data?.photos),
+    albums: (Array.isArray(data?.albums) ? data.albums.slice(0, MAX_ALBUMS) : [])
+      .filter((a) => ALBUM_RE.test(a?.id ?? "") && text(a?.name, MAX_ALBUM_TITLE)?.trim())
+      .map((a) => ({ id: a.id, name: a.name.trim(), by: /^[A-Za-z0-9_-]{43}$/.test(a.by ?? "") ? a.by : null, photos: count(a.photos),
+        // Only a link to the group's own files: anything else isn't shown.
+        cover: typeof a.cover === "string" && a.cover.startsWith(files) && a.cover.length < 300 ? a.cover : null })),
+    ...(Number.isSafeInteger(data?.bytes) && Number.isSafeInteger(data?.room) && { bytes: data.bytes, room: data.room }),
+  };
+}
+
 /** An admin's request to the group (its invite link, its name and about, @here); returns its answer. */
-export async function admin(env, group, path, body = {}) {
+export const admin = (env, group, path, body = {}) => groupCall(env, group, `/_group/admin/${path}`, body);
+
+/** A call to a group's site, its refusal (in its status or its answer) thrown as a Refusal. */
+export async function groupCall(env, group, path, body = {}) {
   let reply;
   try {
-    reply = await call(env, group, `/_group/admin/${path}`, body);
+    reply = await call(env, group, path, body);
   } catch (error) {
     throw new Refusal(error.message);
   }
@@ -364,6 +394,18 @@ export async function handleGroupActions(request, env, url) {
       const reply = await admin(env, group, "pin", { item: String(form.get("item") ?? ""), on: form.get("on") === "1" });
       const pinned = (Array.isArray(reply?.pinned) ? reply.pinned : []).filter((id) => /^[A-Za-z0-9_-]{43}$/.test(id ?? "")).slice(0, MAX_PINNED);
       await db.prepare("UPDATE groups SET pinned = ? WHERE id = ?").bind(JSON.stringify(pinned), group.id).run();
+    } else if (action === "/albums") {
+      // A new album (any member: groups.js), and on to it.
+      const made = await groupCall(env, group, "/_group/albums", { title: String(form.get("title") ?? "").slice(0, MAX_ALBUM_TITLE) });
+      if (!ALBUM_RE.test(made?.id ?? "")) throw new Refusal("The group's site sent something unexpected.");
+      await db.prepare("UPDATE groups SET items_checked_at = 0 WHERE id = ?").bind(group.id).run();
+      return Response.redirect(`${site}/groups/${group.id}/albums/${made.id}`, 303);
+    } else if (/^\/albums\/[A-Za-z0-9_-]{16}(\/delete)?$/.test(action)) {
+      // Renamed, or deleted (its photos stay in their posts): whoever started it, or an admin.
+      const deleting = action.endsWith("/delete");
+      await groupCall(env, group, `/_group${action}`, deleting ? {} : { title: String(form.get("title") ?? "").slice(0, MAX_ALBUM_TITLE) });
+      await db.prepare("UPDATE groups SET items_checked_at = 0 WHERE id = ?").bind(group.id).run();
+      if (deleting) return Response.redirect(`${site}/groups/${group.id}/photos`, 303);
     } else if (action === "/unremove") {
       // Someone removed may ask to join again (docs/safety-plan.md 3.4).
       await admin(env, group, "unremove", { person: String(form.get("person") ?? "") });

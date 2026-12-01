@@ -34,7 +34,7 @@ import { MAX_COMMENT } from "./archive/comments.js";
 import { finishedAt } from "./calendar.js";
 import { delegationsFor, itemForFriend, keyOf, learntSince, peopleFor } from "./friendhost.js";
 import { signedLink } from "./friends.js";
-import { closedGroup, copyPhotos, GROUP_BYTES, groupGone, groupObject, HERE_LIMITS, isAdmin, MAX_GROUP_PHOTOS, MAX_GROUP_TEXT, PHOTO_BYTES, POST_RATE, theGroup, THUMB_BYTES } from "./groups.js";
+import { ALBUM_RE, closedGroup, copyPhotos, GROUP_BYTES, groupGone, groupObject, HERE_LIMITS, isAdmin, MAX_GROUP_PHOTOS, MAX_GROUP_TEXT, PHOTO_BYTES, POST_RATE, theGroup, THUMB_BYTES } from "./groups.js";
 import { groupSelf, membersNow, signedMember, theirs } from "./groupmembers.js";
 import { DAILY_RECORDS_SAID, listEntries, overDailyRecords, readList, takeRecord, tombstone, tombstoneDates } from "./hosted.js";
 import { checkProfile, identityState, keepNewerProfile } from "./identities.js";
@@ -210,7 +210,11 @@ export async function handleGroupItems(request, env, url) {
       return row ? json({ v: 2, id: String(row.item) }) : json({ error: "That post isn't there any more." }, 404);
     }
     await tidyBefore(env, brought); // …and once the group's 30 days are up, the rest from before goes (clearout.js)
-    const before = Number(url.searchParams.get("before") ?? 0) || 0;
+    // ?album=<id>: only the posts in that album (section 10.16); ?photos=1: only posts with photos (All photos). Both
+    // a page at a time, as ?before= is, from now when it isn't given.
+    const album = ALBUM_RE.test(url.searchParams.get("album") ?? "") ? String(url.searchParams.get("album")) : null;
+    const withPhotos = url.searchParams.get("photos") === "1";
+    const before = Number(url.searchParams.get("before") ?? 0) || (album || withPhotos ? now() + 1 : 0);
     const since = Number(url.searchParams.get("since") ?? 0) || 0;
     // ?id=: one post, as the others come (a member opening one older than their site keeps).
     const only = ID_RE.test(url.searchParams.get("id") ?? "") ? url.searchParams.get("id") : null;
@@ -219,7 +223,8 @@ export async function handleGroupItems(request, env, url) {
         WHERE i.type = 'post' AND i.id = ?`).bind(only).all()
       : before
       ? await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
-        WHERE i.type = 'post' AND i.created_at < ? ORDER BY i.created_at DESC LIMIT ?`).bind(before, BEFORE_PAGE + 1).all()
+        WHERE i.type = 'post' AND i.created_at < ?${album ? " AND json_extract(i.content, '$.album') = ?" : ""}${withPhotos ? " AND json_array_length(i.content, '$.photos') > 0" : ""}
+        ORDER BY i.created_at DESC LIMIT ?`).bind(before, ...(album ? [album] : []), BEFORE_PAGE + 1).all()
       // A post whose likes changed counts as changed for its writer alone (likes.js): `seen_at` is when, for this member.
       : await db.prepare(`SELECT * FROM (SELECT i.*, l.n AS list_n, l.head AS list_head,
           CASE WHEN i.author = ?3 AND COALESCE(i.likes_changed_at, 0) > i.changed_at THEN i.likes_changed_at ELSE i.changed_at END AS seen_at
@@ -439,6 +444,12 @@ async function newPost(env, url, self, group, member, body) {
   }
   const wrong = await wrongMentions(env, post, text);
   if (wrong) return json({ error: wrong }, 400);
+  // Into one of the group's albums (section 10.16): photos only, and the album has to be here.
+  if (post.content.album !== undefined) {
+    if (typeof post.content.album !== "string" || !ALBUM_RE.test(post.content.album) || post.content.type !== "post") return json({ error: "That isn't one of the group's albums." }, 400);
+    if (!(await db.prepare("SELECT 1 FROM group_albums WHERE id = ?").bind(post.content.album).first())) return json({ error: "That album isn't there any more." }, 404);
+    if (!listed.length || post.content.poll) return json({ error: "An album takes photos: add some, and leave the poll for another post." }, 400);
+  }
   // The member's limits (posts, photos a day), and the group's room for photos.
   const at = now();
   const [recent, daily, photosToday, bytes] = await db.batch([

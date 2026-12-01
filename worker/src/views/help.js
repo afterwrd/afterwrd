@@ -36,8 +36,9 @@ export const helpBody = ({ version = null, details = null } = {}) => html`<nav c
   On your own posts, the ⌄ menu lets you remove anyone's comment, or turn comments off.</p>
   <h3>Groups</h3>
   <p>Start a group from <strong>Groups</strong>, or join one with an invite link someone sends you. Its admins decide who's in,
-  and can write the group's rules. Each group has a site of its own, in its owner's Cloudflare account (or on their
-  server).</p>
+  and can write the group's rules, and pin the posts everyone should see first. Under <strong>Photos</strong> is every photo
+  posted there, and its albums: anyone in the group can start one, for a day out say, and everyone can add theirs. Each
+  group has a site of its own, in its owner's Cloudflare account (or on their server).</p>
   <h3>Events</h3>
   <p>Make an event from <strong>Events</strong> and invite the friends you choose; only they see it, and say whether they're
   going. Groups can have events too, for everyone in them.</p>

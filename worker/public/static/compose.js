@@ -10,13 +10,16 @@ const MAX_PHOTOS = Number(form.dataset.max) || 20;
 const MAX_OPTIONS = 10;
 const ACTION = form.dataset.action || null; // a group's; none for the owner's own signed posts
 const HOST = form.dataset.host || null; // a signed group's identity (step 6c): its posts are signed here too
+// Adding photos to one of a group's albums (PROTOCOL.md 10.16): up to PICK_MAX at once, posted MAX_PHOTOS at a time.
+const ALBUM = (HOST && form.dataset.album) || null;
+const PICK_MAX = ALBUM ? 100 : MAX_PHOTOS;
 const input = /** @type {HTMLInputElement} */ (form.querySelector("input[type=file]"));
 const status = /** @type {HTMLElement} */ (form.querySelector(".status"));
 const error = /** @type {HTMLElement} */ (form.querySelector(".error"));
 const button = /** @type {HTMLButtonElement} */ (form.querySelector("button.post"));
 const picked = picker(input, /** @type {HTMLElement} */ (form.querySelector(".picked")), {
-  max: MAX_PHOTOS,
-  onChange: (list) => { error.textContent = list.length > MAX_PHOTOS ? `Up to ${MAX_PHOTOS} photos in a post.` : ""; },
+  max: PICK_MAX,
+  onChange: (list) => { error.textContent = list.length > PICK_MAX ? (ALBUM ? `Up to ${PICK_MAX} photos at a time.` : `Up to ${MAX_PHOTOS} photos in a post.`) : ""; },
 });
 
 // Who it's for (the owner's own posts only): every friend unless chosen otherwise, which signs a salted fingerprint of
@@ -164,7 +167,11 @@ form.addEventListener("submit", async (event) => {
     form.text.focus();
     return;
   }
-  if (picked.length > MAX_PHOTOS) return;
+  if (picked.length > PICK_MAX) return;
+  if (ALBUM && !picked.length) {
+    error.textContent = "Add some photos: that's what the album's for.";
+    return;
+  }
   let question;
   let audience;
   /** @type {string[]} */
@@ -184,69 +191,86 @@ form.addEventListener("submit", async (event) => {
   }
   busy(true);
   error.textContent = "";
+  // An album's photos go MAX_PHOTOS to a post, the words with the first; each post shows in the group as well.
+  const batches = ALBUM ? Array.from({ length: Math.ceil(picked.length / MAX_PHOTOS) }, (_, i) => picked.slice(i * MAX_PHOTOS, (i + 1) * MAX_PHOTOS)) : [picked];
+  const step = (b, said) => (batches.length > 1 ? `${said} (${b + 1} of ${batches.length})` : said);
+  let done = 0;
   try {
-    const photos = await uploadPhotos(picked.map((p) => p.file), (message) => { status.textContent = message; });
-    status.textContent = "Posting…";
-    // Who it mentions, as picked (ui/mentions.js): the site keeps those whose @name is still in the words.
-    const mentions = /** @type {HTMLInputElement | null} */ (form.querySelector("input[name=mentions]"))?.value ?? null;
-    if (!ACTION || HOST) {
-      // The owner's own post (and any poll in it) is a record signed here, with this browser's key (src/items.js); so
-      // is a post in a signed group (src/groupcopies.js), hosted by the group.
-      const [{ audienceOf, makeRecord, pickedMentions, says }, { savedKey }, { CANT_SIGN }, { b64url }] = await Promise.all([import("./records.js"),
-        import("./browserkey.js"), import("./ui/sign.js"), import("./signed.js")]);
-      const key = await savedKey();
-      if (!key?.person || key.expires < Date.now() / 1000) throw new Error(CANT_SIGN);
-      // Each photo is an item of its own (its own page and comments), signed first; the post lists them.
-      const fields = ["hash", "thumb_hash", "width", "height", "size"];
-      const own = { kind: "item", author: key.person, host: HOST ?? key.person };
-      const madePhotos = [];
-      for (const p of photos) madePhotos.push(await makeRecord(own, { type: "photo", ...Object.fromEntries(fields.map((f) => [f, p[f]])) }, key));
-      const listed = photos.map((p, i) => ({ item: madePhotos[i].fp, ...Object.fromEntries(fields.map((f) => [f, p[f]])) }));
-      // Who it mentions: in the record by identity, and named in its content.
-      const picked = pickedMentions(text, mentions);
-      // A poll, as the site keeps one (polls.js readPoll): its options tidied, one choice or several, when it closes.
-      const poll = question && { options: question.options.map((o) => o.replace(/\s+/g, " ").trim()).filter(Boolean),
-        multiple: question.multiple ? 1 : 0, closes_at: question.closes_at ?? null };
-      // In a group, @here (if the words say it) is for everyone in it: the group decides whether it's allowed.
-      const here = Boolean(HOST && says(text, "here"));
-      // For the owner alone: a diary entry (static/diary.js), locked here before it's signed, words and labels together,
-      // so their site never has them in the clear. Words only, for now: no photos or poll.
-      let sealed = null;
-      if (!TO && (DIARY || choice?.value === "me")) {
-        const { diaryKey, seal } = await import("./diary.js");
-        const diary = await diaryKey();
-        if (!diary) throw new Error("Unlock your diary first, on Diary (behind your picture): what's only for you is kept locked there.");
-        sealed = await seal(diary, { text, labels });
-      }
-      // For chosen friends, or the owner alone: a salted fingerprint of who, whose salt goes to the site with them.
-      const salt = audience ? b64url(crypto.getRandomValues(new Uint8Array(16))) : null;
-      const people = audience?.people ?? (audience ? choices.friends.filter((f) => audience.ids.includes(f.id)).map((f) => f.person) : []);
-      const fp = audience ? await audienceOf(salt, people) : null;
-      const made = await makeRecord({ ...own, ...(!sealed && picked.mentions.length && { mentions: picked.mentions }), ...(fp && { audience: { kind: "invited", fp } }) },
-        sealed ? { type: "post", sealed } : { type: "post", text, photos: listed, ...(poll && { poll }), ...(picked.shown.length && { mentions: picked.shown }),
-          ...(here && { here: true }), ...(TO && { to: TO.person }), ...(labels.length && { labels }) }, key);
-      if (HOST) {
-        // The photos were uploaded to this site; it sends the group links to them (files), and lets them go afterwards.
-        await call(ACTION, { sent: made.sent, photos: madePhotos.map((m) => m.sent), files: photos.map((p) => ({ ...Object.fromEntries(fields.map((f) => [f, p[f]])) })) });
-      } else {
-        const posted = await call("/_admin/items", { sent: made.sent, photos: madePhotos.map((m) => m.sent),
-          ...(audience && { guests: audience.people ? audience.ids : choices.friends.filter((f) => audience.ids.includes(f.id)).map((f) => f.id), salt,
-            list: audience.list, save: audience.save }) });
-        // Written to a friend from their page: on to the post, on the owner's own site, where it now is.
-        if (TO && posted?.id) {
-          window.afterwrdSent?.(form.text);
-          location.href = `/posts/${posted.id}`;
-          return;
-        }
-      }
-    } else {
-      await call(ACTION, { text, photos, ...(question && { poll: question }), ...(mentions && { mentions }) });
+    for (const [b, batch] of batches.entries()) {
+      if (await postOne(b === 0 ? text : "", batch.map((p) => p.file), (said) => { status.textContent = step(b, said); }, { question, labels, audience })) return;
+      done += batch.length;
     }
     window.afterwrdSent?.(form.text); // it's posted: no need to keep the words on this device (ui/drafts.js)
     location.href = location.pathname; // back to the page it was written on (Home or Posts), showing the new post
   } catch (err) {
-    error.textContent = err.message;
+    // Some of an album's photos may be in already: said, so they're not added twice.
+    error.textContent = done ? `${done} of ${picked.length} photos were added. ${err.message}` : err.message;
     status.textContent = "";
     busy(false);
   }
 });
+
+/**
+ * Uploads `files` and posts them with `text` (and the poll, labels and who it's for), signed here where it's signed.
+ * Returns true if it went on to the post's own page (one written to a friend), once it's posted.
+ */
+async function postOne(text, files, say, { question, labels, audience }) {
+  const photos = await uploadPhotos(files, say);
+  say("Posting…");
+  // Who it mentions, as picked (ui/mentions.js): the site keeps those whose @name is still in the words.
+  const mentions = /** @type {HTMLInputElement | null} */ (form.querySelector("input[name=mentions]"))?.value ?? null;
+  if (!ACTION || HOST) {
+    // The owner's own post (and any poll in it) is a record signed here, with this browser's key (src/items.js); so
+    // is a post in a signed group (src/groupcopies.js), hosted by the group.
+    const [{ audienceOf, makeRecord, pickedMentions, says }, { savedKey }, { CANT_SIGN }, { b64url }] = await Promise.all([import("./records.js"),
+      import("./browserkey.js"), import("./ui/sign.js"), import("./signed.js")]);
+    const key = await savedKey();
+    if (!key?.person || key.expires < Date.now() / 1000) throw new Error(CANT_SIGN);
+    // Each photo is an item of its own (its own page and comments), signed first; the post lists them.
+    const fields = ["hash", "thumb_hash", "width", "height", "size"];
+    const own = { kind: "item", author: key.person, host: HOST ?? key.person };
+    const madePhotos = [];
+    for (const p of photos) madePhotos.push(await makeRecord(own, { type: "photo", ...Object.fromEntries(fields.map((f) => [f, p[f]])) }, key));
+    const listed = photos.map((p, i) => ({ item: madePhotos[i].fp, ...Object.fromEntries(fields.map((f) => [f, p[f]])) }));
+    // Who it mentions: in the record by identity, and named in its content.
+    const picked = pickedMentions(text, mentions);
+    // A poll, as the site keeps one (polls.js readPoll): its options tidied, one choice or several, when it closes.
+    const poll = question && { options: question.options.map((o) => o.replace(/\s+/g, " ").trim()).filter(Boolean),
+      multiple: question.multiple ? 1 : 0, closes_at: question.closes_at ?? null };
+    // In a group, @here (if the words say it) is for everyone in it: the group decides whether it's allowed.
+    const here = Boolean(HOST && says(text, "here"));
+    // For the owner alone: a diary entry (static/diary.js), locked here before it's signed, words and labels together,
+    // so their site never has them in the clear. Words only, for now: no photos or poll.
+    let sealed = null;
+    if (!TO && (DIARY || choice?.value === "me")) {
+      const { diaryKey, seal } = await import("./diary.js");
+      const diary = await diaryKey();
+      if (!diary) throw new Error("Unlock your diary first, on Diary (behind your picture): what's only for you is kept locked there.");
+      sealed = await seal(diary, { text, labels });
+    }
+    // For chosen friends, or the owner alone: a salted fingerprint of who, whose salt goes to the site with them.
+    const salt = audience ? b64url(crypto.getRandomValues(new Uint8Array(16))) : null;
+    const people = audience?.people ?? (audience ? choices.friends.filter((f) => audience.ids.includes(f.id)).map((f) => f.person) : []);
+    const fp = audience ? await audienceOf(salt, people) : null;
+    const made = await makeRecord({ ...own, ...(!sealed && picked.mentions.length && { mentions: picked.mentions }), ...(fp && { audience: { kind: "invited", fp } }) },
+      sealed ? { type: "post", sealed } : { type: "post", text, photos: listed, ...(poll && { poll }), ...(picked.shown.length && { mentions: picked.shown }),
+        ...(here && { here: true }), ...(TO && { to: TO.person }), ...(labels.length && { labels }), ...(ALBUM && { album: ALBUM }) }, key);
+    if (HOST) {
+      // The photos were uploaded to this site; it sends the group links to them (files), and lets them go afterwards.
+      await call(ACTION, { sent: made.sent, photos: madePhotos.map((m) => m.sent), files: photos.map((p) => ({ ...Object.fromEntries(fields.map((f) => [f, p[f]])) })) });
+    } else {
+      const posted = await call("/_admin/items", { sent: made.sent, photos: madePhotos.map((m) => m.sent),
+        ...(audience && { guests: audience.people ? audience.ids : choices.friends.filter((f) => audience.ids.includes(f.id)).map((f) => f.id), salt,
+          list: audience.list, save: audience.save }) });
+      // Written to a friend from their page: on to the post, on the owner's own site, where it now is.
+      if (TO && posted?.id) {
+        window.afterwrdSent?.(form.text);
+        location.href = `/posts/${posted.id}`;
+        return true;
+      }
+    }
+  } else {
+    await call(ACTION, { text, photos, ...(question && { poll: question }), ...(mentions && { mentions }) });
+  }
+  return false;
+}

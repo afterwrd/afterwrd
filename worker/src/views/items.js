@@ -407,6 +407,12 @@ export const mayModerate = (g, ownerPerson, me) => (person) => ROLE_RUNS.has(g.r
  * drawn (friendItemCard), with its writer named, and, for the owner here, Edit and Delete on their own, and, running the
  * group, Remove on others' (and calling off their events).
  */
+/** The album a group post's photos went into (PROTOCOL.md 10.16), by the name the group last gave it; null if it's gone. */
+const albumIn = (g, id) => {
+  if (!id) return null;
+  try { const all = JSON.parse(String(g.albums ?? "[]")); return Array.isArray(all) ? all.find((a) => a?.id === id) ?? null : null; } catch { return null; }
+};
+
 /** The posts a group last said are pinned (membership.js refresh), from its row here. */
 const pinnedIn = (g) => { try { const ids = JSON.parse(String(g.pinned ?? "[]")); return Array.isArray(ids) ? ids : []; } catch { return []; } };
 
@@ -418,6 +424,7 @@ const pinForm = (g, item, pinned, back) => html`<form method="post" action="/_gr
 export function groupItemCard(ctx, g, item, { thread = null, list = null, open = false, problem = null, back = null, ownerPerson = null, showGroup = false } = {}) {
   const base = `/groups/${g.id}/posts/${item.id}`;
   const pinned = pinnedIn(g).includes(item.id);
+  const album = albumIn(g, item.album);
   const relay = `/_groups/${g.id}/items/${item.id}/records`;
   const signing_ = list ?? item.list ?? null;
   const here = back ?? `${ctx.url.pathname}${ctx.url.search}`;
@@ -435,7 +442,8 @@ export function groupItemCard(ctx, g, item, { thread = null, list = null, open =
   return html`<article class="card social in-group" id="gi-${item.id}" data-region="${base}" data-own-page data-person="${item.author}" data-name="${item.mine ? ctx.ownerName : item.name}">
   <header>
     ${item.mine ? ownerFace(ctx) : personFace(ctx, item.author, item.name, item.created_at)}
-    <span class="what"><strong>${item.mine ? "You" : item.name}</strong>${showGroup && html`<a class="meta in-group-name" href="/groups/${g.id}">in ${g.name}</a>`}${!showGroup && pinned && html`<span class="meta pin-mark">Pinned</span>`}</span>
+    <span class="what"><strong>${item.mine ? "You" : item.name}</strong>${showGroup && html`<a class="meta in-group-name" href="/groups/${g.id}">in ${g.name}</a>`}${!showGroup && pinned && html`<span class="meta pin-mark">Pinned</span>`}${album
+      && html`<span class="meta in-album">added ${n === 1 ? "a photo" : `${n} photos`} to <a href="/groups/${g.id}/albums/${album.id}">${album.name}</a></span>`}</span>
     <a class="when" href="${base}" title="${fmtDatetime(item.created_at)}"><time>${fmtAgo(item.created_at)}</time></a>
     ${sign && moreMenu([editable && menuEdit(`edit-gi-${item.id}`),
       item.mine && signedDelete(relay, "Delete this post, its photos and its comments? This can’t be undone.", sign, { back: `/groups/${g.id}`, inplace: "remove" }),

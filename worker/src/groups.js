@@ -18,6 +18,10 @@
 //   GET  /_group/members          who's in it, with the members list as signed
 //   GET  /_group/members/list     the members list as signed, alone; ?after=: only what's after that point
 //   POST /_group/records          a signed approve, remove, role, leave, or (the owner) close
+//   GET  /_group/albums           the group's albums, with how many photos each has and its newest as a cover
+//   POST /_group/albums           {title}: a new album (any member); /_group/albums/<id> {title} renames it and
+//                                 /_group/albums/<id>/delete deletes it (whoever started it, or an admin). Its photos
+//                                 stay in their posts.
 //   POST /_group/member/identity  their identity has changed: fetch it again from their site (groupmembers.js)
 // Admins (the owner, and members the owner makes admins):
 //   GET  /_group/admin/members    everyone, with requests to join
@@ -50,7 +54,8 @@ import pkg from "../package.json";
 import { mediaStore } from "./media.js";
 import { groupLinkPage, messagePage } from "./views/pages.js";
 import { removeUnusedFiles } from "./posts.js";
-import { html, json, now, randomToken, sha256 } from "./util.js";
+import { html, json, now, randomToken, sha256, toBase64Url } from "./util.js";
+import { signedFile } from "./share.js";
 import { hostingKey } from "./keys.js";
 import { setGroupIdentity } from "./groupidentity.js";
 import { callMember, groupSelf, identityAgain, signedMember, signedMembers, takeJoin, takeMemberRecord } from "./groupmembers.js";
@@ -62,7 +67,9 @@ export const MAX_MEMBERS = 1000; // besides its owner (docs/signed-conversations
 /** The member cap: MAX_MEMBERS, or in a scale test (self-hosted, with TEST_SCALE) whatever TEST_MAX_MEMBERS says. */
 export const maxMembers = (env) => (env.TEST_SCALE && env.HOSTING === "self" && Number(env.TEST_MAX_MEMBERS)) || MAX_MEMBERS;
 const MAX_WAITING = 50;
-export const MAX_GROUP_PHOTOS = 8; // each is two files to copy from the member's site: within the free plan's 50 calls
+// Each is two files to copy from the member's site, in the one request: 40 calls out, within the free plan's 50.
+export const MAX_GROUP_PHOTOS = 20;
+const COPYING_AT_ONCE = 4; // files copied side by side (Workers allow 6 connections open at once)
 export const MAX_GROUP_TEXT = 5000;
 export const MAX_GROUP_NAME = 100;
 export const MAX_GROUP_RULES = 2000;
@@ -77,7 +84,10 @@ export const PHOTO_BYTES = 8_000_000;
 export const THUMB_BYTES = 1_000_000;
 export const GROUP_BYTES = 1_000_000_000; // all the group's photos: free Cloudflare accounts have 5 GB for everything
 // From one member's site.
-export const POST_RATE = { count: 10, seconds: 600, daily: 50, photos: 40 };
+export const POST_RATE = { count: 10, seconds: 600, daily: 50, photos: 100 };
+export const MAX_ALBUMS = 100;
+export const MAX_ALBUM_TITLE = 100;
+export const ALBUM_RE = /^[A-Za-z0-9_-]{16}$/;
 // @here (mentions.js): its owner and admins may use it, or anyone if they've said so (here_anyone); either way only a
 // few a day for each member, and for the group (groupposts.js).
 export const HERE_LIMITS = { member: 3, group: 10 };
@@ -120,10 +130,11 @@ export async function groupObject(db, site, group, member) {
   // SQLite; those waiting are counted only for an admin, who's the only one told.
   const point = await db.prepare("SELECT l.n FROM lists l JOIN own_identity o ON l.id = o.person WHERE o.id = 1").first();
   const known = point && membersKept?.n === Number(point.n) ? membersKept.results : null;
-  const [owner, members, pinned, waiting] = await db.batch([
+  const [owner, members, pinned, albums, waiting] = await db.batch([
     db.prepare("SELECT origin, name FROM group_members WHERE role = 'owner' LIMIT 1"),
     known ? db.prepare("SELECT 1 WHERE 0") : db.prepare("SELECT origin, name, identity FROM group_members WHERE approved_at IS NOT NULL"),
     pinnedQuery(db, group),
+    db.prepare("SELECT id, title, author FROM group_albums ORDER BY created_at DESC LIMIT ?").bind(MAX_ALBUMS),
     ...(isAdmin(member) ? [db.prepare("SELECT COUNT(*) AS n FROM group_members WHERE approved_at IS NULL")] : []),
   ]);
   if (known) members.results = known;
@@ -146,6 +157,10 @@ export async function groupObject(db, site, group, member) {
     "afterwrd:hereAnyone": Boolean(group.here_anyone), "afterwrd:mayHere": isAdmin(member) || Boolean(group.here_anyone),
     // Posts its admins have pinned to the top of its page, newest pin first: only those still here.
     "afterwrd:pinned": pinned.results.map((r) => String(r.id)),
+    // Its albums, newest first, each with who started it (their posts name them: section 10.16), and how many photos
+    // a post here may have.
+    "afterwrd:albums": albums.results.map((a) => ({ id: String(a.id), name: String(a.title), "afterwrd:by": String(a.author) })),
+    "afterwrd:maxPhotos": MAX_GROUP_PHOTOS,
     // Closed by its owner (step 6e): when, and the `close` on its members list, which members' sites check.
     ...(closed && { "afterwrd:closedAt": iso(closed.at), "afterwrd:goesAt": iso(closed.goes), "afterwrd:close": group.closed_by ?? undefined }),
   };
@@ -195,6 +210,62 @@ async function groupMembers(env, site, group, member, { all = false } = {}) {
   });
 }
 
+// --- albums ----------------------------------------------------------------------------------------------------------
+
+const albumTitle = (title) => (typeof title === "string" ? cleanText(title).replace(/\s+/g, " ").trim().slice(0, MAX_ALBUM_TITLE) : "");
+// The posts in an album (their signed content names it: groupposts.js newPost).
+const IN_ALBUM = "i.type = 'post' AND json_extract(i.content, '$.album') = a.id";
+
+/**
+ * GET /_group/albums: every album, newest first, with how many photos it has and its newest photo's thumbnail (a link
+ * for this member), and how many photos the group has; for an admin, how much room its photos take, of GROUP_BYTES.
+ * POST /_group/albums {title}: a new album. POST /_group/albums/<id> {title}: renamed. POST /_group/albums/<id>/delete.
+ */
+async function albumCall(request, env, url, group, member, shut) {
+  const db = env.DB;
+  const route = `${request.method} ${url.pathname}`;
+  if (route === "GET /_group/albums") {
+    const [albums, all, bytes] = await db.batch([
+      db.prepare(`SELECT a.id, a.title, a.author, a.created_at,
+        (SELECT COALESCE(SUM(json_array_length(i.content, '$.photos')), 0) FROM items i WHERE ${IN_ALBUM}) AS photos,
+        (SELECT json_extract(i.content, '$.photos[#-1].thumb_hash') FROM items i WHERE ${IN_ALBUM} ORDER BY i.created_at DESC, i.rowid DESC LIMIT 1) AS cover
+        FROM group_albums a ORDER BY a.created_at DESC LIMIT ?`).bind(MAX_ALBUMS),
+      db.prepare("SELECT COALESCE(SUM(json_array_length(content, '$.photos')), 0) AS n FROM items WHERE type = 'post'"),
+      db.prepare("SELECT (SELECT COALESCE(SUM(size), 0) FROM media WHERE item_id IS NOT NULL) + (SELECT COALESCE(SUM(size), 0) FROM group_photos) AS n"),
+    ]);
+    const link = (hash) => (typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash) ? signedFile(env, url.origin, hash, { friend: Number(member.id) }) : null);
+    return json({ v: 2, photos: Number(all.results[0]?.n ?? 0),
+      albums: await Promise.all(albums.results.map(async (a) => ({ id: String(a.id), name: String(a.title), by: String(a.author), published: iso(a.created_at),
+        photos: Number(a.photos), cover: await link(a.cover) }))),
+      ...(isAdmin(member) && { bytes: Number(bytes.results[0]?.n ?? 0), room: GROUP_BYTES }) });
+  }
+  if (request.method !== "POST") return json({ error: "Not found." }, 404);
+  if (shut) return json({ error: "This group has closed." }, 409);
+  const body = await request.json().catch(() => ({}));
+  if (url.pathname === "/_group/albums") {
+    const title = albumTitle(body?.title);
+    if (!title) return json({ error: "Give the album a name." }, 400);
+    const id = toBase64Url(crypto.getRandomValues(new Uint8Array(12)));
+    const made = await db.prepare(`INSERT INTO group_albums (id, title, author, created_at) SELECT ?1, ?2, ?3, ?4
+      WHERE (SELECT COUNT(*) FROM group_albums) < ?5 RETURNING id`).bind(id, title, String(member.identity), now(), MAX_ALBUMS).first();
+    if (!made) return json({ error: `A group can have ${MAX_ALBUMS} albums. Delete one first.` }, 409);
+    return json({ ok: true, id });
+  }
+  const one = /^\/_group\/albums\/([A-Za-z0-9_-]{16})(\/delete)?$/.exec(url.pathname);
+  const album = one && await db.prepare("SELECT id, author FROM group_albums WHERE id = ?").bind(one[1]).first();
+  if (!album) return json({ error: "That album isn't there any more." }, 404);
+  if (String(album.author) !== String(member.identity) && !isAdmin(member)) return json({ error: "Only whoever started the album, or the group's admins, can do that." }, 403);
+  if (one[2]) {
+    // Its photos stay in their posts (and in All photos): only the album goes.
+    await db.prepare("DELETE FROM group_albums WHERE id = ?").bind(album.id).run();
+    return json({ ok: true });
+  }
+  const title = albumTitle(body?.title);
+  if (!title) return json({ error: "Give the album a name." }, 400);
+  await db.prepare("UPDATE group_albums SET title = ? WHERE id = ?").bind(title, album.id).run();
+  return json({ ok: true });
+}
+
 // --- photos, copied from members' sites ---------------------------------------------------------------------------------
 
 /** A body that stops with an error after `limit` bytes. */
@@ -210,16 +281,16 @@ function capped(body, limit) {
 }
 
 /**
- * Copies a member's photos here from their site, one file at a time, each no bigger than it should be; the media
- * store checks each file matches its hash (and keeps one it already has). Two calls out per file: within the free
- * plan's 50 for a post's 8 photos and their thumbnails.
+ * Copies a member's photos here from their site, a few files at a time, each no bigger than it should be; the media
+ * store checks each file matches its hash (and keeps one it already has). One call out per file: within the free
+ * plan's 50 for a post's 20 photos and their thumbnails.
  */
 export async function copyPhotos(env, photos) {
   // A photo no bigger than the size its writer signed (what the group's room for photos counts: security review
   // 2026-11 M7), and never bigger than PHOTO_BYTES.
   const files = [...new Map(photos.flatMap((p) => [[p.hash, [p.src, Math.min(PHOTO_BYTES, Number.isSafeInteger(p.size) && p.size > 0 ? p.size : PHOTO_BYTES)]],
     [p.thumb_hash, [p.thumbSrc, THUMB_BYTES]]])).entries()];
-  for (const [hash, [link, limit]] of files) {
+  const copyOne = async ([hash, [link, limit]]) => {
     let response;
     try {
       response = await fetch(link, { redirect: "manual", signal: AbortSignal.timeout(COPY_TIMEOUT_MS) });
@@ -234,7 +305,9 @@ export async function copyPhotos(env, photos) {
       method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: capped(response.body, limit),
     })).catch(() => null);
     if (!stored?.ok) throw new Error("A photo arrived damaged, or is too big.");
-  }
+  };
+  // A few at a time: 20 photos and their thumbnails one after another could take longer than the member's site waits.
+  for (let i = 0; i < files.length; i += COPYING_AT_ONCE) await Promise.all(files.slice(i, i + COPYING_AT_ONCE).map(copyOne));
 }
 
 // --- running the group ------------------------------------------------------------------------------------------------
@@ -420,6 +493,8 @@ export async function handleGroupApi(request, env, url) {
   }
   // A member's signed decision about someone, their leaving, or the owner closing the group (groupmembers.js).
   if (route === "POST /_group/records") return record(await request.json().catch(() => ({})));
+  // Albums (section 10.16): any member's to start; whoever started one, or an admin, renames or deletes it.
+  if (url.pathname === "/_group/albums" || url.pathname.startsWith("/_group/albums/")) return albumCall(request, env, url, group, member, shut);
 
   // Running the group.
   if (!url.pathname.startsWith("/_group/admin/")) return json({ error: "Not found." }, 404);

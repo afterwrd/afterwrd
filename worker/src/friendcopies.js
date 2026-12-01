@@ -308,6 +308,8 @@ export async function keepCopy(env, { connection = null, group = null, host, aut
     photos: got.byHost ? [] : (Array.isArray(item.content?.photos) ? item.content.photos : []).slice(0, 20),
     ...(Array.isArray(got.content?.mentions) && { mentions: shownMentions(got.record, got.content) }),
     ...(group && got.content?.here === true && { here: true }),
+    // In a group, the album its photos went into (section 10.16), as its writer signed it.
+    ...(group && typeof got.content?.album === "string" && /^[A-Za-z0-9_-]{16}$/.test(got.content.album) && { album: got.content.album }),
     // Likes on it, which a group tells only its writer (likes.js): how many, and who, by identity.
     ...(group && cleanLikes(item.likes) && { likes: cleanLikes(item.likes) }),
     // Its labels (public/static/labels.js), as its writer signed them.
@@ -593,7 +595,7 @@ export function copyFromRow(r, { names = new Map(), me = null, known = null } = 
     poll: content.poll ? pollShown(content.poll, tally, { viewer: me, names, me, known }) : null,
     event: content.event ? eventShown(content, tally, { viewer: me, names, me, version: content.version ?? null, invited: tally?.invited ?? null, known }) : null,
     author: String(r.author), text: content.text ?? "", photos: content.photos ?? [], mentions: Array.isArray(content.mentions) ? content.mentions : [],
-    here: content.here === true, limited: content.limited === true, labels: Array.isArray(content.labels) ? content.labels : [], birthday: Number.isSafeInteger(content.birthday) ? content.birthday : null, toMe: Boolean(me) && content.to === me, earlier: r.earlier ? JSON.parse(String(r.earlier)) : [],
+    here: content.here === true, album: typeof content.album === "string" ? content.album : null, limited: content.limited === true, labels: Array.isArray(content.labels) ? content.labels : [], birthday: Number.isSafeInteger(content.birthday) ? content.birthday : null, toMe: Boolean(me) && content.to === me, earlier: r.earlier ? JSON.parse(String(r.earlier)) : [],
     edited_at: r.edited_at ? Number(r.edited_at) : null, comments: Number(r.comments), created_at: Number(r.created_at), changed_at: Number(r.changed_at),
     checked: r.checked_n ? { n: Number(r.checked_n), head: String(r.checked_head) } : null };
 }

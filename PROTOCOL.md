@@ -1758,10 +1758,11 @@ A post is an item whose content has `type: "post"`. It may hold words, up to 20 
 |---|---|---|---|
 | `type` | `"post"` | yes | |
 | `text` | string | no (absent means `""`) | Up to 5,000 characters (`MAX_POST_TEXT`), counted as JavaScript string length (UTF-16 code units). It must already be trimmed and use `\n` line endings: the host refuses text that changes when `\r\n` and `\r` become `\n` and it is trimmed. |
-| `photos` | array | no (absent = none) | Each entry is `{item, hash, thumb_hash, width, height, size}` (7.3). Up to 20 on a person's site, 8 in a group. |
+| `photos` | array | no (absent = none) | Each entry is `{item, hash, thumb_hash, width, height, size}` (7.3). Up to 20, on a person's site or in a group (a group from before afterwrd 2.6 takes 8: it says how many in `afterwrd:maxPhotos`, 10.6). |
 | `poll` | object | no | 7.4. If there is a poll, `text` is its question and must not be empty. |
 | `mentions` | array | no | `[{name, person}]`, at most 10. Each `person` must also be in the record's signed `mentions`, and `@name` must appear in `text` as a whole name (`says`). Mentions are covered in section 9. |
 | `here` | `true` | no | Groups only: the post is for everyone in the group (section 10). |
+| `album` | string | no | Groups only: the id of one of the group's albums (10.16) these photos go in. The post needs photos and no poll. |
 | `labels` | array of strings | no | Up to 3, each up to 30 characters, already tidied (spaces run together, trimmed) and each once whatever its capitals (`public/static/labels.js` `labelsOk`): the writer's own words on their own site; in a group, only the group's own labels, as its admins set them (`afterwrd:labels` on the Group object, 10.6), or the group refuses the post ("Use the group's own labels."). Whoever can see the post sees them. |
 | `sealed` | object | no | A diary entry (7.12): `{v: 1, iv, data}` and nothing else beside `type`. |
 | `to` | person id | no | Written to one friend (from their page): the post's audience (7.7) must be that friend alone, or the host refuses it ("A post written to someone is for them alone."). That friend's site shows it as written to them, and puts it on their Notifications, never their phone. |
@@ -3244,6 +3245,7 @@ anything else:
 | `POST /_join/<token>/accept` | a signed call | someone's signed `join` (10.4) |
 | `GET /_group/members`, `GET /_group/members/list` | members | who's in, and the signed members list (10.6) |
 | `POST /_group/records` | members, and people waiting | a signed record for the members list (10.7) |
+| `GET /_group/albums`, `POST /_group/albums…` | members | its albums (10.16) |
 | `POST /_group/member/identity` | members, and people waiting | their identity has changed: fetch it again (10.5) |
 | `GET /_group/admin/members`, `POST /_group/admin/*` | admins | running the group (10.8) |
 | `GET /_p/items…`, `POST /_p/items`, `POST /_p/records`, `POST /_p/records/check`, `POST /_p/people` | members | its posts (10.9) |
@@ -3571,6 +3573,8 @@ The `context`, the Group object, also comes with every `GET /_p/items` pull (10.
 | `afterwrd:hereAnyone` | whether any member may use @here |
 | `afterwrd:mayHere` | whether the caller may |
 | `afterwrd:labels` | the labels members may put on posts (section 7, `labels`), as its admins set them |
+| `afterwrd:albums` | its albums, newest first: `[{id, name, "afterwrd:by": <person id of whoever started it>}]`, at most 100 (10.16) |
+| `afterwrd:maxPhotos` | how many photos a post may have: 20 (a group's site that doesn't say takes 8) |
 | `afterwrd:pinned` | the ids of posts its admins have pinned to the top of its page, newest pin first, at most 3 (10.8); only posts still there |
 | `afterwrd:closedAt`, `afterwrd:goesAt`, `afterwrd:close` | once closed: when, when it goes, the `close`'s fingerprint |
 
@@ -3674,7 +3678,7 @@ signed by its owner. The calls have the same paths as a person's site's (section
   An `item` with `audience` is refused.
 - **What a post may be.** Content `type` is `"post"` or `"event"`. Its text must already be normalised (CRLF to LF,
   trimmed): if it isn't, the post is refused. At most 5,000 characters. A post needs text or photos; a poll needs its
-  question. An event has no photos or poll and may repeat. Up to 8 photos.
+  question. An event has no photos or poll and may repeat. Up to 20 photos (`afterwrd:maxPhotos`).
 - **The list rules** are `src/lists.js` `GroupRules`. Their `remove` and `calloff` differ from section 6:
   - `remove` (an entry or the whole post) comes from the group's owner or an admin, not the post's writer.
   - `calloff`, about an event, comes from an admin or the owner, or for one date of a repeating event, also from the
@@ -3754,7 +3758,7 @@ A group keeps its own copy of every photo posted in it. It copies them from the 
    - its hashes are 64 hex characters;
    - each link is exactly `<the member's own address>/files/<that hash>?exp=<1–12 digits>&sig=<43 characters>`;
    - width and height are 1–20,000, and size is 1–8,000,000;
-   - the member's photos today plus these come to 40 or fewer;
+   - the member's photos today plus these come to 100 or fewer;
    - the group's stored bytes plus each photo's `size` + 1,000,000 stay within 1,000,000,000.
 4. The group takes the photos' records, then the post's. It then fetches each distinct file once:
    - `GET`, no redirects followed, 20 s timeout;
@@ -3919,6 +3923,36 @@ Added for safety (docs/safety-plan.md 3.4); a group's site from before answers a
   at a time, carrying on whenever an admin next reads `GET /_group/admin/members`.
 
 Source: `src/groups.js`, `src/groupmembers.js` `takeJoin`, `takeMemberRecord`; `src/groupposts.js` `clearUp`.
+
+### 10.16 Albums
+
+Photos in a group can go into its albums. An album is the group's own, like its name: any member may start one, and
+whoever did, or an admin, may rename or delete it. What puts photos in an album is a member's signed post naming it
+(content `album`, section 7), so an album holds exactly the posts that say so, and nobody else's photos can be put
+in one for them. Each such post is an ordinary post too, shown with the others ("added 6 photos to Summer
+barbecue"), with its comments, likes and removal as any post's. Deleting an album leaves its posts and their photos
+where they are.
+
+| Call | Body | Answer | Notes |
+|---|---|---|---|
+| `GET /_group/albums` | | `{v: 2, photos, albums: [{id, name, by, published, photos, cover}], bytes?, room?}` | newest first, at most 100. `photos`: how many photos the group has, and each album; `cover`: a link to the thumbnail of the album's newest photo, for this member (10.10), or null. `bytes` and `room` (`1000000000`), for admins only: how much its photos take |
+| `POST /_group/albums` | `{title}` | `{ok: true, id}` | a new album; `title` tidied (spaces run together), cut to 100, required (400). 409 at 100 albums, or once closed |
+| `POST /_group/albums/<id>` | `{title}` | `{ok: true}` | renamed; whoever started it, or an admin (403 otherwise); 404 if it isn't there |
+| `POST /_group/albums/<id>/delete` | `{}` | `{ok: true}` | as renaming |
+
+An album's id is 16 base64url characters, made by the group. The Group object (10.6) lists the albums
+(`afterwrd:albums`), so members' sites can name them on posts.
+
+**Posting into one.** A new post with `album` is refused unless the album is there (404), its content `type` is
+`post`, it has at least one photo and no poll (400). As any post, it's at most 20 photos. A member's site adding more
+sends them as several posts, the words with the first.
+
+**Reading one.** `GET /_p/items?album=<id>` answers as `?before=` does (10.9): the 20 posts in that album made
+before `before` (or now), newest first, with `more`. `GET /_p/items?photos=1` does the same for every post with photos,
+for the group's Photos. Members' sites check each post as they would any other, and don't keep them.
+
+Source: `src/groups.js` `albumCall`, `groupObject`; `src/groupposts.js` `newPost`, `handleGroupItems`;
+`src/membership.js` `albumsOf`; `src/groupcopies.js` `groupPhotoPosts`; `public/static/compose.js`.
 
 ## 11. Site checks
 

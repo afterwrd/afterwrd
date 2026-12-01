@@ -240,8 +240,12 @@ Once it's installed, nothing needs the terminal:
   can check who's in and who decided. The owner can make members admins, and admins can remove people and delete
   anything in the group, signed, so it says who removed what; *Remove and clear up* also removes everything that
   person wrote there, and someone removed can't ask to join again unless an admin lets them. A group can have rules,
-  shown to anyone before they ask to join. Members can post (with up to 8 photos, which are copied
+  shown to anyone before they ask to join. Members can post (with up to 20 photos, which are copied
   to the group), comment and vote, all signed by whoever wrote it, and a copy of their own words stays on their site.
+  Admins can pin up to three posts to the top of the group's page. Under *Photos* is every photo posted in the group,
+  and its albums: anyone in it can start one (a day out, say) and everyone can add their photos, each lot a post of
+  its own saying which album it went in; whoever started an album, or an admin, can rename or delete it, and its photos
+  stay in their posts.
   Your site keeps a group's newest posts, asking it what's new in the background, and checks each conversation when
   you open it. Polls in a group are open to everyone in it. The owner can close a group: everyone in it is told, it
   stays readable for 30 days so people can delete what they wrote, and then it goes. Nothing is sent round when someone posts,

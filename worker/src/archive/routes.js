@@ -23,7 +23,7 @@ import * as itemViews from "../views/items.js";
 import * as reportViews from "../views/reports.js";
 import { album, comments, friends, likes, memories, overview, person, photo, photoByHash, photos, post, posts, tagged, timeline } from "./facebook.js";
 import { friendAlbum, friendHome, friendListEdit, friendPhoto, friendPhotos, friendPost, friendPosts, friendReportForm, friendsIndex, groupReportForm, groupReports, ownReports } from "./friends.js";
-import { eventsIndex, groupCalendar, groupHome, groupItemEventEdit, groupItemEventFile, groupItemPost, groupJoin, groupMembers, groupNew, groupOldPost, groupsIndex } from "./groups.js";
+import { eventsIndex, groupAlbum, groupCalendar, groupHome, groupItemEventEdit, groupItemEventFile, groupItemPost, groupJoin, groupMembers, groupNew, groupOldPost, groupPhotos, groupsIndex } from "./groups.js";
 import { activity, helpData, home } from "./home.js";
 import { diary, friendItemEventFile, friendItemPhoto, friendItemPost, itemEventEdit, itemEventFile, itemPost, ownEventFile } from "./posts.js";
 
@@ -99,6 +99,8 @@ const ROUTES = [
   [/^\/groups\/(\d{1,15})\/posts\/([A-Za-z0-9_-]{43})\/event\.ics$/, null, groupItemEventFile, null],
   [/^\/groups\/(\d{1,15})\/members$/, null, groupMembers, views.groupMembersPage],
   [/^\/groups\/(\d{1,15})\/calendar$/, null, groupCalendar, views.groupCalendarPage],
+  [/^\/groups\/(\d{1,15})\/photos$/, null, groupPhotos, views.groupPhotosPage],
+  [/^\/groups\/(\d{1,15})\/albums\/([A-Za-z0-9_-]{16})$/, null, groupAlbum, views.groupAlbumPage],
 ];
 
 export async function renderArchive(request, env, url, user, work) {

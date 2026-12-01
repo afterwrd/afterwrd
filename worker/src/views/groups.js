@@ -282,6 +282,7 @@ ${closedNotice(g)}
 ${info && mentionData("mention-group", { people: info.people ?? [], here: Boolean(info.mayHere) })}
 <nav class="tabs">
   <a href="${groupBase(g)}" ${tab === "posts" && raw('aria-current="page"')}>Posts</a>
+  <a href="${groupBase(g)}/photos" ${tab === "photos" && raw('aria-current="page"')}>Photos</a>
   <a href="${groupBase(g)}/calendar" ${tab === "calendar" && raw('aria-current="page"')}>Calendar</a>
   <a href="${groupBase(g)}/members" ${tab === "members" && raw('aria-current="page"')}>${g.role === "owner" ? "Members & settings" : "Members"}${waiting > 0 && html` <span class="count">${waiting}<span class="hidden"> asking to join</span></span>`}</a>
 </nav>`;
@@ -312,13 +313,93 @@ function signedGroupPage(ctx, { membership: g, group: info, posts, pinned = [], 
   return page(ctx, info.name, html`
 ${groupHead(ctx, g, info, "posts")}
 ${bringing && !before && html`<p class="notice bringing">Posts from before afterwrd 2 come back as the people who wrote them bring them over.</p>`}
-${!before && !label && !closedGroup(g) && composer({ action: `/_groups/${g.id}/items`, max: maxPhotos, placeholder: `Write something for ${info.name}`, host: g.identity,
+${!before && !label && !closedGroup(g) && composer({ action: `/_groups/${g.id}/items`, max: info.maxPhotos ?? maxPhotos, placeholder: `Write something for ${info.name}`, host: g.identity,
     groupLabels: info.labels ?? [] })}
 ${pinned.length > 0 && html`<section class="pinned-posts" aria-label="Pinned posts">${pinned.map((p) => groupItemCard(ctx, g, p, { ownerPerson }))}</section>`}
 ${labelShown(label, groupBase(g))}
 ${(info.labels ?? []).length > 0 && !label && html`<p class="labels label-menu">${info.labels.map((l) => html`<a class="label" href="${groupBase(g)}?${new URLSearchParams({ label: l })}">${l}</a>`)}</p>`}
 ${feed(posts, (p) => groupItemCard(ctx, g, p, { ownerPerson }), before ? "Nothing older." : pinned.length ? "Nothing else yet." : "Nothing posted yet. Write the first post above.")}
 ${(before || next) && html`<nav class="pager">${before ? html`<a class="chip" href="${groupBase(g)}">Newest</a>` : ""}${next ? html`<a class="chip" href="${groupBase(g)}?before=${next}">Older posts</a>` : ""}</nav>`}`);
+}
+
+// --- photos and albums (PROTOCOL.md 10.16) ---------------------------------------------------------------------------------
+
+const photoCount = (n) => `${n.toLocaleString("en-GB")} ${n === 1 ? "photo" : "photos"}`;
+const megabytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
+
+/**
+ * Photos from a group's posts (as groupcopies.js groupPhotoPosts reads them), newest first, each opening on its post's
+ * photo page and coming back here. Not from someone the owner's blocked or muted.
+ */
+function photoTiles(g, posts, back) {
+  const tiles = posts.filter((p) => !p.blocked && !(p.muted && !p.mine)).flatMap((p) => p.photos.map((m, i) => ({ post: p.id, i, m })));
+  if (!tiles.length) return "";
+  const stay = `?${new URLSearchParams({ back })}`;
+  return html`<div class="justified">
+  ${tiles.map(({ post, i, m }) => html`<a href="${groupBase(g)}/posts/${post}/photos/${i + 1}${stay}" class="tile"
+    style="--r: ${m.width && m.height ? Math.min(3, Math.max(0.33, Number(m.width) / Number(m.height))).toFixed(3) : 1}"><img src="${m.thumbSrc}" alt="" loading="lazy"></a>`)}
+</div>`;
+}
+
+const pagerFor = (base, before, next) => (before || next) && html`<nav class="pager">${before ? html`<a class="chip" href="${base}">Newest</a>` : ""}${next
+  ? html`<a class="chip" href="${base}?before=${next}">Older photos</a>` : ""}</nav>`;
+
+/** A group's Photos: its albums (and starting one), then every photo posted in it, newest first. */
+export function groupPhotosPage(ctx, { membership: g, group: info, albums, posts, next, before }) {
+  const base = `${groupBase(g)}/photos`;
+  const open = !closedGroup(g);
+  return page(ctx, `Photos · ${info.name}`, html`
+${groupHead(ctx, g, info, "photos")}
+${!before && html`<section class="group-albums">
+  <div class="feed-head"><h2>Albums</h2>
+    ${open && html`<details class="new-album"><summary class="chip primary">${icon("photos")}<span>New album</span></summary>
+      <form class="card" method="post" action="/_groups/${g.id}/albums">
+        <input name="title" required maxlength="100" placeholder="Its name, like Summer barbecue" autocomplete="off" aria-label="Album name">
+        <button class="chip primary">Start it</button>
+      </form></details>`}
+  </div>
+  ${albums.albums.length ? html`<div class="albums">${albums.albums.map((a) => html`
+  <a class="album" href="${groupBase(g)}/albums/${a.id}">
+    <div class="cover">${a.cover && html`<img src="${a.cover}" loading="lazy" alt="">`}</div>
+    <div class="label"><strong>${a.name}</strong><span>${photoCount(a.photos)}</span></div>
+  </a>`)}</div>` : html`<p class="meta">No albums yet. Start one for a day out, and anyone in the group can add their photos to it.</p>`}
+</section>`}
+<h2>${before ? "Older photos" : "All photos"}${!before && html` <span class="meta">${photoCount(albums.photos)}</span>`}</h2>
+${!before && albums.room && html`<p class="meta">The group's photos take ${megabytes(albums.bytes)} of its ${megabytes(albums.room)}. Only admins see this.</p>`}
+${photoTiles(g, posts, `${base}${before ? `?before=${before}` : ""}`) || html`<p class="empty">${before ? "Nothing older." : "No photos yet."}</p>`}
+${pagerFor(base, before, next)}`, "wide");
+}
+
+/** One of a group's albums: its photos, newest first; adding to it (anyone); renaming or deleting it (who started it, or an admin). */
+export function groupAlbumPage(ctx, { membership: g, group: info, album, posts, next, before, me }) {
+  const base = `${groupBase(g)}/albums/${album.id}`;
+  const open = !closedGroup(g);
+  const starter = album.by === me ? "you" : info.people?.find((p) => p.person === album.by)?.name ?? "someone who's left";
+  const mayChange = open && (album.by === me || runs(g));
+  return page(ctx, `${album.name} · ${info.name}`, html`
+${groupHead(ctx, g, info, "photos")}
+<p class="crumbs"><a href="${groupBase(g)}/photos">Photos</a> /</p>
+<header class="album-head">
+  <h2>${album.name}</h2>
+  <p class="meta">${photoCount(album.photos)} · started by ${starter}. Anyone in the group can add theirs.</p>
+  ${mayChange && html`<div class="album-tools">
+    <details class="edit-album"><summary class="chip">Rename</summary>
+      <form class="card" method="post" action="/_groups/${g.id}/albums/${album.id}">
+        <input type="hidden" name="back" value="${base}">
+        <input name="title" value="${album.name}" maxlength="100" required aria-label="Album name">
+        <button class="chip primary">Save</button>
+      </form>
+    </details>
+    <form method="post" action="/_groups/${g.id}/albums/${album.id}/delete"
+      data-confirm="Delete this album? Its photos stay in their posts, and in the group's Photos." data-confirm-ok="Delete">
+      <button class="chip danger">Delete album</button>
+    </form>
+  </div>`}
+</header>
+${!before && open && composer({ action: `/_groups/${g.id}/items`, max: info.maxPhotos, placeholder: `Add photos to ${album.name}, and say something if you like`,
+    host: g.identity, album: album.id })}
+${photoTiles(g, posts, `${base}${before ? `?before=${before}` : ""}`) || html`<p class="empty">${before ? "Nothing older." : "No photos in it yet. Add the first above."}</p>`}
+${pagerFor(base, before, next)}`, "wide");
 }
 
 /**

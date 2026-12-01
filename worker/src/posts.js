@@ -54,14 +54,15 @@ export async function checkPhotos(env, photos, max = MAX_PHOTOS) {
 export async function removeUnusedFiles(env, files) {
   files = [...new Set(files.filter(Boolean))];
   if (!files.length) return;
-  const marks = files.map(() => "?").join(",");
+  // (The hashes go as one JSON list, not a ? each: SQLite here takes at most 100 bound values, and a post's 20 photos
+  // and their thumbnails, looked for in each table, came to more.)
   // …including by an import under way, whose photos are waiting in media_next.
   const importing = await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'media_next'").first();
   // …or, in a group's own Worker, by a post in the group (group_photos).
   const tables = importing ? ["media", "media_next", "group_photos"] : ["media", "group_photos"];
-  const { results: used } = await env.DB.prepare(tables.map((t) => `SELECT hash FROM ${t} WHERE hash IN (${marks})
-    UNION SELECT thumb_hash FROM ${t} WHERE thumb_hash IN (${marks})`).join(" UNION "))
-    .bind(...tables.flatMap(() => [...files, ...files])).all();
+  const { results: used } = await env.DB.prepare(tables.map((t) => `SELECT hash FROM ${t} WHERE hash IN (SELECT value FROM json_each(?1))
+    UNION SELECT thumb_hash FROM ${t} WHERE thumb_hash IN (SELECT value FROM json_each(?1))`).join(" UNION "))
+    .bind(JSON.stringify(files)).all();
   const unused = files.filter((h) => !used.some((u) => u.hash === h));
   await Promise.all([...new Set(unused.map((h) => h[0]))].map((shard) =>
     mediaStore(env, shard).remove(unused.filter((h) => h[0] === shard))));

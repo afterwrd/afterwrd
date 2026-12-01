@@ -315,9 +315,21 @@ export async function groupPosts(env, from, group, { before = null, label = "" }
     if (!error && await refreshGroupLinks(env, from, group, shown.posts)) shown = await read();
     return { info, posts: shown.posts, error, next: shown.next };
   }
+  return readOlder(env, from, group, `before=${Number(before)}`);
+}
+
+/**
+ * A page of a group's posts with photos (section 10.16), read from its site and checked, not kept: all of them, or
+ * those in one album (`album`), newest first, before `before` (a time) if given. As groupPosts returns.
+ */
+export const groupPhotoPosts = (env, from, group, { album = null, before = null } = {}) =>
+  readOlder(env, from, group, new URLSearchParams({ ...(album ? { album } : { photos: "1" }), ...(before && { before: String(Number(before)) }) }).toString());
+
+/** A page of a group's posts read from its site (GET /_p/items?<query>), each checked as a copy would be, not kept. */
+async function readOlder(env, from, group, query) {
   let data;
-  try { data = await ask(env, from, group, `/_p/items?before=${Number(before)}`); } catch (e) { return { info: null, posts: [], error: e, next: null }; }
-  info = parseGroup(data.context, String(group.origin), Number(group.remote_id), env);
+  try { data = await ask(env, from, group, `/_p/items?${query}`); } catch (e) { return { info: null, posts: [], error: e, next: null }; }
+  const info = parseGroup(data.context, String(group.origin), Number(group.remote_id), env);
   await learnPeople(env, data.people, data, group);
   const rules = await copyRules(env, group, data);
   const rows = [];
@@ -329,7 +341,7 @@ export async function groupPosts(env, from, group, { before = null, label = "" }
       earlier: JSON.stringify(Array.isArray(item.earlier) ? item.earlier.slice(0, 20) : []), edited_at: Number.isSafeInteger(item.edited_at) ? item.edited_at : null,
       comments: commentCount(item.comments), created_at: writtenAt(kept.record, Number(item.taken)), tally: cleanTally(item.tally) ? JSON.stringify(cleanTally(item.tally)) : null,
       list_n: Number.isSafeInteger(item.list?.n) ? item.list.n : null, list_head: typeof item.list?.head === "string" ? item.list.head : null,
-      checked_n: null, checked_head: null });
+      checked_n: null, checked_head: null, changed_at: Number.isSafeInteger(item.changed_at) ? item.changed_at : now() });
   }
   const posts = await groupCopiesShown(env, group, rows, info?.people);
   return { info, posts, error: null, next: data.more === true && rows.length ? Number(rows.at(-1).created_at) : null };

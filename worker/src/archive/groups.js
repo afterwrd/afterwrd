@@ -172,6 +172,36 @@ export async function groupHome(ctx, params, id) {
   });
 }
 
+/**
+ * A group's Photos (PROTOCOL.md 10.16): its albums, as its site says, and every photo posted there, newest first, a page
+ * of posts at a time (`before`), read from the group and checked.
+ */
+export async function groupPhotos(ctx, params, id) {
+  return fromGroup(ctx, id, async (g) => {
+    if (!g.identity) throw new Error("This group is from before signing: only your own posts and comments there are shown, on its page.");
+    if (groups.groupGoneHere(g)) throw new Error("This group has closed, and gone.");
+    const info = await groups_.pullGroup(ctx.env, ctx.url.origin, g);
+    const before = Number(params.get("before")) || null;
+    const [albums, got] = await Promise.all([groups.albumsOf(ctx.env, g), groups_.groupPhotoPosts(ctx.env, ctx.url.origin, g, { before })]);
+    if (got.error) throw got.error;
+    return { group: info, albums, posts: got.posts, next: got.next, before, me: (await ownHost(ctx.env))?.person ?? null };
+  });
+}
+
+/** One of a group's albums (PROTOCOL.md 10.16): its photos, newest first, a page of posts at a time, and adding to it. */
+export async function groupAlbum(ctx, params, id, albumId) {
+  return fromGroup(ctx, id, async (g) => {
+    if (!g.identity || groups.groupGoneHere(g)) throw new Error("That album isn't there any more.");
+    const info = await groups_.pullGroup(ctx.env, ctx.url.origin, g);
+    const before = Number(params.get("before")) || null;
+    const [albums, got] = await Promise.all([groups.albumsOf(ctx.env, g), groups_.groupPhotoPosts(ctx.env, ctx.url.origin, g, { album: albumId, before })]);
+    const album = albums.albums.find((a) => a.id === albumId);
+    if (!album) throw new Error("That album isn't there any more. Its photos are still in Photos.");
+    if (got.error) throw got.error;
+    return { group: info, album, posts: got.posts, next: got.next, before, me: (await ownHost(ctx.env))?.person ?? null };
+  });
+}
+
 /** A group post's address from afterwrd 1 (/groups/<id>/posts/<n>): to the signed post it became, if it came over. */
 export async function groupOldPost(ctx, params, id, n) {
   return fromGroup(ctx, id, async (g) => {
