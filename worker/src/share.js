@@ -13,7 +13,7 @@
 // Every answer is for one friend (`peer`, their connection): their links to files are theirs alone. postShared and
 // photoShared are the rule for what's shown.
 import { actorId, iso, mediaObject, postId } from "../public/static/activity.js";
-import { mediaSet } from "./archive/routes.js";
+import { mediaSet } from "./archive/facebook.js";
 import { profilePictures } from "./photos.js";
 import { fromBase64Url, now, randomToken, toBase64Url } from "./util.js";
 

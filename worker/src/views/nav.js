@@ -79,7 +79,7 @@ export const icon = (name) =>
 const BUBBLE = "M12 4a8 8 0 1 1-4.7 14.5L3.8 20l1.2-3.6A8 8 0 0 1 12 4z";
 export const LOGO = `<span class="wordmark">afterw<svg class="o" viewBox="0 0 24 24" aria-hidden="true"><path d="${BUBBLE}" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>rd</span>`;
 // Dark or light. The choice (Dark, Light, or Auto: as this device is set) is kept in this browser, and set on the page
-// before anything shows, so a light page never flashes dark. ui.js changes it from the switch behind your picture
+// before anything shows, so a light page never flashes dark. ui/look.js changes it from the switch behind your picture
 // and sends "afterwrd-look"; another tab changing it, or the device switching, applies at once too.
 export const look = () => `<script nonce="${nonce()}">
 (() => {
@@ -194,7 +194,7 @@ export const ownerMenu = ({ memories = true, updateWaiting = false } = {}) => [
   { key: "profile", label: "Your profile", href: "/posts" },
   ...(memories ? [{ key: "memories", label: "Memories", href: "/memories" }] : []),
   { key: "devices", label: "Your devices", href: "/_admin" },
-  { key: "app", label: "Add to home screen", href: "/app" }, // hidden in the app itself (ui.js)
+  { key: "app", label: "Add to home screen", href: "/app" }, // hidden in the app itself (ui/app.js)
   { key: "import", label: "Import", href: "/_admin/import" },
   { key: "export", label: "Download everything", href: "/_admin/export" },
   { key: "update", label: updateWaiting ? "Update available" : "Update", href: "/_admin/update", badge: updateWaiting },

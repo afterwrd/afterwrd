@@ -1,4 +1,4 @@
-// What drive.mjs uses to act as each site's owner, without a browser (docs/scale-test-plan.md): HTTP to the site
+// What drive.mjs uses to act as each site's owner, without a browser (docs/speed-and-scale-plan.md, "Scale test"): HTTP to the site
 // through its workerd's router, with its cookies; the server's tools (owner links); and a passkey made in software.
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { Agent, request } from "node:http";

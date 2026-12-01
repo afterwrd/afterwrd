@@ -20,7 +20,7 @@ async function sha256(blob) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Said when the site can't be reached at all (fetch itself fails: no signal, no Wi-Fi). As ui.js OFFLINE. */
+/** Said when the site can't be reached at all (fetch itself fails: no signal, no Wi-Fi). As ui/inplace.js OFFLINE. */
 const OFFLINE = "You're not connected just now, so that hasn't been sent. Try again once you're back online.";
 
 export async function call(path, body, { method = "POST", type = "application/json" } = {}) {

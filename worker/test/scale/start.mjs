@@ -1,4 +1,4 @@
-// Starts the scale test's network inside the self-hosted image (docs/scale-test-plan.md): several workerd processes,
+// Starts the scale test's network inside the self-hosted image (docs/speed-and-scale-plan.md, "Scale test"): several workerd processes,
 // each running its share of the sites (one workerd can't hold more than about 250), with calls between sites in
 // different processes going to the other process's router (selfhost/config.mjs `elsewhere`).
 //

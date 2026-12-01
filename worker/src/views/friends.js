@@ -268,7 +268,7 @@ function removeFriend(c, look) {
     data-confirm-ok="Remove"><button class="${look}">Remove friend</button></form>`;
 }
 
-/** Why a friend's site isn't being heard from, once it's gone quiet (feed.js), or null. */
+/** Why a friend's site isn't being heard from, once it's gone quiet (friendcopies.js), or null. */
 function friendSilence(c) {
   if (c.frozen) {
     return html`Two different versions of ${c.name}'s identity have been seen, so someone else may have one of their keys. Nothing signed

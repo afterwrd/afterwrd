@@ -1,5 +1,5 @@
 #!/bin/sh
-# The scale test (docs/scale-test-plan.md), from worker/:
+# The scale test (docs/speed-and-scale-plan.md, "Scale test"), from worker/:
 #   test/scale/scale.sh build         builds the release into test/scale/out/build (selfhost/build.mjs)
 #   test/scale/scale.sh up            starts the network's container (after net.mjs has written out/net.json)
 #   test/scale/scale.sh drive <args>  runs drive.mjs inside it

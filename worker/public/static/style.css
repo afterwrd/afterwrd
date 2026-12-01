@@ -66,7 +66,7 @@
 /* Hidden means hidden: .chip, .row and the like set display, which would otherwise beat the browser's own [hidden]. */
 [hidden] { display: none !important; }
 
-/* Room for the sticky header when the page opens at something (#c12): about its height here, and exactly once ui.js
+/* Room for the sticky header when the page opens at something (#c12): about its height here, and exactly once ui/arriving.js
    has measured it. Things linked to add only a little more of their own (scroll-margin-top). */
 html { scroll-padding-top: 5.5rem; }
 @media (max-width: 640px) { html { scroll-padding-top: 8.5rem; } }
@@ -249,7 +249,7 @@ a.badge:hover { text-decoration: none; }
 .composer .post:hover { background: var(--button-hover); }
 .composer .post:disabled { opacity: 0.6; cursor: progress; }
 .composer .error { margin: 0; color: var(--danger); font-weight: 700; }
-.form-error { margin: 0.4rem 0 0; color: var(--danger); font-weight: 700; font-size: 0.92rem; } /* a form sent in place that didn't go (ui.js) */
+.form-error { margin: 0.4rem 0 0; color: var(--danger); font-weight: 700; font-size: 0.92rem; } /* a form sent in place that didn't go (ui/inplace.js) */
 .composer .error:empty { display: none; }
 
 /* people's faces: a picture, or their initial on one of six warm colours */
@@ -281,7 +281,7 @@ details.comments[open] > summary.comments-button { background: var(--raised); co
 .comment:target .bubble { box-shadow: 0 0 0 2px var(--accent); }
 .comment .under { display: flex; align-items: center; gap: 0.8rem; padding: 0.15rem 0.95rem 0; }
 .comment .under time { font-size: 0.78rem; }
-/* A comment on its way (ui.js pendingComment), and a button whose form is being sent. */
+/* A comment on its way (ui/inplace.js pendingComment), and a button whose form is being sent. */
 .comment.pending { opacity: 0.6; }
 .comment.pending .sending { font-size: 0.78rem; color: var(--muted); }
 button.busy { cursor: progress; animation: busy 1.2s ease-in-out infinite; }
@@ -821,7 +821,7 @@ select:hover { border-color: var(--muted); }
 select:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
 option { background: var(--raised); color: var(--text); }
 
-/* A drop-down you can type into (ui.js: select[data-search]). */
+/* A drop-down you can type into (ui/search.js: select[data-search]). */
 .picker { position: relative; display: inline-block; min-width: min(18rem, 100%); vertical-align: middle; }
 .picker-input {
   width: 100%; font: inherit; min-height: 2.75rem; padding: 0.5rem 2.4rem 0.5rem 1rem; color: var(--text);
@@ -843,7 +843,7 @@ option { background: var(--raised); color: var(--text); }
 /* Someone a post or comment mentions (views/format.js linkify). */
 strong.mention { font-weight: 700; color: var(--moss); }
 
-/* Asking first (ui.js), in place of the browser's own box. */
+/* Asking first (ui/confirm.js), in place of the browser's own box. */
 dialog.ask {
   max-width: min(26rem, calc(100vw - 2rem)); padding: 1.4rem 1.4rem 1.1rem; border: 1px solid var(--border);
   border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow);

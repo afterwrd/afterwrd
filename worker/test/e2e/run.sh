@@ -2,7 +2,7 @@
 # afterwrd's end-to-end tests: real local copies of the site (wrangler dev) driven by Chrome, with a virtual
 # passkey authenticator. See README.md.
 #   npm run test:e2e                     everything except upgrade
-#   npm run test:e2e -- <suite>…         some: core fresh albums update feed move groups selfhosted recover central forged
+#   npm run test:e2e -- <suite>…         some (README.md lists every suite and what it covers)
 #   npm run test:e2e -- upgrade v0.17.0  an older release's site (0.17.0 or later), upgraded in place to this code
 #   npm run test:e2e -- crossover v0.58.2  three sites and a group on afterwrd 1, all brought over to this code
 set -uo pipefail

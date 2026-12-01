@@ -97,7 +97,7 @@ async function mention(page, box, typed) {
   return offered;
 }
 const mentionsField = (page, form) => page.$eval(`${form} input[name=mentions]`, (i) => JSON.parse(i.value)).catch(() => []);
-/** Home opened until a friend's card has `words`, as its copy of their posts catches up (feed.js). */
+/** Home opened until a friend's card has `words`, as its copy of their posts catches up (friendcopies.js). */
 async function friendCard(page, site, words) {
   let id = null;
   await waitFor(async () => {

@@ -1,6 +1,6 @@
 // The ActivityStreams 2.0 shapes afterwrd speaks, shared by the Worker (what connected sites send each other,
-// src/peers.js) and the browser (Download everything, export/main.js). Everything has a permanent address on
-// the site it belongs to, so two sites, or two people's downloads, agree on what replied to what:
+// src/friendhost.js, src/friendcalls.js) and the browser (Download everything, export/main.js). Everything has a
+// permanent address on the site it belongs to, so two sites, or two people's downloads, agree on what replied to what:
 //   the owner          <site>/                        Person
 //   a post             <site>/posts/<post key>        Note; the key is kept with the post (posts.key), never worked out again
 //   a photo or video   <site>/photos/sha256/<hash>    Image or Video; the file itself is <site>/files/<hash>

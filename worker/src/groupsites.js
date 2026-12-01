@@ -1,7 +1,7 @@
 // Starting a group: this site makes the group its own Worker in the owner's Cloudflare account, with its own database,
 // running this same afterwrd release in group mode (groups.js), at <name>.<their subdomain>.workers.dev. It needs the
 // owner's Cloudflare connection (cloudflare.js: an hour's token from Connect).
-// Each step is its own request (the free plan allows 50 calls out per request), driven by the page (views.js):
+// Each step is its own request (the free plan allows 50 calls out per request), driven by the page (views/groups.js):
 //   POST /_groups/create/check    {name} -> {account, script}: the account, and a free name for the Worker
 //   POST /_groups/create/assets   {account, script} -> {jwt}: the release's site files
 //   POST /_groups/create/deploy   {account, script, jwt, name, about} -> {id}: the database, the code with a new

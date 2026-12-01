@@ -104,7 +104,7 @@ export function requestCaller() {
   return timing ? { person: timing.caller ?? null, rows: timing.sql.rows } : null;
 }
 
-// --- Scale tests (test/scale; docs/scale-test-plan.md) --------------------------------------------------------------
+// --- Scale tests (test/scale; docs/speed-and-scale-plan.md, "Scale test") ----------------------------------------
 //
 // Only for a self-hosted site (HOSTING=self) whose config sets TEST_SCALE (to its address): the scale test's sites.
 // Nothing here runs anywhere else. Every run of one of its objects (a request, an alarm, a call from another object)

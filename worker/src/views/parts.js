@@ -75,7 +75,7 @@ export function edited(item) {
 /**
  * The small V on something you wrote: Edit (while it can still be changed) and Delete, folded away until wanted, so a
  * page of posts isn't a page of Delete buttons. It's a <details>, and Edit is a link to the edit box (editBox), which
- * shows while it's the page's #target, so both work without scripts; ui.js closes the menu on a tap elsewhere.
+ * shows while it's the page's #target, so both work without scripts; ui/menus.js closes the menu on a tap elsewhere.
  * `items` are menuEdit / menuDelete entries (false ones left out); nothing at all if there are none.
  */
 export function moreMenu(items, label = "Edit or delete") {
@@ -86,8 +86,8 @@ export function moreMenu(items, label = "Edit or delete") {
 }
 export const menuEdit = (id) => html`<a href="#${id}">Edit</a>`;
 /**
- * A Delete in the menu: asks first (ui.js). `fields` are extra hidden fields, `back` where to go afterwards. `inplace`:
- * done without a new page (ui.js), "refresh" (what it's in is drawn again: a comment's post) or "remove" (a post).
+ * A Delete in the menu: asks first (ui/confirm.js). `fields` are extra hidden fields, `back` where to go afterwards. `inplace`:
+ * done without a new page (ui/inplace.js), "refresh" (what it's in is drawn again: a comment's post) or "remove" (a post).
  */
 export function menuDelete(action, confirm, { back = null, label = "Delete", fields = {}, inplace = null } = {}) {
   return html`<form method="post" action="${action}" data-confirm="${confirm}" data-confirm-ok="Delete"${inplace && raw(inplace === "remove" ? ' data-inplace="remove"' : " data-inplace")}>
@@ -349,7 +349,7 @@ export const muteButton = ({ person, name, back, muted = false }) => muted
     <input type="hidden" name="back" value="${back}"><button>Mute ${name}</button></form>`;
 
 /**
- * A Block button for `person` (blocks.js) (asks first: ui.js), going back to `back`. `look`: the button's class. A friend's ends
+ * A Block button for `person` (blocks.js) (asks first: ui/confirm.js), going back to `back`. `look`: the button's class. A friend's ends
  * the friendship too.
  */
 export const blockButton = ({ person, name, back, friend = false, look = "block" }) => html`<form method="post" action="/_admin/blocks" data-stay

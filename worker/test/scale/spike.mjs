@@ -1,4 +1,4 @@
-// Step 0 of the scale test (docs/scale-test-plan.md): how much memory N afterwrd sites take in one workerd.
+// Step 0 of the scale test (docs/speed-and-scale-plan.md, "Scale test"): how much memory N afterwrd sites take in one workerd.
 // Run inside the self-hosted image:
 //   docker run --rm -v "$PWD/test/scale:/scale:ro" --entrypoint node afterwrd-scale /scale/spike.mjs 50
 import { spawn } from "node:child_process";

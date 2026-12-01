@@ -251,7 +251,7 @@ async function route(request, env, work) {
 }
 
 /**
- * A form ui.js sends in place says which page its part is redrawn from (the Afterwrd-Redraw header: a path on this
+ * A form ui/inplace.js sends in place says which page its part is redrawn from (the Afterwrd-Redraw header: a path on this
  * site). When it worked (the site sends you on), that page comes back in the same answer instead, marked
  * Afterwrd-Redrawn: one trip over a slow phone network, not two. Anything else is answered as it was.
  */

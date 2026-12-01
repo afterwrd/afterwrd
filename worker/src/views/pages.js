@@ -140,7 +140,7 @@ ${recoverCommand ? `<details class="small" id="recover"><summary>Lost your devic
 <p>On your server, run <code>${escape(recoverCommand)}</code> and open the link it gives you on this phone or computer.
 Every device is signed out, and you make a new passkey here.</p></details>`
   : `<p class="small"><a href="/_auth/recover">Lost your device?</a></p>`}`, `
-  // Words kept on this device while they were being written (ui.js) go once it's signed out, however that happened:
+  // Words kept on this device while they were being written (ui/drafts.js) go once it's signed out, however that happened:
   // Sign out here, from another device, or the session running out. This may be a shared phone or computer.
   try { Object.keys(localStorage).filter((k) => k.startsWith("afterwrd-draft:")).forEach((k) => localStorage.removeItem(k)); } catch {}
   const next = ${JSON.stringify(next).replace(/</g, "\\u003c")};
