@@ -6,6 +6,7 @@
 // - commenting on it: signed in the browser, passed on by this site in a signed call, and kept in `sent` with the host's
 //   receipt (relayRecord):
 //     POST /_admin/friend/<connection>/items/<id>/records   form: sent (JSON), back
+import { birthdayPostFits, checkBirthday, keepFriendBirthday } from "./birthdays.js";
 import { likedHere } from "./likes.js";
 import { rateWindow } from "./limits.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./threads.js";
@@ -183,11 +184,13 @@ export async function pullItems(env, from, connection, { since: again = null } =
     // Anything signed as the owner here that this site never sent (sentchecks.js).
     // (Not when asked again for photo links: what was compared before would be compared again.)
     if (page === 0 && again === null) await compareMine(env, { connection }, data.mine).catch(() => null);
-    // Their signed name now (a rename shows on Friends: names.js).
-    if (page === 0 && data.profile) {
+    // Their signed name now (a rename shows on Friends: names.js), and their birthday say-so (birthdays.js).
+    if (page === 0 && (data.profile || data.birthday)) {
       const state = await identityState(env, person);
-      const named = state && (await checkProfile(data.profile, state));
+      const named = state && data.profile && (await checkProfile(data.profile, state));
       if (named) await keepNewerProfile(env.DB, person, data.profile, named.at);
+      const birthday = state && data.birthday && (await checkBirthday(data.birthday, state));
+      if (birthday) await keepFriendBirthday(env.DB, Number(connection.id), birthday);
     }
     const statements = [noteAnswer(env.DB, connection)];
     const sent = Array.isArray(data.items) ? data.items : [];
@@ -276,6 +279,13 @@ export async function keepCopy(env, { connection = null, group = null, host, aut
   if (!ID_RE.test(item?.id ?? "")) return null;
   const got = await checkRecord(item.sent, { ...lookupsWith(env, delegations), at: Number(item.taken) });
   if (!got || got.fp !== item.id || got.record.kind !== "item" || got.record.host !== host || (author && got.record.author !== author)) return null;
+  // Signed by its host rather than its writer: only a friend's birthday post, on the day, as they said it may be (birthdays.js).
+  if (got.byHost) {
+    const row = group ? null : await env.DB.prepare("SELECT birthday FROM connections WHERE id = ?").bind(connection).first();
+    let said = null;
+    try { said = row?.birthday ? JSON.parse(String(row.birthday)) : null; } catch {}
+    if (!birthdayPostFits(got.content, said, Number(item.taken))) return null;
+  }
   // Its words and details as its signed records make them, never as its host says: a friend's site isn't its writer's
   // browser either, and could be taken over or run by a bad release (section 10).
   item = { ...item, ...(await signedNow(env, got, item, delegations, { host, rules, site })) };
@@ -289,12 +299,15 @@ export async function keepCopy(env, { connection = null, group = null, host, aut
   const event = isEvent ? cleanEvent(stripCancelled(item.content?.event), { repeats: Boolean(group) }) : null;
   const skipped = group && event?.rrule && Array.isArray(item.content.event.skipped)
     ? item.content.event.skipped.filter((d) => typeof d === "string" && hasDate(event, d)).slice(0, 60) : [];
-  const content = { text: typeof item.content?.text === "string" ? item.content.text.slice(0, 5000) : "",
-    photos: (Array.isArray(item.content?.photos) ? item.content.photos : []).slice(0, 20),
+  // (A birthday post has no words or photos of its own: whatever its site sent beside it is ignored.)
+  const content = { text: !got.byHost && typeof item.content?.text === "string" ? item.content.text.slice(0, 5000) : "",
+    photos: got.byHost ? [] : (Array.isArray(item.content?.photos) ? item.content.photos : []).slice(0, 20),
     ...(Array.isArray(got.content?.mentions) && { mentions: shownMentions(got.record, got.content) }),
     ...(group && got.content?.here === true && { here: true }),
     // Likes on it, which a group tells only its writer (likes.js): how many, and who, by identity.
     ...(group && cleanLikes(item.likes) && { likes: cleanLikes(item.likes) }),
+    // A friend's birthday post (birthdays.js): which year's, for the page to say so.
+    ...(got.byHost && { birthday: got.content.year }),
     // A friend's post for some of their friends, not all (its first record's audience, 7.7): said on it, never who.
     ...(!group && got.content?.type !== "event" && got.record.audience && { limited: true }),
     // …and written to one friend (`to`): who, so the one it's to sees "wrote to you" (its host checked it's them alone).
@@ -572,7 +585,7 @@ export function copyFromRow(r, { names = new Map(), me = null, known = null } = 
     poll: content.poll ? pollShown(content.poll, tally, { viewer: me, names, me, known }) : null,
     event: content.event ? eventShown(content, tally, { viewer: me, names, me, version: content.version ?? null, invited: tally?.invited ?? null, known }) : null,
     author: String(r.author), text: content.text ?? "", photos: content.photos ?? [], mentions: Array.isArray(content.mentions) ? content.mentions : [],
-    here: content.here === true, limited: content.limited === true, toMe: Boolean(me) && content.to === me, earlier: r.earlier ? JSON.parse(String(r.earlier)) : [],
+    here: content.here === true, limited: content.limited === true, birthday: Number.isSafeInteger(content.birthday) ? content.birthday : null, toMe: Boolean(me) && content.to === me, earlier: r.earlier ? JSON.parse(String(r.earlier)) : [],
     edited_at: r.edited_at ? Number(r.edited_at) : null, comments: Number(r.comments), created_at: Number(r.created_at), changed_at: Number(r.changed_at),
     checked: r.checked_n ? { n: Number(r.checked_n), head: String(r.checked_head) } : null };
 }

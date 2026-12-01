@@ -51,8 +51,9 @@ export async function recordTrouble(sent, { identityOf, delegationOf, at }) {
     let byHost = false;
     // The hosting key now, or as it was then: a site that has moved since signed its removals with its old one.
     if (record.key === state.current.hosting || record.key === documentAt(state, at).hosting) {
-      // A host acting as itself: only on its own items, and only to remove or close.
-      if (!HOST_KINDS.has(record.kind) || record.author !== record.host) return { why: "bad" };
+      // A host acting as itself: only on its own items, and only to remove or close; or, on a person's site, to put up
+      // their birthday post (birthdays.js), which is checked for its shape below and against their say-so by readers.
+      if ((!HOST_KINDS.has(record.kind) && record.kind !== "item") || record.author !== record.host) return { why: "bad" };
       byHost = true;
     } else {
       const delegation = await delegationOf(record.key);
@@ -65,6 +66,8 @@ export async function recordTrouble(sent, { identityOf, delegationOf, at }) {
     if (WITH_CONTENT.has(record.kind) !== (sent.content !== undefined)) return { why: "bad" };
     const content = sent.content === undefined ? undefined : await contentOf(record, sent.content, sent.salt);
     if (sent.content !== undefined && content === undefined) return { why: "bad" };
+    // The only item a host may sign: a birthday post, words-free, of fixed shape (birthdays.js birthdayPostFits).
+    if (byHost && record.kind === "item" && (content?.type !== "birthday" || Object.keys(content).sort().join() !== "day,month,type,year")) return { why: "bad" };
     return { got: { record, fp: await fingerprintOf("record", bytes), bytes, content, byHost } };
   } catch { return { why: "bad" }; }
 }

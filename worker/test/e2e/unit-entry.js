@@ -33,3 +33,4 @@ export { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClo
 export { messageOf, placeOf } from "../../src/errors.js";
 export { OFF_LIST, audienceOf } from "../../public/static/records.js";
 export { encode } from "../../public/static/signed.js";
+export { birthdayPostFits } from "../../src/birthdays.js";

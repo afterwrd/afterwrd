@@ -196,12 +196,13 @@ export function itemCard(ctx, item, { thread = null, list = item.list ?? null, o
     ${ownerFace(ctx)}
     <span class="what"><strong>You</strong>${item.audience && html`<a class="meta audience" href="/posts/${item.id}#who">${audienceLabel(item.audience)}</a>`}</span>
     <a class="when" href="/posts/${item.id}" title="${fmtDatetime(item.created_at)}"><time>${fmtAgo(item.created_at)}</time></a>
-    ${sign && moreMenu([item.editable && !item.event && menuEdit(`edit-i-${item.id}`), commentsSwitch(item.id, Boolean(list?.commentsOff), back),
+    ${sign && moreMenu([item.editable && !item.event && !item.birthday && menuEdit(`edit-i-${item.id}`), commentsSwitch(item.id, Boolean(list?.commentsOff), back),
       signedDelete(action, "Delete this post, its photos and its comments? This can’t be undone.", sign, { back, inplace: "remove" })], "More")}
   </header>
+  ${item.birthday && html`<div class="text birthday">🎂 It's your birthday! Your friends can write on this post.</div>`}
   ${item.text && html`<div class="text">${linkify(item.text, item.mentions)}</div>`}
   ${edited(item)}
-  ${sign && item.editable && !item.event && signedEdit(`edit-i-${item.id}`, `i-${item.id}`, action, item.text, back, MAX_POST_TEXT, sign,
+  ${sign && item.editable && !item.event && !item.birthday && signedEdit(`edit-i-${item.id}`, `i-${item.id}`, action, item.text, back, MAX_POST_TEXT, sign,
     { required: !item.media?.length || Boolean(item.poll) })}
   ${collage(item.media, { back: `${back}#i-${item.id}` })}
   ${item.poll && pollBlock(ctx, item.poll, { id: `poll-${item.id}`, action, whoNote: PUBLIC_POLL,
@@ -264,6 +265,7 @@ export function friendItemCard(ctx, item, { thread = null, list = null, open = f
     <a class="when" href="${page}" title="${fmtDatetime(item.created_at)}"><time>${fmtAgo(item.created_at)}</time></a>
     ${!item.muted && moreMenu([muteButton({ person: item.author, name: c.name, back: `${ctx.url.pathname}${ctx.url.search}` })], "More")}
   </header>
+  ${item.birthday && html`<div class="text birthday">🎂 It's ${c.name}'s birthday!</div>`}
   ${item.text && html`<div class="text">${linkify(item.text, item.mentions)}</div>`}
   ${edited(item)}
   ${n > 0 && html`<div class="collage collage-${Math.min(n, 4)}">

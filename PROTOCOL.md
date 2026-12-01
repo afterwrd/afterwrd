@@ -388,6 +388,7 @@ kinds (`KINDS`) are fixed:
 | `request` | Not used. Reserved. | |
 | `audience` | The salted fingerprint of an invited audience (section 7). Never signed. | |
 | `move` | A move request (section 4): its fingerprint is a passkey statement | The new site's passkey |
+| `birthday` | The owner's say-so about their birthday (7.11) | A browser key |
 
 `tagged` throws for any kind not in the list.
 
@@ -2212,6 +2213,48 @@ shown (8.13), nor by their fingerprint (`GET /_p/photos/<sha256>`).
 
 Source: `public/static/records.js` `OFF_LIST`, `parseRecord`; `src/likes.js` `takeLike`, `likesOf`, `relayLike`;
 `src/lists.js` `refuse`; `src/friendhost.js`; `src/groupposts.js` `memberItem`.
+
+### 7.11 Birthdays
+
+An owner may let their friends know their birthday (day and month, never the year) and have a birthday post put up on
+their page on the day, where friends' wishes go as comments, together. Nothing else: no reminders, notifications or
+prompts.
+
+**The say-so.** The owner's browser signs, in the background as it does their signed name (4.12), a statement of kind
+`birthday` (tagged bytes, 3.2):
+
+```json
+{ "v": 2, "kind": "birthday", "person": "<id>", "on": true, "month": 3, "day": 14, "post": true, "at": 1795000000 }
+```
+
+`on: false` (with no day) says they no longer want friends to know. It travels like the signed name, as
+`{bytes, key, signature, delegation}`, but **only to friends**: as `birthday` in `GET /_p/items?since=` (8.7), never in
+the `people` maps a group or a thread passes on, which reach people who aren't their friends. A friend's site checks it
+against the owner's identity (the delegation allows the key that signed it, and the signature checks), and keeps the
+newest by `at`.
+
+**The post.** On the day, where the owner is, the owner's site puts up one post a year, signed with its **hosting key**
+(the one exception to the hosting key never signing words, 2.3):
+
+```json
+{ "type": "birthday", "year": 2027, "month": 3, "day": 14 }
+```
+
+That is the whole content: no words, photos or anything else. It's an `item` record like any other, with `author` and
+`host` the owner, and its list takes comments as usual. Readers draw its words themselves ("It's Ann's birthday").
+
+- A record's check (5.3) lets a hosting key sign an `item` only with exactly that content.
+- A friend's site keeps it only if the owner's say-so it holds is `on`, with `post: true` and the same month and day, and
+  the post was taken within a day either side of that date in `year` (29 February is the 28th in other years).
+- In a group, an item signed by the group's hosting key is never taken.
+
+So the most a site could do with this is put up the fixed birthday post on the day the owner chose, if they said it may.
+
+**Quiet by design.** A comment on a birthday post isn't noted to the owner one by one, nor to the others who commented,
+unless it mentions them (9.2).
+
+Source: `src/birthdays.js`; `src/records.js` `recordTrouble`; `src/friendcopies.js` `keepCopy`, `pullItems`;
+`src/friendhost.js`; `src/notes.js` `noticeOwn`, `queueCommentNote`; `public/static/signprofile.js` `signBirthday`.
 
 ## 8. Friends
 

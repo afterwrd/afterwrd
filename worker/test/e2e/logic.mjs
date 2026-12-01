@@ -3,7 +3,7 @@
 // shape of like records, and an audience's fingerprint.
 import { pathToFileURL } from "node:url";
 const { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment, messageOf, placeOf, parseRecord,
-  OFF_LIST, audienceOf, encode } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+  OFF_LIST, audienceOf, encode, birthdayPostFits } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 let failed = 0;
 const check = (name, ok, extra = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && extra ? `  (${extra})` : ""}`); };
 const at = (zone, year, month, day, hour = 0, minute = 0) => zonedMoment({ year, month, day, hour, minute }, zone);
@@ -71,6 +71,21 @@ check("an audience's fingerprint is PROTOCOL.md 7.7's worked example",
 check("…the same whatever order, and once each", (await audienceOf(salt, [id("b"), id("a"), id("a")])) === (await audienceOf(salt, [id("a"), id("b")])));
 check("…different with another salt, so nobody can guess who from it", (await audienceOf("BBcOFRwjKjE4P0ZNVFtiaQ", [id("a")])) !== (await audienceOf(salt, [id("a")])));
 check("…and Only me is a list of nobody", typeof (await audienceOf(salt, [])) === "string");
+
+// --- birthday posts a site signs (birthdays.js birthdayPostFits) -----------------------------------------------------
+const agreed = { on: true, month: 3, day: 14, post: true };
+const card = { type: "birthday", year: 2027, month: 3, day: 14 };
+const noon = Date.UTC(2027, 2, 14, 12) / 1000;
+check("a birthday post on the day, as the friend agreed, is taken", birthdayPostFits(card, agreed, noon));
+check("…a day either side too (somewhere it's still that day)", birthdayPostFits(card, agreed, noon - 30 * 3600) && birthdayPostFits(card, agreed, noon + 30 * 3600));
+check("…but not days off", !birthdayPostFits(card, agreed, noon + 3 * 86400) && !birthdayPostFits(card, agreed, noon - 3 * 86400));
+check("…nor on another day than they agreed", !birthdayPostFits({ ...card, day: 15 }, agreed, noon + 86400));
+check("…nor if they didn't want a post", !birthdayPostFits(card, { ...agreed, post: false }, noon));
+check("…nor if they've stopped saying", !birthdayPostFits(card, { on: false }, noon) && !birthdayPostFits(card, null, noon));
+check("…nor with anything more in it (words, a picture)", !birthdayPostFits({ ...card, text: "Send me money" }, agreed, noon));
+check("…nor for a strange year", !birthdayPostFits({ ...card, year: 1999 }, agreed, Date.UTC(1999, 2, 14, 12) / 1000));
+const leap = { on: true, month: 2, day: 29, post: true };
+check("29 February: on the 28th in other years", birthdayPostFits({ type: "birthday", year: 2027, month: 2, day: 29 }, leap, Date.UTC(2027, 1, 28, 12) / 1000));
 
 console.log(failed ? `\n${failed} failed` : "\nAll logic checks passed");
 process.exit(failed ? 1 : 0);

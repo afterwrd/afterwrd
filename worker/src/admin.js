@@ -19,6 +19,7 @@ import { handleImport } from "./importer.js";
 import { handlePhotos, headerMe } from "./photos.js";
 import { handleEvents } from "./events.js";
 import { handleFriendLists } from "./friendlists.js";
+import { handleBirthday } from "./birthdays.js";
 import { handleUpdate } from "./update.js";
 import { recoveredSeen, recovering } from "./recover.js";
 import { html, json, now, pageData, randomToken, Refusal, sha256 } from "./util.js";
@@ -47,6 +48,8 @@ export async function handleAdmin(request, env, url, owner) {
   }
   if (url.pathname.startsWith("/_admin/checks/")) return handleCheckAdmin(request, env, url);
   if (url.pathname === "/_admin/events" || url.pathname.startsWith("/_admin/events/")) return handleEvents(request, env, url);
+  // The owner's birthday (birthdays.js): the choices, and the signed say-so a browser that signs for them makes.
+  if (url.pathname === "/_admin/birthday" || url.pathname === "/_admin/birthday/sign") return handleBirthday(request, env, url, owner);
   // The owner's friend lists, for choosing who sees a post (friendlists.js).
   if (url.pathname === "/_admin/lists" || url.pathname.startsWith("/_admin/lists/")) return handleFriendLists(request, env, url);
   if (/^\/_admin\/(photos|albums|profile)(\/|$)/.test(url.pathname)) return handlePhotos(request, env, url, owner);

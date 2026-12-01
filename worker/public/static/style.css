@@ -1010,3 +1010,9 @@ details.likes-count > p { margin: 0.25rem 0.75rem 0.5rem; }
 
 /* Writing to one friend, from their page (views/parts.js composer `to`) */
 .composer.to-friend .to-note { flex: 1; font-size: 0.85rem; }
+
+/* Your birthday (views/birthday.js): tick boxes beside their words, day and month side by side */
+.birthday-form .tick { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; }
+.birthday-form .tick input { width: auto; margin: 0; }
+.birthday-form .birthday-when { display: flex; gap: 1rem; flex-wrap: wrap; }
+.birthday-form .birthday-when label { display: flex; flex-direction: column; gap: 0.25rem; }

@@ -91,7 +91,8 @@ function profileHeader(ctx) {
   if (!profile && !cover) {
     return html`<p class="card profile-prompt">Make this page yours:
   <a class="chip" href="/_admin/photos/add?for=profile">Add a profile picture</a>
-  <a class="chip" href="/_admin/photos/add?for=cover">Add a cover photo</a></p>`;
+  <a class="chip" href="/_admin/photos/add?for=cover">Add a cover photo</a>
+  <a class="chip" href="/_admin/birthday">Your birthday</a></p>`;
   }
   return html`<section class="profile">
   <div class="cover-wrap">
@@ -102,7 +103,8 @@ function profileHeader(ctx) {
     ${profile ? html`<a class="avatar" href="/photos/${profile.id}"><img src="/files/${profile.thumb_hash ?? profile.hash}" alt="Profile picture"></a>`
       : html`<a class="avatar empty" href="/_admin/photos/add?for=profile" title="Add a profile picture" aria-label="Add a profile picture">+</a>`}
     <div><p class="name">${ctx.me.name}</p>
-      ${profile && html`<a class="chip" href="/_admin/photos/add?for=profile">Change picture</a>`}</div>
+      ${profile && html`<a class="chip" href="/_admin/photos/add?for=profile">Change picture</a>`}
+      <a class="chip" href="/_admin/birthday">Your birthday</a></div>
   </div>
 </section>`;
 }

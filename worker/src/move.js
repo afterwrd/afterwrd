@@ -51,7 +51,7 @@ const CHECK_ONLY = ["identities"];
 const tablesOf = (about) => (about?.person ? [...MOVED, ...SIGNED, ...CHECK_ONLY] : MOVED);
 const ALL = [...MOVED, ...SIGNED, ...CHECK_ONLY];
 // Only the owner's choices move from settings; the rest of it is the site's own keys, which the download hasn't got.
-const SETTINGS = ["sections", "friends_see", "profile_hash", "cover_hash"];
+const SETTINGS = ["sections", "friends_see", "profile_hash", "cover_hash", "birthday"];
 // A site that has anything in these isn't new: moving would mix two sites together, and its rows would be replaced.
 const IN_USE = [...MOVED.filter((t) => t !== "settings"), "connections", "groups", "items", "lists", "sent"];
 // Checked again in the same transaction as the move itself, so nothing made in the meantime (in another tab) is lost.
@@ -264,6 +264,13 @@ const RULES = {
 function settingOk({ key, value }) {
   if (key === "sections") return Array.isArray(parsed(value)) && parsed(value).every((s) => SECTIONS.includes(s));
   if (key === "friends_see") return Array.isArray(parsed(value)) && parsed(value).every((s) => s === "posts" || s === "photos");
+  // The owner's birthday choice (birthdays.js): their signed say-so is made again on the new site.
+  if (key === "birthday") {
+    const b = parsed(value);
+    return Boolean(b) && typeof b === "object" && typeof b.share === "boolean" && typeof b.post === "boolean"
+      && (b.month === null || (Number.isSafeInteger(b.month) && b.month >= 1 && b.month <= 12))
+      && (b.day === null || (Number.isSafeInteger(b.day) && b.day >= 1 && b.day <= 31)) && (typeof b.zone === "string" && b.zone.length <= 64);
+  }
   return HASH_RE.test(value);
 }
 

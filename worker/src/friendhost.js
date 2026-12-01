@@ -24,6 +24,7 @@ import { DAILY_RECORDS_SAID, listEntries, overDailyRecords, readList } from "./h
 import { checkProfile, identityState, keepNewerProfile } from "./identities.js";
 import { ownHost, recordOn, sentDelegationOf } from "./items.js";
 import { takeLike } from "./likes.js";
+import { birthdayPostDue, birthdaySigned } from "./birthdays.js";
 import { signedFile } from "./share.js";
 import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
@@ -156,6 +157,8 @@ export async function handleFriendItems(request, env, url, work) {
   }
   if (request.method === "GET" && url.pathname === "/_p/items") {
     const since = Number(url.searchParams.get("since") ?? 0) || 0;
+    // The owner's birthday post, if it's due and not up yet: it goes up the first time anyone looks on the day (birthdays.js).
+    await birthdayPostDue(env, url.origin).catch((error) => console.error("Birthday post:", error?.message));
     // Posts brought over from afterwrd 1 whose 30 days are up: their comments from before go in first (before.js), and
     // once the site's are, what's left from before is cleared out (clearout.js).
     await tidyBefore(env);
@@ -174,11 +177,14 @@ export async function handleFriendItems(request, env, url, work) {
     // identity: how many documents the owner's identity has, so a friend's site whose copy is shorter (a new device, a
     // move under way) reads it again (friendcopies.js pullItems).
     const own = await db.prepare("SELECT json_array_length(chain) AS n, profile FROM own_identity WHERE id = 1").first();
+    const birthday = await birthdaySigned(db);
     // mine: the caller's owner's records taken here since, for their site to compare with what it sent (sentchecks.js).
     return json({ v: 2, items, gone: gone.map((g) => String(g.id)), until, more, identity: Number(own?.n ?? 0),
       delegations: await delegationsFor(db, items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map(keyOf)), mine: await mineSince(db, caller.person, since),
       // The owner's signed name now, so a friend's site can show a rename (names.js).
-      ...(own?.profile && { profile: JSON.parse(String(own.profile)) }) });
+      ...(own?.profile && { profile: JSON.parse(String(own.profile)) }),
+      // …and their signed say-so about their birthday, to friends only (birthdays.js).
+      ...(birthday && { birthday }) });
   }
   const one = /^\/_p\/items\/([A-Za-z0-9_-]{43})$/.exec(url.pathname);
   if (request.method === "GET" && one) {

@@ -8,6 +8,7 @@
 // Only albums and photos made on afterwrd (source 'afterwrd') can change, and "Posted on afterwrd" (role 'posts', where
 // photos posted without an album go) is neither renamed nor deleted.
 import { profileToSign } from "./ownprofile.js";
+import { birthdayToSign } from "./birthdays.js";
 import { safeNext } from "./auth.js";
 import { addPhotos, checkPhotos, photoCommentsGone, removeUnusedFiles, roleAlbum, ROLE_ALBUMS } from "./posts.js";
 import { versionsGone } from "./edits.js";
@@ -26,10 +27,11 @@ const clean = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").tri
  */
 /** The owner as the header on their own tools pages shows them (views/nav.js ownerHeader): name and picture. */
 export async function headerMe(db, owner) {
-  const [pictures, signProfile] = await Promise.all([profilePictures(db), profileToSign(db, owner)]);
+  const [pictures, signProfile, signBirthday] = await Promise.all([profilePictures(db), profileToSign(db, owner), birthdayToSign(db)]);
   const picture = pictures.profile;
-  // signProfile: the owner's profile for this browser to sign in the background, when it needs signing (keys.js).
-  return { name: owner.name, picture: picture ? `/files/${picture.thumb_hash ?? picture.hash}` : null, signProfile };
+  // signProfile: the owner's profile for this browser to sign in the background, when it needs signing (keys.js); and
+  // signBirthday, their birthday say-so, likewise (birthdays.js).
+  return { name: owner.name, picture: picture ? `/files/${picture.thumb_hash ?? picture.hash}` : null, signProfile, signBirthday };
 }
 
 export async function profilePictures(db) {

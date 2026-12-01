@@ -87,9 +87,11 @@ export async function queueChangeNotes(env, origin, id, fp, { added = [], remove
 export async function queueCommentNote(env, origin, item, record, fp) {
   const entries = await listEntries(env.DB, item);
   const people = new Set(record.mentions ?? []);
+  // On a birthday post (birthdays.js), nobody's told about everyone else's wishes: only someone a comment mentions.
+  const birthday = await isBirthdayPost(env.DB, item);
   for (const e of entries) {
     const r = e.sent && keyOfRecord(e.sent);
-    if (r?.kind === "comment") people.add(r.author);
+    if (r?.kind === "comment" && !birthday) people.add(r.author);
   }
   people.delete(record.author);
   if (!people.size) return;
@@ -98,6 +100,9 @@ export async function queueCommentNote(env, origin, item, record, fp) {
   if (!results.length) return;
   await outbox(env).sendNote({ origin, kind: "comment", item, fp, recipients: results.map((r) => Number(r.id)) });
 }
+
+/** Whether item `id` here is the owner's birthday post. */
+const isBirthdayPost = async (db, id) => (await db.prepare("SELECT json_extract(content, '$.type') AS type FROM items WHERE id = ?").bind(id).first())?.type === "birthday";
 
 /** The record an entry holds (as stored: {record, sig, …}), read. */
 const keyOfRecord = (sent) => (typeof sent?.record === "string" ? parseRecord(fromB64url(sent.record)) : null);
@@ -293,6 +298,9 @@ async function receiveComment(env, url, work, { connection, person }, me, note) 
 export async function noticeOwn(env, origin, work, { item, record, content, fp, connection }) {
   const me = await ownHost(env);
   if (!me || record.author === me.person || record.kind !== "comment") return;
+  // Wishes on the owner's birthday post (birthdays.js) are read on the post, all together: not noticed one by one,
+  // unless one mentions them.
+  if (!(record.mentions ?? []).includes(me.person) && (await isBirthdayPost(env.DB, item))) return;
   const photo = await env.DB.prepare("SELECT post, position FROM item_photos WHERE photo = ?").bind(item).first();
   const target = photo ? `${photo.post}/photos/${Number(photo.position) + 1}` : item;
   const mentioned = (record.mentions ?? []).includes(me.person);

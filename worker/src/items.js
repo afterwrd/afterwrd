@@ -786,6 +786,8 @@ async function itemFromRow(db, r) {
   // Who likes it (likes.js): for the owner alone.
   const likes = (await likesShown(db, [String(r.id)])).get(String(r.id)) ?? null;
   return {
+    // The owner's birthday post (birthdays.js): which year's.
+    birthday: content.type === "birthday" ? Number(content.year) : null,
     poll, event, audience, likes, version: r.version ? String(r.version) : String(r.id),
     id: String(r.id), author, type: String(r.type), text: content.text ?? "",
     media, photos: content.photos ?? [], mentions: Array.isArray(content.mentions) ? content.mentions : [],

@@ -12,3 +12,12 @@ export async function signProfile(bytes) {
   await fetch("/_admin/keys/profile", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ bytes, key: key.publicKey, signature }) });
 }
+
+/** Signs the owner's birthday say-so (`bytes`, base64url, as the site made it: src/birthdays.js) and hands it back. */
+export async function signBirthday(bytes) {
+  const key = await savedKey();
+  if (!key?.person || key.expires < Date.now() / 1000) return;
+  const signature = await signAs("birthday", key.privateKey, fromB64url(bytes));
+  await fetch("/_admin/birthday/sign", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bytes, key: key.publicKey, signature }) });
+}

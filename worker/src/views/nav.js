@@ -225,7 +225,10 @@ export function ownerHeader(current, me = null) {
     face: me ? { initial: initial(me.name), picture: me.picture } : {} });
   // The owner's profile, signed by this browser's key in the background when it needs it (keys.js profileToSign). The
   // profile reaches the script as data; the script's address is ours, written in as JSON (escaped, it wouldn't be).
+  // Likewise the owner's birthday say-so (birthdays.js birthdayToSign).
   return html`${header}${me?.signProfile && html`
 ${mentionData("sign-profile", me.signProfile)}
-<script type="module" nonce="${nonce()}">import(${raw(JSON.stringify(asset("/static/signprofile.js")))}).then((m) => m.signProfile(JSON.parse(document.getElementById("sign-profile").textContent))).catch(() => {});</script>`}`;
+<script type="module" nonce="${nonce()}">import(${raw(JSON.stringify(asset("/static/signprofile.js")))}).then((m) => m.signProfile(JSON.parse(document.getElementById("sign-profile").textContent))).catch(() => {});</script>`}${me?.signBirthday && html`
+${mentionData("sign-birthday", me.signBirthday)}
+<script type="module" nonce="${nonce()}">import(${raw(JSON.stringify(asset("/static/signprofile.js")))}).then((m) => m.signBirthday(JSON.parse(document.getElementById("sign-birthday").textContent))).catch(() => {});</script>`}`;
 }

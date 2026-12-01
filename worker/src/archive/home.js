@@ -1,4 +1,5 @@
 // Home, Notifications and Help (routes.js).
+import { birthdayPostDue } from "../birthdays.js";
 import { audienceChoices } from "../friendlists.js";
 import { recentErrors } from "../errors.js";
 import { friendItems, pullFriends, pullNew, refreshLinks, renewPictures } from "../friendcopies.js";
@@ -99,6 +100,8 @@ export async function home(ctx, params) {
     return { ...older, onThisDay: [], older: true };
   }
   await pullNew(ctx.env, ctx.url.origin); // friends whose signed posts this site has never had (friendcopies.js)
+  // The owner's birthday post, if it's due (birthdays.js): up the first time anyone looks on the day.
+  await birthdayPostDue(ctx.env, ctx.url.origin).catch(() => null);
   const [stream, friendRows, onThisDayPosts, newDevicesFound, newNotifying, securityFix, auto, checkFailure,
     friendChecks, checkGrantState, asking, introductions, recovered, lookAfterFound, archiveDropped, identity, gone, movingRows, sent, busy, audience] = await Promise.all([
     homeStream(ctx), // the owner's posts, friends' and groups': friends' asked for again below, after the page has gone
