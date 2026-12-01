@@ -6,7 +6,7 @@
 //   node polls.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
 import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { count as n, letInto, settled, siteSql as sql, setUpSigning, startSignedGroup } from "./helpers.mjs";
+import { befriend, count as n, letInto, newOwner, settled, setUpSigning, siteSql as sql, startSignedGroup } from "./helpers.mjs";
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
@@ -22,26 +22,7 @@ const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? 
 const errors = [];
 
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
-async function owner(site, name) {
-  const context = await browser.createBrowserContext();
-  const page = await context.newPage();
-  page.on("pageerror", (e) => errors.push(`${site}: ${e.message}`));
-  page.on("console", (m) => { if (/Content Security Policy|'integrity'/.test(m.text())) errors.push(`${site}: ${m.text()}`); }); // blocked by the page's policy
-  page.on("dialog", (d) => { errors.push(`a browser dialog: ${d.message()}`); d.dismiss(); });
-  // afterwrd asks in its own box (ui.js): say yes, as a person would.
-  await page.evaluateOnNewDocument(() => new MutationObserver(() => document.querySelector("dialog.ask[open] .chip.danger")?.click())
-    .observe(document, { childList: true, subtree: true }));
-  const cdp = await page.createCDPSession();
-  await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
-    hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
-  await page.goto(`${site}/_auth/setup?code=${CODE}`);
-  await page.type("#name", name);
-  await Promise.all([page.waitForNavigation(), page.click("#go")]);
-  await Promise.all([page.waitForNavigation(), page.click("#go")]);
-  await setUpSigning(page);
-  return page;
-}
+const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, options);
 const text = (page, selector = "main") => page.$eval(selector, (m) => m.innerText).catch(() => "");
 const call = (site, path, key, body) => fetch(site + path, { method: body ? "POST" : "GET", redirect: "manual",
   headers: { ...(key && { Authorization: `Bearer ${key}` }), ...(body && { "Content-Type": "application/json" }) }, body: body && JSON.stringify(body) });
@@ -51,18 +32,6 @@ const post = (page, path, body) => page.evaluate(async (p, b) => {
 }, path, body);
 
 /** `inviter` makes a friend link, `friend` pastes it into their own site and confirms, `inviter` approves. */
-async function befriend(inviter, site, friend, friendSite) {
-  await inviter.goto(`${site}/_admin/connections`);
-  await inviter.click("#make");
-  await inviter.waitForSelector("#link:not([hidden])");
-  const link = await inviter.$eval("#link-url", (i) => i.value);
-  await friend.goto(`${friendSite}/_admin/connections`);
-  await friend.type("#paste input[name=link]", link);
-  await Promise.all([friend.waitForNavigation(), friend.click("#paste button:not([type=button])")]);
-  await Promise.all([friend.waitForNavigation({ timeout: 30_000 }), friend.click("#go")]);
-  await inviter.goto(`${site}/`);
-  await Promise.all([inviter.waitForNavigation(), inviter.click('.notice.asking button[formaction*="/approve"]')]);
-}
 
 /** Writes a post with a poll in the composer on the page open now. */
 async function ask(page, question, options, { multiple = false, closes = null } = {}) {

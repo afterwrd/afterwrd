@@ -9,7 +9,7 @@ import { createECDH, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { count as n, letInto, settled, siteSql as sql, setUpSigning, startSignedGroup } from "./helpers.mjs";
+import { befriend, count as n, letInto, newOwner, settled, setUpSigning, siteSql as sql, startSignedGroup } from "./helpers.mjs";
 import { signCall } from "../../src/signedcalls.js";
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -30,26 +30,7 @@ const waitFor = async (test, ms = 15_000) => {
 };
 
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
-async function owner(site, name) {
-  const context = await browser.createBrowserContext();
-  const page = await context.newPage();
-  await page.emulateTimezone("Europe/London");
-  page.on("pageerror", (e) => errors.push(`${site}: ${e.message}`));
-  page.on("console", (m) => { if (/Content Security Policy|'integrity'/.test(m.text())) errors.push(`${site}: ${m.text()}`); }); // blocked by the page's policy
-  page.on("dialog", (d) => { errors.push(`a browser dialog: ${d.message()}`); d.dismiss(); });
-  await page.evaluateOnNewDocument(() => new MutationObserver(() => document.querySelector("dialog.ask[open] .chip.danger")?.click())
-    .observe(document, { childList: true, subtree: true }));
-  const cdp = await page.createCDPSession();
-  await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
-    hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
-  await page.goto(`${site}/_auth/setup?code=${CODE}`);
-  await page.type("#name", name);
-  await Promise.all([page.waitForNavigation(), page.click("#go")]);
-  await Promise.all([page.waitForNavigation(), page.click("#go")]);
-  await setUpSigning(page);
-  return page;
-}
+const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, { ...{ timezone: "Europe/London" }, ...options });
 const text = (page, selector = "main") => page.$eval(selector, (m) => m.innerText).catch(() => "");
 const post = (page, path, body) => page.evaluate(async (p, b) => {
   const res = await fetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
@@ -58,18 +39,6 @@ const post = (page, path, body) => page.evaluate(async (p, b) => {
 const call = (site, path, key, body) => fetch(site + path, { method: body ? "POST" : "GET", redirect: "manual",
   headers: { ...(key && { Authorization: `Bearer ${key}` }), ...(body && { "Content-Type": "application/json" }) }, body: body && JSON.stringify(body) });
 
-async function befriend(inviter, site, friend, friendSite) {
-  await inviter.goto(`${site}/_admin/connections`);
-  await inviter.click("#make");
-  await inviter.waitForSelector("#link:not([hidden])");
-  const link = await inviter.$eval("#link-url", (i) => i.value);
-  await friend.goto(`${friendSite}/_admin/connections`);
-  await friend.type("#paste input[name=link]", link);
-  await Promise.all([friend.waitForNavigation(), friend.click("#paste button:not([type=button])")]);
-  await Promise.all([friend.waitForNavigation({ timeout: 30_000 }), friend.click("#go")]);
-  await inviter.goto(`${site}/`);
-  await Promise.all([inviter.waitForNavigation(), inviter.click('.notice.asking button[formaction*="/approve"]')]);
-}
 
 /** Fills in an event form (the one inside `form`): a title, a day (YYYY-MM-DD), and optionally a time, place and words. */
 async function fill(page, form, { title, day, time = "", place = "", words = "" }) {

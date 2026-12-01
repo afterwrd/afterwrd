@@ -12,7 +12,7 @@ import { b64url, concat, encode, fingerprintOf, fromB64url, newKeyPair, newRecov
   statementsChallenge, utf8 } from "../../public/static/signed.js";
 import { headOf, PAGE, signHead } from "../../src/lists.js";
 import { signCall } from "../../src/signedcalls.js";
-import { count as n, letInto, settled, siteCall, siteSql as sql, setUpSigning, startSignedGroup } from "./helpers.mjs";
+import { befriend, count as n, letInto, newOwner, settled, setUpSigning, siteCall, siteSql as sql, startSignedGroup } from "./helpers.mjs";
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const [, , stateA, stateB, stateC, stateG] = process.argv.slice(2);
@@ -35,36 +35,8 @@ const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 // --- people, friends, a group ----------------------------------------------------------------------------------------
 
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
-async function owner(site, name) {
-  const context = await browser.createBrowserContext();
-  const page = await context.newPage();
-  page.on("pageerror", (e) => errors.push(`${site}: ${e.message}`));
-  page.on("console", (m) => { if (/Content Security Policy|'integrity'/.test(m.text())) errors.push(`${site}: ${m.text()}`); }); // blocked by the page's policy
-  page.on("dialog", (d) => { errors.push(`a browser dialog: ${d.message()}`); d.dismiss(); });
-  const cdp = await page.createCDPSession();
-  await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
-    hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
-  await page.goto(`${site}/_auth/setup?code=${CODE}`);
-  await page.type("#name", name);
-  await Promise.all([page.waitForNavigation(), page.click("#go")]);
-  await Promise.all([page.waitForNavigation(), page.click("#go")]);
-  await setUpSigning(page);
-  return page;
-}
+const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, { ...{ confirm: false }, ...options });
 const text = (page, selector = "main") => page.$eval(selector, (m) => m.innerText).catch(() => "");
-async function befriend(inviter, site, friend, friendSite) {
-  await inviter.goto(`${site}/_admin/connections`);
-  await inviter.click("#make");
-  await inviter.waitForSelector("#link:not([hidden])");
-  const link = await inviter.$eval("#link-url", (i) => i.value);
-  await friend.goto(`${friendSite}/_admin/connections`);
-  await friend.type("#paste input[name=link]", link);
-  await Promise.all([friend.waitForNavigation(), friend.click("#paste button:not([type=button])")]);
-  await Promise.all([friend.waitForNavigation({ timeout: 30_000 }), friend.click("#go")]);
-  await inviter.goto(`${site}/`);
-  await Promise.all([inviter.waitForNavigation(), inviter.click('.notice.asking button[formaction*="/approve"]')]);
-}
 async function compose(page, site, words, path = "/posts") {
   await page.goto(`${site}${path}`);
   await page.type("#composer textarea", words);

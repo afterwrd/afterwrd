@@ -316,3 +316,57 @@ export async function continueToCloudflare(page, go) {
   await Promise.all([page.waitForFunction(() => document.title === "Cloudflare stand-in", { timeout: 15_000 }),
     page.click(`a.button[href^="${ALLOW_PAGE}?"]`)]);
 }
+
+// --- people, as the suites start them ----------------------------------------------------------------------------
+
+/** The setup code run.sh gives every test site (SETUP_CODE). */
+export const SETUP_CODE = "local-test-setup-code";
+
+/**
+ * Someone with their own new site at `site`, in a browser of their own: its first passkey made on a virtual
+ * authenticator (as a phone's would be), their name given, and (unless `signing` is false) this browser allowed to sign
+ * for them. Script errors, pages the site's policy blocked and the browser's own dialogs are noted in `errors`. `confirm`:
+ * afterwrd's "Are you sure?" (ui/confirm.js) is answered yes, as a person would. `timezone`: where the browser is.
+ * @param {import("puppeteer-core").Browser} browser @param {string[]} errors @param {string} site @param {string} name
+ * @param {{ signing?: boolean, confirm?: boolean, timezone?: string | null }} [options]
+ */
+export async function newOwner(browser, errors, site, name, { signing = true, confirm = true, timezone = null } = {}) {
+  const context = await browser.createBrowserContext();
+  const page = await context.newPage();
+  if (timezone) await page.emulateTimezone(timezone);
+  page.on("pageerror", (e) => errors.push(`${site}: ${e.message}`));
+  page.on("console", (m) => { if (/Content Security Policy|'integrity'/.test(m.text())) errors.push(`${site}: ${m.text()}`); }); // blocked by the page's policy
+  page.on("dialog", (d) => { errors.push(`a browser dialog: ${d.message()}`); d.dismiss(); });
+  if (confirm) {
+    await page.evaluateOnNewDocument(() => new MutationObserver(() => document.querySelector("dialog.ask[open] .chip.danger")?.click())
+      .observe(document, { childList: true, subtree: true }));
+  }
+  const cdp = await page.createCDPSession();
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
+    hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  await page.goto(`${site}/_auth/setup?code=${SETUP_CODE}`);
+  await page.type("#name", name);
+  await Promise.all([page.waitForNavigation(), page.click("#go")]);
+  await Promise.all([page.waitForNavigation(), page.click("#go")]);
+  if (signing) await setUpSigning(page);
+  return page;
+}
+
+/**
+ * Two people become friends the way people do: `inviter` makes a friend link on their site, `friend` pastes it on
+ * theirs and asks, and `inviter` approves from Home.
+ * @param {import("puppeteer-core").Page} inviter @param {string} site @param {import("puppeteer-core").Page} friend @param {string} friendSite
+ */
+export async function befriend(inviter, site, friend, friendSite) {
+  await inviter.goto(`${site}/_admin/connections`);
+  await inviter.click("#make");
+  await inviter.waitForSelector("#link:not([hidden])");
+  const link = await inviter.$eval("#link-url", (i) => i.value);
+  await friend.goto(`${friendSite}/_admin/connections`);
+  await friend.type("#paste input[name=link]", link);
+  await Promise.all([friend.waitForNavigation(), friend.click("#paste button:not([type=button])")]);
+  await Promise.all([friend.waitForNavigation({ timeout: 30_000 }), friend.click("#go")]);
+  await inviter.goto(`${site}/`);
+  await Promise.all([inviter.waitForNavigation(), inviter.click('.notice.asking button[formaction*="/approve"]')]);
+}

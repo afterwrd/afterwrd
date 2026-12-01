@@ -7,7 +7,7 @@
 //   node audiences.mjs <zip> <fixtures dir> <A state> <B state> <C state>
 import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { count as n, settled, siteSql as sql, setUpSigning } from "./helpers.mjs";
+import { befriend, count as n, newOwner, settled, setUpSigning, siteSql as sql } from "./helpers.mjs";
 import { signCall } from "../../src/signedcalls.js";
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -26,41 +26,11 @@ const waitFor = async (test, ms = 15_000) => {
 };
 
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
-async function owner(site, name) {
-  const context = await browser.createBrowserContext();
-  const page = await context.newPage();
-  page.on("pageerror", (e) => errors.push(`${site}: ${e.message}`));
-  page.on("console", (m) => { if (/Content Security Policy|'integrity'/.test(m.text())) errors.push(`${site}: ${m.text()}`); });
-  page.on("dialog", (d) => { errors.push(`a browser dialog: ${d.message()}`); d.dismiss(); });
-  await page.evaluateOnNewDocument(() => new MutationObserver(() => document.querySelector("dialog.ask[open] .chip.danger")?.click())
-    .observe(document, { childList: true, subtree: true }));
-  const cdp = await page.createCDPSession();
-  await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
-    hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
-  await page.goto(`${site}/_auth/setup?code=${CODE}`);
-  await page.type("#name", name);
-  await Promise.all([page.waitForNavigation(), page.click("#go")]);
-  await Promise.all([page.waitForNavigation(), page.click("#go")]);
-  await setUpSigning(page);
-  return page;
-}
+const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, options);
 const text = (page, selector = "main") => page.$eval(selector, (m) => m.innerText).catch(() => "");
 /** Everything in it, as written: a closed <details> too. */
 const words = (page, selector) => page.$eval(selector, (m) => m.textContent.replace(/\s+/g, " ")).catch(() => "");
 
-async function befriend(inviter, site, friend, friendSite) {
-  await inviter.goto(`${site}/_admin/connections`);
-  await inviter.click("#make");
-  await inviter.waitForSelector("#link:not([hidden])");
-  const link = await inviter.$eval("#link-url", (i) => i.value);
-  await friend.goto(`${friendSite}/_admin/connections`);
-  await friend.type("#paste input[name=link]", link);
-  await Promise.all([friend.waitForNavigation(), friend.click("#paste button:not([type=button])")]);
-  await Promise.all([friend.waitForNavigation({ timeout: 30_000 }), friend.click("#go")]);
-  await inviter.goto(`${site}/`);
-  await Promise.all([inviter.waitForNavigation(), inviter.click('.notice.asking button[formaction*="/approve"]')]);
-}
 
 /** Ticks the friends named in the picker inside `scope`. */
 async function tick(page, scope, names, on = true) {

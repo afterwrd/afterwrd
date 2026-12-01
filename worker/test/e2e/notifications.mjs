@@ -9,7 +9,7 @@
 import { createDecipheriv, createECDH, createHash, createPublicKey, hkdfSync, randomBytes, verify } from "node:crypto";
 import { createServer } from "node:http";
 import puppeteer from "puppeteer-core";
-import { count as n, settled, siteCall, siteSql as sql, setUpSigning } from "./helpers.mjs";
+import { befriend, count as n, newOwner, settled, setUpSigning, siteCall, siteSql as sql } from "./helpers.mjs";
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const [, , stateA, stateB] = process.argv.slice(2);
@@ -27,26 +27,7 @@ const waitFor = async (test, ms = 15_000) => {
 };
 
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
-async function owner(site, name) {
-  const context = await browser.createBrowserContext();
-  const page = await context.newPage();
-  page.on("pageerror", (e) => errors.push(`${site}: ${e.message}`));
-  page.on("console", (m) => { if (/Content Security Policy|'integrity'/.test(m.text())) errors.push(`${site}: ${m.text()}`); }); // blocked by the page's policy
-  page.on("dialog", (d) => { errors.push(`a browser dialog: ${d.message()}`); d.dismiss(); });
-  // afterwrd asks in its own box (ui.js): say yes, as a person would.
-  await page.evaluateOnNewDocument(() => new MutationObserver(() => document.querySelector("dialog.ask[open] .chip.danger")?.click())
-    .observe(document, { childList: true, subtree: true }));
-  const cdp = await page.createCDPSession();
-  await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
-    hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
-  await page.goto(`${site}/_auth/setup?code=${CODE}`);
-  await page.type("#name", name);
-  await Promise.all([page.waitForNavigation(), page.click("#go")]);
-  await Promise.all([page.waitForNavigation(), page.click("#go")]);
-  await setUpSigning(page);
-  return page;
-}
+const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, options);
 // A call from the owner's own signed-in page, as the pages' scripts make them.
 const call = (page, path, body) => page.evaluate(async (p, b) => {
   const res = await fetch(p, b === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
@@ -60,18 +41,6 @@ const hash = (text) => createHash("sha256").update(text).digest("hex");
 const key = () => randomBytes(32).toString("base64url");
 
 /** `inviter` makes a friend link, `friend` pastes it into their own site and confirms, `inviter` approves. */
-async function befriend(inviter, site, friend, friendSite) {
-  await inviter.goto(`${site}/_admin/connections`);
-  await inviter.click("#make");
-  await inviter.waitForSelector("#link:not([hidden])");
-  const link = await inviter.$eval("#link-url", (i) => i.value);
-  await friend.goto(`${friendSite}/_admin/connections`);
-  await friend.type("#paste input[name=link]", link);
-  await Promise.all([friend.waitForNavigation(), friend.click("#paste button:not([type=button])")]);
-  await Promise.all([friend.waitForNavigation({ timeout: 30_000 }), friend.click("#go")]);
-  await inviter.goto(`${site}/`);
-  await Promise.all([inviter.waitForNavigation(), inviter.click('.notice.asking button[formaction*="/approve"]')]);
-}
 const ahead = (days) => new Date(Date.now() + days * 86400_000).toISOString().slice(0, 10);
 /** Sam makes an event on his site, inviting Ann (signed in his browser, sent by his site). Returns its id. */
 async function samInvites(title, days, place = "The park") {
