@@ -2,7 +2,7 @@
 // behind the login too (apart from the fonts, which are public: see index.js).
 import { nonce } from "../nonce.js";
 import { asset, favicon, importMap, LOGO } from "./nav.js";
-import { html, raw } from "./html.js";
+import { html, raw, unescaped } from "./html.js";
 import { mentionData } from "./layout.js";
 
 const STYLE = `
@@ -107,9 +107,14 @@ const SIGNING = `
 
 /**
  * A page for someone who isn't signed in. `body` is html; `script`, the page's own script, is our own words and goes in
- * as it is, so it's always a constant: anything it needs from the page comes as data (mentionData) or data- attributes.
+ * as it is, so it's always a constant (npm run check refuses anything else): anything it needs from the page comes as
+ * data (mentionData) or data- attributes.
+ * @template {string} S
+ * @param {string} title
+ * @param {any} body
+ * @param {S & (string extends S ? never : unknown)} [script]
  */
-function page(title, body, script = "") {
+function page(title, body, script) {
   return html`<!doctype html>
 <html lang="en-GB">
 <head>
@@ -126,7 +131,7 @@ ${importMap()}
 <p class="brand" aria-label="afterwrd">${LOGO}</p>
 ${body}
 </main>
-${script && html`<script nonce="${nonce()}">${raw(`${CLIENT}\n${SIGNING}\n${script}`)}</script>`}
+${script && html`<script nonce="${nonce()}">${unescaped(`${CLIENT}\n${SIGNING}\n${script}`, "scripts written in this file: page() takes only fixed text")}</script>`}
 </body>
 </html>`;
 }

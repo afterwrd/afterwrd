@@ -1,7 +1,7 @@
 // Your devices (admin.js): the owner's passkeys, adding a device with a one-hour link, signing out everywhere, and
 // notifications: turning them on for this device, and the devices that have them.
 import { nonce } from "../nonce.js";
-import { html, raw } from "./html.js";
+import { html, scriptJson } from "./html.js";
 import { mentionData } from "./layout.js";
 import { asset, favicon, integrity, ownerHeader } from "./nav.js";
 
@@ -193,9 +193,9 @@ ${identity && html`${mentionData("signing-data", { identity, thisSigns, passkeys
 <script type="module" nonce="${nonce()}">
   // Changing the owner's identity (keys.js): a passkey that signs for them, or their recovery code, signs each change.
   // (The scripts' addresses are ours, written in as JSON: escaped, they wouldn't be.)
-  import * as S from ${raw(JSON.stringify(asset("/static/signed.js")))};
-  import { passkeySigns } from ${raw(JSON.stringify(asset("/static/passkey.js")))};
-  import { readyToRelock, relock } from ${raw(JSON.stringify(asset("/static/diary.js")))};
+  import * as S from ${scriptJson(asset("/static/signed.js"))};
+  import { passkeySigns } from ${scriptJson(asset("/static/passkey.js"))};
+  import { readyToRelock, relock } from ${scriptJson(asset("/static/diary.js"))};
   const { identity, thisSigns, passkeys } = JSON.parse(document.getElementById("signing-data").textContent);
   const error = document.getElementById("error");
   async function post(path, body) {

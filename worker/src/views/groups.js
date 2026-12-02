@@ -7,7 +7,7 @@ import { fmtDate, fmtDatetime } from "./format.js";
 
 import { asset, icon } from "./nav.js";
 import { host } from "../sites.js";
-import { html, raw } from "./html.js";
+import { html, raw, scriptJson } from "./html.js";
 import { faceFor } from "./friends.js";
 import { mentionData, page } from "./layout.js";
 import { blockButton, composer, feed, labelShown } from "./parts.js";
@@ -74,7 +74,7 @@ ${unfinished.length > 0 && html`<section class="card" id="unfinished">
   <ol id="log"></ol>
   <p id="error" role="alert"></p>
 </section>
-<script nonce="${nonce()}">${raw(STEP_SCRIPT)}
+<script nonce="${nonce()}">${STEP_SCRIPT}
   document.getElementById("unfinished").addEventListener("click", async (e) => {
     const button = e.target.closest("button[data-finish], button[data-delete]");
     if (!button || (button.dataset.delete && !(await askFirst("Delete this group's Worker and database from your Cloudflare account?", { ok: "Delete" })))) return;
@@ -113,7 +113,7 @@ function connectField(connected, purpose, back) {
 }
 
 // The small script both group pages that call Cloudflare use: post JSON, and say how it went.
-const STEP_SCRIPT = `
+const STEP_SCRIPT = html`
   const error = document.getElementById("error");
   const log = (text) => { const li = document.createElement("li"); li.textContent = text; document.getElementById("log").append(li); };
   async function post(path, body) {
@@ -126,7 +126,7 @@ const STEP_SCRIPT = `
   // as yours.
   async function signGroup(id) {
     log("Signing it as yours…");
-    const [S, { passkeySigns }] = await Promise.all([import(${JSON.stringify(asset("/static/signed.js"))}), import(${JSON.stringify(asset("/static/passkey.js"))})]);
+    const [S, { passkeySigns }] = await Promise.all([import(${scriptJson(asset("/static/signed.js"))}), import(${scriptJson(asset("/static/passkey.js"))})]);
     const start = await post("/_groups/" + id + "/identity/start", {});
     const response = await passkeySigns(start.nonce, [await S.fingerprintOf("identity", S.fromB64url(start.doc))], start.allow);
     await post("/_groups/" + id + "/identity/finish", { doc: start.doc, response });
@@ -152,7 +152,7 @@ ${domain ? html`<form class="card stack" id="start">
   <ol id="log"></ol>
   <p id="error" role="alert"></p>
 </form>
-<script nonce="${nonce()}">${raw(STEP_SCRIPT)}
+<script nonce="${nonce()}">${STEP_SCRIPT}
   const form = document.getElementById("start");
   // Connect takes a page away and back: what's typed is kept for the return.
   const kept = "afterwrd-group-start";
@@ -221,7 +221,7 @@ which are kept on the group's site.</p>
   <ol id="log"></ol>
   <p id="error" role="alert"></p>
 </form>
-<script nonce="${nonce()}">${raw(STEP_SCRIPT)}
+<script nonce="${nonce()}">${STEP_SCRIPT}
   const form = document.getElementById("start");
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -418,7 +418,7 @@ ${g.role === "owner" && g.origin && html`<section class="card stack" id="bring-g
   <ol id="log"></ol>
   <p id="error" role="alert"></p>
 </section>
-<script nonce="${nonce()}">${raw(STEP_SCRIPT)}
+<script nonce="${nonce()}">${STEP_SCRIPT}
   document.getElementById("bring").addEventListener("click", async (e) => {
     e.target.disabled = true;
     error.textContent = "";
@@ -530,7 +530,7 @@ export function groupMembersPage(ctx, { membership: g, group: info, members, rem
   const decide = (m) => {
     const list = m.join ? choices(m) : [];
     return list.length > 0 && html`${list.map(([action, label, primary]) => html`<button class="chip${primary ? " primary" : action === "remove" || action === "clear" ? " danger" : ""}" data-group-record="${SIGNED[action][0]}"
-        data-group="${g.id}" data-about="${m.join}" ${SIGNED[action][1] ? raw(`data-role="${SIGNED[action][1]}"`) : ""}
+        data-group="${g.id}" data-about="${m.join}" ${SIGNED[action][1] ? html`data-role="${SIGNED[action][1]}"` : ""}
         ${action === "remove" && raw(`data-ask="Remove them from the group? What they posted stays. They can't ask to join again unless you let them." data-ask-ok="Remove"`)}
         ${action === "clear" && raw(`data-clear="1" data-ask="Remove them, and everything they've posted or commented here? Everyone will see it was removed by the group. This can't be undone." data-ask-ok="Remove all of it"`)}>${label}</button>`)}`;
   };
@@ -617,13 +617,13 @@ ${owner && !shut ? html`<section class="card" id="close">
   <p class="meta">What you posted in it stays there.</p>
   <p id="error" role="alert"></p><div class="actions-row"><button class="chip danger" data-group-record="leave" data-group="${g.id}"
   data-ask="Leave this group? What you posted in it stays there." data-ask-ok="Leave">Leave the group</button></div></section>` : ""}
-<script nonce="${nonce()}">${raw(STEP_SCRIPT)}
+<script nonce="${nonce()}">${STEP_SCRIPT}
   const linkUrl = document.getElementById("link-url");
   document.getElementById("make")?.addEventListener("click", async () => {
     const problem = document.getElementById("invite-error");
     problem.textContent = "";
     try {
-      linkUrl.value = (await post("/_groups/${raw(String(g.id))}/link")).link;
+      linkUrl.value = (await post("/_groups/${Number(g.id)}/link")).link;
       document.getElementById("link").hidden = false;
       linkUrl.select();
     } catch (err) { problem.textContent = err.message; }
@@ -639,7 +639,7 @@ ${owner && !shut ? html`<section class="card" id="close">
     error.textContent = "";
     try {
       log("Deleting the group's site…");
-      await post("/_groups/${raw(String(g.id))}/delete", {});
+      await post("/_groups/${Number(g.id)}/delete", {});
       location.assign("/groups");
     } catch (err) {
       error.textContent = err.message;

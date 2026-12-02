@@ -51,6 +51,7 @@ cp "$WORKER/package.json" "$OUT/package.json.saved"
 restore() {
   pkill -f "wrangler dev --port 87" 2>/dev/null
   pkill -f "wrangler dev --name afterwrd-87" 2>/dev/null
+  pkill -f "wrangler dev --name afterwrd-88" 2>/dev/null
   pkill -f "wrangler dev -c central" 2>/dev/null
   sleep 1
   cp "$OUT/package.json.saved" "$WORKER/package.json"
@@ -161,6 +162,21 @@ run_labels() { three_sites labels.mjs group; }
 run_pinned() { three_sites pinned.mjs group; }
 # A group's Photos and shared albums (PROTOCOL.md 10.16).
 run_groupphotos() { three_sites groupphotos.mjs group; }
+# A hostile friend's site and group's site (hostile.mjs): Bob's site (8798) and the group's (8800) behind hostile.mjs's
+# proxy on 8788 and 8790, the addresses they're known by, which twists what they answer Ann's site (8787).
+run_hostile() {
+  stop
+  for site in 8787:A 8798:B 8800:G; do
+    local port="${site%%:*}" name="${site##*:}" mode="--var SETUP_CODE:local-test-setup-code"
+    if [ "$name" = G ]; then mode="--var GROUP_KEY:local-test-group-key"; fi
+    rm -rf "$OUT/state$name"
+    (cd "$WORKER" && "$WRANGLER" dev --name "afterwrd-$port" --port "$port" --ip 127.0.0.1 --inspector-port $((port + 500)) \
+      --persist-to "$OUT/state$name" $mode $CHECKS --var ALLOW_LOCAL_SITES:1 --var TEST_VERSION_AT:2026-01-01T00:00:00Z > "$OUT/dev$port.log" 2>&1 &)
+  done
+  wait_for 8787 && wait_for 8798 && wait_for 8800
+  suite hostile.mjs "$PHOTOS" "$OUT/stateA" "$OUT/stateB" "$OUT/stateG"
+  pkill -f "wrangler dev --name afterwrd-87" 2>/dev/null; pkill -f "wrangler dev --name afterwrd-88" 2>/dev/null; sleep 2
+}
 # Hosts that misbehave (docs/signed-conversations.md step 9a): Cat's site checks what she sent with a "day" of 8 seconds.
 run_hosts() { EXTRA_C="--var TEST_SENT_SECONDS:8" three_sites hosts.mjs group; }
 run_central() { # the installer at install.afterwrd.app, on 8791, with stand-ins on 8797 and 8799 (central.mjs runs them)
@@ -249,10 +265,10 @@ run_upgrade() { # $1: an older release tag
   git -C "$WORKER" worktree remove --force "$OUT/old"
 }
 
-if [ $# -eq 0 ]; then set -- core fresh albums notifications update auto friendchecks feed move groups polls mentions safety limits events audiences older likes birthdays labels pinned groupphotos hosts selfhosted recover central forged; fi
+if [ $# -eq 0 ]; then set -- core fresh albums notifications update auto friendchecks feed move groups polls mentions safety limits events audiences older likes birthdays labels pinned groupphotos hostile hosts selfhosted recover central forged; fi
 while [ $# -gt 0 ]; do
   case "$1" in
-    core|fresh|albums|update|auto|friendchecks|feed|move|groups|recover|central|forged|screenshots|notifications|polls|mentions|safety|limits|events|audiences|older|likes|birthdays|labels|pinned|groupphotos|hosts|selfhosted) "run_$1" ;;
+    core|fresh|albums|update|auto|friendchecks|feed|move|groups|recover|central|forged|screenshots|notifications|polls|mentions|safety|limits|events|audiences|older|likes|birthdays|labels|pinned|groupphotos|hostile|hosts|selfhosted) "run_$1" ;;
     upgrade) shift; run_upgrade "${1:?give an older release tag, e.g. v0.12.0}" ;;
     crossover) shift; run_crossover "${1:?give an older release tag, e.g. v0.58.2}" ;;
     *) echo "Unknown suite: $1" >&2; FAILED=1 ;;

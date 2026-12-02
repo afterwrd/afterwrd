@@ -3,14 +3,13 @@
 // behind a button: "Comments" when there are some, "Comment" when there are none. Every form that changes something
 // is signed in the browser before it's sent (ui/sign.js, from the form's data-sign-* attributes): the comment box, Edit
 // and Delete on a comment, and Edit and Delete on the post itself.
-import { escape } from "../util.js";
 import { nonce } from "../nonce.js";
 import { MAX_COMMENT } from "../archive/comments.js";
 import { frozenSaid } from "../hosted.js";
 import { MAX_POST_TEXT } from "../edits.js";
 import { fmtAgo, fmtDatetime, linkify } from "./format.js";
 import { asset, icon, integrity } from "./nav.js";
-import { html, raw } from "./html.js";
+import { attrs, html, raw } from "./html.js";
 import { layout, mentionData, page } from "./layout.js";
 import { friendFace, personFace } from "./friends.js";
 import { blockButton, collage, composer, edited, feed, labelChips, likeButton, likesFor, moreMenu, menuEdit, muteButton, ownerFace, pollBlock } from "./parts.js";
@@ -19,20 +18,21 @@ import { eventFormValues, finishedAt } from "../calendar.js";
 
 /**
  * The data-sign-* attributes for a record of `kind` on item `item`, from where its list is up to (`list`: {host, seen,
- * mine}), as a string: for a poll's or an event's forms (pollBlock, eventBlock), and the event forms (ui/sign.js).
+ * mine}): for a poll's or an event's forms (pollBlock, eventBlock), and the event forms (ui/sign.js). One date of a
+ * repeating event (`date`, step 6d) is signed on that date's own list, which may have nothing yet (no `seen`). Each
+ * value escaped (attrs): what a friend's or a group's site said can reach any of them (its item, host, or where its list is up to).
  */
-// One date of a repeating event (`date`, step 6d) is signed on that date's own list, which may have nothing yet (no `seen`).
-// Escaped here, not by the html`` tag: these are built as text and raw()'d into the forms, so nothing else escapes
-// them. What a friend's or a group's site said can reach any of these values (its item, host, or where its list is up to).
-const signAttrs = (kind, list, item, { version = null, about = null, group = null, date = null } = {}) => ` data-sign="${escape(kind)}" data-sign-item="${escape(item)}" data-sign-host="${escape(list.host)}"`
-  + ` data-sign-seen-n="${escape(list.seen?.n ?? "")}" data-sign-seen-h="${escape(list.seen?.h ?? "")}" data-sign-prev="${escape(list.mine ?? "")}"${version ? ` data-sign-version="${escape(version)}"` : ""}`
-  + `${about ? ` data-sign-about="${escape(about)}"` : ""}${group ? ` data-sign-group="${escape(group)}"` : ""}${date ? ` data-sign-date="${escape(date)}"` : ""}`;
+const signAttrs = (kind, list, item, { version = null, about = null, group = null, date = null } = {}) => attrs({
+  "data-sign": kind, "data-sign-item": item, "data-sign-host": list.host, "data-sign-seen-n": list.seen?.n ?? "",
+  "data-sign-seen-h": list.seen?.h ?? "", "data-sign-prev": list.mine ?? "", "data-sign-version": version || null,
+  "data-sign-about": about || null, "data-sign-group": group || null, "data-sign-date": date || null });
 
 const PUBLIC_POLL = "Everyone who can see this poll can see who chose what.";
 
 /** The data-sign-* attributes a signed form carries: what its record says besides its words. */
-const signing = (kind, { item, host, seen, prev, about = null }) => raw(` data-sign="${escape(kind)}" data-sign-item="${escape(item)}" data-sign-host="${escape(host)}"`
-  + ` data-sign-seen-n="${escape(seen.n)}" data-sign-seen-h="${escape(seen.h)}" data-sign-prev="${escape(prev ?? "")}"${about ? ` data-sign-about="${escape(about)}"` : ""}`);
+const signing = (kind, { item, host, seen, prev, about = null }) => attrs({ "data-sign": kind, "data-sign-item": item,
+  "data-sign-host": host, "data-sign-seen-n": String(seen.n), "data-sign-seen-h": String(seen.h), "data-sign-prev": prev ?? "",
+  "data-sign-about": about || null });
 
 /** A Delete in the V menu, signed. `inplace`: "remove" (a post) or "refresh" (a comment: its post is drawn again). */
 const signedDelete = (action, confirm, sign, { back, inplace }) => html`<form method="post" action="${action}" data-confirm="${confirm}" data-confirm-ok="Delete"${raw(inplace === "remove" ? ' data-inplace="remove"' : " data-inplace")}${signing("delete", sign)}>
@@ -130,10 +130,12 @@ export function itemThread(ctx, item, comments, list, { region = false, action =
   // their own comments).
   const tell = (c) => report && c.author !== owner?.person && html`<a href="${report.href}?${new URLSearchParams({ item: item.id, about: c.fp, post: report.post, back })}">${report.label}</a>`;
   const sign = { item: item.id, host: list.host, seen: list.seen, prev: list.mine };
+  // Where the conversation is up to is what a comment is signed on: without it (a site that sent none), no box.
+  if (!list.seen) say = false;
   const name = (c) => (c.author === list.me ? ctx.ownerName : c.name ?? "Someone");
   return html`<section class="thread" id="t-${item.id}" aria-label="Comments"${region && raw(' data-region=""')}>
   ${comments.map((c) => (c.state === "ok" && c.blocked ? html`<p class="comment gone meta" id="c-${c.fp}">Hidden: someone you've blocked.</p>`
-    : c.state === "ok" ? html`<div class="comment" id="c-${c.fp}"${c.author !== list.me && raw(` data-person="${escape(c.author)}"`)}${c.author !== list.me && html` data-name="${name(c)}"`}>
+    : c.state === "ok" ? html`<div class="comment" id="c-${c.fp}"${c.author !== list.me && html` data-person="${c.author}"`}${c.author !== list.me && html` data-name="${name(c)}"`}>
     ${c.author === list.me ? ownerFace(ctx) : personFace(ctx, c.author, name(c), c.n)}
     <div class="bubble">${c.author === list.me ? html`<strong>${name(c)}</strong>` : commenterName(c, name(c), list, back)}${c.author !== list.me && whoTags(c)}<span class="said">${linkify(c.text, c.mentions)}</span></div>
     <div class="under">
@@ -247,11 +249,11 @@ export function itemPage(ctx, { item, thread, list }) {
 export function photoDelete(photoItem, post) {
   const photo = photoItem.photo;
   const left = post.photos.filter((p) => p.item !== photo.id);
-  const attrs = raw(` data-sign="photo-delete" data-sign-item="${escape(photo.id)}" data-sign-host="${escape(photo.list.host)}" data-sign-seen-n="${escape(photoItem.list.seen.n)}"`
-    + ` data-sign-seen-h="${escape(photoItem.list.seen.h)}" data-sign-prev="${escape(photo.list.mine)}" data-sign-about="${escape(photo.id)}"`
-    + ` data-sign-post-item="${escape(post.id)}" data-sign-post-host="${escape(post.list.host)}" data-sign-post-seen-n="${escape(post.list.seen.n)}"`
-    + ` data-sign-post-seen-h="${escape(post.list.seen.h)}" data-sign-post-prev="${escape(post.list.mine)}"`);
-  return html`<form method="post" action="/_admin/items/${photo.id}/remove-photo" data-confirm="Delete this photo and its comments? This can’t be undone." data-confirm-ok="Delete"${attrs}
+  const signed = attrs({ "data-sign": "photo-delete", "data-sign-item": photo.id, "data-sign-host": photo.list.host,
+    "data-sign-seen-n": String(photoItem.list.seen.n), "data-sign-seen-h": String(photoItem.list.seen.h), "data-sign-prev": String(photo.list.mine),
+    "data-sign-about": photo.id, "data-sign-post-item": post.id, "data-sign-post-host": post.list.host,
+    "data-sign-post-seen-n": String(post.list.seen.n), "data-sign-post-seen-h": String(post.list.seen.h), "data-sign-post-prev": String(post.list.mine) });
+  return html`<form method="post" action="/_admin/items/${photo.id}/remove-photo" data-confirm="Delete this photo and its comments? This can’t be undone." data-confirm-ok="Delete"${signed}
     data-sign-post-photos="${JSON.stringify(left)}"><button class="chip danger">Delete photo</button></form>`;
 }
 
@@ -368,12 +370,12 @@ function guestsSigned(ctx, item, list) {
   <summary>Who's invited (${e.guests.length})</summary>
   ${e.guests.length ? html`<ul class="guest-list">${e.guests.map((g) => html`<li>
     <span class="name">${g.name}</span> <span class="meta">${g.answer ? answers[g.answer] : waiting(g)}</span>
-    <form method="post" action="${action}" data-inplace${raw(signAttrs("event-uninvite", list, item.id))}
+    <form method="post" action="${action}" data-inplace${signAttrs("event-uninvite", list, item.id)}
       data-confirm="Take back ${g.name}'s invitation? They won't see this event any more, and they aren't told." data-confirm-ok="Take it back">
       <input type="hidden" name="back" value="${back}"><input type="hidden" name="guest" value="${g.id}">
       <button class="chip">Take back</button></form>
   </li>`)}</ul>` : html`<p class="meta">Nobody yet.</p>`}
-  ${!over && html`<form method="post" action="${action}" class="stack invite-more"${raw(signAttrs("event-invite", list, item.id))}>
+  ${!over && html`<form method="post" action="${action}" class="stack invite-more"${signAttrs("event-invite", list, item.id)}>
     <input type="hidden" name="back" value="${back}">
     ${guestPicker(item.invitable ?? [], { none: e.guests.length ? "You've invited all your friends." : "You have no friends on afterwrd to invite yet." })}
     ${item.invitable?.length > 0 && html`<div class="actions-row"><button class="chip primary">Invite them</button></div>`}

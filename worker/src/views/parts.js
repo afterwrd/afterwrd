@@ -148,7 +148,7 @@ export function ownerFace(ctx) {
  * it. Who chose what shows only where the poll says (to whoever asked), folded away.
  */
 export function pollBlock(ctx, poll, { id, action = null, hidden = {}, closeAction = null, whoNote = "Only you can see this.", whoLink = null,
-  sign = "", closeSign = "" }) {
+  sign = /** @type {import("./html.js").Attrs} */ (""), closeSign = /** @type {import("./html.js").Attrs} */ ("") }) {
   // No `action`: read-only (a poll from before signing), shown as it was.
   // `sign` and `closeSign` (afterwrd 2: views/items.js): a signed poll's forms' data-sign-* attributes (ui/sign.js).
   const back = ctx.url.pathname + ctx.url.search;
@@ -168,13 +168,13 @@ export function pollBlock(ctx, poll, { id, action = null, hidden = {}, closeActi
   if (!poll.open || !action) {
     options = poll.options.map((o) => html`<div class="poll-option${o.chosen ? " chosen" : ""}" style="--share: ${share(o)}%">${inside(o)}</div>`);
   } else if (poll.multiple) {
-    options = html`<form method="post" action="${action}" class="poll-form" data-inplace${raw(sign)}>${fields}
+    options = html`<form method="post" action="${action}" class="poll-form" data-inplace${sign}>${fields}
       ${poll.options.map((o, i) => html`<label class="poll-option${o.chosen ? " chosen" : ""}" style="--share: ${share(o)}%">
         <input type="checkbox" name="choice" value="${i}" ${o.chosen && "checked"}>${inside(o)}</label>`)}
       <button class="chip">${poll.answered ? "Change my answer" : "Answer"}</button>
     </form>`;
   } else {
-    options = html`<form method="post" action="${action}" class="poll-form" data-inplace${raw(sign)}>${fields}
+    options = html`<form method="post" action="${action}" class="poll-form" data-inplace${sign}>${fields}
       ${poll.options.map((o, i) => html`<button class="poll-option${o.chosen ? " chosen" : ""}" style="--share: ${share(o)}%"
         name="choice" value="${i}" aria-pressed="${o.chosen ? "true" : "false"}">${inside(o)}</button>`)}
     </form>`;
@@ -188,7 +188,7 @@ export function pollBlock(ctx, poll, { id, action = null, hidden = {}, closeActi
     <p class="meta">${whoNote}</p>
     <dl>${poll.options.filter((o) => o.voters?.length).map((o) => html`<dt>${o.name}</dt><dd>${o.voters.map(who).join(", ")}</dd>`)}</dl>
   </details>` : whoLink && poll.voters > 0 && html`<p class="meta"><a href="${whoLink}">See who chose what</a></p>`}
-  ${closeAction && poll.open && html`<form method="post" action="${closeAction}" data-inplace data-confirm="Close this poll? Nobody will be able to answer any more." data-confirm-ok="Close it"${raw(closeSign)}>
+  ${closeAction && poll.open && html`<form method="post" action="${closeAction}" data-inplace data-confirm="Close this poll? Nobody will be able to answer any more." data-confirm-ok="Close it"${closeSign}>
     <input type="hidden" name="back" value="${back}"><button class="chip">Close poll</button></form>`}
 </div>`;
 }

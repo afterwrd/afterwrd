@@ -3,7 +3,7 @@
 
 
 import { asset, favicon, initial, ownerMain, ownerMenu, siteHeader } from "./nav.js";
-import { html, raw } from "./html.js";
+import { html, raw, scriptJson } from "./html.js";
 
 // Memories: everything from the Facebook download, each shown if the owner published that section.
 export const MEMORIES = [
@@ -60,7 +60,7 @@ export function layout(ctx, { title, bodyClass = "", main }) {
  * Data for the browser's scripts, in the page: `value` as JSON in a <script type="application/json">, which never
  * runs. "<" is written as \u003c, so nothing in it (friends' names come from their sites) can end the script early.
  */
-export const mentionData = (id, value) => raw(`<script type="application/json" id="${id}">${JSON.stringify(value).replace(/</g, "\\u003c")}</script>`);
+export const mentionData = (id, value) => html`<script type="application/json" id="${id}">${scriptJson(value)}</script>`;
 
 /** On the Facebook sections' pages, tabs between them and back to Memories. */
 function memoriesTabs(ctx) {

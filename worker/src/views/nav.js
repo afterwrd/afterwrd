@@ -5,7 +5,7 @@ import { nonce } from "../nonce.js";
 import pkg from "../../package.json";
 import HASHES from "../../generated/asset-hashes.json";
 import { now } from "../util.js";
-import { html, raw } from "./html.js";
+import { html, scriptJson, unescaped } from "./html.js";
 import { mentionData } from "./layout.js";
 
 /**
@@ -23,7 +23,7 @@ export const asset = (path) => `${path}?v=${Object.hasOwn(HASHES, path) ? HASHES
 // pages (the list of groups reads only this site), Notifications (opening it marks things seen), or anything under /_ (actions, sign-in).
 const OWN_PAGES = ["/posts", "/posts/*", "/photos", "/photos/*", "/memories", "/diary", "/friend", "/friend/lists", "/friend/lists/*", "/timeline", "/overview",
   "/comments", "/likes", "/friends", "/people/*", "/groups", "/help"];
-const PREFETCH_RULES = JSON.stringify({ prefetch: [{
+const PREFETCH_RULES = scriptJson({ prefetch: [{
   where: { and: [{ or: OWN_PAGES.map((page) => ({ href_matches: page })) }, { not: { href_matches: "/*.ics" } }] },
   eagerness: "moderate",
 }] });
@@ -34,15 +34,12 @@ const PREFETCH_RULES = JSON.stringify({ prefetch: [{
 export const integrity = (path) => (Object.hasOwn(HASHES, path)
   ? `sha256-${btoa(String.fromCharCode(...HASHES[path].match(/../g).map((h) => Number.parseInt(h, 16))))}` : "");
 const MODULES = Object.keys(HASHES).filter((path) => path.endsWith(".js") && !path.startsWith("/static/vendor/") && !path.startsWith("/static/app/"));
-const IMPORTS = JSON.stringify({
+const IMPORTS = scriptJson({
   imports: Object.fromEntries(MODULES.map((path) => [path, asset(path)])),
   integrity: Object.fromEntries(MODULES.map((path) => [asset(path), integrity(path)])),
 });
-/**
- * The import map, for a page's head before any module script (siteHeader, and pages.js's pages). Its JSON is our own
- * (the release's file addresses), so it goes in as it is: escaped, it wouldn't be JSON.
- */
-export const importMap = () => html`<script type="importmap" nonce="${nonce()}">${raw(IMPORTS)}</script>`;
+/** The import map, for a page's head before any module script (siteHeader, and pages.js's pages). */
+export const importMap = () => html`<script type="importmap" nonce="${nonce()}">${IMPORTS}</script>`;
 
 const ICONS = {
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -79,7 +76,7 @@ const ICONS = {
 };
 
 export const icon = (name) =>
-  html`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${raw(ICONS[name])}</svg>`;
+  html`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${unescaped(ICONS[name] ?? "", "SVG written in this file")}</svg>`;
 
 // The logo: "the missing o". afterwrd drops the o from afterword; the logo puts it back as a speech bubble, so the
 // name reads whole. On its own, the bubble on an ember tile is the site's icon.
@@ -173,7 +170,7 @@ export function siteHeader({ main, menu, current, face = {}, updateKnown = true 
   </details>
 </div></header>
 ${importMap()}
-<script type="speculationrules" nonce="${nonce()}">${raw(PREFETCH_RULES)}</script>
+<script type="speculationrules" nonce="${nonce()}">${PREFETCH_RULES}</script>
 <script src="${asset("/static/live.js")}" integrity="${integrity("/static/live.js")}" defer></script>
 ${UI_PRELOAD}
 <script type="module" src="${asset("/static/ui/main.js")}" integrity="${integrity("/static/ui/main.js")}"></script>
@@ -231,7 +228,7 @@ export function ownerHeader(current, me = null) {
   // Likewise the owner's birthday say-so (birthdays.js birthdayToSign).
   return html`${header}${me?.signProfile && html`
 ${mentionData("sign-profile", me.signProfile)}
-<script type="module" nonce="${nonce()}">import(${raw(JSON.stringify(asset("/static/signprofile.js")))}).then((m) => m.signProfile(JSON.parse(document.getElementById("sign-profile").textContent))).catch(() => {});</script>`}${me?.signBirthday && html`
+<script type="module" nonce="${nonce()}">import(${scriptJson(asset("/static/signprofile.js"))}).then((m) => m.signProfile(JSON.parse(document.getElementById("sign-profile").textContent))).catch(() => {});</script>`}${me?.signBirthday && html`
 ${mentionData("sign-birthday", me.signBirthday)}
-<script type="module" nonce="${nonce()}">import(${raw(JSON.stringify(asset("/static/signprofile.js")))}).then((m) => m.signBirthday(JSON.parse(document.getElementById("sign-birthday").textContent))).catch(() => {});</script>`}`;
+<script type="module" nonce="${nonce()}">import(${scriptJson(asset("/static/signprofile.js"))}).then((m) => m.signBirthday(JSON.parse(document.getElementById("sign-birthday").textContent))).catch(() => {});</script>`}`;
 }

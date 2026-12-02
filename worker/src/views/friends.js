@@ -97,7 +97,7 @@ export function askedBecause(r) {
 
 /** A friend introducing the owner to someone, with a way to ask them (or not), landing back on `back`. */
 export function introductionCard(i, back, tag = "li") {
-  return html`<${raw(tag)} class="${tag === "li" ? "card" : "notice introduction"}">
+  return html`<${raw(tag === "li" ? "li" : "div")} class="${tag === "li" ? "card" : "notice introduction"}">
     <span><strong>${i.by_name}</strong> introduced you to <strong>${host(i.origin)}</strong>, who they call ${i.name}${i.note && html`:
       “${i.note}”`}</span>
     <form method="post" class="row actions-row">
@@ -106,7 +106,7 @@ export function introductionCard(i, back, tag = "li") {
       <button class="chip primary" formaction="/_admin/connections/ask">Ask to be friends</button>
       <button class="chip" formaction="/_admin/connections/introductions/${i.id}/dismiss${back === "/" ? "?back=home" : ""}">Not now</button>
     </form>
-  </${raw(tag)}>`;
+  </${raw(tag === "li" ? "li" : "div")}>`;
 }
 
 /** The owner's Friends: friends on afterwrd first, then everyone from the Facebook download, in one list. */

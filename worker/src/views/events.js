@@ -1,11 +1,10 @@
 // Events (events.js, calendar.js): an event on a post, its answers and guests, the form, and the calendars (Events,
 // and a group's). Views only draw: they read nothing and change nothing.
-import { escape } from "../util.js";
 import { nonce } from "../nonce.js";
 
 import { dateKey, datesOf, dayName, eventDay, eventDays, eventTime, eventWhen, finishedAt, monthAround, monthWeeks, repeatChoices, repeatWords, today, weekAround } from "../calendar.js";
 import { icon } from "./nav.js";
-import { html, raw } from "./html.js";
+import { attrs, html, raw } from "./html.js";
 import { groupBase, groupHead } from "./groups.js";
 import { groupItemCard } from "./items.js";
 import { page } from "./layout.js";
@@ -25,7 +24,7 @@ function dateTile(e) {
  * (`edit`) and calling it off (`cancel`: the form's action), as allowed. `answer`: where an answer goes ({ action,
  * hidden }), or null for the host, who has none. `note`: who can see it, under the title.
  */
-export function eventBlock(ctx, e, { href, full = false, answer = null, ics = null, edit = null, cancel = null, cancelNote = "", note = "", cancelSign = "" }) {
+export function eventBlock(ctx, e, { href, full = false, answer = null, ics = null, edit = null, cancel = null, cancelNote = "", note = "", cancelSign = /** @type {import("./html.js").Attrs} */ ("") }) {
   const over = finishedAt(e) < Date.now() / 1000;
   const back = ctx.url.pathname + ctx.url.search;
   // Signed events (views/items.js) name the owner here with `me`, and mark answers given before it last changed.
@@ -45,7 +44,7 @@ export function eventBlock(ctx, e, { href, full = false, answer = null, ics = nu
       ${note && html`<p class="meta">${note}</p>`}
     </div>
   </div>
-  ${answer && !e.cancelled_at && !over && html`<form method="post" action="${answer.action}" class="answers" aria-label="Are you going?" data-inplace${raw(answer.sign ?? "")}>
+  ${answer && !e.cancelled_at && !over && html`<form method="post" action="${answer.action}" class="answers" aria-label="Are you going?" data-inplace${answer.sign}>
     <input type="hidden" name="back" value="${back}">
     ${Object.entries(answer.hidden ?? {}).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}">`)}
     ${ANSWER_LABELS.map(([value, label]) => html`<button class="chip${e.answer === value ? " primary" : ""}" name="answer" value="${value}"
@@ -58,7 +57,7 @@ export function eventBlock(ctx, e, { href, full = false, answer = null, ics = nu
     ${ics && !e.cancelled_at && html`<a class="chip" href="${ics}" download>${icon("calendar")}<span>Add to my calendar</span></a>`}
     ${edit && !e.cancelled_at && !over && html`<a class="chip" href="${edit}">Change it</a>`}
     ${cancel && !e.cancelled_at && !over && html`<form method="post" action="${cancel}" data-inplace
-      data-confirm="${cancelNote}" data-confirm-ok="Call it off"${raw(cancelSign)}>
+      data-confirm="${cancelNote}" data-confirm-ok="Call it off"${cancelSign}>
       <input type="hidden" name="back" value="${back}"><button class="chip danger">Call it off</button></form>`}
   </div>`}
 </div>`;
@@ -128,7 +127,7 @@ export function repeatingSigned(ctx, e, { base, relay, full = false, sign, edit 
   const names = (list) => list.map((x, i) => (x.me ? (i ? "you" : "You") : x.name) + (x.earlier ? " (said before it changed)" : "")).join(", ");
   const counts = (d) => [d.going.length && `${d.going.length} going${youKnow(d.going)}`, d.maybe.length && `${d.maybe.length} maybe${youKnow(d.maybe)}`]
     .filter(Boolean).join(" · ");
-  const answers = (d, label) => html`<form method="post" action="${relay}" class="answers" aria-label="${label}" data-inplace${raw(sign("answer", d))}>
+  const answers = (d, label) => html`<form method="post" action="${relay}" class="answers" aria-label="${label}" data-inplace${sign("answer", d)}>
     <input type="hidden" name="back" value="${back}">
     ${ANSWER_LABELS.map(([value, words]) => html`<button class="chip${d.answer === value ? " primary" : ""}" name="answer" value="${value}"
       aria-pressed="${d.answer === value ? "true" : "false"}">${words}</button>`)}
@@ -155,14 +154,14 @@ export function repeatingSigned(ctx, e, { base, relay, full = false, sign, edit 
     ${(d.going.length > 0 || d.maybe.length > 0 || d.cantGo.length > 0) && html`<dl class="answered">
       ${[["Going", d.going], ["Maybe", d.maybe], ["Can't go", d.cantGo]].filter(([, list]) => list.length)
         .map(([label, list]) => html`<dt>${label}</dt><dd>${names(list)}</dd>`)}</dl>`}
-    ${open(d) && sign("calloff", d) && html`<form method="post" action="${relay}" data-inplace class="call-off-date"${raw(sign("calloff", d))}
+    ${open(d) && sign("calloff", d) && html`<form method="post" action="${relay}" data-inplace class="call-off-date"${sign("calloff", d)}
       data-confirm="Call off ${dayName(eventDayParts(d))}? Everyone going that day will be told. The other dates stay." data-confirm-ok="Call it off">
       <input type="hidden" name="back" value="${back}"><button class="chip danger">Call off this date</button></form>`}
   </li>`)}</ol>
   <div class="actions-row">
     ${!e.cancelled_at && html`<a class="chip" href="${base}/event.ics" download>${icon("calendar")}<span>Add to my calendar</span></a>`}
     ${edit && !e.cancelled_at && !over && html`<a class="chip" href="${edit}">Change it</a>`}
-    ${all && !e.cancelled_at && !over && html`<form method="post" action="${relay}" data-inplace${raw(all)}
+    ${all && !e.cancelled_at && !over && html`<form method="post" action="${relay}" data-inplace${all}
       data-confirm="Call off every date of this event? Everyone going to any of them will be told." data-confirm-ok="Call it all off">
       <input type="hidden" name="back" value="${back}"><button class="chip danger">Call it all off</button></form>`}
   </div>`}
@@ -181,10 +180,10 @@ export function ownEventBlock(ctx, p, { full = false } = {}) {
 /**
  * Adding or changing an event. Its times are in `values.zone`, or, for a new one, the browser's own time zone.
  * `repeats`: whether it may repeat (in a group); "only" when changing a signed one that does, which can't stop.
- * @param {{ action: string, back: string, values?: Record<string, string>, text?: string, submit: string, guests?: any, repeats?: boolean | "only", sign?: string }} options
+ * @param {{ action: string, back: string, values?: Record<string, string>, text?: string, submit: string, guests?: any, repeats?: boolean | "only", sign?: import("./html.js").Attrs }} options
  */
 export function eventForm({ action, back, values = {}, text = "", submit, guests = "", repeats = false, sign = "" }) {
-  return html`<form class="stack event-form" method="post" action="${action}"${raw(sign)}>
+  return html`<form class="stack event-form" method="post" action="${action}"${sign}>
   <input type="hidden" name="back" value="${back}">
   <input type="hidden" name="zone" value="${values.zone ?? ""}" data-zone>
   <label><span class="field">What's happening</span><input name="title" required maxlength="200" value="${values.title ?? ""}"></label>
@@ -362,8 +361,8 @@ function calendarList(ctx, items, { month, day }) {
 /** An invitation still to answer, with the three answers right there. */
 function invitationCard(ctx, e) {
   // Its answer is signed here (views/items.js), and passed on by this site.
-  const signed = raw(` data-sign="answer" data-sign-item="${escape(e.key)}" data-sign-host="${escape(e.list.host)}" data-sign-seen-n="${escape(e.list.seen.n)}"`
-    + ` data-sign-seen-h="${escape(e.list.seen.h)}" data-sign-prev="${escape(e.list.mine ?? "")}" data-sign-version="${escape(e.version)}"`);
+  const signed = attrs({ "data-sign": "answer", "data-sign-item": e.key, "data-sign-host": e.list.host, "data-sign-seen-n": String(e.list.seen.n),
+    "data-sign-seen-h": String(e.list.seen.h), "data-sign-prev": e.list.mine ?? "", "data-sign-version": String(e.version) });
   return html`<li class="card invitation" id="inv-${e.connection}-${e.key}" data-region="">
   <a class="what" href="${e.href}">${dateTile(e)}<span><strong>${e.title}</strong>
     <span class="meta">${eventWhen(e, ctx.zone)}${e.place && ` · ${e.place}`}</span>
@@ -385,7 +384,7 @@ export function eventsPage(ctx, { view, month, day, week, items, invitations, fr
   <div class="card">
   <p class="meta">Only the friends you invite see it, on their own sites. They're told you've invited them, and those who
   haven't said no are told if it changes or is called off. Nothing else is sent.</p>
-  ${eventForm({ action: "/_admin/items", back: "/events", submit: "Make the event", sign: ' data-sign="event-new"',
+  ${eventForm({ action: "/_admin/items", back: "/events", submit: "Make the event", sign: attrs({ "data-sign": "event-new" }),
     guests: guestPicker(friends, { none: "You have no friends on afterwrd to invite yet. You can still make it, and invite people later." }) })}
   </div>
 </details>
@@ -441,7 +440,7 @@ ${!g.closed_at && html`<details class="add-event" ${!upcoming.length && raw("ope
   <p class="meta">Everyone in the group will see it here. No one is sent anything about it; those who say they're
   going, or might, are told if it changes or is called off.</p>
   ${eventForm({ action: `/_groups/${g.id}/items`, back: base, submit: "Add the event", repeats: true,
-    sign: ` data-sign="event-new" data-sign-host="${g.identity}" data-sign-group="${g.id}" data-sign-to="/_groups/${g.id}/items"` })}
+    sign: attrs({ "data-sign": "event-new", "data-sign-host": g.identity, "data-sign-group": g.id, "data-sign-to": `/_groups/${g.id}/items` }) })}
   </div>
 </details>`}
 ${calendarSwitch(base, view)}

@@ -1,6 +1,6 @@
 // Formatting helpers, ported from the template filters in afterwrd/app.py so pages read the same.
 import { escape } from "../util.js";
-import { raw } from "./html.js";
+import { unescaped } from "./html.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const FULL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -84,7 +84,7 @@ export function linkify(text, mentions = []) {
     out += `<a href="${escape(m[0])}" target="_blank" rel="noopener noreferrer">${escape(m[0])}</a>`;
     last = m.index + m[0].length;
   }
-  return raw(out + words(text.slice(last)));
+  return unescaped(out + words(text.slice(last)), "every part escaped above, and links only to http(s) addresses");
 }
 
 export function safeUrl(url) {
