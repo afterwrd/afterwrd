@@ -832,6 +832,20 @@ select {
 select:hover { border-color: var(--muted); }
 select:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
 option { background: var(--raised); color: var(--text); }
+/* The list a drop-down opens, drawn like the site's own (.picker-list below) where the browser lets a page style it
+   (Chrome's customisable select, on computers and Android); other browsers keep their own list. */
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select::picker-icon { display: none; } /* the chevron is the background image above */
+  ::picker(select) {
+    margin-block: 0.35rem; padding: 0.35rem; max-height: 16rem; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+    background: var(--raised); color: var(--text); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow);
+  }
+  option { padding: 0.55rem 0.8rem; border-radius: 10px; cursor: pointer; }
+  option:hover, option:focus-visible { background: var(--surface); outline: none; }
+  option:checked { color: var(--accent-strong); font-weight: 700; }
+  option::checkmark { display: none; }
+}
 
 /* A drop-down you can type into (ui/search.js: select[data-search]). */
 .picker { position: relative; display: inline-block; min-width: min(18rem, 100%); vertical-align: middle; }
