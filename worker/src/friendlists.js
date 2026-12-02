@@ -27,8 +27,7 @@ export async function audienceChoices(db) {
     db.prepare(`SELECT id, name, identity FROM connections WHERE ${FRIENDS} AND identity IS NOT NULL ORDER BY name COLLATE NOCASE`).all(),
     db.prepare("SELECT id, name FROM friend_lists ORDER BY name COLLATE NOCASE").all(),
     db.prepare("SELECT list_id, connection_id FROM friend_list_members").all(),
-    // Friends whose afterwrd 2 identity isn't known here yet (their site is on afterwrd 1, or not set up since: calls.js
-    // friendPerson, asked again each day): a post for chosen friends is locked to identities, so they can't be chosen
+    // Friends whose identity isn't known here yet (their site isn't set up: calls.js friendPerson, asked again each day): a post for chosen friends is locked to identities, so they can't be chosen
     // yet, but are shown, greyed, so nobody seems to be missing.
     db.prepare(`SELECT id, name FROM connections WHERE ${FRIENDS} AND identity IS NULL ORDER BY name COLLATE NOCASE`).all(),
   ]);

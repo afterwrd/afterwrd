@@ -2,7 +2,6 @@
 // and friends' sites checking this one.
 import { nonce } from "../nonce.js";
 import { connectLink } from "../cloudflare.js";
-import { TOKENS_PAGE } from "../update.js";
 import { checkedWords, resultHtml } from "./checks.js";
 import { html } from "./html.js";
 import { mentionData } from "./layout.js";
@@ -145,7 +144,7 @@ function autoNext(auto, running) {
  * Friends' sites checking this one by themselves (friendchecks.js): that they do, or the offer to let them, and what a
  * check found. Everything else, done by hand or rarely, is folded away below it (see updatePage).
  */
-function checksPart(grant, failure, attempts = [], unfinished = null) {
+function checksPart(grant, failure, attempts = []) {
   const found = failure && html`<div class="notice alert" id="check-failure"><p><b>${failure.name}'s site checked yours</b> on
     ${day(failure.checked_at)}${failure.version && ` (afterwrd ${failure.version})`} and found something that needs a look:</p>
     <ul>${failure.problems.map((p) => html`<li>${p}</li>`)}</ul>
@@ -157,12 +156,7 @@ function checksPart(grant, failure, attempts = [], unfinished = null) {
     <p><a class="chip" href="https://install.afterwrd.app/repair">Put your site back as released</a></p>
     <p class="meta">That's done on install.afterwrd.app, not here: a site whose code has changed can't be trusted to put itself
     right. Your posts, photos, friends and settings stay as they are.</p></div>`;
-  // An older afterwrd's check that couldn't look at every upload since its last one: nothing wrong in what it did.
-  const notFinished = unfinished && html`<p class="notice" id="check-unfinished"><b>${unfinished.name}'s site started checking yours</b>
-    on ${day(unfinished.checked_at)}${unfinished.version && ` (afterwrd ${unfinished.version})`}, but your site's code had been
-    updated more times since its last check than it looks at in one go, so it didn't finish. Everything it looked at was
-    fine, and there's nothing you need to do: once their site is on a newer afterwrd, it finishes the check in steps.</p>`;
-  if (grant.on) return html`${found}${notFinished}<p id="checks-on">Your friends' sites check yours by themselves now and then, and tell you if anything's wrong.</p>`;
+  if (grant.on) return html`${found}<p id="checks-on">Your friends' sites check yours by themselves now and then, and tell you if anything's wrong.</p>`;
   const names = attempts.map((a) => `${a.name}'s`);
   const tried = attempts.length > 0 && html`<p class="notice" id="check-attempts">${names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`}
     ${attempts.length === 1 ? "site has" : "sites have"} tried to check yours lately (most recently on ${day(attempts[0].at)}), but it isn't
@@ -209,7 +203,7 @@ function checkingPart(auto, checking, results) {
 }
 
 /** @param {Record<string, any> & { auto?: AutoState, checkGrant?: CheckGrant }} data */
-export function updatePage({ owner, version: VERSION, latest, available, securityFix, connected, oldToken, groups, go, checked = null, auto = { on: false }, history = [], problem = null, madeGroups = 0, checkGrant = {}, checkFailure = null, checkUnfinished = null, checking = true, friendChecks = [], checkAttempts = [], me = null, turnedOff = false }) {
+export function updatePage({ owner, version: VERSION, latest, available, securityFix, connected, groups, go, checked = null, auto = { on: false }, history = [], problem = null, madeGroups = 0, checkGrant = {}, checkFailure = null, checking = true, friendChecks = [], checkAttempts = [], me = null, turnedOff = false }) {
   // While automatic updates are on, they're the one way to update (signed releases only), unless a release has to be
   // installed by hand (a new kind of store): then the steps below, with their access.
   const byHand = !auto.on || !auto.next || (auto.waiting?.needsHand && auto.waiting.version === auto.next.version);
@@ -235,14 +229,6 @@ export function updatePage({ owner, version: VERSION, latest, available, securit
   <p><button id="groups-go" data-groups="${JSON.stringify(groups.map((g) => ({ id: g.id, name: g.name })))}">Update ${groups.length === 1 ? "the group" : "the groups"}</button></p>
   <ol id="group-log"></ol>
   <p id="group-error" role="alert"></p>`}
-</section>`;
-  // A token kept by a version before 0.20.0, which nothing uses any more.
-  const forget = oldToken && html`
-<section class="card" id="old-token">
-  <p>An earlier version kept a Cloudflare API token on this site. afterwrd no longer needs one: updating now asks Cloudflare
-  each time, for an hour. <button class="link" id="forget">Forget it</button>, then delete the token in Cloudflare too
-  (<a href="${TOKENS_PAGE}" target="_blank" rel="noopener">My Profile → API Tokens</a>).</p>
-  <p id="forget-error" role="alert"></p>
 </section>`;
   const notes = latest.notes && html`<section class="card notes"><h2>What's new</h2><p>${latest.notes}</p></section>`;
   let body;
@@ -280,7 +266,6 @@ ${byHand && html`${connectPart(connected, "/_admin/update?go=update", "to update
     connected: Boolean(connected || auto.on), // automatic updates' access counts as connected
     autoGo: go === "update" || go === "groups" ? go : null,
     madeGroups: madeGroups > 0,
-    tokensPage: TOKENS_PAGE,
   };
   return html`<!doctype html>
 <html lang="en-GB">
@@ -296,7 +281,7 @@ ${favicon()}
     background: var(--button); color: var(--on-button); font: 800 0.92rem var(--round); text-decoration: none; cursor: pointer; }
   .button + .meta { display: block; margin-top: 0.4rem; }
   #go:disabled, #groups-go:disabled, button.go:disabled { opacity: 0.6; cursor: default; }
-  #error, #group-error, #forget-error, .error { color: var(--danger); }
+  #error, #group-error, .error { color: var(--danger); }
   .security { padding: 0.6rem 0.9rem; border-left: 3px solid var(--danger); border-radius: 10px; background: var(--tint-4); }
   #done[hidden], #done [hidden] { display: none; }
   .notes h2, #check h2, #auto h2 { margin: 0 0 0.4rem; font-size: 1rem; }
@@ -318,7 +303,7 @@ ${historyPart(history)}
 <section class="card" id="check">
   <h2>Friends' checks</h2>
   <p id="last-checked">${checked ? checkedWords(checked) : "Your site hasn't been checked yet."}</p>
-  ${checksPart(checkGrant, checkFailure, checkAttempts, checkUnfinished)}
+  ${checksPart(checkGrant, checkFailure, checkAttempts)}
   <details class="other" id="checks-more"${friendChecks.some((r) => r.verdict === "needs a look" && !r.seen_at) && html` open`}>
   <summary>More about checks</summary>
   ${letOffPart(checkGrant)}
@@ -328,7 +313,6 @@ ${historyPart(history)}
   </details>
 </section>
 ${groupsPart}
-${forget}
 </main>
 ${mentionData("update-data", scriptData)}
 <script nonce="${nonce()}">
@@ -342,24 +326,13 @@ ${mentionData("update-data", scriptData)}
   openFold();
   addEventListener("hashchange", openFold);
   const go = document.getElementById("go");
-  const { connected, autoGo, madeGroups, tokensPage } = JSON.parse(document.getElementById("update-data").textContent);
+  const { connected, autoGo, madeGroups } = JSON.parse(document.getElementById("update-data").textContent);
   async function post(path, body) {
     const res = await fetch("/_admin/update/" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "Something went wrong.");
     return data;
   }
-  const forget = document.getElementById("forget");
-  if (forget) forget.addEventListener("click", async () => {
-    if (!(await askFirst("Forget the old token? Afterwards, delete it in Cloudflare too.", { ok: "Forget it" }))) return;
-    try {
-      await post("forget", {});
-      location.assign(tokensPage);
-    } catch (err) {
-      document.getElementById("forget-error").textContent = "Couldn't forget it: " + err.message
-        + " You can also delete the secret UPDATE_TOKEN in the Worker's settings in Cloudflare.";
-    }
-  });
   const groupsGo = document.getElementById("groups-go");
   if (groupsGo) groupsGo.addEventListener("click", async () => {
     const error = document.getElementById("group-error");

@@ -447,136 +447,6 @@ check("…nor does one sent again after 5 minutes", (await fromAnn("/_p/items", 
 check("…nor one signed by Ann's site but claiming to be from another", (await fromAnn("/_p/items", null, { headers: { "Afterwrd-From": C } })).status === 401);
 check("the old routes between friends are gone", ![200, 202].includes((await fetch(`${B}/_peer/feed`, { redirect: "manual" })).status)
   && ![200, 202].includes((await fromAnn("/_peer/comments", { type: "Note", content: "x" })).status));
-// A post Bob wrote before posts were signed is his alone, until it's turned into a signed post (step 10).
-const oldAt = Math.floor(Date.now() / 1000) - 86400;
-const oldKey = `post-${oldAt}-0badc0de`;
-sql(stateB, `INSERT INTO posts (key, source, created_at, text, audience) VALUES ('${oldKey}', 'afterwrd', ${oldAt}, 'Written before signing', 'friends')`);
-// …with a poll that closed an hour after it was asked, and a comment of Ann's from then.
-sql(stateB, `INSERT INTO polls (post_id, options, multiple, closes_at) VALUES ((SELECT id FROM posts WHERE key = '${oldKey}'), '["Yes","No"]', 0, ${oldAt + 3600})`);
-sql(stateB, `INSERT INTO comments (target, author_name, text, created_at, origin) VALUES ('${oldKey}', 'Ann Example', 'Said before signing', ${oldAt + 60}, '${A}')`);
-const annOldId = sql(stateB, "SELECT id FROM comments WHERE text = 'Said before signing'")[0].id;
-// …Bob's own reply then, and one his site says is Ann's that she never wrote (her site has no copy of it).
-sql(stateB, `INSERT INTO comments (target, author_id, author_name, text, created_at, origin) VALUES ('${oldKey}', (SELECT id FROM users LIMIT 1), 'Bob Example', 'Bob said before', ${oldAt + 120}, 'site')`);
-sql(stateB, `INSERT INTO comments (target, author_name, text, created_at, origin) VALUES ('${oldKey}', 'Ann Example', 'Made up for Ann', ${oldAt + 180}, '${A}')`);
-check("friends can't see a post written before signing", (await fromAnn(`/_p/posts/${oldKey}`)).status === 404
-  && !JSON.stringify(await (await fromAnn("/_p/posts")).json()).includes("Written before signing"));
-await bob.goto(`${B}/posts/${oldKey}`);
-check("…which Bob sees, read-only, saying only he can see it", (await bob.$eval("main", (m) => m.textContent)).includes("Only you can see this for now")
-  && !(await bob.$(`article#p-${oldKey} form`)) && !(await bob.$(`article#p-${oldKey} details.more`)));
-// Step 10b: Bob's Home brings it over, signed by his browser, saying when he first wrote it (before.js).
-await bob.goto(`${B}/`);
-check("Bob's Home brings his post from before over as a signed post", await waitFor(() => sql(stateB, `SELECT COUNT(*) AS n FROM posts WHERE key = '${oldKey}'`)[0].n === 0, 20_000));
-const broughtId = sql(stateB, `SELECT item FROM brought WHERE old = '${oldKey}'`)[0]?.item;
-check("…dated when he wrote it, its poll as he asked it, and Ann's old comment kept to come over too", Boolean(broughtId)
-  && sql(stateB, `SELECT created_at FROM items WHERE id = '${broughtId}'`)[0]?.created_at === oldAt
-  && JSON.parse(sql(stateB, `SELECT content FROM items WHERE id = '${broughtId}'`)[0].content).poll?.closes_at === oldAt + 3600
-  && sql(stateB, "SELECT COUNT(*) AS n FROM polls")[0].n === 0 && sql(stateB, `SELECT COUNT(*) AS n FROM comments WHERE target = '${oldKey}'`)[0].n === 3);
-// Step 10c: Bob's own old reply is signed by his browser at the same go, and waits for Ann's.
-check("…and his own old reply, signed by his browser, waits with Ann's for hers", await waitFor(() =>
-  sql(stateB, `SELECT state FROM before_comments WHERE item = '${broughtId}' AND origin = 'site'`)[0]?.state === "signed")
-  && sql(stateB, `SELECT COUNT(*) AS n FROM before_comments WHERE item = '${broughtId}' AND origin = '${A}' AND state = 'waiting'`)[0].n === 2);
-await bob.goto(`${B}/posts/${oldKey}`);
-check("its old address leads to it", new URL(bob.url()).pathname === `/posts/${broughtId}`, bob.url());
-check("a friend's site gets it now, dated as written", await waitFor(async () => {
-  copiesOld(stateA);
-  await ann.goto(`${A}/`);
-  return sql(stateA, `SELECT created_at FROM copies WHERE id = '${broughtId}'`)[0]?.created_at === oldAt;
-}, 20_000), JSON.stringify(sql(stateA, `SELECT created_at, content FROM copies WHERE id = '${broughtId}'`)));
-check("…with its poll, closed when it said", JSON.parse(sql(stateA, `SELECT content FROM copies WHERE id = '${broughtId}'`)[0]?.content ?? "{}").poll?.closes_at === oldAt + 3600);
-await ann.goto(`${A}/friend/${sql(stateA, "SELECT id FROM connections")[0].id}/posts/${broughtId}`);
-check("…and no new comments on it until those from before are in", Boolean(await ann.$("main .thread .frozen")) && !(await ann.$("main .thread form.say")));
-// Signed in Ann's browser anyway (her page has no box for it) and sent straight to Bob's site.
-const oldList = sql(stateB, `SELECT n, head FROM lists WHERE id = '${broughtId}'`)[0];
-const bobPersonNow = sql(stateB, "SELECT person FROM own_identity")[0].person;
-const onOld = await ann.evaluate(async (host, item, seen) => {
-  const [{ makeRecord }, { savedKey }] = await Promise.all([import("/static/records.js"), import("/static/browserkey.js")]);
-  const key = await savedKey();
-  return makeRecord({ kind: "comment", author: key.person, host, item, seen, prev: null }, { text: "Too soon" }, key);
-}, bobPersonNow, broughtId, { n: oldList.n, h: oldList.head });
-const annKey = sql(stateA, "SELECT bytes, proof FROM delegations ORDER BY expires_at DESC LIMIT 1")[0];
-const tried = await fromAnn("/_p/records", { sent: onOld.sent, delegation: { bytes: annKey.bytes, proof: JSON.parse(annKey.proof) } });
-check("…which Bob's site refuses, however it's sent", tried.status >= 400 && /being brought over/.test(await tried.text()), String(tried.status));
-// Step 10c: Ann's site has its own copy of what she said there (comments_elsewhere). Her Home asks Bob's site where it is
-// now, with every old id in her copy, so the one Bob's site made up for her isn't hers; her browser signs the real one,
-// as her copy has it, and Bob's site, with nothing more to wait for, puts both comments in, in the order they were written.
-const bobConnection = sql(stateA, "SELECT id FROM connections")[0].id;
-sql(stateA, `INSERT INTO comments_elsewhere (connection_id, site, remote_id, target, text, created_at) VALUES (${bobConnection}, '${B}', ${annOldId}, '${oldKey}', 'Said before signing', ${oldAt + 61})`);
-// First, Bob's site says it's on another of his posts now: the post's own signed record shows it isn't the one it was on,
-// so her site signs nothing, and keeps its copy to ask again.
-// (Both of Ann's, the made-up one too, so Bob's post doesn't find nothing of hers waiting and put its comments in meanwhile.)
-const annsOnOther = () => sql(stateA, `SELECT COUNT(*) AS n FROM sent WHERE item = '${bobPostId}' AND kind = 'comment'`)[0].n;
-const annsBefore = annsOnOther();
-sql(stateB, `UPDATE before_comments SET item = '${bobPostId}' WHERE item = '${broughtId}' AND origin = '${A}'`);
-await ann.goto(`${A}/`);
-await new Promise((r) => setTimeout(r, 3000));
-check("a friend's site saying an old comment is on another post now gets nothing signed there", annsOnOther() === annsBefore
-  && sql(stateA, "SELECT item FROM comments_elsewhere")[0]?.item === null, JSON.stringify(sql(stateA, "SELECT item, asked_at FROM comments_elsewhere")));
-sql(stateB, `UPDATE before_comments SET item = '${broughtId}' WHERE item = '${bobPostId}' AND origin = '${A}'`);
-sql(stateA, "UPDATE comments_elsewhere SET asked_at = NULL");
-await ann.goto(`${A}/`);
-check("Ann's Home brings her old comment over, and Bob's site puts the comments from before in", await waitFor(() =>
-  sql(stateB, `SELECT before_until FROM items WHERE id = '${broughtId}'`)[0]?.before_until === null, 20_000),
-  JSON.stringify(sql(stateB, `SELECT id, origin, state FROM before_comments`)));
-const oldThread = sql(stateB, `SELECT entries FROM list_pages WHERE list = '${broughtId}' ORDER BY page`).flatMap((p) => JSON.parse(p.entries))
-  .map((e) => ({ n: e.n, r: e.sent && JSON.parse(Buffer.from(e.sent.record, "base64url").toString()), text: e.sent?.content && JSON.parse(Buffer.from(e.sent.content, "base64url").toString()).text }));
-check("…Ann's first, then Bob's, each signed by its writer and dated as first written; the made-up one isn't there",
-  oldThread.length === 3 && oldThread[1].text === "Said before signing" && oldThread[1].r.author === sql(stateA, "SELECT person FROM own_identity")[0].person
-  && oldThread[1].r.before === oldAt + 60 && oldThread[2].text === "Bob said before" && oldThread[2].r.author === bobPersonNow && oldThread[2].r.before === oldAt + 120,
-  JSON.stringify(oldThread.map((e) => [e.n, e.text, e.r?.before])));
-check("…and the old rows are gone, both sides", sql(stateB, `SELECT COUNT(*) AS n FROM comments WHERE target = '${oldKey}'`)[0].n === 0
-  && sql(stateB, "SELECT COUNT(*) AS n FROM before_comments")[0].n === 0 && sql(stateA, "SELECT COUNT(*) AS n FROM comments_elsewhere")[0].n === 0);
-check("Ann's site keeps what she signed as sent, waiting to see it in Bob's list", ["held", null].includes(
-  sql(stateA, `SELECT state FROM sent WHERE item = '${broughtId}'`)[0]?.state));
-copiesOld(stateA);
-await ann.goto(`${A}/friend/${bobConnection}/posts/${broughtId}`);
-const shownOld = await ann.$$eval("main .thread .comment .said", (l) => l.map((c) => c.textContent));
-check("on her page, both comments from before, and the box to add one", shownOld.join("|") === "Said before signing|Bob said before"
-  && Boolean(await ann.$("main .thread form.say")) && !(await ann.$("main .thread .frozen")), shownOld.join("|"));
-// Step 10f: the 30 days start when signing was set up, not at the update: a site updated long ago still takes things.
-const bobSetUp = sql(stateB, "SELECT created_at FROM own_identity")[0].created_at;
-const bobCrossover = sql(stateB, "SELECT value FROM settings WHERE key = 'crossover_at'")[0].value;
-sql(stateB, "UPDATE settings SET value = '1' WHERE key = 'crossover_at'");
-check("a site updated long ago takes things from before for 30 days from when signing was set up",
-  (await fromAnn("/_p/before", { ask: [], all: false })).status === 200);
-// …and once those are up too, it says so, and a friend's site drops its copies of what it said there.
-sql(stateB, "UPDATE own_identity SET created_at = 1");
-check("…after which it says it's too late", (await fromAnn("/_p/before", { ask: [], all: false })).status === 410);
-sql(stateA, `INSERT INTO comments_elsewhere (connection_id, site, remote_id, target, text, created_at) VALUES (${bobConnection}, '${B}', 987654, 'post-1-00000001', 'Too late to bring', ${oldAt})`);
-await ann.goto(`${A}/`);
-check("Ann's site, told it's too late, drops its copy", await waitFor(() => sql(stateA, "SELECT COUNT(*) AS n FROM comments_elsewhere")[0].n === 0, 20_000));
-// A post of Bob's from before still here then (as if it had failed to sign until now), with his own comment on it and
-// Ann's; a comment on a photo that was only ever in an album; and Bob's copy of something he said on the site of someone
-// who isn't his friend any more.
-const lateAt = oldAt - 3600;
-const lateKey = `post-${lateAt}-0badcafe`;
-sql(stateB, `INSERT INTO posts (key, source, created_at, text, audience) VALUES ('${lateKey}', 'afterwrd', ${lateAt}, 'Brought over late', 'friends')`);
-sql(stateB, `INSERT INTO comments (target, author_id, author_name, text, created_at, origin) VALUES ('${lateKey}', (SELECT id FROM users LIMIT 1), 'Bob Example', 'Bob late reply', ${lateAt + 60}, 'site')`);
-sql(stateB, `INSERT INTO comments (target, author_name, text, created_at, origin) VALUES ('${lateKey}', 'Ann Example', 'Ann late reply', ${lateAt + 30}, '${A}')`);
-sql(stateB, `INSERT INTO comments (target, author_name, text, created_at, origin) VALUES ('photo-${"ab".repeat(32)}', 'Ann Example', 'On an album photo', ${lateAt}, '${A}')`);
-sql(stateB, `INSERT INTO comments_elsewhere (connection_id, site, remote_id, target, text, created_at) VALUES (999999, 'https://gone.example', 5, 'post-1-00000002', 'Said to someone gone', ${lateAt})`);
-const archived = () => sql(stateB, `SELECT (SELECT COUNT(*) FROM facebook_comments) AS c, (SELECT COUNT(*) FROM posts WHERE source = 'facebook') AS p,
-  (SELECT COUNT(*) FROM albums) AS a, (SELECT COUNT(*) FROM brought WHERE old != '${lateKey}') AS b`)[0];
-const archivedBefore = archived();
-await bob.goto(`${B}/`);
-const lateId = () => sql(stateB, `SELECT item FROM brought WHERE old = '${lateKey}'`)[0]?.item;
-check("Bob's post from before comes over late, with his own comment, signed by his browser", await waitFor(() => Boolean(lateId())
-  && sql(stateB, `SELECT before_until FROM items WHERE id = '${lateId()}'`)[0]?.before_until === null, 20_000),
-  JSON.stringify(sql(stateB, "SELECT id, item, origin, state FROM before_comments")));
-const lateThread = sql(stateB, `SELECT entries FROM list_pages WHERE list = '${lateId()}' ORDER BY page`).flatMap((p) => JSON.parse(p.entries))
-  .map((e) => e.sent?.content && JSON.parse(Buffer.from(e.sent.content, "base64url").toString()).text);
-check("…and not Ann's, which can't come now", lateThread.length === 2 && lateThread[1] === "Bob late reply", JSON.stringify(lateThread));
-check("Bob's site clears out what's left from before", await waitFor(() => Boolean(sql(stateB, "SELECT value FROM settings WHERE key = 'before_cleared_at'")[0]), 20_000));
-check("…every comment from before, the album photo's too, and his copy for someone who isn't his friend",
-  sql(stateB, "SELECT COUNT(*) AS n FROM comments")[0].n === 0 && sql(stateB, "SELECT COUNT(*) AS n FROM comment_versions")[0].n === 0
-  && sql(stateB, "SELECT COUNT(*) AS n FROM before_comments")[0].n === 0 && sql(stateB, "SELECT COUNT(*) AS n FROM comments_elsewhere")[0].n === 0,
-  JSON.stringify(sql(stateB, "SELECT target, text FROM comments")));
-check("…but not his Facebook archive, his albums, or where old posts went", JSON.stringify(archived()) === JSON.stringify(archivedBefore),
-  JSON.stringify([archivedBefore, archived()]));
-await bob.goto(`${B}/posts/${oldKey}`);
-check("…so an old link still leads to its post", new URL(bob.url()).pathname === `/posts/${broughtId}`, bob.url());
-// Back as it was, for what follows.
-sql(stateB, `UPDATE own_identity SET created_at = ${bobSetUp}`);
-sql(stateB, `UPDATE settings SET value = '${bobCrossover}' WHERE key = 'crossover_at'`);
 // "Friends can see" on Memories: with his Facebook posts and photos switched off, Ann's site gets none of them, not even a
 // photo by its fingerprint; switched on again, it does.
 await bob.goto(`${B}/memories`);
@@ -1180,8 +1050,8 @@ check("Remove friend forgets Gail, back on Friends", new URL(ann.url()).pathname
   && sql(stateA, "SELECT COUNT(*) AS n FROM connections WHERE id = 9001")[0].n === 0);
 sql(stateA, "DELETE FROM connections WHERE id >= 9000");
 
-// A friend whose site is still on afterwrd 1 (step 10a): it answers as afterwrd does (/_version), but has no afterwrd 2
-// identity (/.well-known/afterwrd sends you to sign in, as 0.58 does). Not missing, and not gone: it hasn't moved yet.
+// A friend whose site isn't set up yet: it answers as afterwrd does (/_version), but has no identity
+// (/.well-known/afterwrd sends you to sign in). Not missing, and not gone: it isn't set up yet.
 const oldSite = createServer((req, res) => {
   if (req.url.startsWith("/_version")) { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ id: null })); return; }
   res.writeHead(302, { Location: "/_auth/login" }); res.end();
@@ -1191,21 +1061,21 @@ sql(stateA, `INSERT INTO connections (id, origin, name, created_at, connected_at
   VALUES (9003, 'http://localhost:8795', 'Old Olive', 1700000000, 1700000000, 1700000000, 1760000000)`);
 await ann.goto(`${A}/`);
 const olive = () => sql(stateA, "SELECT unmoved_since, missing_since, said_no, items_checked_at FROM connections WHERE id = 9003")[0];
-check("a friend still on afterwrd 1 is noted as not moved yet, not as missing", await waitFor(() => olive().unmoved_since > 0)
+check("a friend whose site isn't set up yet is noted as such, not as missing", await waitFor(() => olive().unmoved_since > 0)
   && olive().missing_since === null && olive().said_no === 0, JSON.stringify(olive()));
 check("…and asked again in a day, not an hour", olive().items_checked_at > Math.floor(Date.now() / 1000) + 20 * 3600);
 await ann.goto(`${A}/`);
 const oliveNotices = (await ann.$$eval(".notice", (l) => l.map((p) => p.textContent))).join(" | ");
-check("Home says Olive's site isn't on afterwrd 2 yet (back, as it's someone new)", oliveNotices.includes("Old Olive's site isn't on afterwrd 2 yet"), oliveNotices);
+check("Home says Olive's site isn't set up yet (back, as it's someone new)", oliveNotices.includes("Old Olive's site isn't set up yet"), oliveNotices);
 check("…not that it couldn't be reached, or that she hasn't approved you", !/Couldn't reach Old Olive|Waiting for Old Olive/.test(oliveNotices), oliveNotices);
 await ann.goto(`${A}/friend`);
 const oliveCard = await ann.$$eval(".friend-list li", (l) => l.find((li) => li.textContent.includes("Old Olive"))?.querySelector(".silent")?.outerHTML ?? "");
-check("Friends says so too, with no Remove friend beside it", oliveCard.includes("hasn't moved to afterwrd 2 yet") && !oliveCard.includes("<button"), oliveCard);
+check("Friends says so too, with no Remove friend beside it", oliveCard.includes("isn't set up yet") && !oliveCard.includes("<button"), oliveCard);
 // Her site goes: now it's missing, as any other.
 await new Promise((resolve) => oldSite.close(resolve));
 sql(stateA, "UPDATE connections SET items_checked_at = NULL WHERE id = 9003");
 await ann.goto(`${A}/`);
-check("a site that stops answering altogether is missing, not \"not moved yet\"", await waitFor(() => olive().missing_since > 0 && olive().unmoved_since === null),
+check("a site that stops answering altogether is missing, not \"not set up yet\"", await waitFor(() => olive().missing_since > 0 && olive().unmoved_since === null),
   JSON.stringify(olive()));
 sql(stateA, "DELETE FROM connections WHERE id = 9003");
 

@@ -36,7 +36,9 @@ const BINDINGS = ["assets ASSETS", "d1 DB", "durable_object_namespace MEDIA Medi
 // The D1 database the site used before it moved into its own object (0.57.0: sitecopy.js). Allowed, but no longer
 // needed: a site without it isn't missing anything, so a later release can stop connecting it.
 const NO_LONGER_NEEDED = new Set(["d1 DB"]);
-const SECRETS = new Set(["SETUP_CODE", "UPDATE_TOKEN", "OUTBOX_KEY"]); // OUTBOX_KEY: the key calls to its objects carry (sqlite.js)
+// OUTBOX_KEY: the key calls to its objects carry (sqlite.js). UPDATE_TOKEN: a token sites before 0.20 kept, which
+// updates removed until 2.7; harmless if any is left, so not a finding.
+const SECRETS = new Set(["SETUP_CODE", "UPDATE_TOKEN", "OUTBOX_KEY"]);
 
 // --- the owner's side -------------------------------------------------------------------------------------------
 

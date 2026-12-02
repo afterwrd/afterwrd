@@ -4,7 +4,7 @@
 // thumbnails, so another afterwrd site can take the whole site in (src/move.js, ../import/move.js).
 /* global zip */
 import {
-  actorId, commentAuthor, commentId, commentNote, CONTEXT, editedFields, groupId, groupPostId, iso, mediaObject, postId, targetId, tidy,
+  actorId, CONTEXT, editedFields, groupId, groupPostId, iso, mediaObject, postId, tidy,
 } from "../activity.js";
 
 const EXTENSIONS = {
@@ -12,9 +12,7 @@ const EXTENSIONS = {
   "video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm",
 };
 const TABLES = ["settings", "facebook_people", "albums", "posts", "facebook_post_tags", "facebook_comments",
-  "facebook_reactions", "media", "facebook_tagged_photos", "comments", "comments_elsewhere", "polls", "poll_votes",
-  "connections", "friend_links", "users", "groups", "group_mine", "post_versions", "comment_versions",
-  "comments_elsewhere_versions", "events", "event_answers", "post_audience",
+  "facebook_reactions", "media", "facebook_tagged_photos", "connections", "friend_links", "users", "groups",
   // afterwrd 2: signed posts and photos, their lists, and what the owner has signed and sent (src/export.js).
   "items", "item_photos", "lists", "list_pages", "sent", "own_identity", "item_guests"];
 /** JSON from base64url (a signed record's content), or null. */
@@ -61,7 +59,6 @@ function documents(t) {
   const owner = t.users[0] ?? { name: "Owner" };
   const me = t.facebook_people.find((p) => p.is_me);
   const people = new Map(t.facebook_people.map((p) => [p.id, p]));
-  const users = new Map(t.users.map((u) => [u.id, u]));
   const byHash = new Map(t.media.filter((m) => m.hash).map((m) => [m.hash, m]));
   const media = (m) => mediaObject(site, m, { "afterwrd:file": fileFor(m) });
   const person = (id) => (people.get(id) ? { type: "Person", name: people.get(id).name } : undefined);
@@ -72,50 +69,9 @@ function documents(t) {
     return m ? media(m) : undefined;
   };
 
-  // What edited posts and comments said before (src/edits.js), oldest first, by what they belong to.
-  const earlierOf = (rows, column) => {
-    const map = new Map();
-    for (const v of [...rows].sort((a, b) => a.id - b.id)) {
-      if (!map.has(v[column])) map.set(v[column], []);
-      map.get(v[column]).push(v);
-    }
-    return (id) => map.get(id) ?? [];
-  };
-  const postEarlier = earlierOf(t.post_versions, "post_id");
-  const commentEarlier = earlierOf(t.comment_versions, "comment_id");
-  const elsewhereEarlier = earlierOf(t.comments_elsewhere_versions, "comment_id");
-
-  // Comments written on this site, by what they're on.
-  const threads = new Map();
-  for (const c of t.comments) {
-    const user = users.get(c.author_id);
-    const row = { ...c, name: user?.name ?? c.author_name, author_is_owner: Boolean(c.author_id), earlier: commentEarlier(c.id) };
-    if (!threads.has(c.target)) threads.set(c.target, []);
-    threads.get(c.target).push(commentNote(site, row, commentAuthor(site, row)));
-  }
-  const replies = (target) => {
-    const items = threads.get(target);
-    return items?.length ? { type: "Collection", totalItems: items.length, items } : undefined;
-  };
   const collection = (items, extra = {}) => ({ "@context": CONTEXT, type: "OrderedCollection", totalItems: items.length, ...extra, orderedItems: items });
   const newest = (a, b) => (b.created_at ?? 0) - (a.created_at ?? 0);
 
-  // A poll in a post written here (src/polls.js), as a Question: each option with how many chose it, and who.
-  const poll = (p) => {
-    const q = t.polls.find((x) => x.post_id === p.id);
-    if (!q) return undefined;
-    const votes = t.poll_votes.filter((v) => v.post_id === q.post_id);
-    const who = (v) => (v.voter === "site" ? { type: "Person", id: actorId(site), name: owner.name } : { type: "Person", id: actorId(v.voter), name: v.name });
-    return {
-      type: "Question",
-      [q.multiple ? "anyOf" : "oneOf"]: JSON.parse(q.options).map((name, i) => {
-        const chose = votes.filter((v) => v.choices & (1 << i));
-        return { type: "Note", name, replies: { type: "Collection", totalItems: chose.length }, "afterwrd:voters": chose.map(who) };
-      }),
-      endTime: iso(q.closes_at), closed: iso(q.closed_at ?? (q.closes_at && q.closes_at * 1000 < Date.now() ? q.closes_at : undefined)),
-      votersCount: votes.length,
-    };
-  };
   // An event (src/events.js, src/calendar.js eventObject), as sent between sites.
   const eventFields = (e) => ({
     type: "Event", name: e.title, startTime: iso(e.starts_at), endTime: iso(e.ends_at ?? undefined), "afterwrd:allDay": Boolean(e.all_day),
@@ -124,14 +80,6 @@ function documents(t) {
   const friend = (id) => {
     const c = t.connections.find((x) => x.id === id);
     return c ? { type: "Person", id: actorId(c.origin), name: c.name } : { type: "Person", name: "A friend you're no longer connected with" };
-  };
-  // The owner's event in a post, with who was invited and what each answered.
-  const event = (p) => {
-    const e = t.events.find((x) => x.post_id === p.id);
-    if (!e) return undefined;
-    const answer = (id) => t.event_answers.find((a) => a.post_id === p.id && a.connection_id === id)?.answer;
-    return { ...eventFields(e), "afterwrd:invited": t.post_audience.filter((a) => a.post_id === p.id)
-      .map((a) => ({ ...friend(a.connection_id), "afterwrd:answer": answer(a.connection_id) })) };
   };
   // afterwrd 2: signed posts and photos (src/items.js). Each one's comments are worked out from its list, as its pages
   // do: in order, with each comment's words now and what they were; deleted and removed ones left out. A signed
@@ -209,13 +157,7 @@ function documents(t) {
       "afterwrd:kind": p.kind,
       "afterwrd:onWallOf": person(p.target_id),
       "afterwrd:source": p.source,
-      ...editedFields({ ...p, earlier: postEarlier(p.id) }),
       "afterwrd:facebookId": p.fbid || undefined,
-      "afterwrd:poll": poll(p),
-      "afterwrd:event": event(p),
-      // Who could see it: all friends, unless it was for some only (an event, for those invited).
-      "afterwrd:audience": p.audience === "chosen" ? "chosen" : undefined,
-      replies: replies(key),
     };
   });
 
@@ -225,7 +167,7 @@ function documents(t) {
     "afterwrd:album": albums.get(m.album_id)?.name,
     "afterwrd:postedWith": m.item_id ? postId(site, t.item_photos.find((p) => p.photo === m.item_id)?.post ?? "") : postIds.get(m.post_id),
     // A photo in a signed post has its own signed comments (src/items.js), at its own item's address.
-    ...(m.item_id ? { "afterwrd:item": postId(site, m.item_id), replies: signedReplies(m.item_id) } : { replies: replies(`photo-${m.hash}`) }),
+    ...(m.item_id && { "afterwrd:item": postId(site, m.item_id), replies: signedReplies(m.item_id) }),
   }));
 
   return {
@@ -299,27 +241,8 @@ function documents(t) {
       type: "Group", id: groupId(g.origin, g.remote_id), name: g.name, summary: g.about || undefined,
       "afterwrd:owner": { type: "Person", name: g.host_name }, "afterwrd:role": g.role || undefined, "afterwrd:joinedAt": iso(g.joined_at),
     })), { name: "Groups you're in (each is its own site, which keeps everything in it)" }),
-    "groups-elsewhere.json": collection([...signedInGroups(), ...[...t.group_mine].sort((a, b) => b.created_at - a.created_at).map((m) => {
-      const post = groupPostId(m.site, m.remote_group, m.post_id);
-      return {
-        type: "Note", id: m.kind === "post" ? post : `${post}#c${m.remote_id}`, attributedTo: actorId(site),
-        inReplyTo: m.kind === "post" ? undefined : post, context: groupId(m.site, m.remote_group),
-        published: iso(m.created_at), mediaType: "text/plain", content: m.text ?? "",
-        "afterwrd:poll": m.poll ? (({ options, multiple, closes_at: closes }) => ({ type: "Question",
-          [multiple ? "anyOf" : "oneOf"]: options.map((name) => ({ type: "Note", name })), endTime: iso(closes) }))(JSON.parse(m.poll)) : undefined,
-      };
-    })], { name: "What you've posted and said in groups (the originals are kept on each group's site)" }),
-    "comments-elsewhere.json": collection([...t.comments_elsewhere].filter((c) => c.site).sort((a, b) => b.created_at - a.created_at)
-      .map((c) => ({
-        type: "Note",
-        id: commentId(c.site, c.target, c.remote_id),
-        attributedTo: actorId(site),
-        inReplyTo: targetId(c.site, c.target),
-        published: iso(c.created_at),
-        mediaType: "text/plain",
-        content: c.text,
-        ...editedFields({ ...c, earlier: elsewhereEarlier(c.id) }),
-      })).concat(sentComments()), { name: "Your comments on friends' sites (the originals are kept there)" }),
+    "groups-elsewhere.json": collection(signedInGroups(), { name: "What you've posted and said in groups (the originals are kept on each group's site)" }),
+    "comments-elsewhere.json": collection(sentComments(), { name: "Your comments on friends' sites (the originals are kept there)" }),
     // afterwrd 2: what proves it all, as signed, for anyone to check (docs/signed-conversations.md): the owner's identity,
     // every list this site holds (each entry's record exactly as signed), and what they've signed and sent elsewhere.
     "signed.json": {

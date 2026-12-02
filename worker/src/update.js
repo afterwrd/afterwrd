@@ -6,7 +6,6 @@
 //   POST /_admin/update/check      {tag} -> which account this Worker is in
 //   POST /_admin/update/assets     {account, tag} -> upload the release's site files
 //   POST /_admin/update/deploy     {account, tag, jwt} -> the new version
-//   POST /_admin/update/forget     delete UPDATE_TOKEN, a token an earlier version remembered (no longer used)
 //   POST /_admin/update/auto-off   turn automatic updates off (auto.js; turning them on is a Connect of its own)
 //   POST /_admin/update/install-now  while they're on: "Install it now", the automatic run straight away, not waiting
 //                                    out the days (only a signed release; groups follow in the same run), started by
@@ -35,12 +34,11 @@ import { headerMe } from "./photos.js";
 import { selfHostedUpdatePage, updatePage } from "./views/update.js";
 import { selfHosted } from "./hosting.js";
 import { lastChecked } from "./checks.js";
-import { checkAttempts, checkGrant, checkingFriends, friendCheckResults, lastFailure, lastUnfinished } from "./friendchecks.js";
+import { checkAttempts, checkGrant, checkingFriends, friendCheckResults, lastFailure } from "./friendchecks.js";
 
 const VERSION = pkg.version;
 const REPO = pkg.afterwrd.releases;
 const TAG_RE = /^v\d+\.\d+\.\d+$/;
-export const TOKENS_PAGE = "https://dash.cloudflare.com/profile/api-tokens";
 const CHECK_SECONDS = 900; // how often the dot on the picture (and "Update available") looks for a new release
 const REFRESH_WAIT_MS = 1500; // how long a page waits for GitHub's answer when it's the one asking
 const FRESH_SECONDS = 300; // how long the Update page trusts its last answer from GitHub
@@ -101,27 +99,12 @@ export async function handleUpdate(request, env, url, owner) {
     }
     if (!url.hostname.endsWith(".workers.dev")) throw new Error("Updating works from the site's workers.dev address.");
     const script = url.hostname.split(".")[0];
-    if (path === "/forget") {
-      // A token remembered by a version before 0.20.0: removed with the connected token, or with itself.
-      if (!env.UPDATE_TOKEN) return json({ ok: true });
-      let token;
-      try { token = tokenFor(request); } catch { token = env.UPDATE_TOKEN; }
-      const { account } = await findWorker(token, url.hostname);
-      await api(token, `/accounts/${account}/workers/scripts/${script}/secrets/UPDATE_TOKEN`, { method: "DELETE" });
-      return json({ ok: true });
-    }
     const { token } = await updateToken(request, env, url);
     if (path !== "/check" && !/^[0-9a-f]{32}$/.test(body.account ?? "")) throw new Error("Unknown Cloudflare account.");
     const release = () => loadRelease(`https://github.com/${REPO}/releases/download/${body.tag}`, pinned);
     if (path === "/check") return json({ account: (await findWorker(token, url.hostname)).account });
     if (path === "/assets") return json({ jwt: await uploadAssets(token, body.account, script, await release(), { most: FILES_AT_ONCE }) });
     if (path === "/deploy") {
-      // A long-lived token an earlier version kept (UPDATE_TOKEN) goes now, while there's a fresh one to remove it
-      // with; the update itself keeps every other secret. If it can't be removed, the page still offers Forget.
-      if (env.UPDATE_TOKEN) {
-        await api(token, `/accounts/${body.account}/workers/scripts/${script}/secrets/UPDATE_TOKEN`, { method: "DELETE" })
-          .catch((error) => console.error("Couldn't remove UPDATE_TOKEN:", error.message));
-      }
       const settings = await api(token, `/accounts/${body.account}/workers/scripts/${script}/settings`);
       const databaseId = existingDatabase(settings);
       if (!databaseId) throw new Error("This Worker doesn't look like afterwrd, so it wasn't updated.");
@@ -211,7 +194,7 @@ async function updateData(request, env, url, owner) {
     available: Boolean(latest.version && newer(latest.version, VERSION)),
     // The newest release that fixed a security problem, if this site is older than it.
     securityFix: latest.securityFix && newer(latest.securityFix, VERSION) ? latest.securityFix : null,
-    connected: Boolean(connectedToken(request)), oldToken: Boolean(env.UPDATE_TOKEN), groups: await groupsBehind(env.DB),
+    connected: Boolean(connectedToken(request)), groups: await groupsBehind(env.DB),
     go: url.searchParams.get("go"), checked: await lastChecked(env.DB),
     auto: await autoData(env, url, latest),
     // Just turned off (POST /_admin/update/auto-off): the clean-up in Cloudflare is said then, not beside the button.
@@ -222,9 +205,8 @@ async function updateData(request, env, url, owner) {
     history: (await env.DB.prepare("SELECT version, from_version, at FROM updates ORDER BY id DESC LIMIT 5").all()).results,
     problem: await updateProblem(env.DB),
     // Friends' automatic checks (friendchecks.js): whether friends' sites may check this one, what the last that found
-    // something said (and one that only couldn't finish), and this site's checks of theirs.
-    checkGrant: await checkGrant(env.DB), checkFailure: await lastFailure(env.DB), checkUnfinished: await lastUnfinished(env.DB),
-    checkAttempts: await checkAttempts(env.DB),
+    // something said, and this site's checks of theirs.
+    checkGrant: await checkGrant(env.DB), checkFailure: await lastFailure(env.DB), checkAttempts: await checkAttempts(env.DB),
     checking: await checkingFriends(env.DB), friendChecks: await friendCheckResults(env.DB),
   };
 }

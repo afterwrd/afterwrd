@@ -1,9 +1,5 @@
 // What the owner's pages share (routes.js and the loaders beside it): page sizes, the archive's queries, and small
 // helpers for reading the database.
-import { eventsFor } from "../events.js";
-import { loadThreads } from "./comments.js";
-import { sitePolls } from "../polls.js";
-import { postVersions } from "../edits.js";
 
 
 export const PAGE_SIZE = 50;
@@ -82,33 +78,17 @@ export async function withMedia(db, rows, column) {
   return rows.map((r) => ({ ...r, media: media.filter((m) => m[column] === r.id) }));
 }
 
-/**
- * Posts with their photos, tags and (unless `threads` is false) the comments written on them here. `thread` is
- * undefined without threads, null for a post with no comments (Facebook's), else its comments. Posts written here
- * before signing come with their polls, events, comments and earlier words, read-only (docs/signed-conversations.md,
- * step 4e).
- */
-export async function loadPosts(db, rows, { threads = true } = {}) {
+/** Facebook's posts with their photos and who's tagged; `linked`: each leads to its own page (views/parts.js postCard). */
+export async function loadPosts(db, rows, { linked = true } = {}) {
   if (!rows.length) return rows;
   const ids = rows.map((p) => p.id);
-  const own = rows.filter((p) => p.source === "afterwrd");
-  // All at once: none needs another's answer.
-  const [posts, tags, comments, polls, earlier, events] = await Promise.all([
+  // All at once: neither needs the other's answer.
+  const [posts, tags] = await Promise.all([
     withMedia(db, rows, "post_id"),
     all(db, `SELECT t.post_id, p.id, p.name FROM facebook_post_tags t JOIN facebook_people p ON p.id = t.person_id
       WHERE t.post_id IN (${marks(ids)})`, ids),
-    threads ? loadThreads(db, own.map((p) => p.key)) : null,
-    // Polls in posts written here, with who chose what: this is the owner's own site.
-    sitePolls(db, own.map((p) => p.id), "site"),
-    // Edits (edits.js): what posts written here said before.
-    postVersions(db, own.filter((p) => p.edited_at).map((p) => p.id)),
-    // The owner's events (events.js), with everyone invited and their answers: this is the host's own site.
-    eventsFor(db, own.map((p) => p.id)),
   ]);
-  return posts.map((p) => ({
-    ...p, tags: tags.filter((t) => t.post_id === p.id), thread: comments ? comments.get(p.key) ?? null : undefined,
-    poll: polls.get(p.id) ?? null, earlier: earlier.get(p.id) ?? [], editable: false, event: events.get(p.id) ?? null,
-  }));
+  return posts.map((p) => ({ ...p, linked, tags: tags.filter((t) => t.post_id === p.id) }));
 }
 
 export const loadComments = (db, rows) => withMedia(db, rows, "comment_id");

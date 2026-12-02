@@ -4,7 +4,6 @@ import { tidyLabel } from "../../public/static/labels.js";
 import { audienceChoices } from "../friendlists.js";
 import { friendsSee } from "../share.js";
 import { ownItemCount, ownItemsWhere, ownLabels, photoItem } from "../items.js";
-import { findTarget, hasOldThread, loadThreads, photoKey } from "./comments.js";
 import { safeNext } from "../auth.js";
 import { fmtDate, fmtMonth } from "../views/format.js";
 import { AFTERWRD_KIND, COMMENT_SQL, Filters, MEDIA_ORDER, PAGE_SIZE, PERSON_TABS, PHOTO_PAGE_SIZE, POST_SQL, REACTION_SQL, all, first, groupBy, loadComments, loadPosts, marks, pageNumber, paginate, years } from "./data.js";
@@ -86,20 +85,20 @@ export async function posts(ctx, params) {
     return { posts: [], items: found.slice(0, PAGE_SIZE), paging: null, q, year, kind, years: [], kinds: [], audience: null,
       next: found.length > PAGE_SIZE ? found[PAGE_SIZE - 1].created_at : null };
   }
-  const chosen = await ctx.chosen;
+  // The archive's posts are Facebook's alone: none when the owner doesn't show them here, or chose "Written on afterwrd".
+  const facebook = (await ctx.chosen).includes("posts") && kind !== AFTERWRD_KIND;
   const f = new Filters();
-  if (!chosen.includes("posts")) f.add("p.source = 'afterwrd'");
+  if (!facebook) f.add("0");
   if (q) f.add("(p.text LIKE ? OR p.title LIKE ? OR p.link_url LIKE ?)", ...Array(3).fill(`%${q}%`));
   if (year) f.add("strftime('%Y', p.created_at, 'unixepoch') = ?", year);
   // Facebook's kinds, or AFTERWRD_KIND for posts written here (which have none).
-  if (kind === AFTERWRD_KIND) f.add("p.source = 'afterwrd'");
-  else if (kind) f.add("p.kind = ?", kind);
-  const own = chosen.includes("posts") ? "" : "WHERE source = 'afterwrd'";
+  if (kind && kind !== AFTERWRD_KIND) f.add("p.kind = ?", kind);
+  const shown = (await ctx.chosen).includes("posts");
   // All at once: none needs another's answer.
   const [{ rows, paging }, kinds, postYears] = await Promise.all([
     paginate(db, `${POST_SQL} ${f.sql} ORDER BY p.created_at DESC`, f.params, pageNumber(params)),
-    all(db, `SELECT COALESCE(kind, '${AFTERWRD_KIND}') AS kind FROM posts ${own} GROUP BY 1 ORDER BY COUNT(*) DESC`).then((r) => r.map((k) => k.kind)),
-    all(db, `SELECT DISTINCT strftime('%Y', created_at, 'unixepoch') AS y FROM posts ${own} ORDER BY y DESC`).then((r) => r.map((y) => y.y)),
+    shown ? all(db, "SELECT kind FROM posts WHERE kind IS NOT NULL GROUP BY 1 ORDER BY COUNT(*) DESC").then((r) => r.map((k) => k.kind)) : [],
+    shown ? all(db, "SELECT DISTINCT strftime('%Y', created_at, 'unixepoch') AS y FROM posts ORDER BY y DESC").then((r) => r.map((y) => y.y)) : [],
   ]);
   // afterwrd 2: the owner's signed posts (items.js), on the page whose dates they fall between, as posts here always
   // were: the first page takes the newest, the last the oldest. "Written on afterwrd" lists only them.
@@ -259,7 +258,7 @@ export async function photo(ctx, params, id) {
   }
   // The post a photo came with is shown for context; comments here are on the photo itself.
   const post = m.post_id
-    ? (await loadPosts(db, await all(db, `${POST_SQL} WHERE p.id = ?`, [m.post_id]), { threads: false }))[0] : null;
+    ? (await loadPosts(db, await all(db, `${POST_SQL} WHERE p.id = ?`, [m.post_id]), { linked: false }))[0] : null;
   const comment = m.comment_id
     ? (await loadComments(db, await all(db, `${COMMENT_SQL} WHERE c.id = ?`, [m.comment_id])))[0] : null;
   // From a post: back where it was, and the post's other photos keep to the post too.
@@ -269,7 +268,6 @@ export async function photo(ctx, params, id) {
     m, setKey, setTitle: inPost && post?.source === "afterwrd" ? "Your post" : setTitle, prev: prev.results[0], next: next.results[0],
     index: before + 1, total: (await setStats(db, where, setParams)).count, albumPage: Math.floor(before / PHOTO_PAGE_SIZE) + 1,
     post, comment, back, stay: inPost ? `?${new URLSearchParams({ in: "post", back })}` : "",
-    ...await photoThread(db, m),
   };
 }
 
@@ -315,11 +313,7 @@ export async function person(ctx, params, id) {
 
 export async function post(ctx, params, key) {
   const [row] = await all(ctx.db, `${POST_SQL} WHERE p.key = ?`, [key]);
-  if (!row) {
-    // Brought over from afterwrd 1 (before.js): it's a signed post now, at its new address.
-    const brought = await first(ctx.db, "SELECT item FROM brought WHERE old = ?", [key]);
-    return brought ? Response.redirect(`${ctx.url.origin}/posts/${brought.item}${ctx.url.hash}`, 301) : null;
-  }
+  if (!row) return null;
   const [p] = await loadPosts(ctx.db, [row]);
   return { post: p };
 }
@@ -335,14 +329,7 @@ export async function onThisDay(ctx, limit) {
   // Before this year (in UTC, as the day is), by the posts_day index (migrations/0022): the same expression exactly.
   const rows = await all(ctx.db, `${POST_SQL} WHERE strftime('%m-%d', p.created_at, 'unixepoch') = ?
     AND p.created_at < ? ORDER BY p.created_at DESC LIMIT ?`, [`${parts.month}-${parts.day}`, Date.UTC(Number(parts.year), 0, 1) / 1000, limit]);
-  return loadPosts(ctx.db, rows, { threads: false });
-}
-
-/** A photo's comments ({key, thread}), if it takes them: only a picture posted on afterwrd, for now. */
-export async function photoThread(db, m) {
-  const key = photoKey(m);
-  if (!key || !hasOldThread(await findTarget(db, key))) return { key: null, thread: null };
-  return { key, thread: (await loadThreads(db, [key])).get(key) };
+  return loadPosts(ctx.db, rows, { linked: false });
 }
 
 /** A photo's permanent address (public/static/activity.js) leads to its page: afterwrd's, if it's there too. */

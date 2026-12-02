@@ -1,9 +1,6 @@
 // Events (docs/events-plan.md). The owner's own events are signed items (items.js, itemkinds.js): the browser signs each
 // form, after this site has read it exactly as it will check it (POST /_admin/events/read, below). Friends' events reach
-// this site as signed posts too (friendcopies.js). What's left here:
-// - the owner's events from before signing (events, post_audience, event_answers), shown to them alone, read-only,
-//   until migration turns them into signed items (docs/signed-conversations.md, step 10);
-// - forgetting a removed friend (friendGone).
+// this site as signed posts too (friendcopies.js). Also here: forgetting a removed friend (friendGone).
 import { finishedAt, readEventForm } from "./calendar.js";
 import { now, Refusal } from "./util.js";
 import { MAX_POST_TEXT } from "./edits.js";
@@ -13,8 +10,7 @@ const APPROVED = (c = "") => `${c}connected_at IS NOT NULL AND ${c}approved_at I
 
 /**
  * Statements forgetting a removed friend (`connectionId`): their answers on the owner's signed events, their
- * invitations, their posts kept here and notices about them, and their place on the owner's events from before signing
- * (so someone given their number later never stands in for them).
+ * invitations, their posts kept here and notices about them.
  */
 export const friendGone = (db, connectionId) => [
   // afterwrd 2: their answers on the owner's signed events, their invitations, their posts kept here, and notices.
@@ -28,39 +24,7 @@ export const friendGone = (db, connectionId) => [
   db.prepare("DELETE FROM item_uninvited WHERE connection_id = ?").bind(connectionId),
   db.prepare("DELETE FROM copies WHERE connection_id = ?").bind(connectionId),
   db.prepare("DELETE FROM notices WHERE connection_id = ?").bind(connectionId),
-  db.prepare("DELETE FROM post_audience WHERE connection_id = ?").bind(connectionId),
-  db.prepare("DELETE FROM event_answers WHERE connection_id = ?").bind(connectionId),
 ];
-
-// --- the owner's events from before signing --------------------------------------------------------------------------
-
-/**
- * The events in some of the owner's posts from before signing (posts ids), with everyone invited and every answer, as
- * they were: the owner's alone, read-only.
- * @returns {Promise<Map<number, any>>}
- */
-export async function eventsFor(db, ids) {
-  if (!ids.length) return new Map();
-  // By the range of post numbers, then only those asked for, as sitePolls does: only the events in that range are
-  // read, rather than each id looked up whether it has one or not.
-  const range = [Math.min(...ids), Math.max(...ids)];
-  const wanted = new Set(ids);
-  const [events, guests] = await db.batch([
-    db.prepare("SELECT * FROM events WHERE post_id BETWEEN ? AND ?").bind(...range),
-    db.prepare(`SELECT a.post_id, c.id, c.origin, c.name, a.delivery, x.answer FROM post_audience a JOIN connections c ON c.id = a.connection_id AND ${APPROVED("c.")}
-      LEFT JOIN event_answers x ON x.post_id = a.post_id AND x.connection_id = a.connection_id
-      WHERE a.post_id BETWEEN ? AND ? ORDER BY x.answered_at, c.name COLLATE NOCASE`).bind(...range),
-  ]);
-  return new Map(events.results.filter((e) => wanted.has(e.post_id)).map((e) => {
-    const all = guests.results.filter((g) => g.post_id === e.post_id);
-    const who = (answer) => all.filter((g) => g.answer === answer).map((g) => ({ id: g.id, name: g.name, from: g.origin }));
-    return [e.post_id, {
-      ...e, going: who("going"), maybe: who("maybe"), invited: all.length, cantGo: who("no"),
-      waiting: all.filter((g) => !g.answer).map((g) => ({ id: g.id, name: g.name, from: g.origin, delivery: g.delivery })),
-      answer: null,
-    }];
-  }));
-}
 
 // --- the owner's forms ------------------------------------------------------------------------------------------------
 

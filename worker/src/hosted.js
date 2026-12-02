@@ -72,38 +72,25 @@ export async function overDailyRecords(db, author, kind, members = "") {
   return Number(row?.n ?? 0) >= LIMITS.records;
 }
 export const DAILY_RECORDS_SAID = "That's a lot for one day here. Try again tomorrow.";
-const OPEN_WHILE_FROZEN = new Set(["delete", "remove", "close"]);
 export const COMMENTS_OFF_SAID = "Comments are turned off on this post.";
-/**
- * Why something on an item brought over from afterwrd 1 is refused for now: what was said on it before is still coming
- * (`until`: when it's in at the latest), or due in now (`at` past it: before.js puts it in at the next chance).
- */
-export const frozenSaid = (until, at = Math.floor(Date.now() / 1000)) => (until > at
-  ? `What was said here before afterwrd 2 is being brought over, until ${new Date(until * 1000)
-    .toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })} at the latest. You can add to it once that's in.`
-  : "What was said here before afterwrd 2 is nearly in. Try again in a few minutes.");
 /**
  * Takes a record (`sent`: {record, sig, content?, salt?}) onto the list it belongs to, as host `host` ({person, privateKey}:
  * the site's identity and hosting key), at `taken` (now). `lookups` find writers' identities and browser keys
  * (records.js). A record for one date of a repeating event (lists.js dateList) starts that date's list if it's the first:
- * `owner` is then the event's writer (the caller has checked the event is here, and has that date). `bringing`: it's
- * being brought over from afterwrd 1 (before.js), which alone may say when it was first written (`before`), and may
- * comment on an item brought over while it waits for its old comments. Returns {entry, receipt} or {refused: why}.
+ * `owner` is then the event's writer (the caller has checked the event is here, and has that date). Returns {entry,
+ * receipt} or {refused: why}.
  */
-export async function takeRecord(db, { sent, host, lookups, taken = Math.floor(Date.now() / 1000), group = null, owner = null, bringing = false }) {
+export async function takeRecord(db, { sent, host, lookups, taken = Math.floor(Date.now() / 1000), group = null, owner = null }) {
   const got = await checkRecord(sent, { ...lookups, at: taken });
   if (!got) return { refused: "That didn't check." };
   if (got.record.host !== host.person) return { refused: "That belongs somewhere else." };
-  if (got.record.before !== undefined && !bringing) return { refused: "Only what's brought over from before afterwrd 2 can say it was written earlier." };
-  // An item brought over from afterwrd 1 takes nothing new until the comments made on it before are in (step 10), so
-  // they go in first, in the order they were written, and each writer's chain (prev) runs on from there. Deleting,
-  // removing and closing still go through.
+  // (Records saying they were written earlier came only from afterwrd 1, brought over: none is taken now.)
+  if (got.record.before !== undefined) return { refused: "A record can't say it was written earlier." };
   // Comments turned off on it (docs/safety-plan.md 3.1): none from anyone but its writer, who may still have the last
   // word. Edits and deletes of what's there, and votes and answers, carry on.
-  if (!bringing && got.record.kind !== "item" && !OPEN_WHILE_FROZEN.has(got.record.kind)) {
-    const row = await db.prepare("SELECT author, before_until, comments_off_at FROM items WHERE id = ?").bind(got.record.item).first();
-    if (row?.before_until !== null && row?.before_until !== undefined) return { refused: frozenSaid(Number(row.before_until), taken) };
-    if (got.record.kind === "comment" && row?.comments_off_at !== null && row?.comments_off_at !== undefined && got.record.author !== String(row.author)) {
+  if (got.record.kind === "comment") {
+    const row = await db.prepare("SELECT author, comments_off_at FROM items WHERE id = ?").bind(got.record.item).first();
+    if (row?.comments_off_at !== null && row?.comments_off_at !== undefined && got.record.author !== String(row.author)) {
       return { refused: COMMENTS_OFF_SAID };
     }
   }

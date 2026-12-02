@@ -66,7 +66,7 @@ export function eventBlock(ctx, e, { href, full = false, answer = null, ics = nu
 /**
  * Friends to tick, to invite to an event (or, with `legend` and `note`, for a post or a list), with a box to find one by
  * name when there are many. `none`: what to say if there's nobody to pick. `checked`: ids ticked already. `extra`: more
- * inside the box, after the note. `waiting`: friends who can't be picked yet (not on afterwrd 2), shown greyed.
+ * inside the box, after the note. `waiting`: friends who can't be picked yet (their sites aren't set up), shown greyed.
  * @param {{ id: number, name: string }[]} friends
  * @param {{ none?: string, legend?: string, checked?: number[], extra?: any, hidden?: boolean, note?: string, waiting?: { id: number, name: string }[] }} [options]
  */
@@ -77,8 +77,8 @@ export function guestPicker(friends, { none = "", legend = "Who's invited", chec
   <legend>${legend}</legend>
   ${friends.length > 8 && html`<input type="search" class="guest-filter" placeholder="Find a friend" aria-label="Find a friend">`}
   <div class="guest-options">${friends.map((f) => html`<label><input type="checkbox" name="guest" value="${f.id}"${checked.includes(f.id) && raw(" checked")}><span>${f.name}</span></label>`)}
-  ${waiting.map((f) => html`<label class="waiting" title="Their site isn't on afterwrd 2 yet"><input type="checkbox" disabled><span>${f.name} <span class="meta">(not on afterwrd 2 yet)</span></span></label>`)}</div>
-  ${waiting.length > 0 && html`<p class="meta">Greyed out: their sites aren't on afterwrd 2 yet, so they can't be chosen. They can once their site is updated and set up.</p>`}
+  ${waiting.map((f) => html`<label class="waiting" title="Their site isn't set up yet"><input type="checkbox" disabled><span>${f.name} <span class="meta">(not set up yet)</span></span></label>`)}</div>
+  ${waiting.length > 0 && html`<p class="meta">Greyed out: their sites aren't set up yet, so they can't be chosen. They can once they are.</p>`}
   ${note && html`<p class="meta">${note}</p>`}
   ${extra}
 </fieldset>
@@ -90,23 +90,6 @@ export function guestPicker(friends, { none = "", legend = "Who's invited", chec
     });
   }
 </script>`;
-}
-
-/** On the owner's own event's page, for an event from before signing: who was invited, and their answers, as they were. */
-export function guestsBlock(ctx, p) {
-  const e = p.event;
-  const answers = { going: "Going", maybe: "Maybe", no: "Can't go" };
-  // What became of an invitation not yet answered: their site may be too old to take it, or not answering.
-  const waiting = (g) => (g.delivery === "refused" ? "Their site didn't take the invitation: it may need updating"
-    : g.delivery === "unreachable" ? "Their site couldn't be reached, so they haven't been told" : "Not answered yet");
-  const guests = [...e.going.map((g) => [g, "going"]), ...e.maybe.map((g) => [g, "maybe"]), ...e.cantGo.map((g) => [g, "no"]),
-    ...e.waiting.map((g) => [g, null])];
-  return html`<details class="guests" id="guests-${p.id}" open>
-  <summary>Who's invited (${guests.length})</summary>
-  ${guests.length ? html`<ul class="guest-list">${guests.map(([g, answer]) => html`<li>
-    <span class="name">${g.name}</span> <span class="meta">${answer ? answers[answer] : waiting(g)}</span>
-  </li>`)}</ul>` : html`<p class="meta">Nobody.</p>`}
-</details>`;
 }
 
 /**
@@ -170,12 +153,6 @@ export function repeatingSigned(ctx, e, { base, relay, full = false, sign, edit 
 
 /** The day one date of an event is on, where it's held: { year, month, day }. */
 const eventDayParts = (e) => { const [year, month, day] = eventDays(e)[0].split("-").map(Number); return { year, month, day }; };
-
-/** The owner's own event from before signing, in their post (see eventBlock): read-only, and theirs alone for now. */
-export function ownEventBlock(ctx, p, { full = false } = {}) {
-  return eventBlock(ctx, p.event, { href: `/posts/${p.key}`, full, ics: `/posts/${p.key}/event.ics`,
-    note: "Your event, from before signing. Only you can see it for now, and it can't be changed." });
-}
 
 /**
  * Adding or changing an event. Its times are in `values.zone`, or, for a new one, the browser's own time zone.

@@ -3,7 +3,7 @@
 import { nonce } from "../nonce.js";
 import { connectLink } from "../cloudflare.js";
 import { closedGroup } from "../groups.js";
-import { fmtDate, fmtDatetime } from "./format.js";
+import { fmtDate } from "./format.js";
 
 import { asset, icon } from "./nav.js";
 import { host } from "../sites.js";
@@ -307,12 +307,11 @@ const ownerPersonOf = (info) => info?.people?.find((p) => p.origin === info.owne
  * A group's page (groupcopies.js): its newest posts as this site keeps them, and older ones a page at a time (`next`: the
  * time the next page goes back from), with a composer that signs (none once it's closed).
  */
-function signedGroupPage(ctx, { membership: g, group: info, posts, pinned = [], next, before, maxPhotos, bringing = false, label = "" }) {
+function signedGroupPage(ctx, { membership: g, group: info, posts, pinned = [], next, before, maxPhotos, label = "" }) {
   g.ownerFrom = info.ownerFrom;
   const ownerPerson = ownerPersonOf(info);
   return page(ctx, info.name, html`
 ${groupHead(ctx, g, info, "posts")}
-${bringing && !before && html`<p class="notice bringing">Posts from before afterwrd 2 come back as the people who wrote them bring them over.</p>`}
 ${!before && !label && !closedGroup(g) && composer({ action: `/_groups/${g.id}/items`, max: info.maxPhotos ?? maxPhotos, placeholder: `Write something for ${info.name}`, host: g.identity,
     groupLabels: info.labels ?? [] })}
 ${pinned.length > 0 && html`<section class="pinned-posts" aria-label="Pinned posts">${pinned.map((p) => groupItemCard(ctx, g, p, { ownerPerson }))}</section>`}
@@ -352,21 +351,21 @@ export function groupPhotosPage(ctx, { membership: g, group: info, albums, posts
 ${groupHead(ctx, g, info, "photos")}
 ${!before && html`<section class="group-albums">
   <div class="feed-head"><h2>Albums</h2>
-    ${open && html`<details class="new-album"><summary class="chip primary">${icon("photos")}<span>New album</span></summary>
+    ${open && !albums.behind && html`<details class="new-album"><summary class="chip primary">${icon("photos")}<span>New album</span></summary>
       <form class="card" method="post" action="/_groups/${g.id}/albums">
         <input name="title" required maxlength="100" placeholder="Its name, like Summer barbecue" autocomplete="off" aria-label="Album name">
         <button class="chip primary">Start it</button>
       </form></details>`}
   </div>
-  ${albums.albums.length ? html`<div class="albums">${albums.albums.map((a) => html`
+  ${albums.behind ? html`<p class="meta">${albums.behind}</p>` : albums.albums.length ? html`<div class="albums">${albums.albums.map((a) => html`
   <a class="album" href="${groupBase(g)}/albums/${a.id}">
     <div class="cover">${a.cover && html`<img src="${a.cover}" loading="lazy" alt="">`}</div>
     <div class="label"><strong>${a.name}</strong><span>${photoCount(a.photos)}</span></div>
   </a>`)}</div>` : html`<p class="meta">No albums yet. Start one for a day out, and anyone in the group can add their photos to it.</p>`}
 </section>`}
-<h2>${before ? "Older photos" : "All photos"}${!before && html` <span class="meta">${photoCount(albums.photos)}</span>`}</h2>
+<h2>${before ? "Older photos" : "All photos"}${!before && albums.photos !== null && html` <span class="meta">${photoCount(albums.photos)}</span>`}</h2>
 ${!before && albums.room && html`<p class="meta">The group's photos take ${megabytes(albums.bytes)} of its ${megabytes(albums.room)}. Only admins see this.</p>`}
-${photoTiles(g, posts, `${base}${before ? `?before=${before}` : ""}`) || html`<p class="empty">${before ? "Nothing older." : "No photos yet."}</p>`}
+${photoTiles(g, posts, `${base}${before ? `?before=${before}` : ""}`) || html`<p class="empty">${before ? "Nothing older." : albums.behind ? "No photos in its newest posts." : "No photos yet."}</p>`}
 ${pagerFor(base, before, next)}`, "wide");
 }
 
@@ -403,23 +402,20 @@ ${pagerFor(base, before, next)}`, "wide");
 }
 
 /**
- * A group from before signing (membership.js oldGroupWords): what the owner here posted and said there, as they sent
- * it, read-only, for them alone, until migration.
+ * A group with no identity: one this site started whose setting up didn't finish. Its owner signs it as theirs here,
+ * as when it was made; anyone else can only take it off their list.
  */
-function oldGroupPage(ctx, { membership: g, words }) {
-  const kinds = { post: "You posted", comment: "You commented" };
+function unsetGroupPage(ctx, { membership: g }) {
   return page(ctx, g.name, html`
 ${groupHead(ctx, g, null, "")}
-${g.role === "owner" && g.origin && html`<section class="card stack" id="bring-group">
-  <p><strong>Bring ${g.name} over to afterwrd 2.</strong> It stays at the same address, with the same name. One face,
-  fingerprint or PIN signs it as yours, and then the people who were in it join again from their own sites, and you let
-  them back in, without anyone having to do anything else.</p>
-  <div class="actions-row"><button class="chip primary" id="bring">Bring it over</button></div>
+${g.role === "owner" && g.origin ? html`<section class="card stack" id="finish-group">
+  <p><strong>${g.name} isn't set up yet.</strong> One face, fingerprint or PIN signs it as yours, and then you can invite people.</p>
+  <div class="actions-row"><button class="chip primary" id="finish">Finish setting it up</button></div>
   <ol id="log"></ol>
   <p id="error" role="alert"></p>
 </section>
 <script nonce="${nonce()}">${STEP_SCRIPT}
-  document.getElementById("bring").addEventListener("click", async (e) => {
+  document.getElementById("finish").addEventListener("click", async (e) => {
     e.target.disabled = true;
     error.textContent = "";
     try {
@@ -431,16 +427,9 @@ ${g.role === "owner" && g.origin && html`<section class="card stack" id="bring-g
       e.target.disabled = false;
     }
   });
-</script>`}
-<p class="notice">This group is from before signing. Its posts stay on its site, and these are your own posts and comments
-there, as you wrote them. Only you can see them here, and they can't be changed.</p>
-${words.length ? html`<ul class="old-words">${words.map((w) => html`<li class="card">
-  <p class="meta">${kinds[w.kind] ?? "You wrote"} · <time title="${fmtDatetime(w.created_at)}">${fmtDate(w.created_at)}</time>
-    ${w.photos > 0 && ` · with ${w.photos} ${w.photos === 1 ? "photo" : "photos"}`}${w.event?.title && ` · an event: ${w.event.title}`}</p>
-  ${w.text && html`<div class="text">${w.text}</div>`}
-</li>`)}</ul>` : html`<p class="empty">Nothing of yours there.</p>`}
-${g.role !== "owner" || !g.script ? html`<form method="post" action="/_groups/${g.id}/forget" data-confirm="Take this group off your list? Your own words
-  in it stay in Download everything." data-confirm-ok="Take it off"><button class="chip">Take it off your list</button></form>` : ""}`);
+</script>` : html`<p class="notice">This group isn't set up, so there's nothing to see.</p>`}
+${g.role !== "owner" || !g.script ? html`<form method="post" action="/_groups/${g.id}/forget" data-confirm="Take this group off your list?"
+  data-confirm-ok="Take it off"><button class="chip">Take it off your list</button></form>` : ""}`);
 }
 
 /** A group that's closed, and whose 30 days are up. */
@@ -478,7 +467,7 @@ ${groupHead(ctx, g, info, "posts")}
 }
 
 export function groupPage(ctx, data) {
-  if (data.old) return oldGroupPage(ctx, data);
+  if (data.unset) return unsetGroupPage(ctx, data);
   if (data.gone) return goneGroupPage(ctx, data);
   return signedGroupPage(ctx, data);
 }

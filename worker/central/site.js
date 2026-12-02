@@ -53,11 +53,9 @@ export async function sitePage(request, { url, testing }, newest) {
   const headers = { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": POLICY, "Cache-Control": "no-store",
     "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "Strict-Transport-Security": "max-age=31536000" };
   if (url.pathname === "/connect/") {
-    // Its script runs by a nonce made for this answer; the page is the repository's file, with the sign-in apps in.
+    // Its script runs by a nonce made for this answer; the page is the repository's file as it is.
     const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18)))).replace(/\+/g, "-").replace(/\//g, "_");
-    page = page.replaceAll("__OAUTH_CLIENTS__", [pkg.afterwrd.cloudflareClient, ...(pkg.afterwrd.cloudflareClientsBefore ?? [])].join(" "))
-      .replaceAll("__OAUTH_CLIENT_UNSAID__", (pkg.afterwrd.cloudflareClientsBefore ?? [])[0] ?? pkg.afterwrd.cloudflareClient)
-      .replace("<script>", `<script nonce="${nonce}">`);
+    page = page.replace("<script>", `<script nonce="${nonce}">`);
     headers["Content-Security-Policy"] = `${POLICY}; script-src 'nonce-${nonce}'`;
   } else {
     let release;

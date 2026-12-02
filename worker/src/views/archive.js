@@ -11,9 +11,8 @@ import {
 import { icon } from "./nav.js";
 import { html, raw } from "./html.js";
 import { layout, page } from "./layout.js";
-import { commentCard, composer, feed, has, justified, labelShown, likesFor, mediaImg, options, ownerPhrase, pager, personLink, postCard, reactionRow, thread, yearSelect } from "./parts.js";
+import { commentCard, composer, feed, has, justified, labelShown, likesFor, options, ownerPhrase, pager, personLink, postCard, reactionRow, yearSelect } from "./parts.js";
 import { olderLink } from "./friends.js";
-import { readMentions } from "../mentions.js";
 
 // --- pages -------------------------------------------------------------------
 
@@ -255,7 +254,7 @@ export function taggedPage(ctx, { tagged, paging }) {
 ${pager(ctx, paging)}`);
 }
 
-export function photoPage(ctx, { m, setKey, setTitle, prev, next, index, total, albumPage, post, comment, key, thread: comments, back: from = null, stay = "", itemPost = null, photoItem = null }) {
+export function photoPage(ctx, { m, setKey, setTitle, prev, next, index, total, albumPage, post, comment, back: from = null, stay = "", itemPost = null, photoItem = null }) {
   const back = from ?? `/photos/album/${setKey}${albumPage > 1 ? `?page=${albumPage}` : ""}`;
   const main = html`
 <main class="theatre">
@@ -294,10 +293,9 @@ export function photoPage(ctx, { m, setKey, setTitle, prev, next, index, total, 
         <button class="chip">${role === "profile" ? "Make profile picture" : "Make cover"}</button>
       </form>`)}
       ${m.source === "afterwrd" && !photoItem && html`<form method="post" action="/_admin/photos/${m.id}/delete"
-        data-confirm="Delete this photo and its comments? This can’t be undone." data-confirm-ok="Delete"><button class="chip danger">Delete photo</button></form>`}
+        data-confirm="Delete this photo? This can’t be undone." data-confirm-ok="Delete"><button class="chip danger">Delete photo</button></form>`}
       ${photoItem && photoDelete(photoItem, itemPost)}
     </div>
-    ${key && html`<h2>Comments</h2>${thread(ctx, key, comments, { region: true })}`}
     ${photoItem && likesFor(photoItem.photo.likes)}
     ${photoItem && photoComments(ctx, { post: itemPost, photo: photoItem.photo, thread: photoItem.thread, list: photoItem.list, postThread: photoItem.postThread,
       opts: { moderate: OWN } })}
@@ -395,7 +393,7 @@ export function activityPage(ctx, { items, paging }) {
 posts in groups that you wrote or commented on; when someone mentions you; friends' invitations; and changes to events
 you're invited or going to.</p>
 ${feed(items, (c) => (c.source === "friend" ? friendActivityItem(c) : c.source === "group" ? groupActivityItem(c)
-    : c.source === "signed" || c.source === "own" ? noticeItem(c) : activityItem(ctx, c)), "Nothing yet. Comments on your posts and photos will show here.")}
+    : noticeItem(c)), "Nothing yet. Comments on your posts and photos will show here.")}
 ${(paging.page > 1 || paging.hasNext) && pager(ctx, paging)}`);
 }
 
@@ -590,29 +588,6 @@ function groupActivityItem(c) {
       <time title="${fmtDatetime(c.created_at)}">${fmtAgo(c.created_at)}</time>
     </header>
     ${c.text && html`<div class="text">${c.text}</div>`}
-  </div>
-</article>`;
-}
-
-function activityItem(ctx, c) {
-  const { photo, post } = c.on ?? {};
-  const href = photo ? `/photos/${photo.id}#c${c.id}` : post ? `/posts/${c.target}#c${c.id}` : null;
-  const what = photo ? photo.kind : "post";
-  const snippet = post && (post.text ? post.text.slice(0, 140) + (post.text.length > 140 ? "…" : "") : summary(post.title, ctx.me.name));
-  const mentions = readMentions(c.mentions);
-  const mentionsMe = c.author_id !== ctx.user.id && mentions.some((m) => m.origin === ctx.url.origin);
-  return html`<article class="card activity${c.isNew ? " new" : ""}">
-  ${photo && html`<a class="thumb" href="${href}" aria-hidden="true" tabindex="-1">${mediaImg(photo)}</a>`}
-  <div class="body">
-    <header>
-      <span class="what"><strong>${c.author_id === ctx.user.id ? "You" : c.name}</strong>
-        ${!href ? "commented on something that's no longer in the archive"
-          : mentionsMe ? html`mentioned you on <a href="${href}">your ${what}</a>` : html`commented on <a href="${href}">your ${what}</a>`}</span>
-      ${c.isNew && raw('<span class="badge badge-new">New</span>')}
-      <time title="${fmtDatetime(c.created_at)}">${fmtAgo(c.created_at)}</time>
-    </header>
-    <div class="text">${linkify(c.text, mentions)}</div>
-    ${snippet && html`<p class="meta on">On “${snippet}”</p>`}
   </div>
 </article>`;
 }

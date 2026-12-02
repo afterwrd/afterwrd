@@ -51,7 +51,7 @@ with no body and `POST` for a call with one. The calling site picks the method f
 | What | Value |
 |---|---|
 | Request body | UTF-8 JSON text, sent with `Content-Type: application/json`. Receivers don't check the content type; they parse the bytes. |
-| Request body cap | 64 KiB (65,536 bytes) for every `POST` under `/_p/`, `/_member/` and `/_group/`, and for `/_connect/…/accept`, and `/_connect/ask`. Checked first from `Content-Length`, then from the bytes actually read. Over it: `413 {"error": "That's too big."}`, before any signature is looked at. `/_join/…/accept` reads at most 64 KiB too, but answers an oversized body with a `400`. The exceptions are `/_p/before` and `/_group/before`, which bring things over from afterwrd 1: 1,000,000 bytes. |
+| Request body cap | 64 KiB (65,536 bytes) for every `POST` under `/_p/`, `/_member/` and `/_group/`, and for `/_connect/…/accept`, and `/_connect/ask`. Checked first from `Content-Length`, then from the bytes actually read. Over it: `413 {"error": "That's too big."}`, before any signature is looked at. `/_join/…/accept` reads at most 64 KiB too, but answers an oversized body with a `400`. |
 | Reply body | A JSON object. A reply that isn't valid JSON, or is JSON but not an object (`null`, a list, a number), counts as `{}`. A reply over the caller's cap counts as no answer at all (status `0`). |
 | Reply size cap (caller side) | 2,000,000 bytes by default; 8,000,000 for a group's members lists; 524,288 bytes for `/.well-known/afterwrd`; 1,000 characters for `/_version`; under 65,536 characters for `/_p/reports/check`. |
 | Timeouts (caller side) | 8 s by default. 25 s for a member's site calling its group and for asking to be friends; 5 s for a group's ping; 15 s for checking records; 5 s for notes (the outbox) and for check notices; 10 s for asking what became of reports; 20 s for ending a group. |
@@ -1168,8 +1168,8 @@ Every record is a JSON object with these fields. "Required" is what `parseRecord
 | `audience` | `{kind: "invited", fp}` | optional, `item` and `change` only | Who an event is for, as a salted fingerprint, never the list of people (section 7). `kind` must be `"invited"`. |
 | `body` | id | for kinds with content, and only for them | Salted SHA-256 of the content (5.1). |
 | `at` | integer | yes | When the writer says they signed it, Unix seconds. Shown nowhere; hosts' "taken" times are shown. |
-| `before` | integer | optional, `item` and `comment` only | Only for what's brought over from afterwrd 1: when it was first written, Unix seconds, above 0 and below `at`. Shown in place of the host's taken time when earlier (`writtenAt`). A host takes it only while bringing its own old rows over, and refuses it otherwise. |
-| `old` | integer | optional, `item` with `before` only | A group post brought over from afterwrd 1: its number there, above 0. |
+| `before` | integer | optional, `item` and `comment` only | Historical: what was brought over from afterwrd 1 (until 2.7) said when it was first written, Unix seconds, above 0 and below `at`. Shown in place of the host's taken time when earlier (`writtenAt`). Hosts refuse a new record with it; readers still accept it in lists, which keep those taken then. |
+| `old` | integer | optional, `item` with `before` only | Historical: a group post brought over from afterwrd 1 (until 2.7) named its number there, above 0. |
 
 `parseRecord` does not refuse fields it doesn't know. They are signed, so they can't be added or taken away, but
 nothing reads them.
@@ -2316,7 +2316,7 @@ caller's identity at the caller's own address.
 
 This section covers every call between friends' sites except notes (`POST /_p/notes`, `POST /_p/mention`: section 9),
 site checks (`POST /_p/check-token`, `/_p/check-soon`, `/_p/check-failed`, `/_p/checked`:
-section 11), and `POST /_p/before`, which only brings comments over from afterwrd 1 and isn't specified here.
+section 11).
 
 | Call | Caller | Purpose |
 |---|---|---|
@@ -3252,7 +3252,6 @@ anything else:
 | `POST /_p/report` | members | telling the admins (8.15) |
 | `POST /_p/reports/check` | anyone, unsigned | what became of reports (8.15) |
 | `GET /files/<sha256>?exp=…&sig=…` | a member's link | one photo (10.10) |
-| `POST /_group/rejoin/point`, `POST /_group/rejoin`, `POST /_group/before` | sites of people in a group from afterwrd 1, for 30 days after it came over | bringing its members and posts over; not specified here |
 
 POST bodies to `/_group/…` and `/_p/…` are refused with 413 above 64 KB before anything is read, as on a person's site
 (section 2). `/_join/<token>/accept` reads at most 64 KB itself, and answers a bigger body with 400. A group's site has no daily run.
@@ -3480,8 +3479,8 @@ Source: `src/groups.js` `linkedGroup`, `handleJoinLink`; `src/groupmembers.js` `
 
 ### 10.5 Members' sites and the group, calling each other
 
-**A member calling the group.** Every call except ping, claim, identity, invite links, `/_p/reports/check` and the
-calls for groups from afterwrd 1 must be a signed call (section 2) whose `Afterwrd-From` address is a member's row
+**A member calling the group.** Every call except ping, claim, identity, invite links and `/_p/reports/check` must be
+a signed call (section 2) whose `Afterwrd-From` address is a member's row
 that has an identity. The signature must check against the
 hosting key of that same identity at that same address. The group never fetches anything for an address that isn't a
 member's, so a stranger can't make it call out. The caller then comes under the day's allowance (section 2), charged to
@@ -3553,8 +3552,8 @@ Source: `src/groupmembers.js` `signedMember`, `identityAgain`, `callMember`; `sr
 ```
 
 `items` is ordered owners and admins first, then by name. Members see only those in. Admins also see those waiting, and
-each item gets `afterwrd:member` (the group's row number for them) and `afterwrd:waiting` (true or false), and
-`afterwrd:before: true` for someone waiting who was in the group on afterwrd 1. Admins' answer also has
+each item gets `afterwrd:member` (the group's row number for them) and `afterwrd:waiting` (true or false). Admins'
+answer also has
 `afterwrd:removed`, who can't ask to join again (10.15). Fields with no value are left out.
 
 The `context`, the Group object, also comes with every `GET /_p/items` pull (10.9):
@@ -3859,8 +3858,7 @@ takes it:
   their records, and delete their own records with `delete`. Everything else is refused: a new post, other records,
   members-list records (`leave` included), `POST /_p/report`, and admin calls other than reading the members and the
   reports calls. A refused call gets 409 `{"error": "This group has closed."}`;
-- after those 30 days, the first call to `/_join/…`, to `/_group/…` (other than ping, claim, identity and the calls
-  for groups from afterwrd 1) or to `/_p/…` (other than `/_p/reports/check`) empties it. Its posts, photos, lists,
+- after those 30 days, the first call to `/_join/…`, to `/_group/…` (other than ping, claim and identity) or to `/_p/…` (other than `/_p/reports/check`) empties it. Its posts, photos, lists,
   members and links all go, with reports made there (8.15), their caps, and the list of who was removed (10.15); a mark
   that it's closed stays, so it can't be claimed again. `/_p/reports/check` still answers, with nothing. From then on,
   `/_join/…` answers 404, and the rest of `/_group/…` and `/_p/…` answer 410
@@ -4262,11 +4260,6 @@ them:
 Anything that changes which bytes are signed, how a signature or fingerprint is made, or how an existing field is read,
 needs a new version number, in every tag, so that nothing signed under one version can be read as the other.
 
-A site still on afterwrd 1 calls the old way: anything under `/_peer/`, or `/_group/` and `/_member/` with
-`Authorization: Bearer` and no `Signature-Input`. Such a call is answered `410` with `{"error": "This site has moved to
-afterwrd 2. …"}` (or "This group has moved…"), so the older site shows its owner why, and forgets nothing: afterwrd 1
-reads a `401` as "they removed you". This goes once users have come over, with the rest of what's only for afterwrd 1.
-
 `GET /_version` gives which build of the code is answering, and `GET /_group/ping` gives a group's release version and
 protocol number. Neither is negotiated, and nothing about how a call is checked depends on them.
 
@@ -4327,7 +4320,6 @@ owner's browser and their own site, and aren't part of the protocol.
 | `POST /_p/mention` | the site of someone whose comment mentions the owner | 9.4 |
 | `/_p/check-token`, `/_p/check-soon`, `/_p/checked`, `/_p/check-failed` | an approved friend on Cloudflare | 11.5 |
 | `POST /_member/removed` | a group the owner has joined | 10.5 |
-| `POST /_p/before` | an approved friend, bringing comments over from afterwrd 1 | not specified (section 8) |
 
 ### On a group's site
 
@@ -4355,4 +4347,3 @@ owner's browser and their own site, and aren't part of the protocol.
 | `POST /_p/reports/check` | anyone, unsigned (by report id) | 8.15 |
 | `POST /_p/people` | members | 10.9 |
 | `GET` or `HEAD /files/<sha256>?exp=<t>&sig=<s>` | a browser with a link the group signed for a member | 10.10 |
-| `POST /_group/rejoin/point`, `POST /_group/rejoin`, `POST /_group/before`, `GET /_p/items?old=<n>` | for a group from afterwrd 1: its old members' and writers' sites (30 days after it came over), and members | not specified (10.1) |

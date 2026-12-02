@@ -241,8 +241,7 @@ async function givenBy(db, chain, owner, site) {
 
 /**
  * Whether the site at `origin` answers as an afterwrd site does (its public /_version, which every release since
- * 0.17 has: {id}), for a site with no identity at /.well-known/afterwrd: one still on afterwrd 1, or updated and not
- * set up since (step 10a). A site that's gone answers nothing, or something else (Cloudflare's own 404 page).
+ * 0.17 has: {id}), for a site with no identity at /.well-known/afterwrd: one whose owner hasn't set up signing yet. A site that's gone answers nothing, or something else (Cloudflare's own 404 page).
  * @param {Env} env @param {string} origin
  */
 export async function answersAsAfterwrd(env, origin) {

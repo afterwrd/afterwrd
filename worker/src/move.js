@@ -8,8 +8,8 @@
 //   POST /_admin/import/move/finish    {about}: every _move table in at once, once every photo is stored
 // Photos and videos go first, through the Facebook import's /_admin/import/missing and /files/<sha256>.
 //
-// Only what's the owner's own moves: posts, photos, albums, comments here (friends' too), polls, events, what edits
-// replaced, the Facebook archive and the profile pictures. The download is the owner's, but could have come from anyone
+// Only what's the owner's own moves: photos, albums, the Facebook archive and the profile pictures, and (with an
+// identity) everything signed. The download is the owner's, but could have come from anyone
 // else, so every value is checked as the Facebook import checks its own.
 //
 // afterwrd 2 (step 4f): a site with an identity moves with it. The identity comes first, by a signed change of address
@@ -27,10 +27,6 @@ import { TABLES } from "./export.js";
 import { insertStatements, literal } from "./importer.js";
 import { HASH_RE, mediaStore } from "./media.js";
 import { DATABASE } from "./migrate.js";
-import { MAX_COMMENT } from "./archive/comments.js";
-import { MAX_POST_TEXT } from "./edits.js";
-import { MAX_MENTIONS } from "./mentions.js";
-import { MAX_OPTION, MAX_OPTIONS } from "./polls.js";
 import { siteOrigin } from "./sites.js";
 import { headerMe } from "./photos.js";
 import { html, json, now, pageData } from "./util.js";
@@ -43,8 +39,7 @@ import { MAX_GROUP_LABELS, readLabels } from "../public/static/labels.js";
 
 /** The tables that move, in the order they go in. */
 export const MOVED = ["settings", "albums", "posts", "media", "facebook_people", "facebook_post_tags", "facebook_comments",
-  "facebook_reactions", "facebook_tagged_photos", "comments", "polls", "poll_votes", "events", "post_versions",
-  "comment_versions"];
+  "facebook_reactions", "facebook_tagged_photos"];
 // With an identity, these come too: its signed posts and their lists, what the owner sent to friends' posts, their
 // friends, and the browser keys behind it all (checked before they're taken: movein.js).
 const SIGNED = ["items", "item_photos", "item_guests", "item_uninvited", "lists", "list_pages", "sent", "connections", "known_delegations",
@@ -61,7 +56,6 @@ const IN_USE = [...MOVED.filter((t) => t !== "settings"), "connections", "groups
 // Checked again in the same transaction as the move itself, so nothing made in the meantime (in another tab) is lost.
 // (A chain of EXISTS, not one UNION: D1 allows only a few terms in a compound SELECT.)
 const STILL_NEW = `SELECT CASE WHEN ${IN_USE.map((t) => `EXISTS (SELECT 1 FROM ${t})`).join(" OR ")} THEN json('not new') END`;
-const TARGET_RE = /^(post-\d+-[0-9a-f]{8}|photo-[0-9a-f]{64})$/;
 const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 const MAX_TEXT = 1_000_000; // the Facebook archive's own text (its posts can be long)
 const MAX_NAME = 100;
@@ -72,20 +66,17 @@ const PAST_RE = /^(created|edited|replaced|voted|changed|cancelled|closed|taken)
 // Longest text a column may hold: as afterwrd lets it be written. Posts written here are checked as rows (rows()).
 // Looked up when used, not when this file starts: limits read from other files as it starts could be found before
 // they're set, if a change elsewhere altered the order files start in, and silently fall back to MAX_TEXT.
-const longest = (column) => ({ "comments.text": MAX_COMMENT, "comment_versions.text": MAX_COMMENT, "post_versions.text": MAX_POST_TEXT,
-  "comments.author_name": MAX_NAME, "poll_votes.name": MAX_NAME, "connections.name": MAX_NAME, "friend_lists.name": MAX_LIST_NAME,
+const longest = (column) => ({ "connections.name": MAX_NAME, "friend_lists.name": MAX_LIST_NAME,
   "items.audience_label": MAX_LIST_NAME, "groups.name": MAX_GROUP_NAME, "groups.about": MAX_GROUP_ABOUT, "groups.rules": MAX_GROUP_RULES,
   "groups.host_name": MAX_NAME, "groups.labels": 1000,
   // 50 entries of a list, each up to a record and its content (lists.js)
   "list_pages.entries": 3_000_000 })[column];
 // What a row of one table points at in another, as in the Facebook import (schema.js refs): after the move, pointers
 // to rows the download didn't bring are removed (NOT NULL) or emptied, so nothing made later on this site picks up a
-// planted photo, poll or edit history by being given that number.
+// planted photo by being given that number.
 const POINTERS = [["media", "album_id", "albums", "id"], ["media", "post_id", "posts", "id"], ["albums", "cover_media_id", "media", "id"],
   ["facebook_people", "profile_media_id", "media", "id"], ["facebook_people", "cover_media_id", "media", "id"],
   ["facebook_post_tags", "post_id", "posts", "id", true], ["facebook_post_tags", "person_id", "facebook_people", "id", true],
-  ["polls", "post_id", "posts", "id", true], ["poll_votes", "post_id", "polls", "post_id", true], ["events", "post_id", "posts", "id", true],
-  ["post_versions", "post_id", "posts", "id", true], ["comment_versions", "comment_id", "comments", "id", true],
   // The owner's lists of friends (friendlists.js): of friends who came, and posts naming a list that did.
   ["friend_list_members", "list_id", "friend_lists", "id", true], ["friend_list_members", "connection_id", "connections", "id", true],
   ["items", "audience_list", "friend_lists", "id"], ["likes", "item", "items", "id", true]];
@@ -194,10 +185,6 @@ async function rows(env, url, { table, rows: list }) {
     const mi = await moveIn(env, url);
     for (const row of list) if (!mi?.person || !(await sentOk(row, mi.person))) refuse("The download has something unexpected in sent, so nothing was moved.");
   }
-  // A post written here is no longer than afterwrd lets one be (Facebook's own may be).
-  if (table === "posts" && list.some((r) => r?.source === "afterwrd" && typeof r.text === "string" && r.text.length > MAX_POST_TEXT)) {
-    refuse("The download has something unexpected in posts.text, so nothing was moved.");
-  }
   const info = await tableInfo(env, table);
   const names = info.map((c) => c.name);
   const tuples = list.map((row) => {
@@ -227,17 +214,6 @@ function checked(env, table, { name, type, required, key }, value) {
 
 const isOrigin = (v, env) => siteOrigin(v, env) === v;
 const parsed = (v) => { try { return JSON.parse(v); } catch { return undefined; } };
-const mentions = (v, env) => {
-  const list = parsed(v);
-  return Array.isArray(list) && list.length <= MAX_MENTIONS + 1 && list.every((m) => typeof m?.name === "string"
-    && m.name.length <= MAX_NAME && (m.origin === "here" || isOrigin(m.origin, env)));
-};
-const options = (v) => {
-  const list = parsed(v);
-  return Array.isArray(list) && list.length >= 2 && list.length <= MAX_OPTIONS
-    && list.every((o) => typeof o === "string" && o.length <= MAX_OPTION);
-};
-const timeZone = (v) => { try { new Intl.DateTimeFormat("en-GB", { timeZone: v }); return true; } catch { return false; } };
 
 // Values that end up in addresses, links or code paths that trust them: the same shapes afterwrd itself makes.
 const RULES = {
@@ -246,14 +222,6 @@ const RULES = {
   "media.thumb_hash": (v) => HASH_RE.test(v),
   "media.type": (v) => SERVABLE_TYPES.has(v),
   "posts.key": (v) => POST_KEY_RE.test(v),
-  "posts.mentions": mentions,
-  "comments.target": (v) => TARGET_RE.test(v),
-  "comments.origin": (v, env) => v === "site" || isOrigin(v, env),
-  "comments.mentions": mentions,
-  "poll_votes.voter": (v, env) => v === "site" || isOrigin(v, env),
-  "polls.options": options,
-  "poll_votes.choices": (v) => v >= 0 && v < 2 ** MAX_OPTIONS,
-  "events.time_zone": timeZone,
   // afterwrd 2's: ids are fingerprints; addresses are sites' (each list is checked in full before it's taken: movein.js).
   ...Object.fromEntries(["items.id", "items.author", "items.author_last", "item_photos.photo", "item_photos.post", "item_guests.item",
     "item_guests.person", "item_uninvited.item", "lists.id", "lists.owner", "lists.head", "list_pages.list", "sent.fp", "sent.host",
@@ -316,29 +284,22 @@ async function finish(env, url, about) {
   const statements = [];
   for (const table of tables.filter((t) => !CHECK_ONLY.includes(t))) {
     const names = (await tableInfo(env, table)).map((c) => c.name);
-    // The owner's comments are the owner's here too (comments.author_id is the owner's user id, a foreign key).
-    const values = names.map((c) => (table === "comments" && c === "author_id"
-      ? "CASE WHEN author_id IS NULL THEN NULL ELSE (SELECT id FROM users LIMIT 1) END" : c));
     statements.push(table === "settings" ? `DELETE FROM settings WHERE key IN (${SETTINGS.map(literal).join(", ")})` : `DELETE FROM ${table}`);
-    statements.push(`INSERT INTO ${table} (${names.join(", ")}) SELECT ${values.join(", ")} FROM ${table}_move`);
+    statements.push(`INSERT INTO ${table} (${names.join(", ")}) SELECT ${names.join(", ")} FROM ${table}_move`);
   }
   // With an identity (movein.js): only if every list was checked as it now is; the identity becomes this site's.
   const signed = mi ? identityStatements(url, mi).map(([sql, ...binds]) => db.prepare(sql).bind(...binds)) : [];
   const dropping = [...tables.map((t) => `DROP TABLE ${t}_move`), ...(mi ? ["DROP TABLE move_checked"] : [])];
-  // No pointers to rows that didn't come (see POINTERS), and no comments on posts or photos that aren't here.
+  // Nothing from afterwrd 1, in a download made before its posts were removed (migrations/0075): the same as went here.
+  statements.push("DELETE FROM posts WHERE source = 'afterwrd'",
+    "DELETE FROM media WHERE source = 'afterwrd' AND post_id IS NOT NULL AND item_id IS NULL");
+  // No pointers to rows that didn't come (see POINTERS).
   for (const [table, column, target, id, required] of POINTERS) {
     statements.push(required ? `DELETE FROM ${table} WHERE ${column} NOT IN (SELECT ${id} FROM ${target})`
       : `UPDATE ${table} SET ${column} = NULL WHERE ${column} IS NOT NULL AND ${column} NOT IN (SELECT ${id} FROM ${target})`);
   }
-  // Only groups with an identity (signed: step 6) carry on from here; one from before has nothing left to move with.
+  // Only groups with an identity carry on from here.
   if (tables.includes("groups")) statements.push("DELETE FROM groups WHERE identity IS NULL OR origin IS NULL");
-  statements.push(`DELETE FROM comments WHERE (target LIKE 'post-%' AND target NOT IN (SELECT key FROM posts))
-    OR (target LIKE 'photo-%' AND substr(target, 7) NOT IN (SELECT hash FROM media WHERE hash IS NOT NULL))`,
-  `DELETE FROM comment_versions WHERE comment_id NOT IN (SELECT id FROM comments)`);
-  // Comment numbers carry on 1000 past the highest moved, as migration 0015 has them do, so the old site's newest
-  // deleted comments' numbers (a comment's address ends #c<n>) aren't given out again.
-  statements.push(`INSERT INTO comments (id, target, author_name, text, created_at) SELECT COALESCE(MAX(id), 0) + 1000, '', '', '', 0 FROM comments`,
-    "DELETE FROM comments WHERE target = ''");
   try {
     await db.batch([
       db.prepare(STILL_NEW),
@@ -346,9 +307,6 @@ async function finish(env, url, about) {
       ...statements.map((s) => db.prepare(s)),
       ...signed,
       ...dropping.map((s) => db.prepare(s)),
-      // Friends' comments that mentioned the owner named the old site: they name this one now.
-      db.prepare("UPDATE comments SET mentions = replace(mentions, json_quote(?1), json_quote(?2)) WHERE instr(mentions, json_quote(?1)) > 0")
-        .bind(from, url.origin),
       db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('moved_from', ?)").bind(from),
       // A download from before friends' choice was its own (migrations/0059): friends see what was published, as there.
       db.prepare(`INSERT OR IGNORE INTO settings (key, value) SELECT 'friends_see', (SELECT json_group_array(j.value) FROM settings s,

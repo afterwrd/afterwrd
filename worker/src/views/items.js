@@ -5,7 +5,6 @@
 // and Delete on a comment, and Edit and Delete on the post itself.
 import { nonce } from "../nonce.js";
 import { MAX_COMMENT } from "../archive/comments.js";
-import { frozenSaid } from "../hosted.js";
 import { MAX_POST_TEXT } from "../edits.js";
 import { fmtAgo, fmtDatetime, linkify } from "./format.js";
 import { asset, icon, integrity } from "./nav.js";
@@ -151,8 +150,7 @@ export function itemThread(ctx, item, comments, list, { region = false, action =
   </div>` : html`<p class="comment gone meta" id="c-${c.fp}">${c.state === "deleted" ? "A comment was deleted."
       : c.state === "removed" ? (c.removedBy === list.me ? "You removed a comment." : c.removedByName ? `A comment was removed by ${c.removedByName}.` : "A comment was removed.")
         : c.state === "failed" ? "A comment here didn't pass its check, so it isn't shown." : "A comment here was left out."}</p>`))}
-  ${!say ? "" : list.frozenUntil ? html`<p class="meta frozen">${frozenSaid(list.frozenUntil)}</p>`
-    : list.commentsOff && item.author !== list.me ? html`<p class="meta comments-off">Comments are turned off.</p>`
+  ${!say ? "" : list.commentsOff && item.author !== list.me ? html`<p class="meta comments-off">Comments are turned off.</p>`
     : html`${list.commentsOff && html`<p class="meta comments-off">You've turned comments off: only you can comment now.</p>`}<form class="say" method="post" action="${action}" data-inplace data-me="${ctx.ownerName}"${signing("comment", sign)}${owner && html` data-owner-person="${owner.person}" data-owner-name="${owner.name}"`}>
     <input type="hidden" name="back" value="${back}">
     <textarea name="text" data-draft="comment:${item.id}" rows="1" maxlength="${MAX_COMMENT}" required placeholder="Write a comment…" aria-label="Write a comment"></textarea>

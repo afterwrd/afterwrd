@@ -202,9 +202,6 @@ export function finishedAt(e) {
   return e.ends_at ?? e.starts_at + 3 * 3600;
 }
 
-/** The same, in SQL, for a row of events called `e` (the owner's from before signing). */
-export const FINISHED_SQL = "(CASE WHEN e.all_day THEN COALESCE(e.ends_at, e.starts_at) + 86400 ELSE COALESCE(e.ends_at, e.starts_at + 10800) END)";
-
 /** "London time", for a time zone shown to someone who may be elsewhere. */
 const zoneName = (zone) => (zone.includes("/") ? `${zone.split("/").pop().replace(/_/g, " ")} time` : zone);
 

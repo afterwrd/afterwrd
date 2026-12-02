@@ -344,8 +344,10 @@ export async function newOwner(browser, errors, site, name, { signing = true, co
   const cdp = await page.createCDPSession();
   await cdp.send("WebAuthn.enable");
   // With PRF, as phones' passkeys have: a secret of the passkey's own, which locks the diary (static/diary.js).
-  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
     hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, hasPrf: true } });
+  // Kept with the page, for a test that takes this person's passkeys to another browser (upgrade.mjs).
+  /** @type {any} */ (page).authenticator = { cdp, authenticatorId };
   await page.goto(`${site}/_auth/setup?code=${SETUP_CODE}`);
   await page.type("#name", name);
   await Promise.all([page.waitForNavigation(), page.click("#go")]);

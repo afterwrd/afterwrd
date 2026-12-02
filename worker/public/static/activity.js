@@ -45,9 +45,6 @@ export const mediaId = (site, hash) => `${site}/photos/sha256/${hash}`;
 export const fileUrl = (site, hash) => `${site}/files/${hash}`;
 export const groupId = (site, n) => `${site}/groups/${n}`;
 export const groupPostId = (site, n, m) => `${site}/groups/${n}/posts/${m}`;
-/** A comment target ("post-…" or "photo-<hash>", as stored with comments) as an address. */
-export const targetId = (site, target) => (target.startsWith("photo-") ? mediaId(site, target.slice(6)) : postId(site, target));
-export const commentId = (site, target, n) => `${targetId(site, target)}#c${n}`;
 
 /** A photo or video row (media) as an Image or Video. */
 export function mediaObject(site, m, extra = {}) {
@@ -78,30 +75,6 @@ export function editedFields(row) {
     "afterwrd:earlier": (row.earlier ?? []).map((v) => ({ type: "Note", mediaType: "text/plain", content: v.text ?? "",
       "afterwrd:replaced": iso(v.replaced_at) })),
   };
-}
-
-/**
- * A comment written on a site (a comments row) as a Note. `author` is who wrote it: the owner's address, a
- * connected friend's site, or just a name for someone invited to look.
- */
-export function commentNote(site, c, author) {
-  return {
-    type: "Note",
-    id: commentId(site, c.target, c.id),
-    attributedTo: author,
-    inReplyTo: targetId(site, c.target),
-    published: iso(c.created_at),
-    mediaType: "text/plain",
-    content: c.text,
-    ...editedFields(c),
-  };
-}
-
-/** Who wrote a site comment, given the site's owner and the comment's row (with name and author_is_owner). */
-export function commentAuthor(site, c) {
-  if (c.author_is_owner) return actorId(site);
-  if (c.origin && c.origin !== "site") return { type: "Person", id: actorId(c.origin), name: c.name };
-  return { type: "Person", name: c.name };
 }
 
 /** Drops undefined fields, so documents stay tidy. */

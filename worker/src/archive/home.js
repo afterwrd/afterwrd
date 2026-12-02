@@ -3,13 +3,9 @@ import { birthdayPostDue } from "../birthdays.js";
 import { audienceChoices } from "../friendlists.js";
 import { recentErrors } from "../errors.js";
 import { friendItems, pullFriends, pullNew, refreshLinks, renewPictures } from "../friendcopies.js";
-import { broughtUntil, commentsToBring, leftToBring, windowOf } from "../before.js";
-import { tidyBefore } from "../clearout.js";
-import { groupsToBring, groupsToBringOver } from "../beforegroups.js";
-import { groupWordsToBring } from "../beforehistory.js";
 import { checkSentReports, openCount } from "../reports.js";
 import { ownItems, ownLabels } from "../items.js";
-import { findTarget, latestComments } from "./comments.js";
+import { latestComments } from "./comments.js";
 import * as groups_ from "../groupcopies.js";
 import { newDevices } from "../admin.js";
 import { identitySummary, ownMove } from "../keys.js";
@@ -22,7 +18,7 @@ import { selfHosted } from "../hosting.js";
 import { now } from "../util.js";
 import { checkSentRound, sentTrouble } from "../sentchecks.js";
 import { busyAccount } from "../allowances.js";
-import { HOME_PAGE, PAGE_SIZE, POST_SQL, all, first, loadPosts, pageNumber } from "./data.js";
+import { HOME_PAGE, PAGE_SIZE, all, first, pageNumber } from "./data.js";
 import { onThisDay } from "./facebook.js";
 
 /** Help's details to copy (errors.js): what went wrong lately, where the site runs, and which upload of it this is. */
@@ -35,15 +31,12 @@ export async function helpData(ctx) {
 export async function activity(ctx, params) {
   const { db, user } = ctx;
   const { rows, paging } = await latestComments(db, pageNumber(params), PAGE_SIZE);
-  const targets = new Map();
-  for (const key of new Set(rows.filter((c) => c.source === "here").map((c) => c.target))) targets.set(key, await findTarget(db, key));
   const seen = user.activity_seen_at ?? 0;
   if (paging.page === 1) {
     await db.prepare("UPDATE users SET activity_seen_at = ? WHERE id = ?").bind(now(), user.id).run();
     ctx.activitySeen = true;
   }
-  const items = rows.map((c) => ({ ...c, on: c.source === "here" ? targets.get(c.target) : null,
-    isNew: c.created_at > seen && (c.source !== "here" || c.author_id !== user.id) }));
+  const items = rows.map((c) => ({ ...c, isNew: c.created_at > seen }));
   return { items, paging };
 }
 
@@ -60,27 +53,23 @@ export const INTRODUCTIONS_SQL = `SELECT i.id, i.origin, i.name, i.note, c.name 
  * asked at once (all read-only), so the page waits for the slowest friend's site or query, not for them all in turn.
  */
 /**
- * Home's posts, newest first: the owner's own (signed, and from before signing), friends' and groups', HOME_PAGE of them
- * across all four, made before `before` (null: the newest); and the `before` for the page after (null: there's none).
+ * Home's posts, newest first: the owner's own, friends' and groups', HOME_PAGE of them across all three, made before `before` (null: the newest); and the `before` for the page after (null: there's none).
  * Cut at the HOME_PAGE-th one's time, keeping every post made in that same second, so nothing falls between pages.
  */
 export async function homeStream(ctx, before = null) {
   const { db } = ctx;
   const take = HOME_PAGE + 1;
-  const [own, friendOwn, ownOld, groupOwn] = await Promise.all([
+  const [own, friendOwn, groupOwn] = await Promise.all([
     ownItems(db, { limit: take, before }), // afterwrd 2: the owner's own posts, signed (items.js)
     friendItems(db, { limit: take, before }), // …and friends', kept here (friendcopies.js)
-    // …and their posts from before signing: theirs alone, read-only, until migration (docs/signed-conversations.md).
-    all(db, `${POST_SQL} WHERE p.source = 'afterwrd' ${before !== null ? "AND p.created_at < ?" : ""} ORDER BY p.created_at DESC LIMIT ?`,
-      [...(before !== null ? [before] : []), take]).then((rows) => loadPosts(db, rows)),
     // …and posts in the owner's groups, kept here (groupcopies.js), unless they've taken a group off Home.
     groups_.homeGroupPosts(ctx.env, { before, limit: take }),
   ]);
-  const times = [...own, ...friendOwn, ...ownOld].map((x) => Number(x.created_at)).concat(groupOwn.map((x) => x.item.created_at)).sort((a, b) => b - a);
-  if (times.length <= HOME_PAGE) return { own, friendOwn, ownOld, groupOwn, next: null };
+  const times = [...own, ...friendOwn].map((x) => Number(x.created_at)).concat(groupOwn.map((x) => x.item.created_at)).sort((a, b) => b - a);
+  if (times.length <= HOME_PAGE) return { own, friendOwn, groupOwn, next: null };
   const cut = times[HOME_PAGE - 1];
   return { own: own.filter((x) => x.created_at >= cut), friendOwn: friendOwn.filter((x) => x.created_at >= cut),
-    ownOld: ownOld.filter((x) => Number(x.created_at) >= cut), groupOwn: groupOwn.filter((x) => x.item.created_at >= cut), next: cut };
+    groupOwn: groupOwn.filter((x) => x.item.created_at >= cut), next: cut };
 }
 
 /** Home's friends' and groups' posts whose photo links run out or soon will, asked for again: whether any were. */
@@ -140,18 +129,11 @@ export async function home(ctx, params) {
     audienceChoices(db),
   ]);
   // Friends' posts whose photo links run out or soon will, asked for again first (friendcopies.js refreshLinks).
-  const { own, friendOwn, ownOld, groupOwn, next } = (await renewLinks(ctx, stream)) ? await homeStream(ctx) : stream;
+  const { own, friendOwn, groupOwn, next } = (await renewLinks(ctx, stream)) ? await homeStream(ctx) : stream;
   const identityChange = identity?.pending ?? null;
   const moved = gone?.done ? gone : null;
   // Home's line about friends' sites (views/home.js friendsStatus), if the owner put it away as it is now.
   const statusAway = String((await first(db, "SELECT value FROM settings WHERE key = 'friends_status_away'"))?.value ?? "");
-  // Posts from afterwrd 1 still to come over as signed items: this browser brings them (before.js, ui/bringover.js).
-  // Until when (10f): what hasn't come over by then is left behind; and the owner's groups from before are offered here
-  // until then, on their own pages after.
-  const until = moved ? 0 : await broughtUntil(ctx.env);
-  const bringOver = moved ? null : { posts: ownOld.length ? await leftToBring(db) : 0, comments: await commentsToBring(db),
-    groups: (await groupsToBring(db, windowOf(ctx.env))) + (await groupWordsToBring(db)), owned: now() < until ? await groupsToBringOver(db) : [],
-    until: now() < until ? until : null };
   const friendsMoving = movingRows.map((r) => ({ name: String(r.name), moving_to: String(r.moving_to), moving_at: Number(r.moving_at),
     waiting: Number(r.moving_at) > now() }));
   // Friends' signed posts, asked for again after the page has gone (once an hour at most for each: friendcopies.js).
@@ -160,9 +142,6 @@ export async function home(ctx, params) {
   ctx.work?.waitUntil?.(renewPictures(ctx.env, ctx.url.origin).catch(() => {}));
   // …and signed groups' (step 6c: groupcopies.js), likewise.
   ctx.work?.waitUntil?.(groups_.pullGroups(ctx.env, ctx.url.origin).catch(() => {}));
-  // …and posts brought over from afterwrd 1 whose 30 days are up: their comments from before go in (before.js), then
-  // what's left from before is cleared out (clearout.js).
-  ctx.work?.waitUntil?.(tidyBefore(ctx.env).catch(() => {}));
   // …then what the owner sent elsewhere, checked with its hosts (sentchecks.js), once an hour at most.
   ctx.work?.waitUntil?.(checkSentRound(ctx.env, ctx.url.origin).catch(() => {}));
   // …and what the owner has raised with friends or groups' admins, and what became of it (reports.js), hourly at most.
@@ -173,12 +152,12 @@ export async function home(ctx, params) {
   const notifyKey = await pushKey(ctx.env).catch(() => null);
   // Self-hosted (hosting.js), there are no checks either way, nor automatic updates: nothing about them on Home.
   if (selfHosted(ctx.env)) {
-    return { own, friendOwn, ownOld, groupOwn, next, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience, knownLabels,
-      newDevices: newDevicesFound, newNotifying, securityFix, recovered, asking, introductions, archiveDropped, identityChange, moved, friendsMoving, sent, bringOver, statusAway, pushKey: notifyKey };
+    return { own, friendOwn, groupOwn, next, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience, knownLabels,
+      newDevices: newDevicesFound, newNotifying, securityFix, recovered, asking, introductions, archiveDropped, identityChange, moved, friendsMoving, sent, statusAway, pushKey: notifyKey };
   }
   return {
-    own, friendOwn, ownOld, groupOwn, next, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience, knownLabels,
-    newDevices: newDevicesFound, newNotifying, securityFix, auto, recovered, identityChange, moved, friendsMoving, sent, bringOver, statusAway,
+    own, friendOwn, groupOwn, next, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience, knownLabels,
+    newDevices: newDevicesFound, newNotifying, securityFix, auto, recovered, identityChange, moved, friendsMoving, sent, statusAway,
     pushKey: notifyKey,
     // A friend's site that checked this one and found something; this one's checks of friends' sites that did (or
     // that their sites keep refusing): friendchecks.js.

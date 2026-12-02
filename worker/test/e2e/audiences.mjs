@@ -266,6 +266,20 @@ check("Ann can still make an event", n(stateA, "items WHERE json_extract(content
 await ann.goto(`${A}/friend/${bobId}/posts`);
 check("Bob's page has a box for writing to him, saying only he will see it", (await text(ann, "#composer")).includes("Only Bob Example and you will see it")
   && (await ann.$eval("#composer textarea", (t) => t.placeholder)) === "Write to Bob Example");
+// On a phone: who'll see it on a line of its own, above Add photos and Poll, which stay in one row (Send under them, on
+// the right, as in every composer on a phone).
+await ann.setViewport({ width: 360, height: 800 });
+const laid = await ann.evaluate(() => {
+  const box = (s) => document.querySelector(`#composer ${s}`).getBoundingClientRect();
+  const note = box(".to-note"), photos = box(".actions label.chip"), poll = box(".add-poll"), send = box("button.post");
+  const middle = (r) => r.top + r.height / 2;
+  return { noteAbove: note.bottom <= Math.min(photos.top, poll.top, send.top) + 1,
+    oneRow: Math.abs(middle(photos) - middle(poll)) < 4, noteHeight: note.height, fontSize: parseFloat(getComputedStyle(document.querySelector("#composer .to-note")).fontSize) };
+});
+// (No more than two lines of it: not a word to a line, as it was.)
+check("…on a phone, the note on its own line above the buttons, and those in one row", laid.noteAbove && laid.oneRow && laid.noteHeight <= laid.fontSize * 3.5, JSON.stringify(laid));
+await ann.screenshot({ path: `${OUT}/write-to-phone.png` });
+await ann.setViewport({ width: 1280, height: 800 });
 await ann.$eval("#composer textarea", (t) => { t.value = ""; localStorage.clear(); });
 await ann.type("#composer textarea", "Happy birthday, Bob!");
 await Promise.all([ann.waitForNavigation({ timeout: 60_000 }), ann.click("#composer button.post")]);

@@ -371,13 +371,6 @@ await sam.goto(`${B}/`);
 check("…without a word on Sam's Home", !(await sam.$(".friend-check")));
 await sam.goto(`${B}/_admin/update`);
 check("…and his Update page says it's all good so far", /Ann Example, .*: all good so far/.test(await text(sam, "#checking")), await text(sam, "#checking"));
-// An older afterwrd's checking site says only that there were too many: not an alarm on Ann's site.
-check("an older site's \"too many to look at\" is taken", (await fromSam("/_p/check-failed", { type: "CheckFailed", site: A, version: "9.9.9", found: ["too-many"] })).status === 200);
-await ann.goto(`${A}/`);
-check("…but isn't on Ann's Home", !(await ann.$("#check-failure")));
-await ann.goto(`${A}/_admin/update`);
-check("…and her Update page says calmly that it didn't finish, without the alarm",
-  !(await ann.$("#check-failure")) && (await text(ann, "#check-unfinished")).includes("Sam Taylor's site started checking yours"), await text(ann, "#check"));
 // The next check carries on from where this one got to, and finishes.
 sql(stateB, "UPDATE friend_checks SET checked_at = checked_at - 2 * 86400"); // (not twice in a day; where it got to stays)
 sql(stateA, "DELETE FROM check_tokens");
@@ -387,8 +380,7 @@ result = JSON.parse(found?.result ?? "{}");
 check("…the next check carries on from there, and finishes: all good", found?.verdict === "all good" && result.complete === true
   && result.versions?.checked === 6 && !result.versions.more, `${found?.verdict} ${JSON.stringify(result.versions)}`);
 await ann.goto(`${A}/_admin/update`);
-check("…and once that's passed, Ann's Update page doesn't say it didn't finish", !(await ann.$("#check-unfinished"))
-  && (await text(ann, "#last-checked")).includes("Last checked by Sam Taylor's site"));
+check("…and once that's passed, Ann's Update page says who checked it last", (await text(ann, "#last-checked")).includes("Last checked by Sam Taylor's site"));
 cf.versions.splice(cf.versions.length - many.length);
 
 // --- a token for some other account (its workers.dev name isn't the address's) ---------------------------------------

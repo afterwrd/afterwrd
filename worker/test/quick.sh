@@ -20,7 +20,7 @@ node "$WORKER/scripts/asset-hashes.mjs" # the static file hashes src/static.js b
   --loader:.sql=text --alias:cloudflare:workers="$E2E/workers-stub.js" --outfile="$OUT/bundle.mjs" --log-level=error \
   || { echo "FAIL  the code for the quick tests didn't build (see above)"; exit 1; }
 for suite in logic.mjs forged.mjs keys.mjs lists.mjs sitecheck.mjs; do run "$suite" "$E2E"; done
-for suite in test/webpush.mjs test/sqlite.mjs test/sitecopy.mjs test/triggers.mjs test/identities.mjs; do run "$suite" "$WORKER"; done
+for suite in test/webpush.mjs test/sqlite.mjs test/sitecopy.mjs test/triggers.mjs test/identities.mjs test/afterwrd1gone.mjs; do run "$suite" "$WORKER"; done
 
 if [ "$FAILED" = 0 ]; then echo "All passed."; else echo "Something failed (see above)."; fi
 exit "$FAILED"

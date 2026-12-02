@@ -22,9 +22,9 @@
 //                           record, so it can be thrown away for good while the signature still checks
 //   at                      when the writer says they wrote it (shown nowhere: hosts' "taken at" times are)
 //   (like and unlike: v, kind, author, key, host, item and at only: never on a list, so no seen or prev)
-//   before                  for item and comment brought over from afterwrd 1 (step 10: src/before.js): when it was
-//                           first written, shown in place of the host's time. A host takes it only for its own old row
-//                           with that time, so the writer and the host both say so
+//   before                  for item and comment brought over from afterwrd 1 (until 2.7): when it was first
+//                           written, shown in place of the host's time. No host takes a new one now (src/hosted.js),
+//                           but lists keep those taken then, so they're still read and checked
 // A record's fingerprint (fingerprintOf("record", bytes)) is its id: the same bytes sent twice are the same record.
 import { b64url, concat, decode, encode, fingerprint, fingerprintOf, fromB64url, signAs, utf8 } from "./signed.js";
 
@@ -44,7 +44,7 @@ export const WITH_CONTENT = new Set(["item", "change", "comment", "edit", "vote"
 export const ABOUT = new Set(["edit", "delete", "remove", "approve", "role", "calloff"]);
 /** Kinds that answer a version of the item. */
 export const VERSIONED = new Set(["vote", "answer"]);
-/** Kinds that may be brought over from afterwrd 1, with when they were first written (`before`). */
+/** Kinds that could be brought over from afterwrd 1, with when they were first written (`before`: until 2.7). */
 export const BROUGHT = new Set(["item", "comment"]);
 /** Kinds that may be about one date of a repeating event. */
 export const DATED = new Set(["answer", "calloff"]);
@@ -107,8 +107,8 @@ export function parseRecord(bytes) {
   if (r.mentions !== undefined && (!Array.isArray(r.mentions) || r.mentions.length > 10 || r.mentions.some((m) => !ID_RE.test(m)))) return null;
   if (r.audience !== undefined && (!["item", "change"].includes(r.kind) || r.audience?.kind !== "invited" || !ID_RE.test(r.audience.fp ?? ""))) return null;
   if (r.before !== undefined && (!BROUGHT.has(r.kind) || !Number.isSafeInteger(r.before) || r.before <= 0 || r.before >= r.at)) return null;
-  // A group post brought over from afterwrd 1 names its number there, so comments made on it before can be sure they go
-  // back on it and nowhere else.
+  // A group post brought over from afterwrd 1 (until 2.7) named its number there, so comments made on it before could be
+  // sure they went back on it and nowhere else.
   if (r.old !== undefined && (r.kind !== "item" || r.before === undefined || !Number.isSafeInteger(r.old) || r.old <= 0)) return null;
   return r;
 }

@@ -8,9 +8,7 @@ import { friendItem, friendThread, pullItems, refreshLinks } from "../friendcopi
 import { ownHost } from "../items.js";
 import { workOut } from "../itemkinds.js";
 import { loadThread, ownItem, ownItemsWhere, thread as itemComments } from "../items.js";
-import { postId as postAddress } from "../../public/static/activity.js";
 import { icsFile } from "../calendar.js";
-import { findTarget } from "./comments.js";
 import { safeNext } from "../auth.js";
 import { peopleShown } from "../names.js";
 import { all, first } from "./data.js";
@@ -24,11 +22,6 @@ export async function friendItemPost(ctx, params, connectionId, id) {
   if (!item) return null;
   // Its photo links run out or soon will (friendcopies.js refreshLinks): asked for again, with new ones.
   if (await refreshLinks(ctx.env, ctx.url.origin, [item], { work: ctx.work })) item = (await friendItem(ctx.db, connection.id, id)) ?? item;
-  // Waiting for its comments from before afterwrd 2, as last heard (before.js): asked again, since they may be in now.
-  if (item.list?.frozenUntil) {
-    await pullItems(ctx.env, ctx.url.origin, connection).catch(() => null);
-    item = (await friendItem(ctx.db, connection.id, id)) ?? item;
-  }
   // An event: who's coming, as its site says now (one signed call), not as last heard.
   if (item.event) {
     await pullItems(ctx.env, ctx.url.origin, connection).catch(() => null);
@@ -48,8 +41,6 @@ export async function friendItemPost(ctx, params, connectionId, id) {
   }
   // Read again: names learnt from the thread (friendcopies.js friendThread), and any count just kept.
   item = (await friendItem(ctx.db, connection.id, id)) ?? item;
-  // Brought over from afterwrd 1 and waiting for its old comments (its host says so: before.js): no comment box yet.
-  if (shown.list) shown.list.frozenUntil = item.list?.frozenUntil ?? null;
   return { item, ...shown };
 }
 
@@ -159,17 +150,6 @@ export async function friendItemEventFile(ctx, params, connectionId, id) {
   if (!item?.event) return null;
   const page = `${ctx.url.origin}/friend/${connectionId}/posts/${id}`;
   return eventFile(item.event, { uid: `${item.connection.origin}/items/${id}`, url: page, about: `${item.connection.name}'s event: ${page}` });
-}
-
-/** The owner's own event as a calendar file. */
-export async function ownEventFile(ctx, params, key) {
-  const found = await findTarget(ctx.db, key);
-  const e = found?.post && await first(ctx.db, "SELECT * FROM events WHERE post_id = ?", [found.post.id]);
-  if (!e) return null;
-  const page = `${ctx.url.origin}/posts/${key}`;
-  return new Response(icsFile(e, { uid: postAddress(ctx.url.origin, key), url: page, about: [found.post.text, page].filter(Boolean).join("\n\n") }), {
-    headers: { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": 'attachment; filename="event.ics"',
-      "Cache-Control": "private, no-store" } });
 }
 
 /** The diary's page: its entries (locked, opened in the browser), and what unlocking it needs (diary.js). */

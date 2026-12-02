@@ -384,8 +384,8 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   }
   // The host's index of others' records (migration 0041: sentchecks.js), which taking a record writes to.
   raw.exec("CREATE TABLE authored (fp TEXT PRIMARY KEY, author TEXT, list TEXT NOT NULL, n INTEGER NOT NULL, taken INTEGER NOT NULL)");
-  // …and the part of `items` it reads: whether an item brought over from afterwrd 1 takes comments yet (step 10b).
-  raw.exec("CREATE TABLE items (id TEXT PRIMARY KEY, author TEXT, before_until INTEGER, comments_off_at INTEGER)");
+  // …and the part of `items` it reads: whether comments are turned off.
+  raw.exec("CREATE TABLE items (id TEXT PRIMARY KEY, author TEXT, comments_off_at INTEGER)");
   // …and the part of `notices` it clears when something's deleted (security review 2026-11 L16).
   raw.exec("CREATE TABLE notices (id INTEGER PRIMARY KEY, fp TEXT, item TEXT, text TEXT)");
   const db = local(storage);
@@ -394,28 +394,9 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   const took = await takeRecord(db, { sent: itemRecord.sent, host, lookups, taken: NOW });
   check("the host takes a new post into its own storage", took.entry?.n === 1, took.refused);
   check("…once", (await takeRecord(db, { sent: itemRecord.sent, host, lookups, taken: NOW })).refused === "duplicate");
-  // Step 10b: only what's brought over from afterwrd 1 may say when it was first written, and an item brought over takes
-  // no new comments until those from before are in.
-  const seenPost0 = () => ({ n: 1, h: took.entry.head });
+  // Only what was brought over from afterwrd 1 (until 2.7) could say when it was first written: nothing can now.
   const backdated = await makeRecord({ kind: "item", author: ann.id, host: ann.id, before: 1_700_000_000 }, { text: "Old, says me" }, ann.browser);
-  check("a post saying it was written earlier is refused, unless it's being brought over",
-    /written earlier/.test((await takeRecord(db, { sent: backdated.sent, host, lookups, taken: NOW })).refused ?? "")
-    && Boolean((await takeRecord(db, { sent: backdated.sent, host, lookups, taken: NOW, bringing: true })).entry));
-  raw.prepare("INSERT INTO items (id, before_until) VALUES (?, ?)").run(backdated.fp, NOW + DAY);
-  const tooSoon = await makeRecord({ kind: "comment", author: ann.id, host: ann.id, item: backdated.fp, seen: { n: 1, h: raw.prepare("SELECT head FROM lists WHERE id = ?").get(backdated.fp).head }, prev: backdated.fp },
-    { text: "Too soon" }, ann.browser);
-  const waits = await takeRecord(db, { sent: tooSoon.sent, host, lookups, taken: NOW });
-  // Its 30 days up, but its old comments not in yet (before.js puts them in at the next chance): still not, so they
-  // go first; once they're in, it's taken.
-  const due = await takeRecord(db, { sent: tooSoon.sent, host, lookups, taken: NOW + DAY + 1 });
-  raw.prepare("UPDATE items SET before_until = NULL WHERE id = ?").run(backdated.fp);
-  const later = await takeRecord(db, { sent: tooSoon.sent, host, lookups, taken: NOW + DAY + 1 });
-  check("…and nothing new on it until its old comments are in", /being brought over/.test(waits.refused ?? "") && /nearly in/.test(due.refused ?? "")
-    && Boolean(later.entry), `${waits.refused} / ${due.refused} / ${later.refused}`);
-  const vote = await makeRecord({ kind: "vote", author: ann.id, host: ann.id, item: itemRecord.fp, seen: seenPost0(), prev: itemRecord.fp, version: itemRecord.fp }, { choices: [0] }, ann.browser);
-  raw.prepare("INSERT OR REPLACE INTO items (id, before_until) VALUES (?, ?)").run(itemRecord.fp, NOW + DAY);
-  check("…not even a vote", /being brought over/.test((await takeRecord(db, { sent: vote.sent, host, lookups, taken: NOW })).refused ?? ""));
-  raw.prepare("DELETE FROM items WHERE id = ?").run(itemRecord.fp);
+  check("a post saying it was written earlier is refused", /written earlier/.test((await takeRecord(db, { sent: backdated.sent, host, lookups, taken: NOW })).refused ?? ""));
   // Sixty people comment at the same moment, all having seen only the post.
   const crowd = await Promise.all(Array.from({ length: 60 }, (_, i) => person(`https://p${i}.example`)));
   const seenPost = { n: 1, h: took.entry.head };

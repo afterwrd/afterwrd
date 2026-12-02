@@ -1,212 +1,144 @@
-// Before: on an older release (0.17.0 or later; earlier ones started a different database), set up, import the tiny
-// Facebook download, post two photos with a comment, a poll with an answer (where the release has polls), an album, a
-// profile picture, and comments on an imported post and photo. After: on the new code, with the same database,
-// everything made on afterwrd is still there at the same addresses, the comments on imported things are gone (only
-// what's made on afterwrd takes comments now), and the album tools work.
-//   node upgrade.mjs before|after <fixtures> <zip>
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+// Updating from an earlier afterwrd 2 release to this code, with the same databases (run.sh run_upgrade: Ann's site on
+// 8787, Bob's on 8788, a group's Worker on 8790).
+//   node upgrade.mjs before <fixtures dir> <A state> <B state> <G state>   (on the older release)
+//   node upgrade.mjs after  <fixtures dir> <A state> <B state> <G state>   (on this code)
+// Before: Ann and Bob, friends; Ann's post with a photo, and Bob's comment on it from his site; a group Ann runs, with
+// Bob in it and his post there with a photo; Ann's diary with an entry. And, in Ann's database, afterwrd 1's leftovers
+// as a long-lived site has them (a post from before signing with a comment, an old event), beside a Facebook post.
+// After: every migration ran on all three; afterwrd 1's leftovers are gone and the Facebook post stayed; signing in
+// again works (a new browser, the same passkeys); everything made before shows, photos load, and both of them can carry
+// on: a new comment across sites, and a new post in the group, each seen by the other.
+import { readFileSync, writeFileSync } from "node:fs";
 import puppeteer from "puppeteer-core";
-import { fileURLToPath } from "node:url";
-import { settled, setUpSigning, siteSql } from "./helpers.mjs";
-import { MOVED } from "../../src/sitecopy.js";
-const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
+import { befriend, letInto, newOwner, settled, siteSql as sql, setUpDiary, signedGroupPost, startSignedGroup } from "./helpers.mjs";
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const [stage, fixtures, zipPath] = process.argv.slice(2);
-const BASE = "http://localhost:8787";
-const STATE = `${OUT}/stateU`;
-const SAVED = `${OUT}/upgrade-state.json`;
-const check = (name, ok, extra = "") => { console.log(`${ok ? "PASS" : "FAIL"}  [${stage}] ${name}${extra ? `  (${extra})` : ""}`); if (!ok) process.exitCode = 1; };
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
-const page = await browser.newPage();
-const errors = []; page.on("pageerror", (e) => errors.push(e.message));
-page.on("console", (m) => { if (/Content Security Policy|'integrity'/.test(m.text())) errors.push(m.text()); }); // blocked by the page's policy
-// afterwrd asks in its own box (ui.js): say yes, as a person would.
-await page.evaluateOnNewDocument(() => new MutationObserver(() => document.querySelector("dialog.ask[open] .chip.danger")?.click())
-  .observe(document, { childList: true, subtree: true }));
-const say = async (scope, text) => {
-  await page.type(`${scope} .say textarea`, text);
-  await Promise.all([settled(page), page.click(`${scope} .say button`)]);
+
+const [stage, fixtures, stateA, stateB, stateG] = process.argv.slice(2);
+const A = "http://localhost:8787";
+const B = "http://localhost:8788";
+const G = "http://localhost:8790";
+const SAVED = `${process.env.OUT}/upgrade-saved.json`;
+let failed = 0;
+const check = (name, ok, extra = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  [${stage}] ${name}${extra ? `  (${extra})` : ""}`); };
+const errors = [];
+const text = (page, selector = "main") => page.$eval(selector, (m) => m.innerText).catch(() => "");
+const waitFor = async (test, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 400))) if (await test()) return true;
+  return false;
 };
-const said = (scope) => page.$$eval(`${scope} .comment .said`, (l) => l.map((c) => c.textContent));
-const own = "main article.card.own";
-const AUTHENTICATOR = { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true };
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+/** Opens a post's comments and writes one, as a person would. */
+const comment = async (page, card, words) => {
+  if (!(await page.$(`${card} details.comments[open]`))) await page.click(`${card} details.comments summary`);
+  await page.waitForSelector(`${card} .say textarea`, { timeout: 15_000 });
+  await page.type(`${card} .say textarea`, words);
+  await Promise.all([settled(page), page.click(`${card} .say button`)]);
+};
+/** Writes a post from the composer on the page open now, with a photo if `photo`. */
+const write = async (page, words, photo = null) => {
+  await page.type("#composer textarea", words);
+  if (photo) await (await page.$("#composer input[type=file]")).uploadFile(photo);
+  await Promise.all([page.waitForNavigation({ timeout: 120_000 }), page.click("#composer button.post")]);
+};
+const photoLoads = (page, selector) => page.$$eval(`${selector} img`, (l) => l.length > 0 && l.every((i) => i.complete && i.naturalWidth > 0)).catch(() => false);
 
 if (stage === "before") {
-  const cdp = await page.createCDPSession();
-  await cdp.send("WebAuthn.enable");
-  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options: AUTHENTICATOR });
-  await page.goto(`${BASE}/_auth/setup?code=local-test-setup-code`);
-  await page.type("#name", "Upgrader");
-  await Promise.all([page.waitForNavigation(), page.click("#go")]);
-  await Promise.all([page.waitForNavigation(), page.click("#go")]);
-
-  // The Facebook download, with comments on one of its posts and one of its photos (allowed until now).
-  await page.goto(`${BASE}/_admin/import`);
-  await (await page.$("#zips")).uploadFile(zipPath);
-  await page.$$eval("input[name=section]", (boxes) => boxes.forEach((b) => { b.checked = ["posts", "photos"].includes(b.value); }));
-  await page.click("#go");
-  await page.waitForFunction(() => /Done\./.test(document.getElementById("status").textContent)
-    || document.getElementById("error").textContent, { timeout: 180_000, polling: 500 });
-  check("imported on the old release", !(await page.$eval("#error", (e) => e.textContent)));
-  // (From 0.41.0, imported posts and photos take no comments: nothing to say there.)
-  await page.goto(`${BASE}/posts`);
-  if (await page.$("main article.card:last-of-type .say")) await say("main article.card:last-of-type", "On an imported post");
-  await page.goto(`${BASE}/photos/album/other`);
-  const importedPhoto = await page.$eval(".justified a.tile", (a) => a.getAttribute("href"));
-  await page.goto(BASE + importedPhoto);
-  if (await page.$(".info .say")) await say(".info", "On an imported photo");
-
-  // Posted here: two photos with a comment, and a poll with an answer.
-  await page.goto(`${BASE}/posts`);
-  await page.type("#composer textarea", "Before the upgrade");
-  await (await page.$("#composer input[type=file]")).uploadFile(`${fixtures}/photo1.jpg`, `${fixtures}/big.jpg`);
-  await Promise.all([page.waitForNavigation({ timeout: 60_000 }), page.click("#composer button.post")]);
-  await say(`${own}:first-of-type`, "Still here?");
-  const address = await page.$eval(`${own}:first-of-type a.when`, (a) => a.getAttribute("href"));
-  const photo = await page.$eval(`${own}:first-of-type .collage a.tile`, (a) => a.getAttribute("href"));
-  await page.goto(BASE + photo);
-  await say(".info", "Nice photo");
-  check("posted on the old release", (await page.$eval(".info article.card", (a) => a.querySelectorAll(".collage .tile").length)) === 2);
-  await page.evaluate(() => fetch("/_admin/posts", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text: "Tea or coffee?", poll: { options: ["Tea", "Coffee"], multiple: false } }) }));
-  await page.goto(`${BASE}/posts`);
-  const poll = Boolean(await page.$(`${own}:first-of-type .poll-form`));
-  if (poll) await Promise.all([settled(page), page.click(`${own}:first-of-type .poll-form button.poll-option`)]);
-
-  // An album of their own, and a profile picture.
-  await page.goto(`${BASE}/_admin/photos/add`);
-  await page.type("input[name=name]", "Summer");
-  await (await page.$("#add input[type=file]")).uploadFile(`${fixtures}/photo1.jpg`);
-  await Promise.all([page.waitForNavigation({ timeout: 60_000 }), page.click("#add button.post")]);
-  const album = new URL(page.url()).pathname;
-  await page.goto(`${BASE}/_admin/photos/add?for=profile`);
-  await (await page.$("#add input[type=file]")).uploadFile(`${fixtures}/big.jpg`);
-  await Promise.all([page.waitForNavigation({ timeout: 60_000 }), page.click("#add button.post")]);
-
-  // The passkey too (this browser's virtual one), so after the update the same owner can set up signing with it.
-  const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
-  writeFileSync(SAVED, JSON.stringify({ cookie: (await page.cookies()).find((c) => c.name === "__Host-session").value,
-    address, photo, poll, album, importedPhoto, credentials }));
+  const ann = await newOwner(browser, errors, A, "Ann Example");
+  const bob = await newOwner(browser, errors, B, "Bob Example");
+  await befriend(bob, B, ann, A);
+  await ann.goto(`${A}/`);
+  await write(ann, "Ann before the update", `${fixtures}/photo1.jpg`);
+  await bob.goto(`${B}/`);
+  check("Bob sees Ann's post", await waitFor(async () => (await bob.goto(`${B}/`), (await text(bob)).includes("Ann before the update"))));
+  await comment(bob, "article.from-friend", "Bob before the update");
+  const annGroup = await startSignedGroup(ann, { origin: G, setup: "local-test-group-key", name: "Walkers" });
+  const bobGroup = await letInto(ann, A, annGroup, bob, B, stateB);
+  await bob.goto(`${B}/groups/${bobGroup}`);
+  await write(bob, "Bob's group post before the update", `${fixtures}/photo1.jpg`);
+  await setUpDiary(ann, A);
+  await ann.goto(`${A}/`);
+  const diaryEntry = await ann.evaluate(async () => {
+    const [{ audienceOf, makeRecord }, { savedKey }, { b64url }, diary] = await Promise.all([import("/static/records.js"),
+      import("/static/browserkey.js"), import("/static/signed.js"), import("/static/diary.js")]);
+    const key = await savedKey();
+    const salt = b64url(crypto.getRandomValues(new Uint8Array(16)));
+    const made = await makeRecord({ kind: "item", author: key.person, host: key.person, audience: { kind: "invited", fp: await audienceOf(salt, []) } },
+      { type: "post", sealed: await diary.seal(await diary.diaryKey(), { text: "Dear diary", labels: [] }) }, key);
+    const res = await fetch("/_admin/items", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sent: made.sent, photos: [], guests: [], salt }) });
+    return res.status;
+  });
+  check("Ann writes in her diary", diaryEntry === 200, String(diaryEntry));
+  // afterwrd 1's leftovers, as a site that came over from it still has them.
+  sql(stateA, "INSERT INTO posts (key, source, created_at, text) VALUES ('post-1700000000-0ldf1e5d', 'afterwrd', 1700000000, 'Written on afterwrd 1')");
+  sql(stateA, "INSERT INTO comments (target, author_name, text, created_at) VALUES ('post-1700000000-0ldf1e5d', 'Bob Example', 'Old comment', 1700000100)");
+  sql(stateA, "INSERT INTO posts (key, source, created_at, text) VALUES ('post-1600000000-fb0057ed', 'facebook', 1600000000, 'From Facebook')");
+  // Their passkeys, for the browser after the update; and what's here, to compare.
+  const passkeys = async (page) => (await page.authenticator.cdp.send("WebAuthn.getCredentials", { authenticatorId: page.authenticator.authenticatorId })).credentials;
+  writeFileSync(SAVED, JSON.stringify({ ann: await passkeys(ann), bob: await passkeys(bob), annGroup, bobGroup,
+    items: { A: sql(stateA, "SELECT COUNT(*) AS n FROM items")[0].n, G: sql(stateG, "SELECT COUNT(*) AS n FROM items")[0].n } }));
+  check("all made on the older release", sql(stateG, "SELECT COUNT(*) AS n FROM items WHERE type = 'post'")[0].n === 1);
 } else {
   const was = JSON.parse(readFileSync(SAVED, "utf8"));
-  await page.setCookie({ name: "__Host-session", value: was.cookie, domain: "localhost", path: "/", secure: true, httpOnly: true });
-  const cdp = await page.createCDPSession();
-  await cdp.send("WebAuthn.enable");
-  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options: AUTHENTICATOR });
-  for (const credential of was.credentials) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential });
+  const migrated = (state) => sql(state, "SELECT COUNT(*) AS n FROM d1_migrations WHERE name = '0075_afterwrd_1_gone'")[0].n === 1;
+  // The sites run their migrations on the first request each gets.
+  for (const site of [A, B, G]) await fetch(`${site}/_version`).catch(() => null);
+  check("the update's migrations ran on both people's sites and the group's", await waitFor(() => migrated(stateA) && migrated(stateB) && migrated(stateG)));
+  check("afterwrd 1's tables are gone", ["comments", "polls", "events", "group_posts"].every((t) => sql(stateA, `SELECT COUNT(*) AS n FROM sqlite_master WHERE name = '${t}'`)[0].n === 0));
+  check("…with Ann's post from afterwrd 1, while her Facebook post stays",
+    sql(stateA, "SELECT group_concat(source) AS s FROM posts")[0].s === "facebook", sql(stateA, "SELECT group_concat(source) AS s FROM posts")[0].s);
+  check("nothing signed was lost, on her site or the group's", sql(stateA, "SELECT COUNT(*) AS n FROM items")[0].n === was.items.A
+    && sql(stateG, "SELECT COUNT(*) AS n FROM items")[0].n === was.items.G);
 
-  // afterwrd 2 (step 10a): nothing works until signing is set up, so the first page after the update is the recovery
-  // code, with no "Not now", and then the page the owner was going to. Download everything still opens first.
-  await page.goto(BASE + was.address);
-  const keys = new URL(page.url());
-  check("after the update, the first page is setting up signing", keys.pathname === "/_admin/keys" && keys.searchParams.get("next") === was.address, page.url());
-  check("…with no way to put it off", !(await page.$("#later")) && !(await page.content()).includes("Not now"));
-  await page.goto(`${BASE}/_admin/export`);
-  check("Download everything still opens before it's done", new URL(page.url()).pathname === "/_admin/export");
-  await page.goto(BASE + was.address);
-  await setUpSigning(page);
-  check("…and once it's done, on to where the owner was going", new URL(page.url()).pathname === was.address, page.url());
+  /** Someone signing in on a new browser with the passkeys they had: a new browser key in the same prompt. */
+  const signIn = async (site, credentials) => {
+    const page = await (await browser.createBrowserContext()).newPage();
+    page.on("pageerror", (e) => errors.push(`${site}: ${e.message}`));
+    page.on("console", (m) => { if (/Content Security Policy|'integrity'/.test(m.text())) errors.push(`${site}: ${m.text()}`); });
+    await page.evaluateOnNewDocument(() => new MutationObserver(() => document.querySelector("dialog.ask[open] .chip.danger")?.click())
+      .observe(document, { childList: true, subtree: true }));
+    const cdp = await page.createCDPSession();
+    await cdp.send("WebAuthn.enable");
+    const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
+      hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, hasPrf: true } });
+    for (const credential of credentials) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential });
+    await page.goto(`${site}/_auth/login`);
+    await Promise.all([page.waitForNavigation({ timeout: 30_000 }), page.click("#go")]);
+    return page;
+  };
+  const ann = await signIn(A, was.ann);
+  const bob = await signIn(B, was.bob);
+  check("both sign in again on a new browser, with their passkeys", !new URL(ann.url()).pathname.startsWith("/_auth")
+    && !new URL(bob.url()).pathname.startsWith("/_auth"), `${ann.url()} ${bob.url()}`);
+  await ann.goto(`${A}/_admin/update`);
+  check("Ann's Update page says she's on this version", (await text(ann)).includes(JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version));
 
-  // Step 10b: Home brings the posts from before over as signed posts, signed by this browser with no prompt, each saying
-  // when it was first written. Their own old rows go. Then (10c) the comments on them, all the owner's own here: signed
-  // by this browser too, dated as first written, and in their posts' lists in the order they were written.
-  const sql = (q) => siteSql(STATE, q);
-  check("friends still see what was published from Facebook, now a choice of its own (migration 0059)",
-    sql("SELECT value FROM settings WHERE key = 'friends_see'")[0]?.value === '["posts","photos"]', JSON.stringify(sql("SELECT value FROM settings WHERE key = 'friends_see'")));
-  const written = Object.fromEntries(sql("SELECT key, created_at FROM posts WHERE source = 'afterwrd'").map((r) => [r.key, r.created_at]));
-  const oldKey = was.address.split("/").pop();
-  await page.goto(`${BASE}/`);
-  const left = Object.keys(written).length;
-  check("Home says it's bringing the posts from before over", /Bringing your (\d+ )?posts from\s+before afterwrd 2 over/.test(await page.$eval("#bring-over", (p) => p.textContent).catch(() => ""))
-    || sql("SELECT COUNT(*) AS n FROM brought")[0].n > 0, `${left} to bring`);
-  const waited = Date.now();
-  const brought = () => sql("SELECT COUNT(*) AS n FROM posts WHERE source = 'afterwrd'")[0].n === 0
-    && sql("SELECT COUNT(*) AS n FROM before_comments")[0].n === 0 && sql("SELECT COUNT(*) AS n FROM items WHERE before_until IS NOT NULL")[0].n === 0;
-  while (!brought() && Date.now() - waited < 30_000) await new Promise((r) => setTimeout(r, 300));
-  await settled(page).catch(() => {});
-  await page.goto(`${BASE}/`);
-  check("…and once they and their comments are signed, it says nothing more", brought() && !(await page.$("#bring-over")));
-  const item = sql(`SELECT item FROM brought WHERE old = '${oldKey}'`)[0]?.item;
-  const noted = new Set(sql("SELECT old FROM brought").map((r) => r.old));
-  check("every post from before is noted as brought over, and each photo's address", Boolean(item) && Object.keys(written).every((k) => noted.has(k))
-    && sql("SELECT COUNT(*) AS n FROM media WHERE post_id IS NOT NULL AND source = 'afterwrd'")[0].n === 0
-    && sql("SELECT hash FROM media WHERE item_id IS NOT NULL AND source = 'afterwrd'").every((m) => noted.has(`photo-${m.hash}`)), [...noted].join(" "));
-  const first = JSON.parse(sql(`SELECT entries FROM list_pages WHERE list = '${item}' ORDER BY page LIMIT 1`)[0]?.entries ?? "[]")[0];
-  const signed = first?.sent?.record ? JSON.parse(Buffer.from(first.sent.record, "base64url").toString()) : {};
-  check("…keeping when it was first written, as its signed record says", signed.before === written[oldKey]
-    && sql(`SELECT created_at FROM items WHERE id = '${item}'`)[0]?.created_at === written[oldKey], JSON.stringify({ before: signed.before, was: written[oldKey] }));
-  await page.goto(BASE + was.address);
-  check("its old address leads to the signed post", new URL(page.url()).pathname === `/posts/${item}`, page.url());
-  const card = await page.$eval("main article.card", (a) => ({ text: a.querySelector(".text")?.textContent, photos: a.querySelectorAll(".collage .tile").length,
-    whole: a.textContent }));
-  check("…with its words and both photos, no longer only the owner's", card.text === "Before the upgrade" && card.photos === 2
-    && !card.whole.includes("Only you can see this for now"), JSON.stringify(card));
-  check("…with its comment from before, signed, and the box to add more", (await said("main .thread")).join() === "Still here?"
-    && Boolean(await page.$("main .thread form.say")) && !(await page.$("main .thread .frozen")));
-  const comment = JSON.parse(sql(`SELECT entries FROM list_pages WHERE list = '${item}' ORDER BY page LIMIT 1`)[0].entries)[1];
-  check("…dated as first written, in its signed record", JSON.parse(Buffer.from(comment.sent.record, "base64url").toString()).before > 0
-    && JSON.parse(Buffer.from(comment.sent.record, "base64url").toString()).before < comment.taken);
-  // Its photo, an item of its own now, at the same address, with its own comment from before.
-  await page.goto(BASE + was.photo.split("?")[0]);
-  check("its photo is still at its address, a signed photo now, with its comment", Boolean(await page.$(".stage img"))
-    && (await said(".info .thread")).join() === "Nice photo" && Boolean(await page.$(".info .thread form.say")));
+  await ann.goto(`${A}/`);
+  check("Ann's post is on her Home, its photo loading", (await text(ann)).includes("Ann before the update") && await photoLoads(ann, "article.own .collage"));
+  check("…and nothing from afterwrd 1", !(await text(ann)).includes("Written on afterwrd 1"));
+  await bob.goto(`${B}/`);
+  check("Bob's Home has Ann's post, its photo loading from her site", await waitFor(async () => (await bob.goto(`${B}/`),
+    (await text(bob)).includes("Ann before the update"))) && await photoLoads(bob, "article.from-friend .collage"));
+  await comment(bob, "article.from-friend", "Bob after the update");
+  const annPost = sql(stateA, "SELECT id FROM items WHERE type = 'post' AND json_extract(content, '$.text') = 'Ann before the update'")[0].id;
+  await ann.goto(`${A}/posts/${annPost}`);
+  check("Bob's comments from before and after the update are both on Ann's post", await waitFor(async () => (await ann.reload(),
+    (await text(ann)).includes("Bob before the update") && (await text(ann)).includes("Bob after the update"))), await text(ann));
 
-  await page.goto(`${BASE}/posts`);
-  check("imported posts are still there, with no comments or comment box", (await page.$$("main article.card:not(.own)")).length === 2
-    && !(await page.$("main article.card:not(.own) .say")) && !(await page.content()).includes("On an imported post"));
-  await page.goto(BASE + was.importedPhoto);
-  check("…and imported photos too", Boolean(await page.$(".stage img")) && !(await page.$(".info .say"))
-    && !(await page.content()).includes("On an imported photo"));
+  await ann.goto(`${A}/groups/${was.annGroup}`);
+  check("Ann's group page has Bob's post from before, its photo loading", await waitFor(async () => (await ann.reload(),
+    (await text(ann)).includes("Bob's group post before the update"))) && await photoLoads(ann, "article .collage"));
+  const host = sql(stateA, `SELECT identity FROM groups WHERE id = ${was.annGroup}`)[0].identity;
+  const posted = await signedGroupPost(ann, was.annGroup, host, { type: "post", text: "Ann's group post after the update" });
+  check("Ann posts in the group after the update", posted.status < 400, JSON.stringify(posted));
+  await bob.goto(`${B}/groups/${was.bobGroup}`);
+  check("…and Bob sees it", await waitFor(async () => (await bob.reload(), (await text(bob)).includes("Ann's group post after the update"))));
 
-  if (was.poll) {
-    // Votes aren't brought over (only the host kept them): the poll comes over open, and anyone can vote again.
-    await page.goto(`${BASE}/posts`);
-    const poll = await page.$$eval(`${own} .poll-option`, (l) => l.map((o) => ({ text: o.textContent.trim(), chosen: o.classList.contains("chosen") })));
-    check("the poll comes over with its options, and no votes", poll.length === 2 && poll[0].text.startsWith("Tea") && !poll.some((o) => o.chosen), JSON.stringify(poll));
-    check("…open to vote on again", Boolean(await page.$(`${own} .poll-form`)));
-  } else console.log(`SKIP  [${stage}] no polls on that release`);
-
-  await page.goto(BASE + was.album);
-  check("the album made before is still there", (await page.$eval("h1", (h) => h.textContent)) === "Summer"
-    && (await page.$$eval(".justified a.tile", (l) => l.length)) === 1);
-  await page.goto(`${BASE}/_admin/photos/add?for=profile`);
-  await (await page.$("#add input[type=file]")).uploadFile(`${fixtures}/photo1.jpg`);
-  await Promise.all([page.waitForNavigation({ timeout: 60_000 }), page.click("#add button.post")]);
-  await page.goto(`${BASE}/photos`);
-  const albums = await page.$$eval(".albums a.album strong", (l) => l.map((s) => s.textContent));
-  check("a new profile picture joins the same Profile pictures album", albums.filter((a) => a === "Profile pictures").length === 1, albums.join());
-
-  await page.goto(`${BASE}/_admin/photos/add`);
-  await page.type("input[name=name]", "After");
-  await (await page.$("#add input[type=file]")).uploadFile(`${fixtures}/big-secret.jpg`);
-  await Promise.all([page.waitForNavigation({ timeout: 60_000 }), page.click("#add button.post")]);
-  check("new albums work on the upgraded site", (await page.$$eval(".justified a.tile", (l) => l.length)) === 1);
-  await page.goto(`${BASE}/posts`);
-  await page.type("#composer textarea", "After the upgrade");
-  await Promise.all([page.waitForNavigation(), page.click("#composer button.post")]);
-  check("new posts work too", (await page.$eval(`${own}:first-of-type .text`, (t) => t.textContent)) === "After the upgrade");
-  check("the old comments' rows are gone, now they're signed", sql("SELECT COUNT(*) AS n FROM comments")[0].n === 0);
-
-  // The site moved into its own object (src/sitecopy.js): its old D1 database is kept, marked moved, so an older
-  // version would say the site is being updated rather than carry on with it.
-  const d1 = join(OUT, "stateU", "v3", "d1", "miniflare-D1DatabaseObject");
-  const file = readdirSync(d1).find((f) => f.endsWith(".sqlite") && f !== "metadata.sqlite");
-  const old = new DatabaseSync(join(d1, file), { readOnly: true });
-  try {
-    // A site begun on 0.57.0 or later kept everything in its object from the start: its D1 database was never used.
-    const usedD1 = Boolean(old.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'd1_migrations'").get());
-    if (usedD1) {
-      check("the old database is kept, marked moved, with the posts from before still in it",
-        Boolean(old.prepare(`SELECT 1 FROM d1_migrations WHERE name = '${MOVED}'`).get())
-        && Boolean(old.prepare("SELECT 1 FROM posts WHERE text = 'Before the upgrade'").get()));
-    } else {
-      check("a site begun in its own object never used D1", !old.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'posts'").get());
-    }
-  } finally {
-    old.close();
-  }
+  await ann.goto(`${A}/diary`);
+  check("Ann's diary still has its entry, locked", await waitFor(async () => (await ann.$$("[data-sealed]")).length === 1));
 }
+
 check("no script errors", errors.length === 0, errors.join(" | "));
 await browser.close();
+console.log(failed ? `${failed} checks failed` : "All checks passed");
+process.exit(failed ? 1 : 0);

@@ -161,7 +161,7 @@ async function remove(request, env, url, group, body) {
   void body;
   if (group.role !== "owner") throw new Error("Only the group's owner can delete it.");
   if (group.joined_at && !groupGoneHere(group)) {
-    throw new Error(group.identity ? "Close the group first: its site can be deleted 30 days after." : "This group is from before signing: it's kept as it is for now.");
+    throw new Error(group.identity ? "Close the group first: its site can be deleted 30 days after." : "This group isn't set up: finish setting it up first, then close it.");
   }
   if (group.script) {
     const token = tokenFor(request);

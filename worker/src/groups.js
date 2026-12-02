@@ -37,14 +37,7 @@
 // members list, posts and threads, and members deleting what they wrote. Then it empties itself, and its owner's site
 // deletes its Worker:
 //   POST /_group/admin/end        the owner, once the 30 days are up: empties it, if it hasn't already
-// Groups made on afterwrd 1 kept their posts in group_* tables, read-only now, until migration (step 10). Once one has
-// come over (10d), for 30 days:
-//   POST /_group/rejoin/point, /_group/rejoin   its members from before joining again (beforegroups.js)
-//   POST /_group/before                         its posts and comments from before, brought over (beforehistory.js)
 import { MAX_GROUP_LABELS, readLabels } from "../public/static/labels.js";
-import { rejoin, rejoinPoint } from "./beforegroups.js";
-import { windowOf } from "./before.js";
-import { answerGroupBefore } from "./beforehistory.js";
 import { actorId, groupId, iso, tidy, CONTEXT } from "../public/static/activity.js";
 import { fromB64url, PROTOCOL } from "../public/static/signed.js";
 import { parseRecord } from "../public/static/records.js";
@@ -192,9 +185,8 @@ async function clearing(env, person) {
  */
 async function groupMembers(env, site, group, member, { all = false } = {}) {
   const db = env.DB;
-  const { results } = await db.prepare(`SELECT m.id, m.origin, m.name, m.role, m.created_at, m.approved_at, m.identity, m.join_fp,
-    b.rejoined_at AS rejoined FROM group_members m LEFT JOIN group_members_before b ON b.origin = m.origin
-    WHERE m.group_id = ? ${all ? "" : "AND m.approved_at IS NOT NULL"} ORDER BY m.role = 'member', m.name COLLATE NOCASE`).bind(group.id).all();
+  const { results } = await db.prepare(`SELECT m.id, m.origin, m.name, m.role, m.created_at, m.approved_at, m.identity, m.join_fp
+    FROM group_members m WHERE m.group_id = ? ${all ? "" : "AND m.approved_at IS NOT NULL"} ORDER BY m.role = 'member', m.name COLLATE NOCASE`).bind(group.id).all();
   return tidy({
     "@context": CONTEXT, type: "Collection", context: await groupObject(db, site, group, member), totalItems: results.length,
     // For admins: who's been removed, and can't ask to join again until an admin lets them.
@@ -203,8 +195,6 @@ async function groupMembers(env, site, group, member, { all = false } = {}) {
     items: results.map((m) => ({
       type: "Person", id: actorId(m.origin), name: m.name, "afterwrd:role": m.role,
       "afterwrd:joinedAt": iso(m.approved_at), ...(all && { "afterwrd:member": m.id, "afterwrd:waiting": !m.approved_at }),
-      // Waiting, and in the group before afterwrd 2: re-joining (beforegroups.js), for the owner's browser to let in.
-      ...(all && !m.approved_at && m.rejoined && { "afterwrd:before": true }),
       ...(m.identity && { "afterwrd:person": m.identity, "afterwrd:join": m.join_fp ?? undefined }),
     })),
   });
@@ -231,7 +221,7 @@ async function albumCall(request, env, url, group, member, shut) {
         (SELECT json_extract(i.content, '$.photos[#-1].thumb_hash') FROM items i WHERE ${IN_ALBUM} ORDER BY i.created_at DESC, i.rowid DESC LIMIT 1) AS cover
         FROM group_albums a ORDER BY a.created_at DESC LIMIT ?`).bind(MAX_ALBUMS),
       db.prepare("SELECT COALESCE(SUM(json_array_length(content, '$.photos')), 0) AS n FROM items WHERE type = 'post'"),
-      db.prepare("SELECT (SELECT COALESCE(SUM(size), 0) FROM media WHERE item_id IS NOT NULL) + (SELECT COALESCE(SUM(size), 0) FROM group_photos) AS n"),
+      db.prepare("SELECT COALESCE(SUM(size), 0) AS n FROM media WHERE item_id IS NOT NULL"),
     ]);
     const link = (hash) => (typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash) ? signedFile(env, url.origin, hash, { friend: Number(member.id) }) : null);
     return json({ v: 2, photos: Number(all.results[0]?.n ?? 0),
@@ -348,16 +338,14 @@ async function closed(env, origin, group, entry) {
 
 /**
  * Empties a closed group, once its 30 days are up: its posts, photos, lists, members and links all go. Only the closed
- * mark stays (so it can't be claimed again), until its owner's site deletes its Worker. Groups from before signing
- * (group_*) are emptied too: nobody can read them here any more.
+ * mark stays (so it can't be claimed again), until its owner's site deletes its Worker.
  */
 async function empty(env) {
   const db = env.DB;
   if (await db.prepare("SELECT 1 FROM settings WHERE key = 'group_closed'").first()) return;
-  const { results: photos } = await db.prepare("SELECT hash, thumb_hash FROM group_photos UNION ALL SELECT hash, thumb_hash FROM media WHERE item_id IS NOT NULL").all();
+  const { results: photos } = await db.prepare("SELECT hash, thumb_hash FROM media WHERE item_id IS NOT NULL").all();
   await db.batch([
-    ...["group_comments", "group_comment_versions", "group_photos", "group_answers", "group_event_skips", "group_poll_votes", "group_polls",
-      "group_events", "group_posts", "group_post_versions", "group_links", "group_members", "groups",
+    ...["group_links", "group_members", "groups",
       "items", "item_photos", "lists", "list_pages", "checkpoints", "authored", "here_log",
       // What was raised with its admins (copies of what was said, names, notes), the day's caps, and who was removed:
       // all of it goes with the group (reports.js).
@@ -463,11 +451,6 @@ export async function handleGroupApi(request, env, url) {
   if (route === "POST /_group/claim") return claim(request, env, url);
   // Its identity, once, from the site that claimed it (its owner's: the only member until it has one).
   if (route === "POST /_group/identity") return setGroupIdentity(request, env, url);
-  // A group from afterwrd 1, come over: its members from before re-joining, by their sites' addresses (beforegroups.js).
-  if (route === "POST /_group/rejoin/point") return rejoinPoint(request, env, url, windowOf(env));
-  if (route === "POST /_group/rejoin") return rejoin(request, env, url, windowOf(env));
-  // …and its posts and comments from before, re-signed by whoever wrote them, from their own copies (beforehistory.js).
-  if (route === "POST /_group/before") return answerGroupBefore(request, env, url);
   const gone = await groupGone(env);
   const member = await signedMember(request, env, url);
   const group = member && !gone ? await theGroup(db) : null;

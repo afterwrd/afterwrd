@@ -20,7 +20,7 @@ export const POST_COLUMNS = "id, key, source, created_at, kind, title, text, tar
 export const TABLES = {
   // The rest of settings are the site's own keys.
   settings: { columns: "key, value", where: "key IN ('sections', 'friends_see', 'profile_hash', 'cover_hash', 'birthday', 'diary_check')" },
-  // Posts, photos and albums, made on afterwrd and from the Facebook download (`source` says which).
+  // Photos and albums, made on afterwrd and from the Facebook download (`source` says which), and Facebook's posts.
   albums: { columns: "*" },
   // Not changed_at: when friends' sites were last told about a change (migrations/0025), which means nothing elsewhere.
   posts: { columns: POST_COLUMNS },
@@ -31,20 +31,6 @@ export const TABLES = {
   facebook_comments: { columns: "*" },
   facebook_reactions: { columns: "*" },
   facebook_tagged_photos: { columns: "*" },
-  // Comments here, and the owner's on friends' sites.
-  comments: { columns: "*" },
-  comments_elsewhere: { columns: "*" },
-  // Polls in the owner's posts, and who answered: the owner's own records.
-  polls: { columns: "*" },
-  poll_votes: { columns: "post_id, voter, name, choices, voted_at" },
-  // The owner's events from before signing, who they're shared with and their answers.
-  events: { columns: "*" },
-  event_answers: { columns: "*" },
-  post_audience: { columns: "*" },
-  // What edited posts and comments said before (edits.js).
-  post_versions: { columns: "*" },
-  comment_versions: { columns: "*" },
-  comments_elsewhere_versions: { columns: "*" },
   connections: { columns: "id, origin, name, created_at, connected_at, approved_at, identity", where: "approved_at IS NOT NULL" },
   // afterwrd 2: the owner's signed posts and photos, the lists that prove what happened on them, what they've signed
   // and sent to friends' posts, and their identity (public anyway). No private keys: those never leave a device or site.
@@ -70,12 +56,11 @@ export const TABLES = {
   // everyone who wrote any of it, so the download can be checked, and a site it moves to can check it (move.js).
   known_delegations: { columns: "*" },
   identities: { columns: "person, chain, profile" },
-  // Groups: which, and what the owner posted and said in them. No keys (not `setup`, a group's setup code), and not
+  // Groups: which. No keys (not `setup`, a group's setup code), and not
   // where a group they made has its Worker (script, account, database): a site they move to mustn't take a download's
   // word for what it may update or delete in their Cloudflare account.
   groups: { columns: "id, name, about, created_at, origin, remote_id, host_name, joined_at, role, here_anyone, "
     + "identity, closed_at, closed_by, rules, off_home, labels", where: "joined_at IS NOT NULL" },
-  group_mine: { columns: "*" },
   friend_links: { columns: "connection_id, person_name" },
   users: { columns: "id, name" },
 };

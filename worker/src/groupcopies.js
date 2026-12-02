@@ -21,7 +21,7 @@ import { ANSWERS, cleanEvent, eventChanged, eventWhen, finishedAt, hasDate, onDa
 import { dateTally } from "./itemkinds.js";
 import { cleanLikes, cleanTally, commentCount, copyFromRow, keepCopy, LINKS_AGAIN, linksRunningOut, lookupsWith } from "./friendcopies.js";
 import { identityState, learnPeopleIn, signersIn } from "./identities.js";
-import { frozenUntil, ID_RE, keepKnown, namesFor, ownHost } from "./items.js";
+import { ID_RE, keepKnown, namesFor, ownHost } from "./items.js";
 import { checkHead, checkList, dateList, headOf } from "./lists.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./threads.js";
 import { CLOSE_SECONDS, MAX_GROUP_PHOTOS } from "./groups.js";
@@ -171,7 +171,7 @@ async function fillGaps(env, from, group, data) {
 
 /**
  * Keeps the delegations a group sent (fillGaps), one row each, as people's devices sign in: only one a record signed with
- * that key checks with, as its writer's (the rule items.js keepIfSigned keeps for bringing things over).
+ * that key checks with, as its writer's.
  */
 export async function keepSentKeys(env, sentKeys) {
   for (const { key, d, records } of sentKeys ?? []) {
@@ -265,13 +265,13 @@ export async function groupCopiesShown(env, group, rows, people = []) {
     const likes = String(r.author) === me?.person && kept ? { count: kept.count, names: kept.people.map((p) => names.get(p) ?? "Someone") } : null;
     return { ...shown, likes, liked: liked.has(String(r.id)), connection: null, name, mine: String(r.author) === me?.person,
       list: r.list_n && me ? { host: String(group.identity), me: me.person, seen: { n: Number(r.list_n), h: String(r.list_head) },
-        mine: last.get(String(r.id)) ?? null, frozenUntil: frozenUntil(JSON.parse(String(r.content)).before_until) } : null };
+        mine: last.get(String(r.id)) ?? null } : null };
   });
 }
 
 /**
  * Posts from the owner's groups for Home (views/home.js): those made before `before` (null: the newest), newest first,
- * at most `limit`, each with its group (the membership, keys left out). Not groups from before signing, nor those gone,
+ * at most `limit`, each with its group (the membership, keys left out). Not groups that aren't set up, nor those gone,
  * nor those the owner has taken off Home (off_home). As kept here: Home doesn't ask groups' sites (pullGroups does,
  * after the page has gone).
  * @param {Env} env @param {{ before?: number | null, limit?: number }} [options]
@@ -860,14 +860,6 @@ export async function groupDate(env, from, group, id, date, admins = new Set()) 
   const day = dateTally(result.entries.map((e) => ({ e, r: e.record ? { record: e.record, content: e.content } : null })));
   const last = entries.find((e) => e.n === result.upTo);
   return { ...day, seen: last ? { n: last.n, h: last.head } : null, mine, problem: result.problem };
-}
-
-/** Which post one from afterwrd 1 became, by its old number there (step 10e), for its old link; null if none. */
-export async function broughtPost(env, from, group, n) {
-  try {
-    const data = await ask(env, from, group, `/_p/items?old=${Number(n)}`);
-    return ID_RE.test(data?.id ?? "") ? String(data.id) : null;
-  } catch { return null; }
 }
 
 /** One of a group's posts this site doesn't keep (an older one, opened by a link): asked for, checked, and kept. */

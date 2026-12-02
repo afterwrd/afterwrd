@@ -21,7 +21,7 @@ import { checkHead, checkList } from "./lists.js";
 import { friendPicture, signedLink } from "./friends.js";
 import { DATE_RE, parseRecord, writtenAt } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
-import { frozenUntil, itemFromList, namesFor, ownHost, shownMentions } from "./items.js";
+import { itemFromList, namesFor, ownHost, shownMentions } from "./items.js";
 import { mutedAmong } from "./mutes.js";
 import { friendsAmong, peopleShown } from "./names.js";
 import { eventShown, pollShown, pollTrouble } from "./itemkinds.js";
@@ -31,7 +31,7 @@ import { messagePage } from "./views/pages.js";
 import { html, now } from "./util.js";
 
 export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/signed-conversations.md decision 12)
-const UNMOVED_SECONDS = 86400; // how often a friend's site that hasn't moved to afterwrd 2 yet is asked (step 10a)
+const UNMOVED_SECONDS = 86400; // how often a friend's site with no identity yet is asked (its owner hasn't set up signing)
 // A friend's site that hasn't answered for a day (or says this site isn't connected) stops being mentioned on Home,
 // and Friends says so instead, with a way to remove them (views/friends.js). It's still asked, once an hour.
 export const QUIET_SECONDS = 86_400;
@@ -90,7 +90,7 @@ export const gone = (c, at = now()) => Boolean(c.said_no || (c.missing_since && 
  * returns the statement that keeps it. 401 means their site doesn't know this one (calls.js friendCalling): they
  * removed the owner here. 403 means their owner hasn't approved the owner here yet: their site is there, so it isn't
  * missing (waitingFor). Any other error (or none reaching it: status 0) is their site not answering. Either way their
- * site isn't one that hasn't moved to afterwrd 2 yet (unmoved_since: pullItems), so that's cleared.
+ * site isn't one without an identity yet (unmoved_since: pullItems), so that's cleared.
  * @param {D1Database} db
  * @param {Row<"connections">} connection
  * @param {any} [error]
@@ -147,8 +147,8 @@ export async function pullItems(env, from, connection, { since: again = null } =
     ]);
     return null;
   };
-  // Their site answers as afterwrd does, but without an afterwrd 2 identity: still on afterwrd 1, or updated and not
-  // set up since (step 10a). It's there, so not missing: Home says it hasn't moved yet, and it's asked again in a day.
+  // Their site answers as afterwrd does, but without an identity: its owner hasn't set up signing yet. It's there, so
+  // not missing: Home says so, and it's asked again in a day.
   const notMovedYet = async () => {
     const at = now();
     connection.unmoved_since ??= at;
@@ -324,9 +324,7 @@ export async function keepCopy(env, { connection = null, group = null, host, aut
     ...(event && { type: "event", event: { ...event, ...(event.cancelled && Number.isSafeInteger(item.content.event.cancelled_at) ? { cancelled_at: item.content.event.cancelled_at } : {}),
       ...(skipped.length && { skipped }) } }),
     // What a vote or answer names now (the item, or the owner's latest change that moved their event).
-    ...(ID_RE.test(item.version ?? "") && { version: item.version }),
-    // Brought over from afterwrd 1, and taking no new comments until those from before are in (before.js): its host says.
-    ...(Number.isSafeInteger(item.before_until) && { before_until: item.before_until }) };
+    ...(ID_RE.test(item.version ?? "") && { version: item.version }) };
   if (got.content?.type === "event" && !event) return null;
   const tally = cleanTally(item.tally);
   const list = Number.isSafeInteger(item.list?.n) && item.list.n >= 1 && ID_RE.test(item.list.head ?? "") ? item.list : null;
@@ -526,20 +524,20 @@ export async function friendItems(db, { limit = 100, connection = null, before =
 /**
  * A friend's posts made before `before` (a time), further back than this site keeps: read from their site (GET
  * /_p/items?before), checked as every copy is, and kept for a day, so each opens like any other (trimFriend leaves them
- * that long). Returns {items, next (the `before` for the page after, or null at the end), outdated (their site can't
- * answer that yet), unreachable}.
+ * that long). Returns {items, next (the `before` for the page after, or null at the end), unreachable (their site
+ * didn't answer, or didn't say back the `before` it was asked for)}.
  */
 export async function olderItems(env, from, connection, before) {
   const db = env.DB;
   const person = await friendPerson(env, connection);
-  if (!person) return { items: [], next: null, outdated: false, unreachable: true };
+  if (!person) return { items: [], next: null, unreachable: true };
   let data;
   try {
     data = await callFriend(env, from, String(connection.origin), `/_p/items?before=${Number(before)}`);
   } catch {
-    return { items: [], next: null, outdated: false, unreachable: true };
+    return { items: [], next: null, unreachable: true };
   }
-  if (data.before !== Number(before)) return { items: [], next: null, outdated: true, unreachable: false };
+  if (data.before !== Number(before)) return { items: [], next: null, unreachable: true };
   const statements = [];
   const ids = [];
   for (const item of Array.isArray(data.items) ? data.items.slice(0, 20) : []) {
@@ -551,7 +549,7 @@ export async function olderItems(env, from, connection, before) {
   }
   if (statements.length) await db.batch(statements);
   const items = ids.length ? await friendItems(db, { connection: Number(connection.id), ids }) : [];
-  return { items, next: data.more === true && items.length ? Math.min(...items.map((i) => i.created_at)) : null, outdated: false, unreachable: false };
+  return { items, next: data.more === true && items.length ? Math.min(...items.map((i) => i.created_at)) : null, unreachable: false };
 }
 
 /** Friends' events kept here (copies), as pages show them: for the calendar and invitations (Events). */
@@ -582,7 +580,7 @@ async function copiesShown(db, rows) {
   const last = new Map(mine.results.map((r) => [String(r.item), String(r.fp)]));
   return rows.map((r) => ({ ...copyFromRow(r, { names, me: me ? String(me.person) : null, known }), muted: muted.has(String(r.author)), liked: liked.has(String(r.id)),
     list: r.list_n && me ? { host: String(r.author), me: String(me.person), seen: { n: Number(r.list_n), h: String(r.list_head) },
-      mine: last.get(String(r.id)) ?? null, frozenUntil: frozenUntil(JSON.parse(String(r.content)).before_until) } : null }));
+      mine: last.get(String(r.id)) ?? null } : null }));
 }
 
 export function copyFromRow(r, { names = new Map(), me = null, known = null } = {}) {

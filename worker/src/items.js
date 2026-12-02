@@ -8,7 +8,6 @@ import { checkPhotos, removeUnusedFiles, roleAlbum } from "./posts.js";
 import { hostingKey, ownIdentity, ownMove } from "./keys.js";
 import { identityState } from "./identities.js";
 import { checkDelegation } from "./identity.js";
-import { checkRecord } from "./records.js";
 import { listEntries, readList, takeRecord, tombstone } from "./hosted.js";
 import { parseRecord, WITH_CONTENT } from "../public/static/records.js";
 import { decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
@@ -31,8 +30,6 @@ import { labelsOk } from "../public/static/labels.js";
 import { sealedOk } from "./diary.js";
 
 export const ID_RE = /^[A-Za-z0-9_-]{43}$/;
-/** Until when an item brought over from afterwrd 1 takes no new comments (before.js), if that's still to come; else null. */
-export const frozenUntil = (until) => (Number.isSafeInteger(Number(until)) && Number(until) > now() ? Number(until) : null);
 const EDIT_SECONDS = 15 * 60;
 
 /** This site as host: the owner's person id and the hosting key; null before signing is set up. */
@@ -91,21 +88,6 @@ export async function keepKnown(db, sent) {
     ON CONFLICT(key) DO UPDATE SET bytes = excluded.bytes, proof = excluded.proof, expires_at = excluded.expires_at,
       learnt_at = excluded.learnt_at WHERE known_delegations.person = excluded.person`)
     .bind(sent.key, sent.person, sent.bytes, JSON.stringify(sent.proof), sent.expires).run();
-}
-
-/**
- * Keeps `sent` (sentDelegationOf) if every one of `records` ([{sent}], kept to go into a list later) is signed with its key
- * by its person, as taking them would check. Whether they all were.
- */
-export async function keepIfSigned(env, sent, records) {
-  if (!sent || !records.length) return false;
-  const lookups = { ...withDelegation(lookupsFor(env), sent), at: now() };
-  for (const r of records) {
-    const got = await checkRecord(r?.sent, lookups);
-    if (!got || got.record.author !== sent.person || got.record.key !== sent.key) return false;
-  }
-  await keepKnown(env.DB, sent);
-  return true;
 }
 
 /** A record as stored in an entry ({sent}), read: {record, content} (content undefined once it's gone). */
@@ -308,52 +290,47 @@ async function createItem(env, host, sent, photosSent, { guests: guestIds = null
 }
 
 /**
- * Takes a post's photos (each an item of its own, first) and then the post, checked already, and writes their rows:
- * for the composer (createItem), and for posts brought over from afterwrd 1 (before.js: `bringing`, whose records say
- * when they were first written, `before`). `media`: brought over, the photos' rows already here (media ids, in order),
- * pointed at their items rather than added again. `frozen`: until when it takes no new comments (hosted.js). Returns
- * {id, photos (their item ids)}.
+ * Takes a post's photos (each an item of its own, first) and then the post, checked already, and writes their rows
+ * (createItem, birthdays.js). Returns {id, photos (their item ids)}.
  * @param {Env} env @param {{ person: string, privateKey: CryptoKey }} host
  * @param {{ sent: any, post: any, photosSent: any[], photos: any[], guests: { connection: number, person: string }[],
  *   audience?: { label: string | null, list: number | null } | null }} what
- * @param {{ bringing?: boolean, media?: number[] | null, frozen?: number | null }} [options]
  */
-export async function takePost(env, host, { sent, post, photosSent, photos, guests, audience = null }, { bringing = false, media = null, frozen = null } = {}) {
+export async function takePost(env, host, { sent, post, photosSent, photos, guests, audience = null }) {
   const lookups = lookupsFor(env);
   const taken = [];
   for (let i = 0; i < photos.length; i++) {
-    const answer = await takeRecord(env.DB, { sent: photosSent[i], host, lookups, bringing });
+    const answer = await takeRecord(env.DB, { sent: photosSent[i], host, lookups });
     if (answer.refused) {
       for (const t of taken) await tombstone(env.DB, t.id);
       throw new Refusal(answer.refused === "That didn't check." ? NO_SIGNATURE : answer.refused, 400);
     }
-    taken.push({ id: answer.entry.fp, at: answer.entry.taken, written: photos[i].record.before ?? answer.entry.taken, content: photos[i].content });
+    taken.push({ id: answer.entry.fp, at: answer.entry.taken, content: photos[i].content });
   }
-  const answer = await takeRecord(env.DB, { sent, host, lookups, bringing });
+  const answer = await takeRecord(env.DB, { sent, host, lookups });
   if (answer.refused) {
     for (const t of taken) await tombstone(env.DB, t.id);
     throw new Refusal(answer.refused === "That didn't check." ? NO_SIGNATURE : answer.refused, 400);
   }
   const id = answer.entry.fp;
-  const written = post.record.before ?? answer.entry.taken;
+  const written = answer.entry.taken;
   const db = env.DB;
   await db.batch([
     // The "Posted on afterwrd" album, if there are photos and it isn't there yet.
-    ...(taken.length && !media ? [roleAlbum(db, "posts")] : []),
-    db.prepare(`INSERT INTO items (id, author, type, content, created_at, changed_at, author_last, audience, version, tally, before_until,
-      audience_label, audience_list) VALUES (?, ?, 'post', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    ...(taken.length ? [roleAlbum(db, "posts")] : []),
+    db.prepare(`INSERT INTO items (id, author, type, content, created_at, changed_at, author_last, audience, version, tally,
+      audience_label, audience_list) VALUES (?, ?, 'post', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(id, host.person, JSON.stringify(post.content), written, answer.entry.taken, id,
         post.record.audience ? "invited" : "friends", id, post.content.poll ? JSON.stringify({ votes: {}, ended_at: null })
-          : post.content.type === "event" ? JSON.stringify({ answers: {} }) : null, frozen, audience?.label ?? null, audience?.list ?? null),
+          : post.content.type === "event" ? JSON.stringify({ answers: {} }) : null, audience?.label ?? null, audience?.list ?? null),
     ...(post.record.audience ? [db.prepare("UPDATE lists SET invited = 1 WHERE id = ?").bind(id)] : []),
     ...guests.map((g) => db.prepare("INSERT INTO item_guests (item, connection_id, person, added_at) VALUES (?, ?, ?, ?)")
       .bind(id, g.connection, g.person, answer.entry.taken)),
     ...taken.flatMap((t, i) => [
-      db.prepare(`INSERT INTO items (id, author, type, content, created_at, changed_at, author_last, before_until) VALUES (?, ?, 'photo', ?, ?, ?, ?, ?)`)
-        .bind(t.id, host.person, JSON.stringify(t.content), t.written, t.at, t.id, frozen),
+      db.prepare(`INSERT INTO items (id, author, type, content, created_at, changed_at, author_last) VALUES (?, ?, 'photo', ?, ?, ?, ?)`)
+        .bind(t.id, host.person, JSON.stringify(t.content), t.at, t.at, t.id),
       db.prepare("INSERT INTO item_photos (photo, post, position) VALUES (?, ?, ?)").bind(t.id, id, i),
-      media ? db.prepare("UPDATE media SET item_id = ?, post_id = NULL WHERE id = ?").bind(t.id, media[i])
-        : db.prepare(`INSERT INTO media (source, path, kind, created_at, width, height, album_id, hash, thumb_hash, size, type, item_id)
+      db.prepare(`INSERT INTO media (source, path, kind, created_at, width, height, album_id, hash, thumb_hash, size, type, item_id)
         VALUES ('afterwrd', ?, 'photo', ?, ?, ?, (SELECT id FROM albums WHERE role = 'posts'), ?, ?, ?, 'image/jpeg', ?)`)
         .bind(`afterwrd/${t.content.hash}.jpg`, t.at, t.content.width, t.content.height, t.content.hash, t.content.thumb_hash, t.content.size, t.id),
     ]),
@@ -818,7 +795,7 @@ async function itemFromRow(db, r) {
     editable: now() - Number(r.created_at) < EDIT_SECONDS && Number(r.others) === 0,
     // For the signed forms on it (views/items.js): where its list is up to, and its writer's newest record on it.
     list: { host: String(r.author), me: String(r.author), seen: { n: Number(r.list_n), h: String(r.list_head) }, mine: String(r.author_last),
-      frozenUntil: frozenUntil(r.before_until), commentsOff: r.comments_off_at !== null && r.comments_off_at !== undefined },
+      commentsOff: r.comments_off_at !== null && r.comments_off_at !== undefined },
   };
 }
 

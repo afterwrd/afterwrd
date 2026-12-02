@@ -41,8 +41,6 @@ import { checkProfile, identityState, keepNewerProfile } from "./identities.js";
 import { eventTrouble, pollTrouble } from "./itemkinds.js";
 import { dateOver, ID_RE, itemGone, keepKnown, kindPlan, lookupsFor, photosOf, refreshDate, refreshItem, sentRecord, withDelegation } from "./items.js";
 import { hostingKey, ownIdentity } from "./keys.js";
-import { buildIfDue } from "./before.js";
-import { tidyBefore } from "./clearout.js";
 import { rateWindow } from "./limits.js";
 import { dateList, parseListId, signHead } from "./lists.js";
 import { says } from "./mentions.js";
@@ -201,15 +199,7 @@ export async function handleGroupItems(request, env, url) {
     if (recipients.length) await outbox(env).sendNote({ origin: url.origin, kind: "report", item: taken.item, fp: taken.id, recipients });
     return json({ ok: true, id: taken.id });
   }
-  // Posts from afterwrd 1 whose 30 days are up: their comments from before go in first (step 10e: before.js).
-  const brought = { rules: await groupRules(env, self, false), table: "group_comments" };
   if (request.method === "GET" && url.pathname === "/_p/items") {
-    // ?old=<n>: which post one from afterwrd 1 became (its old link, /groups/<id>/posts/<n>), once brought over.
-    if (/^\d{1,15}$/.test(url.searchParams.get("old") ?? "")) {
-      const row = await db.prepare("SELECT item FROM brought WHERE old = ?").bind(`gpost-${Number(url.searchParams.get("old"))}`).first();
-      return row ? json({ v: 2, id: String(row.item) }) : json({ error: "That post isn't there any more." }, 404);
-    }
-    await tidyBefore(env, brought); // …and once the group's 30 days are up, the rest from before goes (clearout.js)
     // ?album=<id>: only the posts in that album (section 10.16); ?photos=1: only posts with photos (All photos). Both
     // a page at a time, as ?before= is, from now when it isn't given.
     const album = ALBUM_RE.test(url.searchParams.get("album") ?? "") ? String(url.searchParams.get("album")) : null;
@@ -265,7 +255,6 @@ export async function handleGroupItems(request, env, url) {
       const event = await db.prepare("SELECT 1 FROM lists WHERE id = ? AND deleted_at IS NULL").bind(one[1]).first();
       return event ? json({ v: 2, empty: true }) : json({ error: "Not found." }, 404);
     }
-    if (!one[2]) await buildIfDue(env, one[1], brought);
     // ?after=: a member's site that checked up to there asks only for what's after (threads.js).
     const after = Math.max(0, Number(url.searchParams.get("after") ?? 0) || 0);
     const list = await readList(db, one[2] ? dateList(one[1], one[2]) : one[1], { host: self, after });
@@ -456,7 +445,7 @@ async function newPost(env, url, self, group, member, body) {
     db.prepare("SELECT COUNT(*) AS n FROM items WHERE author = ? AND type = 'post' AND created_at > ?").bind(member.identity, at - rateWindow(POST_RATE.seconds)),
     db.prepare("SELECT COUNT(*) AS n FROM items WHERE author = ? AND type = 'post' AND created_at > ?").bind(member.identity, at - 86400),
     db.prepare("SELECT COUNT(*) AS n FROM items WHERE author = ? AND type = 'photo' AND created_at > ?").bind(member.identity, at - 86400),
-    db.prepare("SELECT (SELECT COALESCE(SUM(size), 0) FROM media WHERE item_id IS NOT NULL) + (SELECT COALESCE(SUM(size), 0) FROM group_photos) AS n"),
+    db.prepare("SELECT COALESCE(SUM(size), 0) AS n FROM media WHERE item_id IS NOT NULL"),
   ]);
   const n = (r) => Number(r.results[0]?.n ?? 0);
   const adding = copies.reduce((sum, f) => sum + f.size + THUMB_BYTES, 0);
@@ -499,16 +488,13 @@ async function newPost(env, url, self, group, member, body) {
 }
 
 /**
- * Takes a member's post, checked already, its photos first (each an item of its own), and writes their rows: for a new
- * post (newPost), and for one brought over from afterwrd 1 (beforehistory.js: `bringing`, its records saying when it was
- * first written, `before`, its photos' files here already). `frozen`: until when it takes no new comments (hosted.js).
- * Its time is when it was first written, so the group's pages put it in its place. Returns {id, receipt, photos (their
- * item ids), undo (takes it all back again)} or {error}.
+ * Takes a member's post (newPost), checked already, its photos first (each an item of its own), and writes their rows.
+ * Returns {id, receipt, photos (their item ids), undo (takes it all back again)} or {error}.
  * @param {any} env @param {any} self @param {string} author
  * @param {{ sent: any, post: any, photosSent: any[], photos: any[] }} what
- * @param {{ bringing?: boolean, frozen?: number | null, delegation?: any }} [options]
+ * @param {{ delegation?: any }} [options]
  */
-export async function takeGroupPost(env, self, author, { sent, post, photosSent, photos }, { bringing = false, frozen = null, delegation = null } = {}) {
+async function takeGroupPost(env, self, author, { sent, post, photosSent, photos }, { delegation = null } = {}) {
   const db = env.DB;
   const lookups = withDelegation(lookupsFor(env), delegation);
   const rules = await groupRules(env, self, false);
@@ -517,15 +503,15 @@ export async function takeGroupPost(env, self, author, { sent, post, photosSent,
     for (const t of taken) { await tombstone(db, t.id); await itemGone(env, t.id); }
   };
   for (let i = 0; i < photos.length; i++) {
-    const answer = await takeRecord(db, { sent: photosSent[i], host: self, lookups, group: rules, bringing });
+    const answer = await takeRecord(db, { sent: photosSent[i], host: self, lookups, group: rules });
     if (answer.refused) { await undo(); return { error: answer.refused }; }
-    taken.push({ id: answer.entry.fp, at: answer.entry.taken, written: photos[i].record.before ?? answer.entry.taken, content: photos[i].content });
+    taken.push({ id: answer.entry.fp, at: answer.entry.taken, content: photos[i].content });
   }
-  const answer = await takeRecord(db, { sent, host: self, lookups, group: rules, bringing });
+  const answer = await takeRecord(db, { sent, host: self, lookups, group: rules });
   if (answer.refused) { await undo(); return { error: answer.refused }; }
   await keepKnown(db, delegation);
   const id = answer.entry.fp;
-  const written = post.record.before ?? answer.entry.taken;
+  const written = answer.entry.taken;
   const event = post.content.type === "event";
   // The post's row, its photos' rows and files' rows, referenced before any files arrive, so none is cleared away
   // meanwhile.
@@ -533,13 +519,12 @@ export async function takeGroupPost(env, self, author, { sent, post, photosSent,
   taken.push({ id });
   try {
     await db.batch([
-      db.prepare(`INSERT INTO items (id, author, type, content, created_at, changed_at, author_last, audience, version, tally, before_until)
-        VALUES (?, ?, 'post', ?, ?, ?, ?, 'group', ?, ?, ?)`).bind(id, author, JSON.stringify(post.content), written, answer.entry.taken, id, id,
-        post.content.poll ? JSON.stringify({ votes: {}, ended_at: null }) : event ? JSON.stringify({ answers: {} }) : null, frozen),
+      db.prepare(`INSERT INTO items (id, author, type, content, created_at, changed_at, author_last, audience, version, tally)
+        VALUES (?, ?, 'post', ?, ?, ?, ?, 'group', ?, ?)`).bind(id, author, JSON.stringify(post.content), written, answer.entry.taken, id, id,
+        post.content.poll ? JSON.stringify({ votes: {}, ended_at: null }) : event ? JSON.stringify({ answers: {} }) : null),
       ...taken.slice(0, -1).flatMap((t, i) => [
-        // (Never frozen: groups from afterwrd 1 had no comments on photos of their own.)
         db.prepare("INSERT INTO items (id, author, type, content, created_at, changed_at, author_last, audience) VALUES (?, ?, 'photo', ?, ?, ?, ?, 'group')")
-          .bind(t.id, author, JSON.stringify(t.content), t.written, t.at, t.id),
+          .bind(t.id, author, JSON.stringify(t.content), t.at, t.at, t.id),
         db.prepare("INSERT INTO item_photos (photo, post, position) VALUES (?, ?, ?)").bind(t.id, id, i),
         db.prepare(`INSERT INTO media (source, path, kind, created_at, width, height, hash, thumb_hash, size, type, item_id)
           VALUES ('afterwrd', ?, 'photo', ?, ?, ?, ?, ?, ?, 'image/jpeg', ?)`)

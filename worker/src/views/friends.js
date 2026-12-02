@@ -275,7 +275,7 @@ function friendSilence(c) {
       as them is trusted until that's sorted out: check with them some other way.`;
   }
   if (c.said_no) return html`Their site says you're no longer connected, so ${c.name} may have removed you as a friend.`;
-  if (c.unmoved_since) return html`Their site hasn't moved to afterwrd 2 yet. You'll see ${c.name}'s posts once it has.`;
+  if (c.unmoved_since) return html`Their site isn't set up yet. You'll see ${c.name}'s posts once it is.`;
   if (!gone(c)) return null;
   return html`Their site hasn't answered since ${fmtDate(c.reached_at ?? c.connected_at)}. It may be offline, or gone for good.`;
 }
@@ -320,7 +320,7 @@ export function friendPostsPage(ctx, { friend: c, posts, paging, items = [], old
   const writeTo = !before && !label && (!paging || paging.page === 1) && c.identity && { id: c.id, person: c.identity, name: c.name };
   return page(ctx, c.name, html`
 ${friendHead(ctx, c, "posts")}
-${writeTo && composer({ to: writeTo, placeholder: `Write to ${c.name}` })}
+${writeTo && composer({ to: writeTo, placeholder: `Write to ${String(c.name ?? "").replace(/\s+/g, " ").trim()}` })}
 ${labelShown(label, `${friendBase(c)}/posts`)}
 ${feed(cards, (x) => x.card, before ? "Nothing older." : "Nothing posted yet.")}
 ${older.said && html`<p class="notice">${older.said}</p>`}

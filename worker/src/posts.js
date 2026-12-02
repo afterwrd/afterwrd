@@ -1,7 +1,4 @@
-// Photos the owner adds on afterwrd: the helpers shared by signed posts (items.js) and albums (photos.js). Posts written
-// on afterwrd before signing stay in `posts` (source 'afterwrd'), the owner's alone and read-only, until migration
-// turns them into signed items (docs/signed-conversations.md, step 10).
-import { photoKey } from "./archive/comments.js";
+// Photos the owner adds on afterwrd: the helpers shared by signed posts (items.js) and albums (photos.js).
 import { HASH_RE, mediaStore } from "./media.js";
 import { now } from "./util.js";
 
@@ -29,13 +26,6 @@ export function addPhotos(db, photos, { albumId = null, role = null }) {
     .bind(`afterwrd/${f.hash}.jpg`, now(), f.width, f.height, albumId, role, f.hash, f.thumb_hash, f.size));
 }
 
-/**
- * Statements deleting the comments on these photos' pictures (photo-<sha256>), once no photo made on afterwrd shows
- * that picture any more. Run after the photos have gone.
- */
-export const photoCommentsGone = (db, photos) => photos.map((f) => db.prepare(`DELETE FROM comments WHERE target = ?
-  AND NOT EXISTS (SELECT 1 FROM media WHERE hash = ? AND source = 'afterwrd')`).bind(photoKey(f), f.hash));
-
 /** An error message if these uploaded photos' details aren't right, or they aren't all stored yet; else null. */
 export async function checkPhotos(env, photos, max = MAX_PHOTOS) {
   if (!Array.isArray(photos) || photos.length > max) return `Up to ${max} photos at a time.`;
@@ -58,8 +48,7 @@ export async function removeUnusedFiles(env, files) {
   // and their thumbnails, looked for in each table, came to more.)
   // …including by an import under way, whose photos are waiting in media_next.
   const importing = await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'media_next'").first();
-  // …or, in a group's own Worker, by a post in the group (group_photos).
-  const tables = importing ? ["media", "media_next", "group_photos"] : ["media", "group_photos"];
+  const tables = importing ? ["media", "media_next"] : ["media"];
   const { results: used } = await env.DB.prepare(tables.map((t) => `SELECT hash FROM ${t} WHERE hash IN (SELECT value FROM json_each(?1))
     UNION SELECT thumb_hash FROM ${t} WHERE thumb_hash IN (SELECT value FROM json_each(?1))`).join(" UNION "))
     .bind(JSON.stringify(files)).all();

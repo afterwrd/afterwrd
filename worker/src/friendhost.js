@@ -15,8 +15,6 @@
 //   POST /_p/report            {item, about, reason, note?, named}: the calling site's owner telling the owner here about
 //                              someone else's comment on one of their posts (reports.js). (What became of it is asked
 //                              unsigned: app.js, reports.js handleReportCheck.)
-//   POST /_p/before            the calling site's owner's comments from before afterwrd 2 on posts brought over: where
-//                              they are now, and then signed (before.js answerBefore).
 // (And POST /_p/notes, a friend's site telling this one about something new: notes.js.)
 import { isBlocked } from "./blocks.js";
 import { friendCalling } from "./calls.js";
@@ -31,10 +29,8 @@ import { fromB64url } from "../public/static/signed.js";
 import { json, now } from "./util.js";
 import { noticeOwn } from "./notes.js";
 import { answerCheck, mineSince } from "./sentchecks.js";
-import { answerBefore, buildIfDue } from "./before.js";
 import { illegalMayBuzz, takeReport } from "./reports.js";
 import { notifyLater } from "./push.js";
-import { tidyBefore } from "./clearout.js";
 
 const PAGE = 50;
 const OLDER = 20; // older posts a page (?before)
@@ -121,8 +117,6 @@ export async function itemForFriend(env, origin, r, connectionId, entries = null
   return { id: String(r.id), sent: first.sent, taken: first.taken, content: { ...content, photos },
     earlier: r.earlier ? JSON.parse(String(r.earlier)) : [], edited_at: r.edited_at, comments: Number(r.comments),
     changed_at: Number(r.changed_at), list: { n: Number(r.list_n), head: String(r.list_head) },
-    // Brought over from afterwrd 1 and waiting for its old comments: none new until then (before.js, hosted.js).
-    ...(Number(r.before_until) > now() && { before_until: Number(r.before_until) }),
     ...(tally && { tally: { ...tally, ...(invited !== null && { invited }) } }), ...(r.version && { version: String(r.version) }), records };
 }
 
@@ -145,7 +139,7 @@ export async function handleFriendItems(request, env, url, work) {
   const db = env.DB;
   // ?before=<time>: the posts made before then that this friend may see, newest first, OLDER at a time (a friend's
   // page, further back than their site keeps: friendcopies.js olderItems). `before` is said back, so the asking site
-  // knows this site understood (one from before 2.5 answers as for ?since).
+  // knows this site understood.
   if (request.method === "GET" && url.pathname === "/_p/items" && url.searchParams.has("before")) {
     const before = Math.max(0, Number(url.searchParams.get("before")) || 0);
     const { results } = await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
@@ -159,9 +153,6 @@ export async function handleFriendItems(request, env, url, work) {
     const since = Number(url.searchParams.get("since") ?? 0) || 0;
     // The owner's birthday post, if it's due and not up yet: it goes up the first time anyone looks on the day (birthdays.js).
     await birthdayPostDue(env, url.origin).catch((error) => console.error("Birthday post:", error?.message));
-    // Posts brought over from afterwrd 1 whose 30 days are up: their comments from before go in first (before.js), and
-    // once the site's are, what's left from before is cleared out (clearout.js).
-    await tidyBefore(env);
     const { results } = await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
       WHERE i.type = 'post' AND i.changed_at > ?2 AND ${SEES()} ORDER BY i.changed_at LIMIT ?3`).bind(caller.connection.id, since, PAGE + 1).all();
     const more = results.length > PAGE;
@@ -189,7 +180,6 @@ export async function handleFriendItems(request, env, url, work) {
   const one = /^\/_p\/items\/([A-Za-z0-9_-]{43})$/.exec(url.pathname);
   if (request.method === "GET" && one) {
     if (!(await mayCallerSee(db, one[1], caller.connection.id))) return json({ error: "Not found." }, 404);
-    await buildIfDue(env, one[1]);
     const host = await ownHost(env);
     // ?after=: a reader that checked up to there asks only for what's after (threads.js).
     const after = Math.max(0, Number(url.searchParams.get("after") ?? 0) || 0);
@@ -226,11 +216,6 @@ export async function handleFriendItems(request, env, url, work) {
         hidden: "Something to look at", url: "/reports", tag: `report-${taken.id}` });
     }
     return json({ ok: true, id: taken.id });
-  }
-  if (request.method === "POST" && url.pathname === "/_p/before") {
-    let asked = null;
-    try { asked = JSON.parse(new TextDecoder().decode(body)); } catch {}
-    return answerBefore(env, caller, asked);
   }
   // A friend liking one of the owner's posts or photos, or taking it back (likes.js): kept apart, for the owner alone.
   if (request.method === "POST" && url.pathname === "/_p/like") {

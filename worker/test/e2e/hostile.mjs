@@ -30,7 +30,9 @@ const errors = [];
 
 // --- the proxy ------------------------------------------------------------------------------------------------------------
 
-const hostile = { on: false, round: 0, twisted: 0 };
+const hostile = { on: false, round: 0, twisted: 0, old: false };
+// A group's site from before 2.6.0 (`old`), as a member's newer site finds it: albums and pinning aren't there yet.
+const OLD_GROUP_LACKS = /^\/_group\/(albums|admin\/pin)(\/|\?|$)/;
 const MARK = `" data-pwned="1" '><i data-pwned>pwned</i>`;
 // Kept as they are, so an answer is still read as what it is and something of it gets as far as a page.
 const KEEP = new Set(["type", "@context"]);
@@ -59,6 +61,11 @@ function proxy(listen, target) {
     const body = [];
     req.on("data", (c) => body.push(c));
     req.on("end", () => {
+      if (hostile.old && listen === 8790 && OLD_GROUP_LACKS.test(req.url ?? "")) {
+        res.writeHead(404, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Not found." }));
+        return;
+      }
       const twisting = hostile.on && req.headers["afterwrd-from"] === A;
       const headers = { ...req.headers };
       if (twisting) delete headers["accept-encoding"];
@@ -228,6 +235,24 @@ sql(stateA, "UPDATE connections SET items_checked_at = 0, items_since = 0, links
 sql(stateA, "UPDATE groups SET items_checked_at = 0, items_since = 0, links_asked_at = 0");
 await ann.goto(`${A}/groups/${annGroup}`);
 check("…and once they're honest again, Ann's group page shows its posts", (await ann.$eval("main", (m) => m.innerText).catch(() => "")).includes("Who's up for Sunday?"));
+
+// A group's site on an older afterwrd, before albums and pins: its Photos still shows its photos, with why there are
+// no albums, rather than an error; pinning there says it needs updating.
+hostile.old = true;
+await ann.goto(`${A}/groups/${annGroup}/photos`);
+const oldPhotos = await ann.$eval("main", (m) => m.innerText).catch(() => "");
+check("a group's site from before albums: Photos says it hasn't been updated, and who can", oldPhotos.includes("hasn't been updated to the newest afterwrd yet, so it has no albums")
+  && oldPhotos.includes("Bob Example can update it"), oldPhotos.slice(0, 300));
+check("…still shows its photos, without the error or starting an album", (await ann.$$(".justified .tile")).length > 0 && !oldPhotos.includes("Couldn't load")
+  && !(await ann.$(".new-album")));
+// (From a post's menu, as pinned.mjs does: a refusal is said under it, ui/inplace.js.)
+await bob.goto(`${B}/groups/${bobGroup}`);
+const pinOn = await bob.$eval("form[action$='/pin']", (f) => f.closest("article").id);
+await bob.click(`[id="${pinOn}"] details.more summary`);
+await Promise.all([bob.waitForSelector(`[id="${pinOn}"] .form-error`, { timeout: 30_000 }), bob.click(`[id="${pinOn}"] form[action$='/pin'] button`)]);
+const pinSaid = await bob.$eval(`[id="${pinOn}"] .form-error`, (e) => e.textContent).catch(() => "");
+check("…and pinning there says it needs updating, not \"Not found.\"", pinSaid.includes("hasn't been updated to the newest afterwrd yet, so it can't do that"), pinSaid);
+hostile.old = false;
 
 await browser.close();
 for (const p of proxies) p.close();

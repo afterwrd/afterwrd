@@ -3,7 +3,8 @@
 // migrations apply` and this agree on what's been applied.
 //
 // Most migrations are .sql files. One that needs to work something out from the rows (which SQL can't) is a .js
-// module instead: its default export takes the database, reads what it needs, and returns the statements to run.
+// module instead: its default export takes the database (and the Worker's env, for one that must reach the site's
+// stores, as 0075 deletes files), reads what it needs, and returns the statements to run.
 // Either way a migration runs as one batch (one transaction), recorded in the same batch. wrangler only knows the
 // .sql files, so apply migrations through the Worker (any request does it), not `wrangler d1 migrations apply`.
 //
@@ -86,6 +87,7 @@ import m0071 from "../migrations/0071_labels.sql";
 import m0072 from "../migrations/0072_diary.sql";
 import m0073 from "../migrations/0073_pinned.sql";
 import m0074 from "../migrations/0074_albums.sql";
+import m0075 from "../migrations/0075_afterwrd_1_gone.js";
 import pkg from "../package.json";
 
 // Every file in migrations/, in order. A new migration needs adding here too.
@@ -164,6 +166,7 @@ const MIGRATIONS = [
   ["0072_diary.sql", m0072],
   ["0073_pinned.sql", m0073],
   ["0074_albums.sql", m0074],
+  ["0075_afterwrd_1_gone", m0075],
 ];
 const VERSION = pkg.version;
 /** The database this code makes: its newest migration. Two sites have the same tables exactly when this matches. */
@@ -215,7 +218,7 @@ async function migrate(env) {
   for (const [name, migration] of MIGRATIONS) {
     if (applied.has(name)) continue;
     try {
-      const work = typeof migration === "function" ? await migration(db) : statements(migration).map((s) => db.prepare(s));
+      const work = typeof migration === "function" ? await migration(db, env) : statements(migration).map((s) => db.prepare(s));
       // One transaction per migration, recorded in the same batch.
       await db.batch([...work, db.prepare("INSERT INTO d1_migrations (name) VALUES (?)").bind(name)]);
     } catch (error) {

@@ -1,8 +1,7 @@
-// The Update page's three states, against a fresh local site with SETUP_CODE=local-test-setup-code:
+// The Update page's two states, against a fresh local site with SETUP_CODE=local-test-setup-code:
 //   node update-ui.mjs behind     (package.json version older than the latest release; the site started with
 //                                  ALLOW_LOCAL_SITES=1 and OAUTH_TOKEN_URL=http://127.0.0.1:8799/token, a stand-in for
 //                                  Cloudflare's token endpoint that this test runs)
-//   node update-ui.mjs remembered (older, and UPDATE_TOKEN set: a token a version before 0.20.0 kept)
 //   node update-ui.mjs current    (up to date)
 // Local sites aren't on workers.dev, so the actual update stops at "Updating works from the site's workers.dev address".
 // Connecting Cloudflare is run end to end with Cloudflare's Allow page stood in for (helpers.mjs): the test answers for
@@ -97,7 +96,6 @@ const text = await page.$eval("main", (m) => m.innerText);
 if (mode === "behind") {
   check("offers the update with Connect Cloudflare, and no Remember", /is available/.test(text) && Boolean(await page.$("#connect")) && !(await page.$("#remember")));
   check("Connect is the only way: no box to paste a token into", !(await page.$("#token")));
-  check("no Forget (nothing remembered)", !(await page.$("#forget")));
   check("Update without connecting says so", await page.evaluate(() => { document.getElementById("go").click(); return document.getElementById("error").textContent; }) === "Connect Cloudflare first.");
 
   // Connect: the site's own page, saying what's asked for, then off to Cloudflare with the state and challenge, and a
@@ -165,14 +163,8 @@ if (mode === "behind") {
   })())));
   check("Disconnect dropped the token", !(await page.cookies(BASE)).some((c) => c.name === "cf_token"));
 
-} else if (mode === "remembered") {
-  check("an old remembered token is pointed out, with Forget", /earlier version kept/.test(text) && Boolean(await page.$("#forget")));
-  check("updating still goes through Connect", Boolean(await page.$("#connect")));
-  check("Update without connecting says so, old token or not", await page.evaluate(() => { document.getElementById("go").click(); return document.getElementById("error").textContent; }) === "Connect Cloudflare first.");
-  const forgot = await post("/_admin/update/forget", {});
-  check("Forget runs (and stops off workers.dev)", /workers\.dev/.test(forgot.error ?? ""), forgot.error);
 } else {
-  check("says it's up to date, with nothing to remember", /latest version/.test(text) && !(await page.$("#save")) && !(await page.$("#forget")));
+  check("says it's up to date, with nothing to remember", /latest version/.test(text) && !(await page.$("#save")));
   const downgrade = await post("/_admin/update/check", { tag: "v0.1.0", token: "x" });
   check("won't update to an older version", /isn't newer/.test(downgrade.error ?? ""), downgrade.error);
   const unstarted = await post("/_cloudflare/finish", { code: "the-code", state: "x" });

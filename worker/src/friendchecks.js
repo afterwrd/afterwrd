@@ -323,27 +323,12 @@ export const pruneChecked = (db) => db.prepare(`DELETE FROM checked WHERE id NOT
  */
 export async function lastFailure(db) {
   const row = await db.prepare(`SELECT id, name, version, checked_at, problems, ${LASTING("c.")} AS lasting, ${PASSED_SINCE} AS passed
-    FROM checked c WHERE problems IS NOT NULL AND problems != ?1
+    FROM checked c WHERE problems IS NOT NULL
     AND (CASE WHEN ${LASTING("c.")} THEN c.id > ${AWAY("check_upload_away")}
       ELSE NOT ${PASSED_SINCE} AND c.id > ${AWAY("check_failure_away")} END)
-    ORDER BY id DESC LIMIT 1`).bind(ONLY_TOO_MANY).first();
+    ORDER BY id DESC LIMIT 1`).first();
   return row ? { ...row, problems: JSON.parse(row.problems), stale: Boolean(row.version) && row.version !== pkg.version,
     lasting: Boolean(row.lasting), passed: Boolean(row.passed) } : null;
-}
-
-// What an older checking site sends when the only thing it found was too many uploads to look at (it looked at as
-// many as it could, and found nothing wrong in them): not a finding, as a check that finishes in steps shows.
-const ONLY_TOO_MANY = JSON.stringify([FOUND["too-many"]]);
-
-/**
- * The newest friend's check of this site that only couldn't look at every upload, if that friend's site hasn't
- * passed or found something since: {name, version, checked_at}, or null. For the Update page (not Home: nothing's wrong).
- */
-export async function lastUnfinished(db) {
-  return db.prepare(`SELECT name, version, checked_at FROM checked c WHERE problems = ?1
-    AND NOT EXISTS (SELECT 1 FROM checked p WHERE p.checked_at > c.checked_at AND (p.problems IS NULL OR p.problems != ?1)
-      AND (p.connection_id = c.connection_id OR p.connection_id IS NULL))
-    ORDER BY id DESC LIMIT 1`).bind(ONLY_TOO_MANY).first();
 }
 
 /**

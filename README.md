@@ -370,9 +370,7 @@ your Facebook download stays as it came, in tables of its own, and an import rep
 | `facebook_reactions`     | Your likes and reactions on Facebook                                          |
 | `facebook_tagged_photos` | Other people's photos you're tagged in (links only, no images)                |
 
-The rest are in [worker/migrations/](worker/migrations/). What was written on afterwrd 1 (in `posts`, `comments`,
-`polls` and the like) is there only to bring things over to afterwrd 2, and most of it is cleared out once the 30 days
-for that are up.
+The rest are in [worker/migrations/](worker/migrations/).
 
 ## Known limitations
 

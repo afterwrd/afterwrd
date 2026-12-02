@@ -473,7 +473,7 @@ const mal = createServer((req, res) => {
   else res.writeHead(404).end();
 }).listen(8786);
 const malKey = await newKeyPair();
-for (const path of ["/_group/rejoin/point", "/_join/x/accept"]) {
+for (const path of ["/_join/x/accept"]) {
   const url = `${G}${path}`;
   const body = JSON.stringify({});
   const headers = await signCall({ method: "POST", url, body, person: zed.id, from: MAL, privateKey: malKey.privateKey });

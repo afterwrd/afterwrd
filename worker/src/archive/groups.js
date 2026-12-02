@@ -7,10 +7,9 @@ import { blockedAmong } from "../blocks.js";
 import { friendshipsOf } from "../connect.js";
 import { friendEvents } from "../friendcopies.js";
 import { dateOver, ownHost } from "../items.js";
-import { windowOf } from "../before.js";
 import { workOut } from "../itemkinds.js";
 import { thread as itemComments } from "../items.js";
-import { datesOf, FINISHED_SQL, finishedAt, hasDate, icsFile, monthSpan, readDay, readMonth, readWeek, ruleDates, weekSpan } from "../calendar.js";
+import { datesOf, finishedAt, hasDate, icsFile, monthSpan, readDay, readMonth, readWeek, ruleDates, weekSpan } from "../calendar.js";
 import { MAX_GROUP_PHOTOS, maxMembers } from "../groups.js";
 import { whereAmI } from "../groupsites.js";
 import * as groups from "../membership.js";
@@ -62,12 +61,7 @@ export async function eventsIndex(ctx, params) {
   const shown = calendarView(params, ctx.zone);
   const { from, to } = shown;
   const at = now();
-  const IN_SPAN = `${FINISHED_SQL} >= ?1 AND e.starts_at < ?2`;
-  const [hosted, joined] = await db.batch([
-    // The owner's events from before signing, theirs alone, read-only.
-    db.prepare(`SELECT e.*, p.key FROM events e JOIN posts p ON p.id = e.post_id WHERE ${IN_SPAN}`).bind(from, to),
-    db.prepare("SELECT * FROM groups WHERE joined_at IS NOT NULL AND identity IS NOT NULL ORDER BY name COLLATE NOCASE"),
-  ]);
+  const joined = await db.prepare("SELECT * FROM groups WHERE joined_at IS NOT NULL AND identity IS NOT NULL ORDER BY name COLLATE NOCASE").all();
   // The owner's signed events, and friends' they're invited to (kept as copies), with their answers.
   const [ownSigned, friendSigned] = await Promise.all([
     db.prepare("SELECT id, content FROM items WHERE audience = 'invited'").all(),
@@ -75,7 +69,6 @@ export async function eventsIndex(ctx, params) {
   ]);
   const inSpan = (e) => finishedAt(e) >= from && e.starts_at < to;
   const items = [
-    ...hosted.results.map((e) => calendarItem(e, { kind: "own", href: `/posts/${e.key}`, who: "Your event" })),
     ...ownSigned.results.map((r) => ({ id: String(r.id), e: JSON.parse(String(r.content)).event })).filter(({ e }) => e && inSpan(e))
       .map(({ id, e }) => calendarItem({ ...e, cancelled_at: e.cancelled ? e.cancelled_at ?? 1 : null }, { kind: "own", href: `/posts/${id}`, who: "Your event" })),
     ...friendSigned.filter((c) => c.event.answer !== "no" && inSpan(c.event))
@@ -152,8 +145,8 @@ export async function fromGroup(ctx, id, load) {
 
 export async function groupHome(ctx, params, id) {
   return fromGroup(ctx, id, async (g) => {
-    // A group from before signing: the owner's own posts and comments there, read-only (membership.js).
-    if (!g.identity) return { old: true, words: await groups.oldGroupWords(ctx.db, g) };
+    // One whose setting up didn't finish (no identity): only finishing it, or taking it off the list.
+    if (!g.identity) return { unset: true };
     // Closed, and its 30 days are up: gone (groups.js).
     if (groups.groupGoneHere(g)) return { gone: true };
     // Its newest posts kept here, after asking what's changed (groupcopies.js); older ones read.
@@ -162,13 +155,11 @@ export async function groupHome(ctx, params, id) {
     const label = tidyLabel(params.get("label") ?? "") ?? "";
     const got = await groups_.groupPosts(ctx.env, ctx.url.origin, g, { before: label ? null : before, label });
     if (got.error || !got.info) throw got.error ?? new Error("The group's site sent something unexpected.");
-    // A group from afterwrd 1, come over lately (step 10e): its posts from before still coming back.
-    const bringing = Number(g.brought_at) > 0 && now() < Number(g.brought_at) + windowOf(ctx.env);
     // Its pinned posts, at the top of its newest page (and not again below them).
     const pinned = !before && !label ? await groups_.pinnedPosts(ctx.env, ctx.url.origin, g, got.info.pinned ?? [], got.info.people) : [];
     const pinnedIds = new Set(pinned.map((p) => p.id));
     return { group: got.info, posts: got.posts.filter((p) => !pinnedIds.has(p.id)), pinned, next: label ? null : got.next, before,
-      maxPhotos: MAX_GROUP_PHOTOS, bringing, label };
+      maxPhotos: MAX_GROUP_PHOTOS, label };
   });
 }
 
@@ -178,11 +169,13 @@ export async function groupHome(ctx, params, id) {
  */
 export async function groupPhotos(ctx, params, id) {
   return fromGroup(ctx, id, async (g) => {
-    if (!g.identity) throw new Error("This group is from before signing: only your own posts and comments there are shown, on its page.");
+    if (!g.identity) throw new Error("This group isn't set up yet: finish setting it up from its page.");
     if (groups.groupGoneHere(g)) throw new Error("This group has closed, and gone.");
     const info = await groups_.pullGroup(ctx.env, ctx.url.origin, g);
     const before = Number(params.get("before")) || null;
-    const [albums, got] = await Promise.all([groups.albumsOf(ctx.env, g), groups_.groupPhotoPosts(ctx.env, ctx.url.origin, g, { before })]);
+    // From now if not given, as the group's site takes it anyway: one from before Photos (2.6.0) knows only `before`,
+    // and sends its newest posts, whose photos are shown.
+    const [albums, got] = await Promise.all([groups.albumsOf(ctx.env, g), groups_.groupPhotoPosts(ctx.env, ctx.url.origin, g, { before: before ?? now() + 1 })]);
     if (got.error) throw got.error;
     return { group: info, albums, posts: got.posts, next: got.next, before, me: (await ownHost(ctx.env))?.person ?? null };
   });
@@ -199,15 +192,6 @@ export async function groupAlbum(ctx, params, id, albumId) {
     if (!album) throw new Error("That album isn't there any more. Its photos are still in Photos.");
     if (got.error) throw got.error;
     return { group: info, album, posts: got.posts, next: got.next, before, me: (await ownHost(ctx.env))?.person ?? null };
-  });
-}
-
-/** A group post's address from afterwrd 1 (/groups/<id>/posts/<n>): to the signed post it became, if it came over. */
-export async function groupOldPost(ctx, params, id, n) {
-  return fromGroup(ctx, id, async (g) => {
-    const item = g.identity ? await groups_.broughtPost(ctx.env, ctx.url.origin, g, n) : null;
-    if (!item) throw new Error("That post isn't there any more.");
-    return Response.redirect(`${ctx.url.origin}/groups/${g.id}/posts/${item}`, 302);
   });
 }
 
@@ -271,8 +255,6 @@ export async function groupItemPost(ctx, params, id, itemId, photo = null) {
     item = (await groups_.groupCopy(ctx.env, g, itemId, info?.people)) ?? item;
     const { admins: _, ...rest } = shown;
     void _;
-    // Brought over from afterwrd 1 and waiting for its old comments (the group says so: step 10e): no comment box yet.
-    if (rest.list) rest.list.frozenUntil = item.list?.frozenUntil ?? null;
     return { group: info, item, ...rest };
   });
 }
@@ -340,7 +322,7 @@ export async function groupCalendar(ctx, params, id) {
   const shown = calendarView(params, ctx.zone);
   return fromGroup(ctx, id, async (g) => {
     // Its events kept here, after asking what's changed (groupcopies.js).
-    if (!g.identity) throw new Error("This group is from before signing: only your own posts and comments there are shown, on its page.");
+    if (!g.identity) throw new Error("This group isn't set up yet: finish setting it up from its page.");
     const info = await groups_.pullGroup(ctx.env, ctx.url.origin, g);
     const events = await groups_.groupEvents(ctx.env, g, info?.people);
     const at = now();

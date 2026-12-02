@@ -1,7 +1,6 @@
 // What this site shows a friend's site of the owner's Facebook archive and albums (friendcalls.js, in signed calls), so
 // its owner can see them from their own site, as ActivityStreams (public/static/activity.js). The owner's signed posts
-// go by friendhost.js instead; posts written on afterwrd before signing are the owner's alone until they're turned
-// into signed posts (docs/signed-conversations.md, step 10), so they, and photos that came with them, aren't shown.
+// go by friendhost.js instead.
 //   posts(page)      Facebook's posts, newest first, with photos, if the owner shares them
 //   post(key)        one of those
 //   albums()         the albums, with covers
@@ -189,11 +188,10 @@ async function setKeys(db) {
   return [...results.map((a) => String(a.id)), ...(imported ? ["other", "videos"] : [])];
 }
 
-// Photos that came with a post written on afterwrd before signing are that post's, and the owner's alone for now, so
-// they're never in an album friends are shown. Nor are the photos of a signed post for chosen friends, or the owner alone
-// (PROTOCOL.md 7.7): they're seen only through the post, by those it's for, never through an album.
+// The photos of a signed post for chosen friends, or the owner alone (PROTOCOL.md 7.7), are never in an album friends
+// are shown: they're seen only through the post, by those it's for.
 const LIMITED = "EXISTS (SELECT 1 FROM item_photos ip JOIN items i ON i.id = ip.post WHERE ip.photo = media.item_id AND i.audience = 'invited')";
-const NOT_CHOSEN = `NOT EXISTS (SELECT 1 FROM posts q WHERE q.id = media.post_id AND q.source = 'afterwrd') AND NOT ${LIMITED}`;
+const NOT_CHOSEN = `NOT ${LIMITED}`;
 
 async function setInfo(db, key) {
   const { where, ...rest } = mediaSet(key);
@@ -244,13 +242,11 @@ const setKey = (m) => (m.album_id ? String(m.album_id) : m.source !== "facebook"
 const postById = (db, id) => db.prepare("SELECT * FROM posts WHERE id = ?").bind(id).first();
 
 /**
- * Whether friends may see this photo or video: it's in an album they're shown, or it came with a post they're shown,
- * and it didn't come with a post written here before signing. Anything else isn't theirs to see, even if they know
- * its fingerprint.
+ * Whether friends may see this photo or video: it's in an album they're shown, or it came with a post they're shown.
+ * Anything else isn't theirs to see, even if they know its fingerprint.
  */
 async function photoShared(db, m) {
   const post = m.post_id ? await postById(db, m.post_id) : null;
-  if (post?.source === "afterwrd") return false;
   // A photo of a post for chosen friends: only through that post (friendhost.js mayCallerSee), never by its fingerprint.
   if (m.item_id && (await db.prepare(`SELECT 1 FROM media WHERE id = ? AND ${LIMITED}`).bind(m.id).first())) return false;
   const key = setKey(m);

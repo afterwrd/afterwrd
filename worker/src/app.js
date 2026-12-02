@@ -9,7 +9,6 @@ import { handleFriendItems } from "./friendhost.js";
 import { handleReportCheck } from "./reports.js";
 import { withWork } from "./later.js";
 import { contentSecurityPolicy, newNonce, nonce as pageNonce, withNonce } from "./nonce.js";
-import { BRINGING_BYTES } from "./before.js";
 import { receiveNotes } from "./notes.js";
 import { receiveReceipt } from "./receipts.js";
 import { handleIdentity } from "./identities.js";
@@ -64,16 +63,6 @@ const CLOUDFLARE_ONLY = /^\/(_auto|_cloudflare|_admin\/checks)(\/|$)|^\/_auth\/r
 // What the owner can still open before signing is set up (ownerRoute): setting it up, moving in (which brings an
 // identity with it), Download everything and Update; and files, live updates and the rest that aren't pages.
 const SIGNING_NOT_NEEDED = /^\/(_admin\/(keys|import\/move|export|update)|_cloudflare|_live|_push|_groups|files|static)(\/|$)/;
-
-// A friend's or group's site still on afterwrd 1 calls the old way: /_peer/ on friends, and /_group/ and /_member/
-// with the key one site gave the other (Authorization: Bearer). afterwrd 2's calls are signed (signedcalls.js) and
-// never carry one. Such a call is told plainly that this site has moved, so its owner sees why on the friend's or
-// group's page, not "answered 302" or "Not a member". A 410 because afterwrd 1 forgets nothing on it (a 401 would
-// read as "they removed you"). Upgrade-only: goes with the rest of afterwrd 1's code once users have come over.
-const SITE_MOVED = "This site has moved to afterwrd 2. Update yours, from its Update page, to see its posts again.";
-const GROUP_MOVED = "This group has moved to afterwrd 2. Update your site, from its Update page, to use it again.";
-const MEMBER_MOVED = "This site has moved to afterwrd 2.";
-const fromAfterwrd1 = (request) => /^Bearer\s/.test(request.headers.get("Authorization") ?? "") && !request.headers.has("Signature-Input");
 
 /**
  * One request, start to finish, wherever the site's database is: in this Worker (D1), or inside the site's object
@@ -178,11 +167,10 @@ async function route(request, env, work) {
   // stylesheet and fonts for the page saying so.
   if (url.pathname !== "/_version" && !/^\/(_auto|static)\//.test(url.pathname) && await databaseIsNewer(env)) return beingUpdated(request);
   // Other sites' calls (friends', members', groups'): bodies of 64 KB at most, refused before anything is read or
-  // checked (T31), but 1 MB for bringing things over from afterwrd 1, where an item's comments from before go together.
-  // Read once here, so what follows can read it again.
+  // checked (T31). Read once here, so what follows can read it again.
   // Sign-in and checks too, which strangers reach: 64 KB is far more than either sends (security review 2026-11 L14).
   if (request.method === "POST" && /^\/_(p|member|group|auth|check)\//.test(url.pathname)) {
-    const bytes = await bodyBytes(request, url.pathname === "/_p/before" || url.pathname === "/_group/before" ? BRINGING_BYTES : undefined);
+    const bytes = await bodyBytes(request);
     if (!bytes) return json({ error: "That's too big." }, 413);
     request = new Request(request, { body: bytes });
   }
@@ -210,15 +198,12 @@ async function route(request, env, work) {
   if (url.pathname === "/_p/reports/check") return handleReportCheck(request, env);
   // afterwrd 2: friends' sites asking about the owner's signed posts, and passing on their owners' comments (friendhost.js).
   if (url.pathname === "/_p/items" || url.pathname.startsWith("/_p/items/") || url.pathname === "/_p/records" || url.pathname === "/_p/records/check"
-    || url.pathname === "/_p/before" || url.pathname === "/_p/report" || url.pathname === "/_p/like") return handleFriendItems(request, env, url, work);
+    || url.pathname === "/_p/report" || url.pathname === "/_p/like") return handleFriendItems(request, env, url, work);
   if (url.pathname === "/_p/notes" && request.method === "POST") return receiveNotes(request, env, url, work);
   if (url.pathname === "/_p/mention" && request.method === "POST") return receiveReceipt(request, env, url, work);
   // …and the rest: removing, introductions, checks, and the shared Facebook archive (friendcalls.js).
   if (friendCallRoute(`${request.method} ${url.pathname}`)) return handleFriendCalls(request, env, url);
-  // A friend's or group's site still on afterwrd 1 (SITE_MOVED).
-  if (url.pathname.startsWith("/_peer/")) return json({ error: SITE_MOVED }, 410);
-  if (url.pathname.startsWith("/_member/") && fromAfterwrd1(request)) return json({ error: MEMBER_MOVED }, 410);
-  // A group the owner's in, calling with the key this site gave it.
+  // A group the owner's in, calling with signed calls (groupmembers.js callMember).
   if (url.pathname.startsWith("/_member/")) return handleMember(request, env, url);
   // Anything else another site might ask under /_p/ isn't here: a plain 404, never the sign-in page (a 401 would read
   // to a friend's site as "they've removed you", so a call added in a later release would look like that to them).
@@ -351,8 +336,6 @@ async function routeGroup(request, env, url) {
   // afterwrd 2 (step 6a): the group's identity, public, with its owner's (identities.js, groupidentity.js).
   if (url.pathname === "/.well-known/afterwrd") return (await handleIdentity(request, env, url)) ?? new Response("Not found", { status: 404 });
   if (url.pathname.startsWith("/_join/")) return handleJoinLink(request, env, url);
-  // A member's site still on afterwrd 1 (SITE_MOVED).
-  if (url.pathname.startsWith("/_group/") && fromAfterwrd1(request)) return json({ error: GROUP_MOVED }, 410);
   if (url.pathname.startsWith("/_group/")) return handleGroupApi(request, env, url);
   // What became of reports, unsigned, as on a person's site (reports.js).
   if (url.pathname === "/_p/reports/check") return handleReportCheck(request, env);

@@ -10,8 +10,7 @@
 import { profileToSign } from "./ownprofile.js";
 import { birthdayToSign } from "./birthdays.js";
 import { safeNext } from "./auth.js";
-import { addPhotos, checkPhotos, photoCommentsGone, removeUnusedFiles, roleAlbum, ROLE_ALBUMS } from "./posts.js";
-import { versionsGone } from "./edits.js";
+import { addPhotos, checkPhotos, removeUnusedFiles, roleAlbum, ROLE_ALBUMS } from "./posts.js";
 import { html, json, now, pageData, Refusal } from "./util.js";
 import { addPage } from "./views/photos.js";
 
@@ -128,30 +127,17 @@ export async function deleteAlbum(env, albumId) {
     db.prepare("DELETE FROM media WHERE album_id = ? AND post_id IS NULL").bind(albumId),
     db.prepare("UPDATE media SET album_id = (SELECT id FROM albums WHERE role = 'posts') WHERE album_id = ?").bind(albumId),
     db.prepare("DELETE FROM albums WHERE id = ?").bind(albumId),
-    ...photoCommentsGone(db, going),
-    ...versionsGone(db),
   ]);
   await removeUnusedFiles(env, going.flatMap((f) => [f.hash, f.thumb_hash]));
   return true;
 }
 
-/**
- * Deletes a photo made here (and a post left with nothing to show, with its comments). Returns where it was:
- * { album } (its id) and { inPost }; or null if it isn't one.
- */
+/** Deletes a photo made here. Returns where it was: { album } (its id) and { inPost }; or null if it isn't one. */
 export async function deletePhoto(env, photoId) {
   const db = env.DB;
   const f = await db.prepare("SELECT * FROM media WHERE id = ? AND source = 'afterwrd'").bind(photoId).first();
   if (!f) return null;
-  const EMPTY_POST = "SELECT key FROM posts WHERE id = ?1 AND text IS NULL AND NOT EXISTS (SELECT 1 FROM media WHERE post_id = ?1)";
-  await db.batch([
-    db.prepare("DELETE FROM media WHERE id = ?").bind(f.id),
-    // A post left with nothing to show goes too.
-    db.prepare(`DELETE FROM comments WHERE target IN (${EMPTY_POST})`).bind(f.post_id),
-    db.prepare(`DELETE FROM posts WHERE key IN (${EMPTY_POST})`).bind(f.post_id),
-    ...photoCommentsGone(db, [f]),
-    ...versionsGone(db),
-  ]);
+  await db.prepare("DELETE FROM media WHERE id = ?").bind(f.id).run();
   await removeUnusedFiles(env, [f.hash, f.thumb_hash]);
   return { album: f.album_id, inPost: f.post_id !== null };
 }

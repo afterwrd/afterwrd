@@ -23,9 +23,9 @@ import * as itemViews from "../views/items.js";
 import * as reportViews from "../views/reports.js";
 import { album, comments, friends, likes, memories, overview, person, photo, photoByHash, photos, post, posts, tagged, timeline } from "./facebook.js";
 import { friendAlbum, friendHome, friendListEdit, friendPhoto, friendPhotos, friendPost, friendPosts, friendReportForm, friendsIndex, groupReportForm, groupReports, ownReports } from "./friends.js";
-import { eventsIndex, groupAlbum, groupCalendar, groupHome, groupItemEventEdit, groupItemEventFile, groupItemPost, groupJoin, groupMembers, groupNew, groupOldPost, groupPhotos, groupsIndex } from "./groups.js";
+import { eventsIndex, groupAlbum, groupCalendar, groupHome, groupItemEventEdit, groupItemEventFile, groupItemPost, groupJoin, groupMembers, groupNew, groupPhotos, groupsIndex } from "./groups.js";
 import { activity, helpData, home } from "./home.js";
-import { diary, friendItemEventFile, friendItemPhoto, friendItemPost, itemEventEdit, itemEventFile, itemPost, ownEventFile } from "./posts.js";
+import { diary, friendItemEventFile, friendItemPhoto, friendItemPost, itemEventEdit, itemEventFile, itemPost } from "./posts.js";
 
 // The signed-in pages' views, by area (each file in views/ draws one area). Built here, where it's used, and not in a
 // file the loaders share: they import each other, and a list built as one of them loads could be made before the views
@@ -61,7 +61,6 @@ const ROUTES = [
   [/^\/posts\/([A-Za-z0-9_-]{43})\/event$/, null, itemEventEdit, views.itemEventEditPage],
   [/^\/posts\/([A-Za-z0-9_-]{43})\/event\.ics$/, null, itemEventFile, null],
   [/^\/friend\/(\d+)\/posts\/([A-Za-z0-9_-]{43})\/event\.ics$/, null, friendItemEventFile, null],
-  [/^\/posts\/(post-\d+-[0-9a-f]{8})\/event\.ics$/, null, ownEventFile, null],
   [/^\/comments$/, "comments", comments, views.commentsPage],
   [/^\/likes$/, "likes", likes, views.likesPage],
   [/^\/photos$/, "photos", photos, views.photosPage],
@@ -92,8 +91,7 @@ const ROUTES = [
   [/^\/groups\/(\d{1,15})$/, null, groupHome, views.groupPage],
   // A group's posts (groupcopies.js), by their id.
   [/^\/groups\/(\d{1,15})\/posts\/([A-Za-z0-9_-]{43})$/, null, (ctx, params, id, item) => groupItemPost(ctx, params, id, item), views.groupItemPage],
-  // A post's address from afterwrd 1 (by its number there): to the signed post it became, once brought over (step 10e).
-  [/^\/groups\/(\d{1,15})\/posts\/(\d{1,15})$/, null, groupOldPost, views.groupItemPage],
+  // …and one of its photos.
   [/^\/groups\/(\d{1,15})\/posts\/([A-Za-z0-9_-]{43})\/photos\/(\d{1,2})$/, null, groupItemPost, views.groupItemPhotoPage],
   [/^\/groups\/(\d{1,15})\/posts\/([A-Za-z0-9_-]{43})\/edit$/, null, groupItemEventEdit, views.groupItemEventEditPage],
   [/^\/groups\/(\d{1,15})\/posts\/([A-Za-z0-9_-]{43})\/event\.ics$/, null, groupItemEventFile, null],

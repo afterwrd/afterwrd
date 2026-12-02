@@ -20,9 +20,8 @@
 //                                         closing it (groupjoin.js)
 //   Running a group (its admins): POST /_groups/<id>/link (JSON), /_groups/<id>/about (name, about), /_groups/<id>/here;
 //   its owner: /_groups/<id>/delete once it's closed and gone (groupsites.js), and /_groups/<id>/identity/(start|finish)
-//   POST /_groups/<id>/forget             a group from before signing, or one that's closed and gone: off the list here
-// Groups made on afterwrd 1 (no identity) are no longer asked anything: the owner here sees their own posts and comments
-// there (group_mine), read-only, until migration (docs/signed-conversations.md, step 10).
+//   POST /_groups/<id>/forget             a group that isn't set up, or one that's closed and gone: off the list here
+// A group with no identity (one this site started whose setting up didn't finish) is never asked anything.
 import { MAX_GROUP_LABELS, readLabels } from "../public/static/labels.js";
 import { relayLike } from "./likes.js";
 import { groupId } from "../public/static/activity.js";
@@ -87,8 +86,8 @@ export function parseGroup(g, site, n, env) {
     albums: (Array.isArray(g["afterwrd:albums"]) ? g["afterwrd:albums"].slice(0, MAX_ALBUMS) : [])
       .filter((a) => ALBUM_RE.test(a?.id ?? "") && text(a?.name, MAX_ALBUM_TITLE)?.trim())
       .map((a) => ({ id: a.id, name: a.name.trim(), by: /^[A-Za-z0-9_-]{43}$/.test(a["afterwrd:by"] ?? "") ? a["afterwrd:by"] : null })),
-    // How many photos a post there may have: 8 from a group that doesn't say (before afterwrd 2.6).
-    maxPhotos: Number.isSafeInteger(g["afterwrd:maxPhotos"]) && g["afterwrd:maxPhotos"] >= 1 ? Math.min(g["afterwrd:maxPhotos"], MAX_GROUP_PHOTOS) : 8,
+    // How many photos a post there may have, as the group says (never more than this site allows).
+    maxPhotos: Number.isSafeInteger(g["afterwrd:maxPhotos"]) && g["afterwrd:maxPhotos"] >= 1 ? Math.min(g["afterwrd:maxPhotos"], MAX_GROUP_PHOTOS) : MAX_GROUP_PHOTOS,
     // Closed by its owner (step 6e): when. The group's word, until its signed `close` arrives (groupcopies.js).
     closedAt: seconds(g["afterwrd:closedAt"]),
     closedBy: /^[A-Za-z0-9_-]{43}$/.test(g["afterwrd:close"] ?? "") ? g["afterwrd:close"] : null,
@@ -106,8 +105,6 @@ export function parseGroupMembers(data, site, n, env) {
       // Who they are, and their join: what a signed decision about them names.
       person: /^[A-Za-z0-9_-]{43}$/.test(m?.["afterwrd:person"] ?? "") ? m["afterwrd:person"] : null,
       join: /^[A-Za-z0-9_-]{43}$/.test(m?.["afterwrd:join"] ?? "") ? m["afterwrd:join"] : null,
-      // Waiting, and in the group before afterwrd 2 (step 10d: beforegroups.js): the owner's browser lets them in.
-      before: m?.["afterwrd:before"] === true,
     })).filter((m) => m.name),
     // For admins: who's been removed, and can't ask again until an admin lets them (docs/safety-plan.md 3.4).
     removed: (Array.isArray(data?.["afterwrd:removed"]) ? data["afterwrd:removed"].slice(0, 200) : [])
@@ -124,7 +121,7 @@ export function parseGroupMembers(data, site, n, env) {
 // whole the first time a member's site checks it; after that, only what's new (groupjoin.js checkedMembers).
 const MEMBERS_REPLY = 8_000_000;
 const call = async (env, group, path, body) => {
-  if (!group.identity) throw new Refusal("This group is from before signing: it can't be asked anything now.");
+  if (!group.identity) throw new Refusal("This group isn't set up, so it can't be asked anything.");
   return callFriend(env, await ownOrigin(env.DB), String(group.origin), path, { ...(body !== undefined && { body }), timeout: 25_000,
     ...(/^\/_group\/(admin\/)?members(\/list)?(\?|$)/.test(path) && { maxReply: MEMBERS_REPLY }) });
 };
@@ -160,18 +157,6 @@ export async function loadMembers(env, group) {
     group.origin, group.remote_id, env);
   await refresh(env.DB, group, data.group);
   return data;
-}
-
-/**
- * A group from before signing (no identity): what the owner here posted and said there, as they sent it (group_mine),
- * newest first, each comment under the post it was on. Read-only, and theirs alone, until migration.
- */
-export async function oldGroupWords(db, group) {
-  const { results } = await db.prepare(`SELECT id, kind, post_id, remote_id, text, photos, event, poll, created_at FROM group_mine
-    WHERE site = ? AND remote_group = ? ORDER BY created_at DESC LIMIT 500`).bind(group.origin, group.remote_id).all();
-  const json_ = (v) => { try { return JSON.parse(String(v ?? "null")); } catch { return null; } };
-  return results.map((r) => ({ id: Number(r.id), kind: String(r.kind), on: r.post_id === null ? null : Number(r.post_id), text: r.text ? String(r.text) : "",
-    photos: (json_(r.photos) ?? []).length, event: json_(r.event), poll: json_(r.poll), created_at: Number(r.created_at) }));
 }
 
 // --- joining ---------------------------------------------------------------------------------------------------------
@@ -253,7 +238,13 @@ export const forgetGroup = (db, group) => db.batch([
  */
 export async function albumsOf(env, group) {
   let data;
-  try { data = await call(env, group, "/_group/albums"); } catch (error) { throw new Refusal(error.message); }
+  try {
+    data = await call(env, group, "/_group/albums");
+  } catch (error) {
+    // A group's site from before albums (2.6.0): its photos are still shown, without them, and why.
+    if (behind(error)) return { photos: null, albums: [], behind: groupBehind(group, "it has no albums") };
+    throw new Refusal(error.message);
+  }
   const files = `${String(group.origin)}/files/`;
   const count = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : 0);
   return {
@@ -270,13 +261,24 @@ export async function albumsOf(env, group) {
 /** An admin's request to the group (its invite link, its name and about, @here); returns its answer. */
 export const admin = (env, group, path, body = {}) => groupCall(env, group, `/_group/admin/${path}`, body);
 
+/**
+ * Whether a call's error is a group's site on an older afterwrd, asked for something it hasn't got yet: its own plain
+ * "Not found." for a path it doesn't know (groups.js, groupposts.js). A group's site is brought up to its owner's
+ * version from the owner's Update page (update.js), so until they do, a member's newer site can ask for more than it has.
+ */
+const behind = (error) => error?.status === 404 && error.message === "Not found.";
+
+/** What's said when a group's site hasn't been updated to do what was asked (`so`: what that means). */
+export const groupBehind = (group, so = "it can't do that") => `${String(group.name ?? "This group")} hasn't been updated to the newest afterwrd yet, so ${so}. `
+  + `${group.host_name ? `${String(group.host_name)} can` : "Whoever runs it can"} update it from their site's Update page.`;
+
 /** A call to a group's site, its refusal (in its status or its answer) thrown as a Refusal. */
 export async function groupCall(env, group, path, body = {}) {
   let reply;
   try {
     reply = await call(env, group, path, body);
   } catch (error) {
-    throw new Refusal(error.message);
+    throw new Refusal(behind(error) ? groupBehind(group) : error.message);
   }
   // A group saying no in its answer, rather than with its status, is a no too.
   if (reply?.error) throw new Refusal(reply.error);
@@ -310,7 +312,7 @@ export async function handleGroupActions(request, env, url) {
   const action = match[2];
   if (action === "/delete") return handleGroupSites(request, env, url, group);
   if (action === "/identity/start" || action === "/identity/finish") return handleGroupIdentity(request, env, url, group, action);
-  // A group from before signing, or one closed and gone (its owner deletes theirs instead): off the list here.
+  // A group that isn't set up, or one closed and gone (its owner deletes theirs instead): off the list here.
   if (action === "/forget") {
     // In it: leave instead, so the group's list says so. But a group that says this site isn't in it (turned down, or
     // removed by someone this site couldn't check) or is still only asking can't be left: forgetting it is all there is.
@@ -322,7 +324,7 @@ export async function handleGroupActions(request, env, url) {
     await forgetGroup(db, group);
     return Response.redirect(`${site}/groups`, 303);
   }
-  if (!group.identity) return problem("This group is from before signing: it can't be changed now.", new URL(`/groups/${group.id}`, site));
+  if (!group.identity) return problem("This group isn't set up, so it can't be changed.", new URL(`/groups/${group.id}`, site));
   // The group's signed members list (groupjoin.js): decisions, leaving, and its owner closing it.
   if (action === "/point" || action === "/records") {
     try {

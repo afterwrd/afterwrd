@@ -12,7 +12,7 @@ import { gone, waitingFor } from "../friendcopies.js";
 import { MEMORIES, page } from "./layout.js";
 import { helpBody } from "./help.js";
 import pkg from "../../package.json";
-import { blockButton, composer, postCard } from "./parts.js";
+import { blockButton, composer } from "./parts.js";
 
 // --- Home and Memories ----------------------------------------------------------------------------------------------
 
@@ -40,7 +40,7 @@ const SIDE_FRIENDS = 12; // on Home; the rest are on Friends
 const listed = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
 /**
- * One quiet line for friends' sites that haven't answered lately and those not on afterwrd 2 yet, leading to Friends
+ * One quiet line for friends' sites that haven't answered lately and those not set up yet, leading to Friends
  * (where each says so on its own), with "Put it away". Away stays away until who's in it changes (`away`: the list as
  * it was then, "m12,u15", kept by POST /_admin/notices/friends-away).
  */
@@ -51,7 +51,7 @@ function friendsStatus(unreachable, unmoved, away) {
   const sites = (list) => (list.length === 1 ? "site" : "sites");
   const parts = [
     unreachable.length > 0 && `Couldn't reach ${whose(unreachable)} ${sites(unreachable)} lately`,
-    unmoved.length > 0 && `${whose(unmoved)} ${sites(unmoved)} ${unmoved.length === 1 ? "isn't" : "aren't"} on afterwrd 2 yet`,
+    unmoved.length > 0 && `${whose(unmoved)} ${sites(unmoved)} ${unmoved.length === 1 ? "isn't" : "aren't"} set up yet`,
   ].filter(Boolean);
   const said = parts.join(", and ");
   return html`<form class="notice quiet friends-status" method="post" action="/_admin/notices/friends-away" data-region="" data-inplace="remove">
@@ -65,10 +65,9 @@ function friendsStatus(unreachable, unmoved, away) {
  * @param {any} ctx
  * @param {Record<string, any> & { auto?: AutoState, checkGrant?: CheckGrant }} data
  */
-export function homePage(ctx, { own, friendOwn = [], ownOld = [], groupOwn = [], next = null, older = false, reportsWaiting = 0, onThisDay, friends: all = [], newDevices = { devices: [], canConfirm: false }, newNotifying = [], securityFix = null, asking = [], introductions = [], auto = { on: false }, checkFailure = null, friendChecks = [], checkGrant = {}, recovered = null, lookAfter = null, archiveDropped = false, identityChange = null, moved = null, friendsMoving = [], sent = { waiting: [], forged: [] }, busy = null, bringOver = null, statusAway = "", pushKey = null, audience = null, knownLabels = [] }) {
+export function homePage(ctx, { own, friendOwn = [], groupOwn = [], next = null, older = false, reportsWaiting = 0, onThisDay, friends: all = [], newDevices = { devices: [], canConfirm: false }, newNotifying = [], securityFix = null, asking = [], introductions = [], auto = { on: false }, checkFailure = null, friendChecks = [], checkGrant = {}, recovered = null, lookAfter = null, archiveDropped = false, identityChange = null, moved = null, friendsMoving = [], sent = { waiting: [], forged: [] }, busy = null, statusAway = "", pushKey = null, audience = null, knownLabels = [] }) {
   const stream = [
     ...own.map((item) => ({ at: item.created_at, card: itemCard(ctx, item) })),
-    ...ownOld.map((p) => ({ at: p.created_at, card: postCard(ctx, p) })),
     ...friendOwn.map((item) => ({ at: item.created_at, card: friendItemCard(ctx, item) })),
     ...groupOwn.map(({ group, item }) => ({ at: item.created_at, card: groupItemCard(ctx, group, item, { showGroup: true }) })),
   ].sort((a, b) => b.at - a.at);
@@ -85,7 +84,7 @@ export function homePage(ctx, { own, friendOwn = [], ownOld = [], groupOwn = [],
   const friends = all.filter((c) => !gone(c));
   const unreachable = friends.filter((c) => c.missing_since);
   const waiting = friends.filter(waitingFor);
-  const unmoved = friends.filter((c) => c.unmoved_since); // still on afterwrd 1, or not set up since (friendcopies.js)
+  const unmoved = friends.filter((c) => c.unmoved_since); // no identity yet: signing not set up (friendcopies.js)
   return page(ctx, "Home", html`
 <div class="home">
   <section class="stream" aria-label="Posts">
@@ -189,15 +188,6 @@ export function homePage(ctx, { own, friendOwn = [], ownOld = [], groupOwn = [],
     ${composer({ audience, knownLabels })}
     ${friendsStatus(unreachable, unmoved, statusAway)}
     ${waiting.map((c) => html`<p class="notice">Waiting for ${c.name} to approve you as a friend.</p>`)}
-    ${(bringOver?.posts > 0 || bringOver?.comments > 0 || bringOver?.groups > 0) && html`<p class="notice" hidden><span id="bring-over">${bringOver.posts > 0
-      ? `Bringing your ${bringOver.posts === 1 ? "post" : `${bringOver.posts} posts`} from before afterwrd 2 over, signed on this device…`
-      : bringOver.comments > 0 ? "Bringing the comments you wrote before afterwrd 2 over, signed on this device…"
-      : "Bringing your groups from before afterwrd 2 over…"}</span>${(bringOver.posts > 0 || bringOver.comments > 0) && bringOver.until
-      && html` <span class="bring-until">Comments from before that haven't come over by ${fmtDate(bringOver.until)} are left behind:
-      Download everything keeps a copy until then.</span>`}</p>
-      <script type="module" src="${asset("/static/ui/bringover.js")}" integrity="${integrity("/static/ui/bringover.js")}"></script>`}
-    ${(bringOver?.owned ?? []).map((g) => html`<p class="notice bring-group">${g.name} is from before afterwrd 2.
-      <a href="/groups/${g.id}">Bring it over</a>, so its members can carry on there.</p>`)}
     ${stream.length ? stream.map((s) => s.card) : html`<div class="empty"><p>Nothing here yet. Write your first post above.</p></div>`}
     ${next && olderLink(ctx, next, false)}
   </section>

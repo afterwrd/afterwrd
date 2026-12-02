@@ -177,12 +177,11 @@ export async function friendPosts(ctx, params, id) {
       const older = await olderItems(ctx.env, ctx.url.origin, c, before);
       let { items, next } = older;
       let said = null;
-      if (older.outdated || older.unreachable) {
+      if (older.unreachable) {
         const kept = await friendItems(ctx.db, { connection: c.id, before, limit: FRIEND_PAGE + 1 });
         items = kept.slice(0, FRIEND_PAGE);
         next = kept.length > FRIEND_PAGE ? items.at(-1).created_at : null;
-        said = older.outdated ? `${c.name}'s site needs updating before it can show posts older than ${items.length ? "these" : "this"}.`
-          : `${c.name}'s site isn't answering just now${items.length ? ", so these are the older posts kept here" : ""}.`;
+        said = `${c.name}'s site isn't answering just now${items.length ? ", so these are the older posts kept here" : ""}.`;
       }
       if (await refreshLinks(ctx.env, ctx.url.origin, items, { work: ctx.work })) items = await friendItems(ctx.db, { connection: c.id, ids: items.map((i) => i.id) });
       return { posts: [], paging: null, items, older: { next, said } };

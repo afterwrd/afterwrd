@@ -1,14 +1,12 @@
 // Pieces several signed-in pages share: post and comment cards, comment threads, the V menus and edit boxes, polls,
 // pictures and pagers. Views only draw: they read nothing and change nothing.
-import { aspect, EMOJI, fmtAgo, fmtDate, fmtDatetime, linkify, mediaUrl, number, safeUrl, summary, thumbUrl } from "./format.js";
+import { aspect, EMOJI, fmtDate, fmtDatetime, linkify, mediaUrl, number, safeUrl, summary, thumbUrl } from "./format.js";
 
 import { MAX_OPTION } from "../polls.js";
 import { asset, integrity, icon, initial } from "./nav.js";
 import { html, raw } from "./html.js";
-import { guestPicker, guestsBlock, ownEventBlock } from "./events.js";
+import { guestPicker } from "./events.js";
 import { mentionData } from "./layout.js";
-import { notFriend } from "./friends.js";
-import { readMentions } from "../mentions.js";
 
 // --- pieces (_macros.html) ---------------------------------------------------
 
@@ -112,29 +110,6 @@ export function editBox(id, home, action, text, back, max, { required = true, po
 </div>`;
 }
 
-/**
- * The comments written here on a post or photo before signing, as they were: read-only, until migration turns them
- * into signed records (docs/signed-conversations.md, step 10). Nothing if there are none.
- */
-export function thread(ctx, key, comments, { region = false } = {}) {
-  if (!comments?.length) return "";
-  return html`<section class="thread" id="t-${key}" aria-label="Comments"${region && raw(' data-region=""')}>
-  ${comments.map((c) => html`<div class="comment" id="c${c.id}"${c.origin && c.origin !== "site" && html` data-who="${c.origin}" data-name="${c.name}"`}>
-    ${c.author_is_owner ? ownerFace(ctx)
-      : c.origin && c.origin !== "site" && ctx.friendFaces?.[c.origin] ? html`<img class="who" src="${ctx.friendFaces[c.origin]}" alt="" aria-hidden="true">`
-        : html`<span class="who who-${(c.author_id ?? 0) % 6}" aria-hidden="true">${initial(c.name)}</span>`}
-    <div class="bubble"><strong>${c.name}</strong>${c.origin !== "site" && notFriend(ctx, c.origin)}<span class="said">${linkify(c.text, said(c))}</span></div>
-    <div class="under">
-      <time title="${fmtDatetime(c.created_at)}">${fmtAgo(c.created_at)}</time>
-    </div>
-    ${edited(c)}
-  </div>`)}
-</section>`;
-}
-
-/** Who a post or comment mentions (mentions.js), as kept here (JSON) or read from another site (a list). */
-export const said = (item) => (Array.isArray(item?.mentions) ? item.mentions : readMentions(item?.mentions));
-
 /** The owner's picture, or their initial: for posts written here. */
 export function ownerFace(ctx) {
   const picture = ctx.profile?.profile;
@@ -149,7 +124,7 @@ export function ownerFace(ctx) {
  */
 export function pollBlock(ctx, poll, { id, action = null, hidden = {}, closeAction = null, whoNote = "Only you can see this.", whoLink = null,
   sign = /** @type {import("./html.js").Attrs} */ (""), closeSign = /** @type {import("./html.js").Attrs} */ ("") }) {
-  // No `action`: read-only (a poll from before signing), shown as it was.
+  // No `action`: read-only, shown as it is.
   // `sign` and `closeSign` (afterwrd 2: views/items.js): a signed poll's forms' data-sign-* attributes (ui/sign.js).
   const back = ctx.url.pathname + ctx.url.search;
   const share = (o) => (poll.voters ? Math.round((o.count / poll.voters) * 100) : 0);
@@ -193,29 +168,8 @@ export function pollBlock(ctx, poll, { id, action = null, hidden = {}, closeActi
 </div>`;
 }
 
+/** A post from the owner's Facebook archive. `linked`: it leads to its own page (not where it's shown for context). */
 export function postCard(ctx, p) {
-  // Posts written here before signing look like friends' posts (who, when, and what they did if it's more than writing),
-  // read-only and the owner's alone until migration (docs/signed-conversations.md, step 10). `thread` is undefined where
-  // comments weren't loaded (no link), null where the post has none (Facebook's).
-  if (p.source === "afterwrd") {
-    const did = p.title && p.title !== "Posted on afterwrd." ? p.title : "";
-    const back = ctx.url.pathname + ctx.url.search;
-    return html`<article class="card social own" id="p-${p.key}" data-region="/posts/${p.key}">
-  <header>
-    ${ownerFace(ctx)}
-    <span class="what"><strong>You</strong><span class="meta">${did ? `${did} ` : ""}Only you can see this for now.</span></span>
-    ${p.thread !== undefined ? html`<a class="when" href="/posts/${p.key}" title="${fmtDatetime(p.created_at)}"><time>${fmtAgo(p.created_at)}</time></a>`
-      : html`<time title="${fmtDatetime(p.created_at)}">${fmtAgo(p.created_at)}</time>`}
-  </header>
-  ${p.text && html`<div class="text">${linkify(p.text, said(p))}</div>`}
-  ${edited(p)}
-  ${p.poll && pollBlock(ctx, p.poll, { id: `poll-${p.id}` })}
-  ${p.event && ownEventBlock(ctx, p, { full: ctx.url.pathname === `/posts/${p.key}` })}
-  ${p.event && ctx.url.pathname === `/posts/${p.key}` && guestsBlock(ctx, p)}
-  ${collage(p.media, { back: `${back}#p-${p.key}` })}
-  ${p.thread && thread(ctx, p.key, p.thread)}
-</article>`;
-  }
   let what;
   if (p.kind === "wall") what = html`Wrote on ${personLink(ctx, p.target_id, p.target_name)}'s profile`;
   else if (p.kind === "group") what = html`Posted in <em>${p.group_name}</em>`;
@@ -224,7 +178,7 @@ export function postCard(ctx, p) {
   <header>
     <span class="badge badge-${p.kind}">${p.kind}</span>
     <span class="what">${what}</span>
-    ${p.thread !== undefined ? html`<a class="when" href="/posts/${p.key}" title="Link to this post"><time>${fmtDatetime(p.created_at)}</time></a>`
+    ${p.linked ? html`<a class="when" href="/posts/${p.key}" title="Link to this post"><time>${fmtDatetime(p.created_at)}</time></a>`
       : html`<time>${fmtDatetime(p.created_at)}</time>`}
   </header>
   ${p.text && html`<div class="text">${linkify(p.text)}</div>`}
@@ -233,7 +187,6 @@ export function postCard(ctx, p) {
     html`<p class="link"><a href="${p.link_url}" target="_blank" rel="noopener noreferrer">${p.link_url}</a></p>`}
   ${p.place_name && html`<p class="meta">📍 ${p.place_name}${p.place_address && `, ${p.place_address}`}</p>`}
   ${p.tags?.length > 0 && html`<p class="meta">With ${p.tags.map((t, i) => html`${personLink(ctx, t.id, t.name)}${i < p.tags.length - 1 && ", "}`)}</p>`}
-  ${p.thread && thread(ctx, p.key, p.thread)}
 </article>`;
 }
 
