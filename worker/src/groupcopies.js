@@ -340,7 +340,10 @@ async function readOlder(env, from, group, query) {
     rows.push({ id: item.id, group_id: group.id, author: kept.record.author, record: JSON.stringify(item.sent), content: JSON.stringify(kept.content),
       earlier: JSON.stringify(Array.isArray(item.earlier) ? item.earlier.slice(0, 20) : []), edited_at: Number.isSafeInteger(item.edited_at) ? item.edited_at : null,
       comments: commentCount(item.comments), created_at: writtenAt(kept.record, Number(item.taken)), tally: cleanTally(item.tally) ? JSON.stringify(cleanTally(item.tally)) : null,
-      list_n: Number.isSafeInteger(item.list?.n) ? item.list.n : null, list_head: typeof item.list?.head === "string" ? item.list.head : null,
+      // Where the group says the list is up to, checked as keepCopy checks it (friendcopies.js): the head reaches the
+      // data-sign-* attributes on the forms here, so a head that isn't an id is dropped, and its n with it.
+      ...(Number.isSafeInteger(item.list?.n) && item.list.n >= 1 && ID_RE.test(item.list?.head ?? "")
+        ? { list_n: item.list.n, list_head: item.list.head } : { list_n: null, list_head: null }),
       checked_n: null, checked_head: null, changed_at: Number.isSafeInteger(item.changed_at) ? item.changed_at : now() });
   }
   const posts = await groupCopiesShown(env, group, rows, info?.people);

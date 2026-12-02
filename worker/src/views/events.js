@@ -1,5 +1,6 @@
 // Events (events.js, calendar.js): an event on a post, its answers and guests, the form, and the calendars (Events,
 // and a group's). Views only draw: they read nothing and change nothing.
+import { escape } from "../util.js";
 import { nonce } from "../nonce.js";
 
 import { dateKey, datesOf, dayName, eventDay, eventDays, eventTime, eventWhen, finishedAt, monthAround, monthWeeks, repeatChoices, repeatWords, today, weekAround } from "../calendar.js";
@@ -361,8 +362,8 @@ function calendarList(ctx, items, { month, day }) {
 /** An invitation still to answer, with the three answers right there. */
 function invitationCard(ctx, e) {
   // Its answer is signed here (views/items.js), and passed on by this site.
-  const signed = raw(` data-sign="answer" data-sign-item="${e.key}" data-sign-host="${e.list.host}" data-sign-seen-n="${e.list.seen.n}"`
-    + ` data-sign-seen-h="${e.list.seen.h}" data-sign-prev="${e.list.mine ?? ""}" data-sign-version="${e.version}"`);
+  const signed = raw(` data-sign="answer" data-sign-item="${escape(e.key)}" data-sign-host="${escape(e.list.host)}" data-sign-seen-n="${escape(e.list.seen.n)}"`
+    + ` data-sign-seen-h="${escape(e.list.seen.h)}" data-sign-prev="${escape(e.list.mine ?? "")}" data-sign-version="${escape(e.version)}"`);
   return html`<li class="card invitation" id="inv-${e.connection}-${e.key}" data-region="">
   <a class="what" href="${e.href}">${dateTile(e)}<span><strong>${e.title}</strong>
     <span class="meta">${eventWhen(e, ctx.zone)}${e.place && ` · ${e.place}`}</span>

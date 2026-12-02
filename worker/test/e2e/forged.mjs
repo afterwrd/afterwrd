@@ -2,7 +2,7 @@
 // for Cloudflare's runtime) into $OUT/bundle.mjs. (Friends' signed posts and comments are checked against their
 // signatures and lists: lists.mjs, and between real sites in feed.mjs.)
 import { pathToFileURL } from "node:url";
-const { linkify, callSite, icsFile, loadRelease, parseEvent, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, findOrCreateDatabase, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+const { linkify, photoDelete, callSite, icsFile, loadRelease, parseEvent, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, findOrCreateDatabase, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 const B = "https://bob.example";
 const A = "https://ann.example";
 const hash = "a".repeat(64);
@@ -22,6 +22,20 @@ check("…while one with a real hash is taken", signedLink(B, `${B}/files/${hash
 // Mentions: only names listed are highlighted, escaped.
 check("highlighting escapes names, and only highlights those listed", String(linkify("<b>@Bob & co</b> @Ann", [{ name: "Bob & co" }]))
   === "&lt;b&gt;<strong class=\"mention\">@Bob &amp; co</strong>&lt;/b&gt; @Ann");
+
+// Where a list is up to comes from the group's or friend's own words, and lands in the data-sign-* attributes of the
+// signed forms (views/items.js signAttrs, signing, photoDelete): markup in a "head" must not break out of the attribute.
+// (The group's head is also refused where it's read: groupcopies.js readOlder checks it against ID_RE.)
+{
+  const nasty = '"><b>pwned</b><x y="';
+  const list = { host: B, seen: { n: 2, h: nasty }, mine: null };
+  const photo = { id: "p".repeat(43), list };
+  const drawn = String(photoDelete({ photo, list }, { id: "q".repeat(43), list, photos: [] }));
+  check("markup in where a list is up to can't break out of a signed form's attributes", !drawn.includes("<b>pwned</b>")
+    && !drawn.includes(`h="${nasty}"`) && drawn.includes("data-sign-seen-h=\"&#34;&gt;&lt;b&gt;pwned&lt;/b&gt;&lt;x y=&#34;\""));
+  check("…and the form itself is still drawn, with the real values", drawn.includes(`data-sign-item="${photo.id}"`)
+    && drawn.includes(`data-sign-seen-n="2"`));
+}
 
 check("an address with a trailing dot isn't taken as a site", siteOrigin("https://ann.example./") === null && siteOrigin("https://ann.example/") === A);
 const realFetch = globalThis.fetch;
