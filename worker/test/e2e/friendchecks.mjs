@@ -276,8 +276,12 @@ check("…and his Update page shows what it found", (await text(sam, "#checking"
 const failure = sql(stateA, "SELECT name, problems FROM checked ORDER BY id DESC LIMIT 1")[0];
 check("Ann's site is told what was found, in its own words", failure?.name === "Sam Taylor"
   && /something other than a signed afterwrd release was uploaded or made live/.test(failure.problems ?? ""), JSON.stringify(failure));
+// (Its version cleared: these checks are of a made-up release, which Ann's site counts as older than it, and a finding
+// about an older release may always be put away.)
+sql(stateA, "UPDATE checked SET version = NULL WHERE id = (SELECT MAX(id) FROM checked WHERE problems IS NOT NULL)");
 await ann.goto(`${A}/`);
 check("…and her Home says so", (await text(ann, "#check-failure")).includes("Sam Taylor's site checked yours"));
+check("…without a way to put it away while it's still current", !(await ann.$("#check-failure button")));
 await ann.goto(`${A}/_admin/update`);
 check("…and her Update page lists it, without saying it passed", (await text(ann, "#check-failure")).includes("something other than a signed afterwrd release")
   && (await text(ann, "#last-checked")).includes("Last checked by Sam Taylor's site"));
@@ -285,6 +289,24 @@ await sam.goto(`${B}/`);
 await Promise.all([settled(sam), sam.click(".friend-check button")]);
 check("Sam can put it away", !(await sam.$(".friend-check")));
 cf.versions.shift();
+// The upload's gone (put back as released): the next check passes, but Ann's Home still says what was found, however
+// many passes come after it (security review, 2 Dec 2026), until she puts it away.
+again();
+const uploadFound = sql(stateA, "SELECT id, checked_at FROM checked WHERE problems IS NOT NULL ORDER BY id DESC LIMIT 1")[0];
+for (let i = 0; i < 12; i++) sql(stateA, `INSERT INTO checked (connection_id, name, version, checked_at) VALUES (NULL, NULL, NULL, ${uploadFound.checked_at + 1})`);
+found = await samsRun();
+check("with the upload put right, the next check passes", found?.verdict === "all good", found?.verdict);
+check("…and the passes since don't push out what was found", sql(stateA, `SELECT COUNT(*) AS n FROM checked WHERE id = ${uploadFound.id}`)[0].n === 1);
+await ann.goto(`${A}/`);
+check("…which Ann's Home still shows, saying it's been put right since",
+  (await text(ann, "#check-failure")).includes("Checks since have found your site as released again"), await text(ann, "#check-failure"));
+await ann.goto(`${A}/_admin/update`);
+check("…as her Update page does", (await text(ann, "#check-failure-since")).includes("may have run until then"));
+await ann.goto(`${A}/`);
+await Promise.all([settled(ann), ann.click("#check-failure button")]);
+check("…until she puts it away", !(await ann.$("#check-failure")));
+await ann.goto(`${A}/_admin/update`);
+check("…and then it's gone from her Update page too", !(await ann.$("#check-failure")));
 
 // --- the release's own code, but uploaded with its files served without it checking them, then put back ----------
 again();

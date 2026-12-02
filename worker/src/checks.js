@@ -23,7 +23,7 @@ import { testingHere } from "./cloudflare.js";
 import { API } from "./deploy.js";
 import { siteOrigin } from "./sites.js";
 import { newer } from "./update.js";
-import { failureAway, laterChecks, letOff, lookAfterLater, putAway, setCheckingFriends } from "./friendchecks.js";
+import { failureAway, laterChecks, letOff, lookAfterLater, pruneChecked, putAway, setCheckingFriends } from "./friendchecks.js";
 import { isPublicStatic } from "./static.js";
 import { now } from "./util.js";
 
@@ -54,7 +54,7 @@ export async function handleCheckAdmin(request, env, url) {
     return Response.redirect(`${url.origin}/`, 303);
   }
   const away = /^\/_admin\/checks\/failure\/(\d+)\/away$/.exec(url.pathname);
-  if (away) { // "Put it away" on Home's note of a friend's check of an older afterwrd
+  if (away) { // "Put it away" on Home's note of a friend's check (of an older afterwrd, or of an upload since put right)
     await failureAway(env.DB, Number(away[1]));
     return Response.redirect(`${url.origin}/`, 303);
   }
@@ -389,7 +389,7 @@ async function keepChecked(db, connectionId, name, version) {
     db.prepare(`INSERT INTO checked (connection_id, name, version, checked_at) SELECT ?1, ?2, ?3, ?4
       WHERE ?1 IS NULL OR NOT EXISTS (SELECT 1 FROM checked WHERE connection_id = ?1 AND checked_at > ?4 - 3600)`)
       .bind(connectionId, name, version, at),
-    db.prepare("DELETE FROM checked WHERE id NOT IN (SELECT id FROM checked ORDER BY id DESC LIMIT 10)"),
+    pruneChecked(db),
   ]);
 }
 

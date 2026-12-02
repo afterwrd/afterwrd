@@ -294,24 +294,41 @@ export async function receiveCheckFailed(env, url, peer, body) {
     env.DB.prepare(`INSERT INTO checked (connection_id, name, version, checked_at, problems) SELECT ?1, ?2, ?3, ?4, ?5
       WHERE NOT EXISTS (SELECT 1 FROM checked WHERE connection_id = ?1 AND checked_at > ?4 - 3600)`)
       .bind(peer.id, peer.name, version, at, JSON.stringify(problems)),
-    env.DB.prepare("DELETE FROM checked WHERE id NOT IN (SELECT id FROM checked ORDER BY id DESC LIMIT 10)"),
+    pruneChecked(env.DB),
   ]);
   return [{ ok: true }, 200];
 }
 
+// A check that found something other than a signed release uploaded or made live: something that happened, not how the
+// site is now, so the next check (which starts after it) passes. It stays until the owner puts it away, or a brief swap
+// of the site's code, put back before the next check, would show for only a day or so (security review, 2 Dec 2026).
+const LASTING = (c) => `EXISTS (SELECT 1 FROM json_each(${c}problems) WHERE value = '${FOUND.upload.replaceAll("'", "''")}')`;
+const PASSED_SINCE = `EXISTS (SELECT 1 FROM checked p WHERE p.problems IS NULL AND p.checked_at > c.checked_at
+  AND (p.connection_id = c.connection_id OR p.connection_id IS NULL))`;
+const AWAY = (key) => `COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = '${key}'), 0)`;
+
 /**
- * The newest friend's check of this site that found something, if no friend's check since has passed, and the owner
- * hasn't put it away: {id, name, version, checked_at, problems: [words], stale}, or null. For Home and the Update page.
- * `stale`: it checked an older afterwrd than this site runs now (it'll be checked again), so it may be put away.
+ * Keeps the newest ten checks of this site (passes and findings), and always the newest that found an upload, so
+ * passes can't push it out before the owner's seen it.
+ */
+export const pruneChecked = (db) => db.prepare(`DELETE FROM checked WHERE id NOT IN (SELECT id FROM checked ORDER BY id DESC LIMIT 10)
+  AND id != COALESCE((SELECT MAX(id) FROM checked c WHERE problems IS NOT NULL AND ${LASTING("c.")}), 0)`);
+
+/**
+ * The newest friend's check of this site that found something, if no friend's check since has passed (or, for an
+ * upload, whether or not one has), and the owner hasn't put it away: {id, name, version, checked_at, problems: [words],
+ * stale, lasting, passed}, or null. For Home and the Update page. It may be put away when `stale` (it checked an older
+ * afterwrd than this site runs now: it'll be checked again), or when `lasting` (it found an upload) and `passed` (a
+ * check since has found the site as released).
  */
 export async function lastFailure(db) {
-  const row = await db.prepare(`SELECT id, name, version, checked_at, problems FROM checked c WHERE problems IS NOT NULL
-    AND problems != ?1
-    AND NOT EXISTS (SELECT 1 FROM checked p WHERE p.problems IS NULL AND p.checked_at > c.checked_at
-      AND (p.connection_id = c.connection_id OR p.connection_id IS NULL))
-    AND c.id > COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'check_failure_away'), 0)
+  const row = await db.prepare(`SELECT id, name, version, checked_at, problems, ${LASTING("c.")} AS lasting, ${PASSED_SINCE} AS passed
+    FROM checked c WHERE problems IS NOT NULL AND problems != ?1
+    AND (CASE WHEN ${LASTING("c.")} THEN c.id > ${AWAY("check_upload_away")}
+      ELSE NOT ${PASSED_SINCE} AND c.id > ${AWAY("check_failure_away")} END)
     ORDER BY id DESC LIMIT 1`).bind(ONLY_TOO_MANY).first();
-  return row ? { ...row, problems: JSON.parse(row.problems), stale: Boolean(row.version) && row.version !== pkg.version } : null;
+  return row ? { ...row, problems: JSON.parse(row.problems), stale: Boolean(row.version) && row.version !== pkg.version,
+    lasting: Boolean(row.lasting), passed: Boolean(row.passed) } : null;
 }
 
 // What an older checking site sends when the only thing it found was too many uploads to look at (it looked at as
@@ -329,12 +346,16 @@ export async function lastUnfinished(db) {
     ORDER BY id DESC LIMIT 1`).bind(ONLY_TOO_MANY).first();
 }
 
-/** "Put it away" on Home's note of a friend's check of an older afterwrd (only that: a current one stays until passed). */
+/**
+ * "Put it away" on Home's note of a friend's check: of an older afterwrd, or one that found an upload, once a check since
+ * has passed. A current finding stays until a check passes. An upload's note has its own setting, so putting away
+ * another note never hides one.
+ */
 export async function failureAway(db, id) {
   const last = await lastFailure(db);
-  if (!last?.stale || last.id !== id) return false;
-  await db.prepare("INSERT INTO settings (key, value) VALUES ('check_failure_away', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
-    .bind(String(id)).run();
+  if (!last || last.id !== id || !(last.stale || (last.lasting && last.passed))) return false;
+  await db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+    .bind(last.lasting ? "check_upload_away" : "check_failure_away", String(id)).run();
   return true;
 }
 

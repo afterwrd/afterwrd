@@ -107,7 +107,10 @@ export function homePage(ctx, { own, friendOwn = [], ownOld = [], groupOwn = [],
     ${checkFailure && html`<form class="notice alert" id="check-failure" method="post" action="/_admin/checks/failure/${checkFailure.id}/away"
       data-region="" data-inplace="remove"><span><strong>${checkFailure.name}'s site checked yours</strong> on
       ${fmtDate(checkFailure.checked_at)} and found something that needs a look: ${checkFailure.problems[0]}
-      <a href="/_admin/update#check">See what it found</a>.</span>${checkFailure.stale && html` <span>That was afterwrd ${checkFailure.version},
+      <a href="/_admin/update#check">See what it found</a>.</span>${checkFailure.lasting && checkFailure.passed
+        ? html` <span>Checks since have found your site as released again, so it was put back, but whatever was uploaded may have
+        run until then. If it wasn't you, see what it found.</span> <button class="link">Put it away</button>`
+        : checkFailure.stale && html` <span>That was afterwrd ${checkFailure.version},
       and your site has been updated since: their site checks it again within a day or so.</span> <button class="link">Put it away</button>`}</form>`}
     ${friendChecks.map((f) => html`<form class="notice alert friend-check" method="post" action="/_admin/checks/found/${f.id}/seen" data-region="" data-inplace="remove">
       ${f.verdict === "needs a look"
