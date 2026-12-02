@@ -306,11 +306,27 @@ export async function receiveCheckFailed(env, url, peer, body) {
  */
 export async function lastFailure(db) {
   const row = await db.prepare(`SELECT id, name, version, checked_at, problems FROM checked c WHERE problems IS NOT NULL
+    AND problems != ?1
     AND NOT EXISTS (SELECT 1 FROM checked p WHERE p.problems IS NULL AND p.checked_at > c.checked_at
       AND (p.connection_id = c.connection_id OR p.connection_id IS NULL))
     AND c.id > COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'check_failure_away'), 0)
-    ORDER BY id DESC LIMIT 1`).first();
+    ORDER BY id DESC LIMIT 1`).bind(ONLY_TOO_MANY).first();
   return row ? { ...row, problems: JSON.parse(row.problems), stale: Boolean(row.version) && row.version !== pkg.version } : null;
+}
+
+// What an older checking site sends when the only thing it found was too many uploads to look at (it looked at as
+// many as it could, and found nothing wrong in them): not a finding, as a check that finishes in steps shows.
+const ONLY_TOO_MANY = JSON.stringify([FOUND["too-many"]]);
+
+/**
+ * The newest friend's check of this site that only couldn't look at every upload, if that friend's site hasn't
+ * passed or found something since: {name, version, checked_at}, or null. For the Update page (not Home: nothing's wrong).
+ */
+export async function lastUnfinished(db) {
+  return db.prepare(`SELECT name, version, checked_at FROM checked c WHERE problems = ?1
+    AND NOT EXISTS (SELECT 1 FROM checked p WHERE p.checked_at > c.checked_at AND (p.problems IS NULL OR p.problems != ?1)
+      AND (p.connection_id = c.connection_id OR p.connection_id IS NULL))
+    ORDER BY id DESC LIMIT 1`).bind(ONLY_TOO_MANY).first();
 }
 
 /** "Put it away" on Home's note of a friend's check of an older afterwrd (only that: a current one stays until passed). */
@@ -419,10 +435,19 @@ async function checkFriend(env, origin, friend) {
   delete result.audit; // an automatic check doesn't read the audit log
   result.automatic = true;
   result.startedAt = startedAt;
-  // Only a check that looked at every upload in the right account moves "since the last check" on.
+  // Only a check that looked at every upload in the right account moves "since the last check" on (and one that
+  // couldn't look at them all, as far as it got: versions.upTo).
   result.complete = !result.problem && !result.tieFailed && Boolean(result.versions) && !result.versions.more && !result.versions.none;
   const found = verdictOf(result);
   await keep(env.DB, friend, found, result);
+  // Not finished, with nothing wrong in what it looked at: their site isn't told (there's nothing to say yet), and
+  // theirs is checked again soon, from where this one got to (after this check: whoToCheck takes a "soon" newer than
+  // the last check, and never the same friend twice in a day).
+  if (found === "not finished") {
+    await env.DB.prepare(`INSERT INTO check_soon (connection_id, at) VALUES (?1, ?2)
+      ON CONFLICT (connection_id) DO UPDATE SET at = excluded.at`).bind(friend.id, now() + 1).run();
+    return;
+  }
   // Their site is told either way: a pass (as for a check by link), or what was found, as codes.
   const tell = found === "all good"
     ? { path: "/_p/checked", body: { type: "Checked", site: friend.origin, version: result.version } }
@@ -430,10 +455,15 @@ async function checkFriend(env, origin, friend) {
   await callFriend(env, origin, friend.origin, tell.path, { timeout: 5000, body: tell.body }).catch(() => {});
 }
 
-/** When this site last checked friend `connectionId` all the way through (started), or 0. */
+/**
+ * Where this site's next check of friend `connectionId` starts looking at uploads: when its last check all the way
+ * through started, or how far one that couldn't look at them all got, whichever is later; or 0.
+ */
 async function lastComplete(db, connectionId) {
-  const row = await db.prepare(`SELECT MAX(json_extract(result, '$.startedAt')) AS at FROM friend_checks
-    WHERE connection_id = ? AND json_extract(result, '$.complete') = 1`).bind(connectionId).first();
+  const row = await db.prepare(`SELECT MAX(CASE WHEN json_extract(result, '$.complete') = 1 THEN json_extract(result, '$.startedAt')
+      ELSE json_extract(result, '$.versions.upTo') END) AS at FROM friend_checks
+    WHERE connection_id = ? AND (json_extract(result, '$.complete') = 1 OR json_extract(result, '$.versions.upTo') IS NOT NULL)`)
+    .bind(connectionId).first();
   return Number(row?.at) || 0;
 }
 
@@ -454,11 +484,14 @@ function findingCodes(r) {
   return [...codes];
 }
 
-/** "all good" or "needs a look" (a token for an account without the site's Worker counts: it's not what was asked). */
+/**
+ * "all good", "needs a look" (a token for an account without the site's Worker counts: it's not what was asked), or
+ * "not finished": nothing wrong, but more uploads since the last check than one looks at, and the next carries on.
+ */
 export function verdictOf(r) {
   const versions = r.versions ?? {};
-  return !r.problem && r.code === "matches" && !(r.problems ?? []).length && r.versions && !(versions.unknown ?? []).length
-    && !versions.more ? "all good" : "needs a look";
+  const fine = !r.problem && r.code === "matches" && !(r.problems ?? []).length && r.versions && !(versions.unknown ?? []).length;
+  return !fine ? "needs a look" : !versions.more ? "all good" : versions.upTo ? "not finished" : "needs a look";
 }
 
 /** What a check found, in a few lines of words, for the site checked (and Home). */
@@ -475,7 +508,8 @@ export function findings(r) {
   if (unknown.length) words.push(`${unknown.length === 1 ? "An upload" : `${unknown.length} uploads`} to the site's code since the last check ${unknown.length === 1 ? "wasn't" : "weren't"} a signed afterwrd release.`);
   if (exposed.length) words.push(`${exposed.length === 1 ? "An upload" : `${exposed.length} uploads`} since the last check let Cloudflare send the site's files without its code checking them first. afterwrd never sets it up that way.`);
   if (wired.length) words.push(`${wired.length === 1 ? "An upload" : `${wired.length} uploads`} since the last check wired the site's storage to another Worker, which would see everything it keeps. afterwrd never does that.`);
-  if (r.versions?.more) words.push("There were too many uploads since the last check to look at them all.");
+  if (r.versions?.more) words.push(r.versions.upTo ? "There were more uploads since the last check than one check looks at: the next carries on from there."
+    : "There were too many uploads since the last check to look at them all.");
   words.push(...(r.problems ?? []));
   return words.slice(0, 5);
 }
@@ -484,12 +518,14 @@ async function keep(db, friend, verdict, result) {
   await db.batch([
     db.prepare("INSERT INTO friend_checks (connection_id, checked_at, verdict, result) VALUES (?, ?, ?, ?)")
       .bind(friend.id, now(), verdict, JSON.stringify(result)),
-    // The newest few, and always the newest check that got through and the newest complete one: "since the last
-    // check" and "has let this site check it before" mustn't be lost to a run of refusals.
+    // The newest few, and always the newest check that got through and the newest that moved "since the last check"
+    // on (complete, or as far as it got): neither that nor "has let this site check it before" may be lost to a run
+    // of refusals.
     db.prepare(`DELETE FROM friend_checks WHERE connection_id = ?1 AND id NOT IN
       (SELECT id FROM friend_checks WHERE connection_id = ?1 ORDER BY id DESC LIMIT ?2)
       AND id != COALESCE((SELECT MAX(id) FROM friend_checks WHERE connection_id = ?1 AND verdict != 'couldn''t check'), 0)
-      AND id != COALESCE((SELECT MAX(id) FROM friend_checks WHERE connection_id = ?1 AND json_extract(result, '$.complete') = 1), 0)`)
+      AND id != COALESCE((SELECT MAX(id) FROM friend_checks WHERE connection_id = ?1 AND (json_extract(result, '$.complete') = 1
+        OR json_extract(result, '$.versions.upTo') IS NOT NULL)), 0)`)
       .bind(friend.id, KEEP),
   ]);
 }
@@ -564,7 +600,7 @@ export async function friendCheckStep(env, origin, body) {
 /**
  * Every version of the Worker uploaded, and every one made live, since `since` (and since the first release signed
  * with its etag: earlier ones can't be told apart), each of whose code must be a signed release's:
- * {checked, unknown: [{number, at, live}], more, from}. Putting an older upload back live makes no new version, so the
+ * {checked, unknown: [{number, at, live}], more, from, upTo?}. Putting an older upload back live makes no new version, so the
  * deployments are looked at as well as the uploads.
  */
 async function uploadsSince(token, env, origin, list, account, script, since) {
@@ -580,8 +616,9 @@ async function uploadsSince(token, env, origin, list, account, script, since) {
     .map((v) => ({ id: v?.id, number: v?.number, at: when(v?.metadata?.created_on) }))
     .filter((v) => typeof v.id === "string" && /^[0-9a-f-]{36}$/.test(v.id));
   const uploads = all.filter((v) => !v.at || v.at > from); // a time that can't be read counts as recent
-  // A full page whose oldest is still recent: there may be more than this one listing shows.
-  let more = all.length >= 100 && all.every((v) => !v.at || v.at > from);
+  // A full page whose oldest is still recent: there may be older ones than this one listing shows.
+  const hidden = all.length >= 100 && all.every((v) => !v.at || v.at > from);
+  let more = hidden;
   const deployed = new Map();
   for (const d of (await getJSON(`${at}/deployments`)).result?.deployments ?? []) {
     if (when(d?.created_on) && when(d.created_on) <= from) continue;
@@ -590,8 +627,14 @@ async function uploadsSince(token, env, origin, list, account, script, since) {
   const look = new Map(uploads.map((v) => [v.id, { number: v.number, at: v.at, live: deployed.has(v.id) }]));
   for (const [id, at2] of deployed) if (!look.has(id)) look.set(id, { number: all.find((v) => v.id === id)?.number ?? null, at: at2, live: true });
   if (look.size > VERSIONS_MAX) more = true;
+  // Oldest first (an unreadable time first of all), so a check that can't look at them all looks at the earliest, and
+  // says how far it got (`upTo`: just before the first it left) for the next to carry on from. Not when older ones may
+  // be hidden from the listing: carrying on from here would skip them.
+  const ordered = [...look].sort(([, a], [, b]) => a.at - b.at);
+  const left = ordered[VERSIONS_MAX]?.[1].at ?? 0;
+  const upTo = more && !hidden && left - 1 > from ? left - 1 : null;
   const unknown = [];
-  for (const [id, v] of [...look].slice(0, VERSIONS_MAX)) {
+  for (const [id, v] of ordered.slice(0, VERSIONS_MAX)) {
     const resources = (await getJSON(`${at}/versions/${encodeURIComponent(id)}`)).result?.resources;
     // Its code must be a signed release's, and every request must go through it first: Cloudflare's fingerprint of
     // the code doesn't cover the site's files, or whether they're sent without the code checking them.
@@ -599,7 +642,7 @@ async function uploadsSince(token, env, origin, list, account, script, since) {
     else if (!filesThroughCode(resources?.script_runtime)) unknown.push({ number: Number(v.number) || null, at: v.at, live: v.live, files: true });
     else if (storageElsewhere(resources?.bindings, script).length) unknown.push({ number: Number(v.number) || null, at: v.at, live: v.live, wired: true });
   }
-  return { checked: Math.min(look.size, VERSIONS_MAX), unknown, more, from };
+  return { checked: Math.min(look.size, VERSIONS_MAX), unknown, more, from, ...(upTo && { upTo }) };
 }
 
 async function sha256hex(bytes) {

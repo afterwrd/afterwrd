@@ -35,7 +35,7 @@ import { headerMe } from "./photos.js";
 import { selfHostedUpdatePage, updatePage } from "./views/update.js";
 import { selfHosted } from "./hosting.js";
 import { lastChecked } from "./checks.js";
-import { checkAttempts, checkGrant, checkingFriends, friendCheckResults, lastFailure } from "./friendchecks.js";
+import { checkAttempts, checkGrant, checkingFriends, friendCheckResults, lastFailure, lastUnfinished } from "./friendchecks.js";
 
 const VERSION = pkg.version;
 const REPO = pkg.afterwrd.releases;
@@ -222,8 +222,9 @@ async function updateData(request, env, url, owner) {
     history: (await env.DB.prepare("SELECT version, from_version, at FROM updates ORDER BY id DESC LIMIT 5").all()).results,
     problem: await updateProblem(env.DB),
     // Friends' automatic checks (friendchecks.js): whether friends' sites may check this one, what the last that found
-    // something said, and this site's checks of theirs.
-    checkGrant: await checkGrant(env.DB), checkFailure: await lastFailure(env.DB), checkAttempts: await checkAttempts(env.DB),
+    // something said (and one that only couldn't finish), and this site's checks of theirs.
+    checkGrant: await checkGrant(env.DB), checkFailure: await lastFailure(env.DB), checkUnfinished: await lastUnfinished(env.DB),
+    checkAttempts: await checkAttempts(env.DB),
     checking: await checkingFriends(env.DB), friendChecks: await friendCheckResults(env.DB),
   };
 }

@@ -145,7 +145,7 @@ function autoNext(auto, running) {
  * Friends' sites checking this one by themselves (friendchecks.js): that they do, or the offer to let them, and what a
  * check found. Everything else, done by hand or rarely, is folded away below it (see updatePage).
  */
-function checksPart(grant, failure, attempts = []) {
+function checksPart(grant, failure, attempts = [], unfinished = null) {
   const found = failure && html`<div class="notice alert" id="check-failure"><p><b>${failure.name}'s site checked yours</b> on
     ${day(failure.checked_at)}${failure.version && ` (afterwrd ${failure.version})`} and found something that needs a look:</p>
     <ul>${failure.problems.map((p) => html`<li>${p}</li>`)}</ul>
@@ -154,7 +154,12 @@ function checksPart(grant, failure, attempts = []) {
     <p><a class="chip" href="https://install.afterwrd.app/repair">Put your site back as released</a></p>
     <p class="meta">That's done on install.afterwrd.app, not here: a site whose code has changed can't be trusted to put itself
     right. Your posts, photos, friends and settings stay as they are.</p></div>`;
-  if (grant.on) return html`${found}<p id="checks-on">Your friends' sites check yours by themselves now and then, and tell you if anything's wrong.</p>`;
+  // An older afterwrd's check that couldn't look at every upload since its last one: nothing wrong in what it did.
+  const notFinished = unfinished && html`<p class="notice" id="check-unfinished"><b>${unfinished.name}'s site started checking yours</b>
+    on ${day(unfinished.checked_at)}${unfinished.version && ` (afterwrd ${unfinished.version})`}, but your site's code had been
+    updated more times since its last check than it looks at in one go, so it didn't finish. Everything it looked at was
+    fine, and there's nothing you need to do: once their site is on a newer afterwrd, it finishes the check in steps.</p>`;
+  if (grant.on) return html`${found}${notFinished}<p id="checks-on">Your friends' sites check yours by themselves now and then, and tell you if anything's wrong.</p>`;
   const names = attempts.map((a) => `${a.name}'s`);
   const tried = attempts.length > 0 && html`<p class="notice" id="check-attempts">${names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`}
     ${attempts.length === 1 ? "site has" : "sites have"} tried to check yours lately (most recently on ${day(attempts[0].at)}), but it isn't
@@ -180,7 +185,8 @@ function letOffPart(grant) {
 
 /** This site's checks of its friends' sites (friendchecks.js), folded away. */
 function checkingPart(auto, checking, results) {
-  const verdictWords = { "all good": "all good", "needs a look": "found something that needs a look", "couldn't check": "couldn't check it" };
+  const verdictWords = { "all good": "all good", "needs a look": "found something that needs a look", "couldn't check": "couldn't check it",
+    "not finished": "all good so far, with more of its updates to look at next time" };
   const list = results.length > 0 && html`<ul class="friend-checks">${results.map((r) => html`<li id="friend-check-${r.id}">
     <b>${r.name}</b>, ${day(r.checked_at)}: ${verdictWords[r.verdict] ?? r.verdict}${r.verdict === "couldn't check" && r.result?.why
       && html` <span class="meta">(${r.result.why})</span>`}
@@ -200,7 +206,7 @@ function checkingPart(auto, checking, results) {
 }
 
 /** @param {Record<string, any> & { auto?: AutoState, checkGrant?: CheckGrant }} data */
-export function updatePage({ owner, version: VERSION, latest, available, securityFix, connected, oldToken, groups, go, checked = null, auto = { on: false }, history = [], problem = null, madeGroups = 0, checkGrant = {}, checkFailure = null, checking = true, friendChecks = [], checkAttempts = [], me = null, turnedOff = false }) {
+export function updatePage({ owner, version: VERSION, latest, available, securityFix, connected, oldToken, groups, go, checked = null, auto = { on: false }, history = [], problem = null, madeGroups = 0, checkGrant = {}, checkFailure = null, checkUnfinished = null, checking = true, friendChecks = [], checkAttempts = [], me = null, turnedOff = false }) {
   // While automatic updates are on, they're the one way to update (signed releases only), unless a release has to be
   // installed by hand (a new kind of store): then the steps below, with their access.
   const byHand = !auto.on || !auto.next || (auto.waiting?.needsHand && auto.waiting.version === auto.next.version);
@@ -309,7 +315,7 @@ ${historyPart(history)}
 <section class="card" id="check">
   <h2>Friends' checks</h2>
   <p id="last-checked">${checked ? checkedWords(checked) : "Your site hasn't been checked yet."}</p>
-  ${checksPart(checkGrant, checkFailure, checkAttempts)}
+  ${checksPart(checkGrant, checkFailure, checkAttempts, checkUnfinished)}
   <details class="other" id="checks-more"${friendChecks.some((r) => r.verdict === "needs a look" && !r.seen_at) && html` open`}>
   <summary>More about checks</summary>
   ${letOffPart(checkGrant)}

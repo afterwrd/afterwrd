@@ -170,6 +170,8 @@ async function samsRun(ms = 40000) {
 const again = () => {
   sql(stateB, `UPDATE friend_checks SET checked_at = checked_at - 2 * 86400,
     result = CASE WHEN json_extract(result, '$.startedAt') IS NULL THEN result ELSE json_set(result, '$.startedAt', json_extract(result, '$.startedAt') - 2 * 86400) END`);
+  sql(stateB, `UPDATE friend_checks SET result = json_set(result, '$.versions.upTo', json_extract(result, '$.versions.upTo') - 2 * 86400)
+    WHERE json_extract(result, '$.versions.upTo') IS NOT NULL`);
   sql(stateA, "DELETE FROM check_tokens");
   sql(stateA, "UPDATE checked SET checked_at = checked_at - 7200");
 };
@@ -329,6 +331,43 @@ check("an old bad upload made live again since the last check is found", found?.
 cf.past.length = 0;
 cf.versions.pop();
 sql(stateB, "UPDATE friend_checks SET seen_at = 1");
+
+// --- more uploads since the last check than one check looks at: done in steps, and not a finding -------------------
+again();
+sql(stateA, "DELETE FROM checked WHERE problems IS NOT NULL"); // (what earlier sections found, so only this shows)
+const many = Array.from({ length: 35 }, (_, i) => versionItem(`00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, 100 + i, 3500 - i * 50, ETAG_GOOD));
+cf.versions.push(...many);
+const toldBefore = sql(stateA, "SELECT COUNT(*) AS n FROM checked")[0].n;
+found = await samsRun();
+result = JSON.parse(found?.result ?? "{}");
+check("more uploads since the last check than one check looks at: the oldest are looked at, and how far it got kept",
+  found?.verdict === "not finished" && result.versions?.checked === 30 && result.versions.more === true
+  && result.versions.upTo > Date.parse(many[0].at) / 1000 && !result.complete, `${found?.verdict} ${JSON.stringify(result.versions)}`);
+check("…Ann's site isn't told anything yet", sql(stateA, "SELECT COUNT(*) AS n FROM checked")[0].n === toldBefore);
+check("…and Sam's site checks hers again soon", sql(stateB, "SELECT COUNT(*) AS n FROM check_soon")[0].n === 1);
+await sam.goto(`${B}/`);
+check("…without a word on Sam's Home", !(await sam.$(".friend-check")));
+await sam.goto(`${B}/_admin/update`);
+check("…and his Update page says it's all good so far", /Ann Example, .*: all good so far/.test(await text(sam, "#checking")), await text(sam, "#checking"));
+// An older afterwrd's checking site says only that there were too many: not an alarm on Ann's site.
+check("an older site's \"too many to look at\" is taken", (await fromSam("/_p/check-failed", { type: "CheckFailed", site: A, version: "9.9.9", found: ["too-many"] })).status === 200);
+await ann.goto(`${A}/`);
+check("…but isn't on Ann's Home", !(await ann.$("#check-failure")));
+await ann.goto(`${A}/_admin/update`);
+check("…and her Update page says calmly that it didn't finish, without the alarm",
+  !(await ann.$("#check-failure")) && (await text(ann, "#check-unfinished")).includes("Sam Taylor's site started checking yours"), await text(ann, "#check"));
+// The next check carries on from where this one got to, and finishes.
+sql(stateB, "UPDATE friend_checks SET checked_at = checked_at - 2 * 86400"); // (not twice in a day; where it got to stays)
+sql(stateA, "DELETE FROM check_tokens");
+sql(stateA, "UPDATE checked SET checked_at = checked_at - 7200");
+found = await samsRun();
+result = JSON.parse(found?.result ?? "{}");
+check("…the next check carries on from there, and finishes: all good", found?.verdict === "all good" && result.complete === true
+  && result.versions?.checked === 6 && !result.versions.more, `${found?.verdict} ${JSON.stringify(result.versions)}`);
+await ann.goto(`${A}/_admin/update`);
+check("…and once that's passed, Ann's Update page doesn't say it didn't finish", !(await ann.$("#check-unfinished"))
+  && (await text(ann, "#last-checked")).includes("Last checked by Sam Taylor's site"));
+cf.versions.splice(cf.versions.length - many.length);
 
 // --- a token for some other account (its workers.dev name isn't the address's) ---------------------------------------
 again();
