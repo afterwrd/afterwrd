@@ -27,6 +27,31 @@ if (document.body?.classList.contains("viewer")) {
     store(PAGING, "1");
     location.replace(link.href);
   });
+
+  // On a touch screen, swiping the photo left or right goes to the next or previous one, as ‹ and › do. Only a clear
+  // sideways swipe with one finger counts: not scrolling the page, not pinching, not panning round a zoomed-in photo,
+  // and not dragging along a video's controls.
+  const stage = /** @type {HTMLElement | null} */ (document.querySelector(".stage"));
+  /** @type {{ x: number, y: number, t: number } | null} */
+  let start = null;
+  stage?.addEventListener("touchstart", (e) => {
+    const t = e.touches[0];
+    const video = /** @type {Element} */ (e.target).closest?.("video");
+    const onControls = video && t.clientY > video.getBoundingClientRect().bottom - 64;
+    const zoomed = (window.visualViewport?.scale ?? 1) > 1.01;
+    start = e.touches.length === 1 && !onControls && !zoomed ? { x: t.clientX, y: t.clientY, t: e.timeStamp } : null;
+  }, { passive: true });
+  stage?.addEventListener("touchmove", (e) => { if (e.touches.length > 1) start = null; }, { passive: true });
+  stage?.addEventListener("touchend", (e) => {
+    if (!start || e.touches.length) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x, dy = t.clientY - start.y;
+    const quick = e.timeStamp - start.t < 800;
+    start = null;
+    if (!quick || Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    document.getElementById(dx < 0 ? "next" : "prev")?.click();
+  }, { passive: true });
+  stage?.addEventListener("touchcancel", () => { start = null; }, { passive: true });
 }
 
 export {};
