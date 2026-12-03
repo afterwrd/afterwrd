@@ -11,17 +11,15 @@
 // signs nothing, takes no records and can't make friends. Then Bring everything over checks every list in the download
 // against the identity as it was (verifyLists) and takes them as they are, signing their checkpoints with its own key.
 import { checkList, CHECKPOINT, signHead } from "./lists.js";
-import { checkPasskeyProof, moveOf, readIdentity } from "./identity.js";
-import { checkProfile, identityState, learnIdentity, noteSeen, parseChain, seenTimes } from "./identities.js";
+import { checkPasskeyProof, moveOf } from "./identity.js";
+import { checkProfile, confirmFrom, fetchServed, identityState, learnIdentity, noteSeen, parseChain, readChain, seenTimes } from "./identities.js";
 import { hostingKey, proofFrom } from "./keys.js";
 import { readChallenge, spendChallenge, withChallenge } from "./auth.js";
 import { itemFromList } from "./items.js";
-import { readBytesLimited, siteOrigin } from "./sites.js";
+import { siteOrigin } from "./sites.js";
 import { b64url, decode, encode, fingerprintOf, fromB64url, utf8 } from "../public/static/signed.js";
 import { json, now, randomToken } from "./util.js";
 
-const FETCH_MS = 8000;
-const MAX_REPLY = 512 * 1024;
 const VERIFY_BATCH = 20;
 
 /**
@@ -30,17 +28,20 @@ const VERIFY_BATCH = 20;
  *   "waiting"    the old site has signed it; it takes effect here at `at`
  *   "ready"      in effect here: the posts can come (Bring everything over)
  *   "cancelled"  the old site's identity no longer says it's moving here
- * @param {Env} env @param {URL} url
+ * @param {Env} env @param {URL} url @param {{ asking?: boolean }} [options]
  */
-export async function moveIn(env, url) {
+export async function moveIn(env, url, { asking = true } = {}) {
   const row = await env.DB.prepare("SELECT from_origin, request, proof, person, chain FROM move_in WHERE id = 1").first();
   if (!row) return null;
   const base = { from: String(row.from_origin), request: String(row.request), proof: JSON.parse(String(row.proof)) };
   const chain = row.chain ? parseChain(JSON.parse(String(row.chain))) : null;
   if (!chain) return { ...base, stage: "agree", person: null, chain: null, state: null, at: null };
-  const state = await readIdentity(chain, await seenTimes(env.DB, chain), now());
+  // As any other site reads someone's identity: the move takes effect here once the old site says it has there.
+  const state = await readChain(env.DB, chain, await seenTimes(env.DB, chain), now());
   const stage = !state || state.problem ? "cancelled" : state.current.origin === url.origin ? "ready"
     : state.pending?.origin === url.origin ? "waiting" : "cancelled";
+  // Its 7 days are up here: ask the old site whether the move has taken effect there, and read it again.
+  if (asking && stage === "waiting" && now() >= state.effectiveAt && (await refreshMove(env, url)).stage === "ready") return moveIn(env, url, { asking: false });
   return { ...base, stage, person: String(row.person), chain, state, at: moveOf(state)?.at ?? null };
 }
 
@@ -111,17 +112,28 @@ async function finish(request, env, url, owner, { request: text, response }) {
  * address, with this site's hosting key and the passkey that asked. This site's 7 days run from when it first sees that.
  */
 async function fetchMove(env, url) {
+  const answer = await refreshMove(env, url);
+  return answer.error ? json({ error: answer.error }, answer.status) : json(answer);
+}
+
+/**
+ * fetchMove's work: {stage, at?}, or {error, status}. The old site's answer also says whether the move has taken effect
+ * there (identities.js confirmFrom), which is when it does here.
+ * @param {Env} env @param {URL} url
+ */
+async function refreshMove(env, url) {
   const row = await env.DB.prepare("SELECT from_origin, request FROM move_in WHERE id = 1").first();
-  if (!row) return json({ error: "There's no move here to check." }, 404);
+  if (!row) return { error: "There's no move here to check.", status: 404 };
   const from = siteOrigin(String(row.from_origin), env);
   const asked = decode(fromB64url(String(row.request)));
-  const response = from && (await fetch(`${from}/.well-known/afterwrd`, { redirect: "manual", signal: AbortSignal.timeout(FETCH_MS) }).catch(() => null));
-  if (!response?.ok) return json({ error: `Couldn't reach ${from ? new URL(from).host : "your old site"}. Try again in a moment.` }, 502);
-  const bytes = await readBytesLimited(response, MAX_REPLY).catch(() => new Uint8Array());
-  const chain = bytes.length ? parseChain(decode(bytes)?.chain) : null;
-  const state = chain && (await readIdentity(chain, await seenTimes(env.DB, chain), now()));
-  if (!state || state.problem) return json({ error: "Your old site's identity doesn't read cleanly, so it can't move here." }, 400);
+  const answer = from ? await fetchServed(env, from) : null;
+  if (!answer || answer === "gone") return { error: `Couldn't reach ${from ? new URL(from).host : "your old site"}. Try again in a moment.`, status: 502 };
+  const { chain } = answer;
+  let state = await readChain(env.DB, chain, await seenTimes(env.DB, chain), now());
+  if (!state || state.problem) return { error: "Your old site's identity doesn't read cleanly, so it can't move here.", status: 400 };
   await noteSeen(env.DB, chain);
+  if (await confirmFrom(env, chain, answer)) state = await readChain(env.DB, chain, await seenTimes(env.DB, chain), now());
+  if (!state || state.problem) return { error: "Your old site's identity doesn't read cleanly, so it can't move here.", status: 400 };
   const target = state.pending?.origin === url.origin ? state.pending : state.current.origin === url.origin ? state.current : null;
   const ours = target && target.hosting === (await hostingKey(env)).publicKey
     && target.passkeys.some((p) => p.id === asked.passkey.id && p.key === asked.passkey.key && p.origin === url.origin);
@@ -129,12 +141,12 @@ async function fetchMove(env, url) {
     // Agreed before, and not now: cancelled there. Kept as it now reads, so this page says so (moveIn).
     const had = await env.DB.prepare("UPDATE move_in SET chain = ? WHERE id = 1 AND chain IS NOT NULL")
       .bind(JSON.stringify(chain.map(({ bytes: b, sig }) => ({ bytes: b64url(b), sig })))).run();
-    return json({ stage: had.meta.changes ? "cancelled" : "agree" });
+    return { stage: had.meta.changes ? "cancelled" : "agree" };
   }
   await env.DB.prepare("UPDATE move_in SET person = ?, chain = ? WHERE id = 1")
     .bind(state.id, JSON.stringify(chain.map(({ bytes: b, sig }) => ({ bytes: b64url(b), sig })))).run();
   const move = moveOf(state);
-  return json({ stage: state.current.origin === url.origin ? "ready" : "waiting", at: move?.at ?? null });
+  return { stage: state.current.origin === url.origin ? "ready" : "waiting", at: move?.at ?? null };
 }
 
 // --- taking the posts: checking every list in the download -------------------------------------------------------------

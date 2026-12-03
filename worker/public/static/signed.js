@@ -14,7 +14,7 @@ export const PROTOCOL = 2;
 // people who aren't their friends. `diary`: making the keys that lock the owner's diary (public/static/diary.js). Nothing
 // is signed with it.
 export const KINDS = /** @type {const} */ (["record", "head", "delegation", "identity", "profile", "statements", "recovery", "request", "audience", "move",
-  "birthday", "diary"]);
+  "birthday", "diary", "stamp"]);
 const ED25519 = { name: "Ed25519" };
 const enc = new TextEncoder();
 const dec = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });

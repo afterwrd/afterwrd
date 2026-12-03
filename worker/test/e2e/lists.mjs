@@ -3,7 +3,7 @@
 // their browsers (real browser keys, allowed by software passkeys). Then bad writers try their luck with the host, and a
 // bad host tries its luck with readers.
 import { pathToFileURL } from "node:url";
-const { signed, readIdentity, makeRecord, checkRecord, recordTrouble, Rules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord, readList, local, MemberRules,
+const { signed, readIdentity, makeRecord, checkRecord, recordTrouble, makeStamp, testStampsFrom, Rules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord, readList, local, MemberRules,
   learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed }
   = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 import { DatabaseSync } from "node:sqlite";
@@ -15,6 +15,9 @@ let failed = 0;
 const check = (name, ok, detail = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok || !detail ? "" : `  (${detail})`}`); };
 const NOW = 1_800_000_000;
 const DAY = 86400;
+// Until the section on stamps (security review 2026-11 M2), these are records from before stamps: checked at the host's
+// "taken at", as they were.
+testStampsFrom(Number.MAX_SAFE_INTEGER);
 const bytes = (a) => new Uint8Array(a);
 
 // --- people: an identity each, a hosting key, and a browser key allowed by their passkey -----------------------------
@@ -362,6 +365,50 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   check("a comment from a laptop, taken before its passkey was removed, still checks afterwards",
     (await checkRecord(said.sent, { ...lookups, at: NOW + 2 * DAY }))?.content.text === "From my laptop");
   check("…but anything that laptop signs after the removal took effect doesn't", (await checkRecord(said.sent, { ...lookups, at: NOW + 9 * DAY })) === null);
+
+  // --- stamps (security review 2026-11 M2): Dee's site stamps what it passes on, and readers go by that time --------
+  // Someone with Dee's laptop, after its removal, signs a new delegation for a browser key of theirs with the laptop's
+  // passkey, and a comment with it, and a host they run dates it before the removal. Before stamps, that checked, for good.
+  const thiefBrowser = await newKeyPair();
+  const thiefKey = await publicKeyText(thiefBrowser.publicKey);
+  const thiefD = encode({ v: 2, kind: "delegation", person: gFp, key: thiefKey, origin: "https://dee.example", expires: NOW + 400 * DAY });
+  delegations.set(thiefKey, { bytes: b64url(thiefD), proof: await laptop.sign([await fingerprintOf("delegation", thiefD)]) });
+  const forged = await makeRecord({ kind: "comment", author: gFp, host: ann.id, item: post.list, seen: seenFirst, prev: null }, { text: "Not from Dee" },
+    { privateKey: thiefBrowser.privateKey, publicKey: thiefKey });
+  check("(before stamps: a removed passkey's new delegation, dated before the removal by the host, checks)",
+    (await checkRecord(forged.sent, { ...lookups, at: NOW + 2 * DAY }))?.content.text === "Not from Dee");
+  testStampsFrom(NOW + 5 * DAY);
+  check("a record a host took from when stamps are needed, without one, doesn't check",
+    (await recordTrouble(forged.sent, { ...lookups, at: NOW + 6 * DAY })).why === "unstamped");
+  check("…nor one with its stamp taken off", (await recordTrouble({ ...forged.sent, stamp: undefined }, { ...lookups, at: NOW + 6 * DAY })).why === "unstamped");
+  const forgedFp = (sent) => fingerprintOf("record", fromB64url(sent.record));
+  const stampAt = async (sent, at) => ({ ...sent, stamp: await makeStamp(ann.hosting.privateKey, await forgedFp(sent), at) });
+  const honest = await stampAt(said.sent, NOW + 2 * DAY);
+  check("a comment Dee's site stamped while the laptop was hers checks, whenever the host says it took it",
+    (await checkRecord(honest, { ...lookups, at: NOW + 6 * DAY }))?.content.text === "From my laptop");
+  check("…however long after (a host down for a while)", (await checkRecord(honest, { ...lookups, at: NOW + 60 * DAY }))?.content.text === "From my laptop");
+  check("…but not taken before Dee's site sent it", (await recordTrouble(honest, { ...lookups, at: NOW + DAY })).why === "bad");
+  const late = await stampAt(forged.sent, NOW + 9 * DAY);
+  check("a stamp from after the removal took effect doesn't help (Dee's site wouldn't give one, but even so)",
+    (await recordTrouble(late, { ...lookups, at: NOW + 9 * DAY })).why === "bad");
+  const otherKey = await newKeyPair();
+  const notDees = { ...forged.sent, stamp: await makeStamp(otherKey.privateKey, await forgedFp(forged.sent), NOW + 2 * DAY) };
+  check("a stamp by any other site's key doesn't check", (await recordTrouble(notDees, { ...lookups, at: NOW + 6 * DAY })).why === "bad");
+  check("…nor one moved onto another record", (await recordTrouble({ ...forged.sent, stamp: honest.stamp }, { ...lookups, at: NOW + 6 * DAY })).why === "bad");
+  check("…nor one changed", (await recordTrouble({ ...said.sent, stamp: { ...honest.stamp, at: honest.stamp.at - 1 } }, { ...lookups, at: NOW + 6 * DAY })).why === "bad");
+  check("a record from before stamps were needed, without one, is checked at the host's word, as before",
+    (await checkRecord(said.sent, { ...lookups, at: NOW + 2 * DAY }))?.content.text === "From my laptop");
+  testStampsFrom(Number.MAX_SAFE_INTEGER);
+  // In a list, an unstamped record is left out (shown as failed), not held against the host: its writer's site may
+  // be one that hadn't updated yet.
+  const stamping = new Host(ann);
+  await stamping.take((await makeRecord({ kind: "item", author: ann.id, host: ann.id }, { text: "Stamps" }, ann.browser)).sent);
+  await writeAndTake(bob, stamping, { kind: "comment" }, { text: "Before stamps" });
+  testStampsFrom(NOW - DAY);
+  const shown = await read(stamping);
+  check("a list with an unstamped record from when they're needed still reads, without it",
+    !shown.problem && shown.entries[1].state === "failed" && shown.entries[0].state === "failed", `${shown.problem} ${shown.entries.map((e) => e.state)}`);
+  testStampsFrom(Number.MAX_SAFE_INTEGER);
 }
 
 // --- the host's own storage (hosted.js), on real SQLite through the site's database layer --------------------------

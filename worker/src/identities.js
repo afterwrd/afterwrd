@@ -7,7 +7,7 @@
 // Learning someone's identity checks every document (identity.js), notes when this site first saw each (the 7 days of
 // a slow change run from then), keeps the longest chain that reads cleanly, and freezes an identity seen in two
 // different versions: someone holding one of its keys is fighting the owner, so nothing it signs is trusted.
-import { forked, moveOf, ownerOf, readIdentity } from "./identity.js";
+import { forked, moveOf, ownerOf, parseIdentity, readIdentity } from "./identity.js";
 import { readBytesLimited, siteOrigin } from "./sites.js";
 import { b64url, checkAs, decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { checkDelegation } from "./identity.js";
@@ -36,15 +36,18 @@ const storedChain = (chain) => JSON.stringify(chain.map(({ bytes, sig }) => ({ b
 /**
  * When this site first saw each document of `chain`, as a lookup: now for any it hasn't. Nothing is noted here: only a
  * document that has read cleanly is (noteSeen), or anyone could hand this site a change's bytes, unsigned, days before
- * signing them, and so start its 7 days early.
+ * signing them, and so start its 7 days early. Beside it, `confirmed`: when the identity's own site said a slow change
+ * had taken effect there (confirmFrom; identity.js readIdentity), or null.
+ * @returns {Promise<((fp: string) => number) & { confirmed: (fp: string) => number | null }>}
  */
 export async function seenTimes(db, chain) {
   const fps = await Promise.all(chain.map((d) => fingerprintOf("identity", d.bytes)));
   const at = now();
-  const { results } = await db.prepare("SELECT fp, first_seen FROM identity_seen WHERE fp IN (SELECT value FROM json_each(?))")
+  const { results } = await db.prepare("SELECT fp, first_seen, confirmed_at FROM identity_seen WHERE fp IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify(fps)).all();
   const seen = new Map(results.map((r) => [String(r.fp), Number(r.first_seen)]));
-  return (fp) => seen.get(fp) ?? at;
+  const confirmed = new Map(results.filter((r) => r.confirmed_at !== null).map((r) => [String(r.fp), Number(r.confirmed_at)]));
+  return Object.assign((fp) => seen.get(fp) ?? at, { confirmed: (fp) => confirmed.get(fp) ?? null });
 }
 
 /** Notes now as when this site first saw each document of `chain` (one that has read cleanly), unless it saw it before. */
@@ -55,14 +58,18 @@ export async function noteSeen(db, chain) {
 }
 
 /**
- * How `chain` reads here now: a group's (step 6) with its owner's identity beside it, as this site knows them.
- * @param {D1Database} db
+ * How `chain` reads here now: a group's (step 6) with its owner's identity beside it, as this site knows them. Someone
+ * else's waits for their own site to confirm each slow change (`firstSeen.confirmed`, from seenTimes; with none, nothing
+ * slow takes effect); `own`: this site's own identity, which it decides by its own 7 days (or, for a move here, when
+ * the old site confirmed it).
+ * @param {D1Database} db @param {any[]} chain @param {((fp: string) => number) & { confirmed?: (fp: string) => number | null }} firstSeen
+ * @param {number} [at] @param {{ own?: boolean }} [options]
  */
-export async function readChain(db, chain, firstSeen, at = now()) {
+export async function readChain(db, chain, firstSeen, at = now(), { own = false } = {}) {
   const ownerId = ownerOf(chain);
   const owner = ownerId ? await stateIn(db, ownerId) : null;
   if (ownerId && !owner) return null;
-  return readIdentity(chain, firstSeen, at, { owner });
+  return readIdentity(chain, firstSeen, at, { owner, confirmed: firstSeen.confirmed ?? (() => null), own });
 }
 
 /** The longest start of `chain` that reads without a problem, and how it reads; null if not even the first does. */
@@ -90,14 +97,21 @@ export async function learnIdentity(env, chain, { owner = null } = {}) {
   if (!found) return null;
   await noteSeen(db, found.chain);
   const { state } = found;
-  const row = await db.prepare("SELECT chain, frozen_at FROM identities WHERE person = ?").bind(state.id).first();
+  const row = await db.prepare("SELECT chain, frozen_at, origin, moving_to, moving_at FROM identities WHERE person = ?").bind(state.id).first();
   const known = row && parseChain(JSON.parse(String(row.chain)));
   if (known && (await forked(known, found.chain))) {
     await db.prepare("UPDATE identities SET frozen_at = COALESCE(frozen_at, ?) WHERE person = ?").bind(at, state.id).run();
     return { ...state, frozen: true };
   }
   if (known && known.length >= found.chain.length) {
-    const kept = await cleanest(db, known, firstSeen, at);
+    const kept = await cleanest(db, known, await seenTimes(db, known), at);
+    // The same chain can read differently now: a change its own site has confirmed since (confirmFrom), a move among
+    // them. A new address forgets the last check, as below.
+    const move = kept && moveOf(kept.state);
+    if (kept && (kept.state.current.origin !== row.origin || (move?.to ?? null) !== row.moving_to || (move?.at ?? null) !== row.moving_at)) {
+      await db.prepare(`UPDATE identities SET origin_checked_at = CASE WHEN origin = ?1 THEN origin_checked_at END, origin = ?1,
+        moving_to = ?2, moving_at = ?3 WHERE person = ?4`).bind(kept.state.current.origin, move?.to ?? null, move?.at ?? null, state.id).run();
+    }
     return kept && { ...kept.state, frozen: Boolean(row.frozen_at) };
   }
   // A change of address (waiting or done) is kept beside it: friends' sites switch to the new address when it's in
@@ -202,23 +216,102 @@ async function wroteHere(env, chain, person, records, delegations) {
   return false;
 }
 
-/** Fetches the identity a site's address gives, learns it, and checks it names that address; null if not. */
-export async function fetchIdentity(env, origin) {
-  const site = siteOrigin(origin, env);
-  if (!site) return null;
+/**
+ * What a site's /.well-known/afterwrd says: {origin, chain, owner, settled} (decoded; `settled`: how many of its
+ * documents have been decided there, null from a site older than 2.8.0); "gone" if the site doesn't answer as an
+ * afterwrd site at all (it's been deleted); null if it couldn't be asked, or said nothing that reads.
+ * @param {Env} env @param {string} site @returns {Promise<{ origin: string, chain: any[], owner: any[] | null, settled: number | null } | "gone" | null>}
+ */
+export async function fetchServed(env, site) {
   const response = await fetch(`${site}/.well-known/afterwrd`, { redirect: "manual", signal: AbortSignal.timeout(FETCH_MS) }).catch(() => null);
+  if (response?.status === 404 && !(await answersAsAfterwrd(env, site))) return "gone";
   if (!response?.ok) return null;
   const bytes = await readBytesLimited(response, MAX_REPLY).catch(() => new Uint8Array());
   const data = bytes.length ? decode(bytes) : null;
   const chain = parseChain(data?.chain);
-  const owner = parseChain(data?.owner);
+  if (!chain) return null;
+  const settled = Number.isSafeInteger(data.settled) && data.settled >= 0 && data.settled <= chain.length ? data.settled : null;
+  return { origin: site, chain, owner: parseChain(data?.owner), settled };
+}
+
+/** Fetches the identity a site's address gives, learns it, and checks it names that address; null if not. */
+export async function fetchIdentity(env, origin) {
+  const site = siteOrigin(origin, env);
+  if (!site) return null;
+  const answer = await fetchServed(env, site);
+  if (!answer || answer === "gone") return null;
+  const { chain, owner } = answer;
   // Learnt only if it's that site's to give: an identity that has been at that address (now, before a move, or moving
   // there). Otherwise any site could hand this one someone else's chain, as if from them.
-  if (!chain || !(await givenBy(env.DB, chain, owner, site))) return null;
-  const state = await learnIdentity(env, chain, { owner });
+  if (!(await givenBy(env.DB, chain, owner, site))) return null;
+  let state = await learnIdentity(env, chain, { owner });
+  // Any change waiting here that its own site has decided: read again with what it said.
+  if (state && !state.frozen && (await confirmFrom(env, chain, answer))) state = await learnIdentity(env, chain, { owner });
   if (!state || state.frozen || state.current.origin !== site) return null;
   await env.DB.prepare("UPDATE identities SET origin_checked_at = ? WHERE person = ?").bind(now(), state.id).run();
   return state;
+}
+
+/**
+ * Asks the identity's own site about each slow change in `chain` that's waiting here (security review 2026-11 M1), and
+ * notes as confirmed each it says has taken effect there: in its chain, among those it has decided (`settled`), and
+ * not cancelled right after. Its own site is the one at the address in effect before the change, the only place the
+ * owner can cancel it. If that site has gone (deleted after a move), the site `given` answered for is asked instead,
+ * if the chain ends there: a person's site now. Returns whether any was noted.
+ * @param {Env} env @param {any[]} chain @param {Exclude<Awaited<ReturnType<typeof fetchServed>>, "gone" | null>} [given]
+ */
+export async function confirmFrom(env, chain, given) {
+  const db = env.DB;
+  /** @type {Map<string, Awaited<ReturnType<typeof fetchServed>>>} */
+  const asked = new Map(given ? [[given.origin, given]] : []);
+  const ask = async (origin) => {
+    if (!asked.has(origin)) asked.set(origin, asked.size < 3 ? await fetchServed(env, origin) : null);
+    return asked.get(origin);
+  };
+  let noted = false;
+  for (let tries = 0; tries < 4; tries++) {
+    const state = await readChain(db, chain, await seenTimes(db, chain), now());
+    if (!state?.pending) break;
+    let answer = await ask(state.current.origin);
+    if (answer === "gone" && given && parseIdentity(chain.at(-1).bytes)?.origin === given.origin) answer = given;
+    if (!answer || answer === "gone") break;
+    // A site older than 2.8.0 doesn't say: every document but its last has been decided there (it adds one only to a
+    // chain that reads cleanly, so never after a change still waiting).
+    const decided = answer.settled ?? answer.chain.length - 1;
+    const seq = state.pending.seq;
+    const there = answer.chain[seq];
+    const next = answer.chain[seq + 1] && parseIdentity(answer.chain[seq + 1].bytes);
+    if (seq >= decided || !there || (await fingerprintOf("identity", there.bytes)) !== state.pendingFp || next?.cancels === state.pendingFp) break;
+    const at = now();
+    await db.prepare(`INSERT INTO identity_seen (fp, first_seen, confirmed_at) VALUES (?, ?, ?)
+      ON CONFLICT(fp) DO UPDATE SET confirmed_at = COALESCE(identity_seen.confirmed_at, excluded.confirmed_at)`).bind(state.pendingFp, at, at).run();
+    noted = true;
+  }
+  return noted;
+}
+
+const CONFIRM_SECONDS = 3600;
+/** person -> when this isolate last thought of asking about them (confirmLater). */
+const askedHere = new Map();
+
+/**
+ * For a change waiting here past the 7 days this site gave it: asks the identity's own site whether it has taken effect
+ * (confirmFrom), not more than hourly for anyone, after the answer has gone when there's a request to hand it to.
+ * @param {Env} env @param {string} person
+ */
+export async function confirmLater(env, person) {
+  // (A thread with fifty comments by them asks the database once, not fifty times.)
+  if ((askedHere.get(person) ?? 0) > now() - 60) return;
+  if (askedHere.size >= 1000) askedHere.clear();
+  askedHere.set(person, now());
+  const asking = (async () => {
+    const { meta } = await env.DB.prepare("UPDATE identities SET confirm_asked_at = ? WHERE person = ? AND COALESCE(confirm_asked_at, 0) < ?")
+      .bind(now(), person, now() - CONFIRM_SECONDS).run();
+    if (!meta?.changes) return;
+    const state = await identityState(env, person, { confirming: false });
+    if (state?.pending && !state.frozen) await fetchIdentity(env, state.current.origin);
+  })().catch(() => null);
+  if (!later(asking)) await asking;
 }
 
 /**
@@ -259,9 +352,16 @@ export async function answersAsAfterwrd(env, origin) {
   }
 }
 
-/** How `person`'s identity reads now, from what this site knows (null if it knows nothing of them), with `frozen`. */
-export async function identityState(env, person) {
-  return stateIn(env.DB, person);
+/**
+ * How `person`'s identity reads now, from what this site knows (null if it knows nothing of them), with `frozen`. A
+ * change waiting past the 7 days this site gave it has its own site asked about it (confirmLater), unless `confirming`
+ * is false.
+ * @param {Env} env @param {string} person @param {{ confirming?: boolean }} [options]
+ */
+export async function identityState(env, person, { confirming = true } = {}) {
+  const state = await stateIn(env.DB, person);
+  if (confirming && state?.pending && !state.frozen && now() >= state.effectiveAt) await confirmLater(env, person);
+  return state;
 }
 
 /** identityState, from the database alone. @param {D1Database} db @param {string} person */
@@ -361,9 +461,14 @@ export async function handleIdentity(request, env, url) {
     if (!row) return json({ error: "Not found." }, 404);
     // A group's site (step 6) gives its owner's identity too, which a reader needs to check the group's.
     const chain = JSON.parse(String(row.chain));
-    const ownerId = ownerOf(parseChain(chain));
+    const decoded = parseChain(chain);
+    const ownerId = ownerOf(decoded);
     const owner = ownerId && (await env.DB.prepare("SELECT chain FROM identities WHERE person = ?").bind(ownerId).first());
-    const response = json({ v: 2, chain, ...(owner && { owner: JSON.parse(String(owner.chain)) }) });
+    // How many of its documents have been decided here (all but a change still waiting): other sites wait for this
+    // site to say a change has taken effect before it does there (confirmFrom; security review 2026-11 M1).
+    const state = decoded && (await readChain(env.DB, decoded, await seenTimes(env.DB, decoded), now(), { own: true }));
+    const settled = state && !state.problem ? decoded.length - (state.pending ? 1 : 0) : 0;
+    const response = json({ v: 2, chain, settled, ...(owner && { owner: JSON.parse(String(owner.chain)) }) });
     response.headers.set("Cache-Control", "public, max-age=60");
     response.headers.set("Access-Control-Allow-Origin", "*");
     return response;

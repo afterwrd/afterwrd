@@ -8,9 +8,9 @@
 // stops a crowd of comments retrying each other out; the compare-and-swap is the guarantee if anything else writes
 // (a restart, another copy of the code). So two records never get the same number, and none is lost.
 import { contentOf, parseRecord } from "../public/static/records.js";
-import { fromB64url } from "../public/static/signed.js";
+import { fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { MemberRules } from "./members.js";
-import { checkRecord } from "./records.js";
+import { checkRecord, makeStamp } from "./records.js";
 import { CHECKPOINT, GroupRules, listOf, PAGE, Rules, signHead } from "./lists.js";
 import { daySecondsNow, LIMITS } from "./limits.js";
 
@@ -81,6 +81,12 @@ export const COMMENTS_OFF_SAID = "Comments are turned off on this post.";
  * receipt} or {refused: why}.
  */
 export async function takeRecord(db, { sent, host, lookups, taken = Math.floor(Date.now() / 1000), group = null, owner = null }) {
+  // The site's own owner's record, from their browser here: stamped as it's taken, as this site stamps what it passes
+  // on to other sites (keys.js stampSent; records.js). Nothing else here is ever by them.
+  if (sent?.stamp === undefined && host.privateKey && typeof sent?.record === "string") {
+    const bytes = fromB64url(sent.record);
+    if (bytes && parseRecord(bytes)?.author === host.person) sent = { ...sent, stamp: await makeStamp(host.privateKey, await fingerprintOf("record", bytes), taken) };
+  }
   const got = await checkRecord(sent, { ...lookups, at: taken });
   if (!got) return { refused: "That didn't check." };
   if (got.record.host !== host.person) return { refused: "That belongs somewhere else." };

@@ -13,11 +13,15 @@
 //   at once      if it only adds passkeys or replaces the hosting key, signed by a current passkey (a new device's
 //                passkey starts signing when a device that already signs lets it)
 //   after 7 days anything else (removing a passkey, a new recovery key, a new address, closing) or anything signed with
-//                the recovery key. The 7 days run from when the reader FIRST SAW the change, never from a time written
-//                in it, so backdating can't skip them. Meanwhile it's "pending", and a cancel (the document before it,
-//                again) puts things back. A change made with a passkey can be cancelled by any passkey from before it or
-//                the recovery key; one made with the recovery key only by the recovery key. So someone who has stolen a
-//                passkey can't stop the owner using their recovery code to remove it.
+//                the recovery key. The 7 days run from when the identity's own site FIRST SAW the change, never from a
+//                time written in it, so backdating can't skip them. Meanwhile it's "pending", and a cancel (the document
+//                before it, again) puts things back. A change made with a passkey can be cancelled by any passkey from
+//                before it or the recovery key; one made with the recovery key only by the recovery key. So someone who
+//                has stolen a passkey can't stop the owner using their recovery code to remove it.
+//                Every other site (a reader) waits for the identity's own site to say the change has taken effect there
+//                (`confirmed`: identities.js confirmFrom), however long it has waited itself: otherwise a reader that
+//                didn't hear of a cancel in time would let a change the owner cancelled take effect, for good (security
+//                review 2026-11 M1). Until then the change is pending there too, and a cancel still cancels it.
 //
 // A group (afterwrd 2, step 6) has no devices of its own: its identity documents list no passkeys and no recovery key,
 // but name its `owner` (the person who made it), whose passkeys (as their identity has them) or recovery key sign it and
@@ -146,10 +150,16 @@ export function ownerOf(chain) {
  * first saw a document (seconds); `at` is now. Returns their id, the document in effect, any change still waiting and
  * when it takes effect, and `problem` if the chain stops being believable (everything up to there still counts).
  * A group's chain needs its `owner`'s identity, as this reader reads it (readIdentity's own answer for them).
+ *
+ * `confirmed`: when the identity's own site confirmed a slow change had taken effect there (seconds; null if it hasn't;
+ * 0 for one this site first saw before it asked, before 2.8.0, which settles by its 7 days, as it did then). A reader
+ * (any site but the identity's own) waits for that. Without `confirmed`, or with `own`, the chain is read as its own
+ * site reads it: a slow change takes effect 7 days after this site first saw it (or when confirmed, for a site a person
+ * has moved to, which the old site decided).
  * @param {SignedDoc[]} chain @param {(fp: string) => number} firstSeen @param {number} at
- * @param {{ owner?: any }} [options]
+ * @param {{ owner?: any, confirmed?: ((fp: string) => number | null) | null, own?: boolean }} [options]
  */
-export async function readIdentity(chain, firstSeen, at, { owner = null } = {}) {
+export async function readIdentity(chain, firstSeen, at, { owner = null, confirmed = null, own = false } = {}) {
   if (!Array.isArray(chain) || !chain.length) return null;
   const genesis = parseIdentity(chain[0]?.bytes);
   const genesisFp = genesis && (await fingerprintOf("identity", chain[0].bytes));
@@ -170,10 +180,16 @@ export async function readIdentity(chain, firstSeen, at, { owner = null } = {}) 
   const state = { id: genesisFp, current: genesis, currentFp: genesisFp, pending: null, pendingFp: null, pendingByRecovery: false, effectiveAt: null, problem: null,
     history: [{ doc: genesis, from: 0 }] };
   // A change that has waited its 7 days takes effect: judged at `when`, which for the next document in the chain is
-  // when this reader first saw that one (a cancel seen in time still cancels, however late the chain is read).
+  // when this reader first saw that one (a cancel seen in time still cancels, however late the chain is read). At any
+  // other site, once the identity's own site has said so (`confirmed`), and only then: whenever that was, nothing can
+  // cancel it after.
   const settle = (when) => {
-    if (!state.pending || when < state.effectiveAt) return;
-    state.history.push({ doc: state.pending, from: state.effectiveAt });
+    if (!state.pending) return;
+    let from = state.effectiveAt;
+    const said = confirmed ? confirmed(state.pendingFp) ?? null : null;
+    if (said) from = Math.min(state.effectiveAt, said);
+    else if (!((own || !confirmed || said === 0) && when >= state.effectiveAt)) return;
+    state.history.push({ doc: state.pending, from });
     state.current = state.pending; state.currentFp = state.pendingFp;
     state.pending = state.pendingFp = state.effectiveAt = null; state.pendingByRecovery = false;
   };

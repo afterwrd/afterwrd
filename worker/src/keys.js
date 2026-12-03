@@ -38,7 +38,8 @@
 //   GET  /_admin/keys/signing        {passkeys, signing, thisSigns}: the owner's passkeys and which sign, for both pages
 import { checkDelegation, checkPasskeyProof, moveOf, parseIdentity, readIdentity } from "./identity.js";
 import { siteOrigin } from "./sites.js";
-import { readChain } from "./identities.js";
+import { readChain, seenTimes } from "./identities.js";
+import { makeStamp } from "./records.js";
 import { readChallenge, safeNext, spendChallenge, withChallenge } from "./auth.js";
 import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, newKeyPair } from "../public/static/signed.js";
 import { html, json, now, randomToken } from "./util.js";
@@ -70,15 +71,6 @@ export async function hostingKey(env) {
   return hosting;
 }
 
-/**
- * When this site first saw each of `chain`'s documents, by fingerprint: only theirs (identity_seen holds every identity
- * this site has met, which on a site with 1,000 friends is thousands of rows, read on every request otherwise).
- */
-async function seenOf(db, chain) {
-  const fps = await Promise.all(chain.map((d) => fingerprintOf("identity", d.bytes)));
-  const { results } = await db.prepare("SELECT fp, first_seen FROM identity_seen WHERE fp IN (SELECT value FROM json_each(?))").bind(JSON.stringify(fps)).all();
-  return new Map(results.map((r) => [String(r.fp), Number(r.first_seen)]));
-}
 
 /**
  * The owner's identity as this site reads it now: {person, chain, state}, or null before they've set up signing.
@@ -88,9 +80,9 @@ export async function ownIdentity(db) {
   const row = await db.prepare("SELECT person, chain FROM own_identity WHERE id = 1").first();
   if (!row) return null;
   const chain = JSON.parse(String(row.chain)).map(({ bytes, sig }) => ({ bytes: fromB64url(bytes), sig }));
-  const seen = await seenOf(db, chain);
-  // A group's site (step 6) reads its own with its owner's identity beside it (identities.js readChain).
-  const state = await readChain(db, chain, (fp) => seen.get(fp) ?? now(), now());
+  // A group's site (step 6) reads its own with its owner's identity beside it (identities.js readChain). (Only its own
+  // documents' times are read: identity_seen holds every identity this site has met, thousands of rows on a big site.)
+  const state = await readChain(db, chain, await seenTimes(db, chain), now(), { own: true });
   return state ? { person: String(row.person), chain, state } : null;
 }
 
@@ -285,9 +277,8 @@ async function nextDocument(own, fields) {
 async function appendDocument(env, own, entry) {
   const fp = await fingerprintOf("identity", entry.bytes);
   const chain = [...own.chain, entry];
-  const seen = await seenOf(env.DB, chain);
   const at = now();
-  const state = await readIdentity(chain, (f) => seen.get(f) ?? at, at);
+  const state = await readChain(env.DB, chain, await seenTimes(env.DB, chain), at, { own: true });
   if (!state || state.problem) return null;
   const stored = JSON.stringify(chain.map(({ bytes, sig }) => ({ bytes: b64url(bytes), sig })));
   const move = moveOf(state);
@@ -304,6 +295,17 @@ async function appendDocument(env, own, entry) {
   const telling = tellGroupsIdentity(env).catch(() => null);
   if (!later(telling)) await telling;
   return state;
+}
+
+/**
+ * The owner's record `sent`, signed by a browser key that signs for them here now (the caller has checked), stamped by
+ * this site as it passes it on: its hosting key's word that it did, now (records.js makeStamp). Readers check what
+ * allowed the key at that time rather than at the host's word for when it took it (security review 2026-11 M2).
+ * @template {{ record: string }} T @param {Env} env @param {T} sent @returns {Promise<T & { stamp: { at: number, sig: string } }>}
+ */
+export async function stampSent(env, sent) {
+  const { privateKey } = await hostingKey(env);
+  return { ...sent, stamp: await makeStamp(privateKey, await fingerprintOf("record", fromB64url(sent.record)), now()) };
 }
 
 /** The owner's passkeys on this site, as an identity document lists them. */

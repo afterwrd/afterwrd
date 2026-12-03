@@ -13,6 +13,7 @@ import { receiveNotes } from "./notes.js";
 import { receiveReceipt } from "./receipts.js";
 import { handleIdentity } from "./identities.js";
 import { testSlowSeconds } from "./identity.js";
+import { testStampsFrom } from "./records.js";
 import { handleAdmin } from "./admin.js";
 import { renderArchive } from "./archive/routes.js";
 import { currentUser, handleAuth, safeNext } from "./auth.js";
@@ -74,6 +75,7 @@ export const handle = (request, env, work) => measure(async () => {
   env = measured(env);
   testDelays(env);
   if (env.ALLOW_LOCAL_SITES && env.TEST_SLOW_SECONDS) testSlowSeconds(Number(env.TEST_SLOW_SECONDS));
+  if (env.ALLOW_LOCAL_SITES && env.TEST_STAMPS_FROM !== undefined) testStampsFrom(Number(env.TEST_STAMPS_FROM));
   if (env.ALLOW_LOCAL_SITES && env.TEST_CLOSE_SECONDS) testCloseSeconds(Number(env.TEST_CLOSE_SECONDS));
   testLimits(env);
   countRequest(); // today's usage (limits.js), for the busy-account warning

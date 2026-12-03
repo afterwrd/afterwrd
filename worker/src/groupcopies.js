@@ -12,6 +12,7 @@
 //     POST /_groups/<id>/items/<item>/records   form: sent (JSON), back: a comment, edit, delete, vote, answer, end,
 //                                               change, or (an admin) remove or calloff
 // - notes from the group (POST /_p/notes, notes.js): receiveGroupNote.
+import { stampSent } from "./keys.js";
 import { likedHere } from "./likes.js";
 import { rateWindow } from "./limits.js";
 import { blockedAmong, isBlocked } from "./blocks.js";
@@ -500,7 +501,8 @@ async function ready(env, group, sent, check) {
   const delegation = await env.DB.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(record.key, now()).first();
   if (!delegation) throw new Refusal("This browser can't sign for you any more. Sign out and sign in again.");
   const own = await env.DB.prepare("SELECT profile FROM own_identity WHERE id = 1").first();
-  return { record, delegation: { bytes: String(delegation.bytes), proof: JSON.parse(String(delegation.proof)) },
+  // `sent` as it goes: stamped by this site (keys.js stampSent).
+  return { record, sent: await stampSent(env, sent), delegation: { bytes: String(delegation.bytes), proof: JSON.parse(String(delegation.proof)) },
     ...(own?.profile && { profile: JSON.parse(String(own.profile)) }) };
 }
 
@@ -524,18 +526,19 @@ export async function postSigned(env, url, group, body) {
       if (trouble) throw new Refusal(trouble);
     }
     const post = await ready(env, group, body?.sent, (r) => r.kind === "item");
-    for (const p of photos) await ready(env, group, p, (r) => r.kind === "item");
+    const photosSent = [];
+    for (const p of photos) photosSent.push((await ready(env, group, p, (r) => r.kind === "item")).sent);
     const links = await Promise.all(files.map(async (f) => ({ src: await signedFile(env, url.origin, f.hash), thumbSrc: await signedFile(env, url.origin, f.thumb_hash) })));
     let reply;
     try {
-      reply = await ask(env, url.origin, group, "/_p/items", { sent: body.sent, photos, files: links, delegation: post.delegation, ...(post.profile && { profile: post.profile }) });
+      reply = await ask(env, url.origin, group, "/_p/items", { sent: post.sent, photos: photosSent, files: links, delegation: post.delegation, ...(post.profile && { profile: post.profile }) });
     } catch (error) {
       // Kept if the group may have taken it (sentchecks.js).
-      await keepSent(env, post.record, body.sent, null, error);
+      await keepSent(env, post.record, post.sent, null, error);
       throw new Refusal(`Couldn't post in ${group.name}: ${error.message}`);
     }
-    const id = await keepSent(env, post.record, body.sent, reply.receipt ?? null);
-    for (const p of photos) await keepSent(env, parseRecord(fromB64url(p.record)), p, null);
+    const id = await keepSent(env, post.record, post.sent, reply.receipt ?? null);
+    for (const p of photosSent) await keepSent(env, parseRecord(fromB64url(p.record)), p, null);
     // Asked again when the group's page opens, which shows it.
     await env.DB.prepare("UPDATE groups SET items_checked_at = 0 WHERE id = ?").bind(group.id).run();
     return { id };
@@ -556,6 +559,7 @@ export async function relayToGroup(request, env, url, group, id) {
   let ready_;
   try { ready_ = await ready(env, group, sent, (r) => r.item === id && r.kind !== "item"); } catch (error) { return refused(error.message); }
   const { record } = ready_;
+  sent = ready_.sent;
   let answer;
   try {
     answer = await ask(env, url.origin, group, "/_p/records", { sent, delegation: ready_.delegation, ...(ready_.profile && { profile: ready_.profile }) });

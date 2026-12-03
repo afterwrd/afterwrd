@@ -330,7 +330,7 @@ export function moveOutPage() {
 <p>Your identity moves to <b id="to"></b>: from then, that's the site that signs for you, friends' sites find you there,
 and your passkeys here stop signing.</p>
 <p>It takes effect in <b>7 days</b>. Until then this site carries on as normal, and you can cancel from Your devices
-here, or with your recovery code. Your friends' sites hear about it within the hour, so their 7 days start with yours.</p>
+here, or with your recovery code. Your friends' sites and groups move with it once this site says it has taken effect.</p>
 <p>On the day, you make a Download everything here and bring it into your new site, posts, comments and friends.</p>
 <button id="go">Move to <span id="to-again"></span></button>
 </div>

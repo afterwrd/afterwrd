@@ -389,6 +389,7 @@ kinds (`KINDS`) are fixed:
 | `audience` | The salted fingerprint of an invited audience (section 7). Never signed. | |
 | `move` | A move request (section 4): its fingerprint is a passkey statement | The new site's passkey |
 | `birthday` | The owner's say-so about their birthday (7.11) | A browser key |
+| `stamp` | A writer's site's stamp on a record it passes on (5.1) | A hosting key |
 
 `tagged` throws for any kind not in the list.
 
@@ -723,17 +724,25 @@ Then the reader compares it with the document in effect (`before`) and classifie
 | Change | Signed by | Takes effect |
 |---|---|---|
 | Only adds passkeys | a passkey in `before` | at once ("fast") |
-| Anything else: removes or alters a passkey, a new `recovery`, a new `hosting`, a new `origin`, `closed` | a passkey in `before`, or the recovery key | 7 days after the reader first saw it ("slow") |
-| Anything at all | the recovery key | 7 days after the reader first saw it |
+| Anything else: removes or alters a passkey, a new `recovery`, a new `hosting`, a new `origin`, `closed` | a passkey in `before`, or the recovery key | 7 days after the identity's own site first saw it ("slow"); at any other site, once the identity's own site says so |
+| Anything at all | the recovery key | as a slow change |
 
 A passkey counts as removed if no passkey in the new list has the same `id` and the same JSON serialisation.
 
 A document signed by none of these gives the problem `"unsigned"`. A document with `cancels` when nothing is pending
 gives `"unexpected"`.
 
-**The 7 days** run from `firstSeen` of the slow document, by this reader's clock, never from any time written in a
-document, so a signer cannot backdate past them. `SLOW_SECONDS` is 604,800. (A test build may shorten it, on local test
-sites only.)
+**The 7 days** run from `firstSeen` of the slow document at the identity's own site (the site at the address in effect
+before the change, where the owner can cancel it), by that site's clock, never from any time written in a document, so
+a signer cannot backdate past them. `SLOW_SECONDS` is 604,800. (A test build may shorten it, on local test sites only.)
+
+**At every other site** (a reader), a slow change takes effect only once the identity's own site says it has taken
+effect there (4.6, "Confirming"): `confirmed(fp)`, the time this reader was told, or null. However long the reader has
+waited itself, an unconfirmed change stays pending, and a cancel still cancels it. Otherwise a reader that didn't hear
+of a cancel within 7 days of first seeing a change (it wasn't asked, or someone handed it the chain cut off before the
+cancel) would let a change the owner had cancelled take effect there, for good (security review 2026-11 M1). The reader
+still works out `effectiveAt` (7 days after it first saw the change) as when to start asking. A document a reader first
+saw before 2.8.0 has `confirmed` 0, and settles by that reader's 7 days, as it did then.
 
 **While a change is pending**, the only document that may follow is a cancel: a document whose `cancels` is the pending
 document's fingerprint and whose content (`origin`, `passkeys`, `recovery`, `hosting`, `owner`, `closed`) is the same as
@@ -745,17 +754,19 @@ the document in effect before the pending one. Anything else gives `"unexpected"
 So someone holding a stolen passkey cannot stop the owner removing it with the recovery code. A cancel takes effect
 at once, from when the reader first saw it.
 
-**Settling.** A pending change takes effect at `effectiveAt` if nothing cancels it first. When a further document
-follows, the pending one is judged at the moment the reader first saw that next document (or now, if earlier): a cancel
-seen in time still cancels, however late the whole chain is read. After the last document, it is judged at `at`.
+**Settling.** At the identity's own site, a pending change takes effect at `effectiveAt` if nothing cancels it first.
+When a further document follows, the pending one is judged at the moment the site first saw that next document (or
+now, if earlier): a cancel seen in time still cancels, however late the whole chain is read. After the last document,
+it is judged at `at`. At a reader, a confirmed change takes effect whatever follows it (a cancel after it is then
+`"unexpected"`); an unconfirmed one can only be followed by its cancel.
 
 **Closed.** If the document in effect has `closed: true` and another document follows, the problem is `"closed"`.
 
 **History.** Each document that came into effect is kept with the time it did so, so something signed in the past is
 checked against the identity as it was then (`documentAt(state, t)`). A fast change counts from the same time as the
 document before it, not from when the reader saw it. So a reader who learns an identity today still accepts yesterday's
-record from the owner's second phone. A slow change counts from `effectiveAt`; a cancel from when it was first seen;
-document 0 from time 0.
+record from the owner's second phone. A slow change counts from `effectiveAt`, or, at a reader, from when it was
+confirmed if that was earlier; a cancel from when it was first seen; document 0 from time 0.
 
 > Note: `classify` and the cancel check compare passkey entries and content with `JSON.stringify`. Two documents
 > listing the same passkeys with fields in a different order, or the passkeys in a different order (for a cancel),
@@ -764,7 +775,7 @@ document 0 from time 0.
 
 > Note: a pending change blocks every other change, including fast ones, until it settles or is cancelled.
 
-Source: `src/identity.js` `readIdentity`, `classify`, `documentAt`, `SLOW_SECONDS`.
+Source: `src/identity.js` `readIdentity`, `classify`, `documentAt`, `SLOW_SECONDS`; `src/identities.js` `readChain`.
 
 ### 4.5 GET /.well-known/afterwrd
 
@@ -778,11 +789,15 @@ Content-Type: application/json
 Cache-Control: public, max-age=60
 Access-Control-Allow-Origin: *
 
-{"v":2,"chain":[{"bytes":"eyJ2IjoyLCJraW5kIjoiaWRlbnRpdHkiLCJzZXEiOjAs…","sig":{"passkey":{…}}}]}
+{"v":2,"chain":[{"bytes":"eyJ2IjoyLCJraW5kIjoiaWRlbnRpdHkiLCJzZXEiOjAs…","sig":{"passkey":{…}}}],"settled":1}
 ```
 
 - `chain`: every identity document, oldest first, each `{bytes, sig}` as in 4.3. Nothing else about the owner: no
   name, no picture.
+- `settled` (since 2.8.0): how many of `chain`'s documents have been decided here: all of them, or all but the last
+  when it's a change still waiting (4.4). Readers wait for this before a slow change takes effect there (4.6). A site
+  older than 2.8.0 doesn't send it; a reader takes every document but the last as decided there (such a site only
+  adds a document to a chain that reads cleanly, so never after one still waiting).
 - `owner`: a group's site only (4.14): its owner's chain, in the same form, as the group's site last learnt it.
 - 404 `{"error":"Not found."}` when the site has no identity yet: before the owner has set up signing, or on a site
   that is taking a move (4.13) until the move completes there.
@@ -840,7 +855,21 @@ someone holding one of its keys is fighting the owner.
 
 The reader also keeps, beside the identity, where it is moving or has moved (4.13).
 
-Source: `src/identities.js` `fetchIdentity`, `learnIdentity`, `learnPeopleIn`, `signersIn`, `parseChain`, `cleanest`,
+**Confirming a slow change** (since 2.8.0). Whenever a reader fetches an identity from an address, it then asks the
+identity's own site about each slow change still pending there, in order: the site at the address in effect before the
+change (the `origin` of the document in effect at the reader). It notes a change as confirmed, with the time, only if
+that site's `/.well-known/afterwrd` has the same document at the same place, among its `settled` ones, not followed by
+its cancel. It reads the chain again with that, which may confirm the next change, and so on (at most three sites
+asked, four changes, in one go). If that site doesn't answer as an afterwrd site at all (a 404 there, and no
+`/_version`: deleted after a move), the site the reader fetched from is asked instead, but only if the chain ends at
+that address. A site that can't be reached is asked again later.
+
+A reader asks when it fetches an identity anyway (a friend's site says its identity is longer, a group's member says
+theirs has changed, a signed call doesn't check), and also whenever it reads an identity with a change pending past its
+own `effectiveAt`: then the identity's own site is fetched after the answer has gone, at most hourly for that person
+(`confirmLater`). A friend's site following a move asks at once.
+
+Source: `src/identities.js` `fetchIdentity`, `fetchServed`, `confirmFrom`, `confirmLater`, `learnIdentity`, `learnPeopleIn`, `signersIn`, `parseChain`, `cleanest`,
 `seenTimes`; `src/identity.js` `forked`.
 
 ### 4.7 Changes the owner's site makes
@@ -960,8 +989,9 @@ records from a browser key only while that key's delegation is live there: not e
 > Note: readers enforce only `expires`. They do not cap a delegation's length, check `origin`, or have a start time: a
 > delegation vouches for any `at` up to `expires`, including before it was made. The 30-day limit, and the address, are
 > checked only by the owner's own site when it accepts a delegation from its browser (`sentDelegation`: expiry no more
-> than 30 days and 10 minutes ahead, origin this site's). Only the owner's site can prompt for a delegation, and the
-> host's "taken at" time (section 6) bounds what a key could sign before it existed.
+> than 30 days and 10 minutes ahead, origin this site's). Only the owner's site can prompt for a delegation, and it
+> stamps only what a delegation live there allowed, so for a stamped record the time checked is the owner's site's
+> (5.1, 5.3), not the host's "taken at".
 
 Source: `src/identity.js` `checkDelegation`; `src/keys.js` `loginDelegation`, `sentDelegation`, `holdsKey`, `keepDelegation`,
 `DELEGATION_SECONDS`; `src/auth.js` `loginOptions`, `loginVerify`; `public/static/browserkey.js`.
@@ -1058,10 +1088,12 @@ any old passkey, or the recovery key, can cancel it.
 | Old site | after it signs | Keeps serving the whole chain. Its own signed calls name the old address until the move takes effect there. |
 | Old site | once in effect | Answers friends' signed calls `410 {"error":"Moved.","moved":"<to>"}`, and refuses further identity changes ("change your identity there"). |
 | A friend's site | on any sign of a change (the chain length in `/_p/items`, or a 410) | Fetches the identity again from the old address. The fetch "fails" there (the document in effect no longer names it), but the chain is learnt, and with it where the person is moving and when. |
-| A friend's site | once in effect by its own clock | Calls the person at the new address, and takes their calls from it. Before then, a call from the new address gets `409 {"error":"Not moved here yet.","moving":true}`, which means "later", not "no". |
-| A group they're in | when told, and once in effect by its own clock | As a friend's site, told at once by the old site (`POST /_group/member/identity`, 10.5); until then their calls from the new address get 401. |
+| A friend's site | once in effect there | Calls the person at the new address, and takes their calls from it. Before then, a call from the new address gets `409 {"error":"Not moved here yet.","moving":true}`, which means "later", not "no". |
+| A group they're in | when told, and once in effect there | As a friend's site, told at once by the old site (`POST /_group/member/identity`, 10.5); until then their calls from the new address get 401. |
 
-Each reader switches at its own time: 7 days after it first saw the move.
+Each reader switches once the old site says the move has taken effect there (4.6, "Confirming"), which it asks after its
+own 7 days from first seeing the move. The new site waits for the same: it reads the old site's chain as any reader
+does.
 
 Source: `src/keys.js` `moveRequest`, `moveCheck`, `changeStart`, `ownMove`, `ownOrigin`; `src/movein.js` `start`, `finish`,
 `fetchMove`; `src/identity.js` `moveOf`; `src/calls.js` `friendCalling`; `src/friendcopies.js`.
@@ -1118,7 +1150,8 @@ A record travels as a `sent` object:
   "record": "<the record's bytes, base64url>",
   "sig": "<signature: 64 bytes, base64url>",
   "content": "<the content's bytes, base64url; only for kinds with content>",
-  "salt": "<16 random bytes, base64url; with content>"
+  "salt": "<16 random bytes, base64url; with content>",
+  "stamp": {"at": 1797300000, "sig": "<the writer's site's signature: 64 bytes, base64url>"}
 }
 ```
 
@@ -1136,6 +1169,13 @@ A record travels as a `sent` object:
 - A record whose kind carries content must have `body`, and is always sent with its content: words go only with the
   whole record, when its entry is emptied (6.7). Such a record sent without its content, content sent beside a record
   whose kind has none, or content that doesn't match `body`, makes the whole record fail its check.
+- `stamp` (since 2.8.0) is the writer's own site's word that it passed the record on, and when: `at`, Unix seconds by
+  that site's clock, and `sig`, its hosting key's signature as kind `stamp` of the UTF-8 JSON
+  `{"v":2,"kind":"stamp","record":"<the record's fingerprint>","at":<at>}`, written with `JSON.stringify` in that key
+  order. It is not inside the signed record bytes, so the record's fingerprint doesn't change with it. A person's site
+  stamps each of its owner's records as it passes it on to another site, or as it takes it onto one of its own lists,
+  and only one signed by a browser key whose delegation is live there (not expired, not signed out, its passkey not
+  removed). Hosts and readers keep it with the record and pass it on.
 
 The key that signed it is vouched for separately. A browser key is vouched for by a **delegation** (section 4), sent
 beside the record, never inside it: in a write call as `delegation: {bytes, proof}`, and in a list read as a
@@ -1143,7 +1183,8 @@ beside the record, never inside it: in a write call as `delegation: {bytes, proo
 same way, as a `people` map from person id to `{chain, profile?}`.
 
 Source: `public/static/records.js` `makeRecord`, `bodyOf`, `contentOf`, `MAX_RECORD`, `MAX_CONTENT`;
-`public/static/signed.js` `signAs`, `fingerprintOf`.
+`public/static/signed.js` `signAs`, `fingerprintOf`; `src/records.js` `makeStamp`; `src/keys.js` `stampSent`;
+`src/hosted.js` `takeRecord`.
 
 ### 5.2 The envelope
 
@@ -1188,19 +1229,34 @@ when all of these hold (`src/records.js` `checkRecord`, which never throws):
    - the author's hosting key, as it is now or as it was at time `at` (`documentAt`). Then the record must be a
      `remove` or `close`, and `author` must equal `host`: a host acting as itself, on its own lists only. Such a record
      is "by host"; or
-   - a browser key with a delegation that checks against the author's identity at time `at` (`checkDelegation`,
-     section 4) and names this key.
+   - a browser key with a delegation that checks against the author's identity at time `t` (`checkDelegation`,
+     section 4) and names this key. `t` is the stamp's `at` if the record has a stamp, otherwise `at`.
 4. `sig` is that key's signature of the record bytes as kind `record`.
 5. `content` is sent exactly when the kind carries content, and then the salt is 16 bytes, the content is at most
    16,384 bytes, its salted SHA-256 equals `body`, and it parses as JSON.
 
+6. If it has a `stamp` (not for one by host): its `at` is a safe integer, its `sig` checks with the author's hosting key
+   now or as it was at the stamp's `at`, and `at` (below) is no more than 300 seconds before the stamp's `at`: a host
+   can't take a record before its writer's site sent it. If it has none, `at` is before `STAMPS_FROM`
+   (1,797,292,800: 15 December 2026, a week after 2.8.0 started stamping). Otherwise the record doesn't check: as
+   `"unstamped"`, which a reader of a list shows as failed (left out), not as the host's doing (6.10), since the
+   writer's site may not have updated yet; a stamp that doesn't check is `"bad"`. A stamp by a hosting key the author's
+   identity is still changing to at this reader (a move not confirmed yet) is `"author"`: not judged yet.
+
 `at` here is the time the check is made for: the host uses its clock now; a reader uses the entry's `taken` time, so a
 record stays good after the delegation behind it has expired, as long as it was good when the host took it.
+
+The stamp is what stops a host dating a record to suit itself (security review 2026-11 M2). `taken` is only the host's
+word. Without stamps, someone holding a passkey the owner has since removed (or a browser key they've signed out),
+who also runs a host, could sign new records and have their host date them to before the removal, and every reader of
+that host would accept them, for good. The writer's own site won't stamp anything from such a key, and readers check
+the key at the stamp's time.
 
 > Note: no code path in this version signs a record with a hosting key. Hosts and readers accept such a `remove` or
 > `close`, but the owner's removals are signed by their browser key like everything else.
 
-Source: `src/records.js` `checkRecord`, `HOST_KINDS`; `src/identity.js` `checkDelegation`, `documentAt`.
+Source: `src/records.js` `checkRecord`, `recordTrouble`, `HOST_KINDS`, `STAMPS_FROM`; `src/identity.js`
+`checkDelegation`, `documentAt`.
 
 ### 5.4 Which list a record goes on
 
@@ -1584,8 +1640,9 @@ delegations. Starting at `from` (or at 0 with head ""), for each entry in order:
    different record.
 3. If `sent` passes `checkRecord` (5.3) at time `taken`, the list rules must accept it as the next entry (below).
    If they refuse, **unexpected**: an entry no honest host would have taken. If `sent` doesn't pass `checkRecord`
-   because its writer can't be judged here (unknown, frozen or closed), the entry is shown as `failed` (hidden) and
-   counted as an entry whose record is gone. Any other failure (a signature that doesn't check, words missing or
+   because its writer can't be judged here (unknown, frozen or closed, or stamped by a hosting key their identity
+   is still changing to), or because it has no stamp and was taken from `STAMPS_FROM` on, the entry is shown as
+   `failed` (hidden) and counted as an entry whose record is gone. Any other failure (a signature that doesn't check, words missing or
    changed, no delegation for its key: an honest host keeps every delegation it took a record with) is **unexpected**.
 4. The reader computes the running head (6.3); it must equal the entry's `head`. Otherwise **broken**.
 
@@ -4190,9 +4247,12 @@ Source: `src/friendcalls.js` `handleFriendCalls`; `src/checks.js` `receiveChecke
 - **Hosts are caught out by their own receipts.** A writer keeps the host's signed receipt for each record and asks
   later what became of it (section 8.11); mention receipts let a third person check the host showed them the same
   thread (section 9.4). A host's `mine` list lets a writer see records signed as them that their own site never sent.
-- **Slow identity changes.** Removing a passkey, changing the recovery key or moving takes effect 7 days after each
-  reader first sees it, and the recovery key can cancel a change made with a stolen passkey (section 4.4). Two
-  different documents at the same place freeze the identity at that reader.
+- **Slow identity changes.** Removing a passkey, changing the recovery key or moving takes effect 7 days after the
+  identity's own site first sees it, and at every other site only once that site says so; the recovery key can cancel
+  a change made with a stolen passkey, everywhere (section 4.4). Two different documents at the same place freeze the
+  identity at that reader.
+- **A removed key signs nothing new.** Once a passkey is removed, or a browser signed out, the writer's site stamps
+  nothing more from it, and records need a stamp (5.3). A host can't date a new record to before the removal.
 - **Signed calls are bound to their receiver and moment.** `@target-uri` must be the receiver's own address and
   `created` within 5 minutes, so a call can't be sent on to another site or kept for later.
 
@@ -4206,7 +4266,12 @@ Source: `src/friendcalls.js` `handleFriendCalls`; `src/checks.js` `receiveChecke
   their own version won't find out.
 - **The newest entries can be rewritten** by a host until someone has checked past them.
 - **`taken` times are the host's word.** Readers don't check that they rise or that they're in the past. The edit
-  window and a poll's closing go by them.
+  window and a poll's closing go by them. A stamped record can't be taken before its stamp, and its key is checked
+  at the stamp's time, not `taken`.
+- **Records from before stamps.** A record without a stamp still checks if its host says it took it before
+  `STAMPS_FROM` (5.3). So someone holding a passkey that was in someone's identity before then, and later removed,
+  could still sign new records and have a host they run date them before then. They'd show as written before
+  15 December 2026.
 - **A host can invent people.** Signatures stop it forging real people, not making new identities that comment, vote
   or join. Pages show people the reader doesn't know by their signed name, and warn when it looks like a
   friend's.

@@ -12,6 +12,7 @@ import { b64url, concat, encode, fingerprintOf, fromB64url, newKeyPair, newRecov
   statementsChallenge, utf8 } from "../../public/static/signed.js";
 import { headOf, PAGE, signHead } from "../../src/lists.js";
 import { signCall } from "../../src/signedcalls.js";
+import { makeStamp } from "../../src/records.js";
 import { befriend, count as n, letInto, newOwner, settled, setUpSigning, siteCall, siteSql as sql, startSignedGroup } from "./helpers.mjs";
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
@@ -220,6 +221,10 @@ const madeRemoval = await ann.evaluate(async (about) => {
   return make({ kind: "remove", author: key.person, host: d.signHost, item: d.signItem, seen: { n: Number(d.signSeenN), h: d.signSeenH },
     prev: d.signPrev || null, about }, undefined, key);
 }, catSecond);
+// Stamped by Ann's site as it passes it on (records.js), as it would: so Bob's site has a removal truly from Ann.
+const annHosting = await crypto.subtle.importKey("pkcs8", Buffer.from(sql(stateA, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
+  { name: "Ed25519" }, false, ["sign"]);
+madeRemoval.sent = { ...madeRemoval.sent, stamp: await makeStamp(annHosting, madeRemoval.fp, Math.floor(Date.now() / 1000)) };
 const honest = await siteCall(stateA, A, `${B}/_p/records`, { sent: madeRemoval.sent,
   delegation: (({ bytes, proof }) => ({ bytes, proof: JSON.parse(proof) }))(sql(stateA, "SELECT bytes, proof FROM delegations ORDER BY expires_at DESC LIMIT 1")[0]) });
 check("Ann can't remove Cat's comment on Bob's post: Bob's site refuses it", honest.status >= 400, String(honest.status));
@@ -319,9 +324,11 @@ async function madeUp(origin, name) {
     const b = encode({ v: 2, kind: "delegation", person: id, key: other, origin, expires: at + 30 * 86400 });
     return { bytes: b64url(b), proof: await passkeySigns([await fingerprintOf("delegation", b)]) };
   };
-  const forge = (fields, content, asKey) => makeRecord({ author: id, ...fields }, content, { privateKey: browserKey.privateKey, publicKey: asKey });
+  // Each stamped by their "site" (its hosting key), as any site stamps what it passes on (records.js).
+  const stamped = async (made) => ({ ...made, sent: { ...made.sent, stamp: await makeStamp(hosting.privateKey, made.fp, Math.floor(Date.now() / 1000)) } });
+  const forge = async (fields, content, asKey) => stamped(await makeRecord({ author: id, ...fields }, content, { privateKey: browserKey.privateKey, publicKey: asKey }));
   return { id, origin, name, chain, delegation, profile, call, delegate, forge,
-    sign: (fields, content) => makeRecord({ author: id, ...fields }, content, { privateKey: browserKey.privateKey, publicKey: key }) };
+    sign: async (fields, content) => stamped(await makeRecord({ author: id, ...fields }, content, { privateKey: browserKey.privateKey, publicKey: key })) };
 }
 const fakes = [];
 for (const [i, name] of ["Pat Madeup", "Lee Madeup", "Sol Madeup", "Kit Madeup", "Ray Madeup"].entries()) fakes.push(await madeUp(`http://localhost:${8781 + i}`, name));

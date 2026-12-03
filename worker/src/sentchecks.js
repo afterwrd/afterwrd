@@ -25,7 +25,7 @@ import { checkRoles } from "./groupcopies.js";
 import { contentOf, parseRecord } from "../public/static/records.js";
 import { checkAs, decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { checkDelegation } from "./identity.js";
-import { ownIdentity } from "./keys.js";
+import { ownIdentity, stampSent } from "./keys.js";
 import { now } from "./util.js";
 
 const MAX_POINTS = 200; // in one check (section 9)
@@ -265,10 +265,11 @@ async function removersAt(env, host, where, data) {
 
 /** Sends a delete or leave the host hasn't taken again. Returns true once it's taken. */
 async function resend(env, from, where, row) {
-  const sent = JSON.parse(String(row.record));
-  const record = parseRecord(fromB64url(sent.record));
+  const kept = JSON.parse(String(row.record));
+  const record = parseRecord(fromB64url(kept.record));
   const delegation = record && (await env.DB.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(record.key, now()).first());
   if (!delegation) return false; // signed by a browser that can't sign any more: the owner deletes it again
+  const sent = await stampSent(env, kept);
   const own = await env.DB.prepare("SELECT profile FROM own_identity WHERE id = 1").first();
   const body = { sent, delegation: { bytes: String(delegation.bytes), proof: JSON.parse(String(delegation.proof)) },
     ...(own?.profile && { profile: JSON.parse(String(own.profile)) }) };

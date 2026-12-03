@@ -8,7 +8,7 @@ import * as records from "../public/static/records.js";
 import * as identities from "../src/identities.js";
 import * as signedcalls from "../src/signedcalls.js";
 
-const { b64url, concat, encode, fingerprintOf, fromB64url, newKeyPair, publicKeyText, recoveryKey, newRecoveryCode, sha256, statementsChallenge, utf8 } = signed;
+const { b64url, concat, encode, fingerprintOf, fromB64url, newKeyPair, publicKeyText, recoveryKey, newRecoveryCode, sha256, signAs, statementsChallenge, utf8 } = signed;
 const results = [];
 const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 
@@ -27,8 +27,8 @@ function d1() {
   const db = new DatabaseSync(":memory:");
   db.exec(`
     CREATE TABLE identities (person TEXT PRIMARY KEY, origin TEXT NOT NULL, chain TEXT NOT NULL, origin_checked_at INTEGER, frozen_at INTEGER,
-      profile TEXT, updated_at INTEGER NOT NULL, moving_to TEXT, moving_at INTEGER);
-    CREATE TABLE identity_seen (fp TEXT PRIMARY KEY, first_seen INTEGER NOT NULL);
+      profile TEXT, updated_at INTEGER NOT NULL, moving_to TEXT, moving_at INTEGER, confirm_asked_at INTEGER);
+    CREATE TABLE identity_seen (fp TEXT PRIMARY KEY, first_seen INTEGER NOT NULL, confirmed_at INTEGER);
     CREATE TABLE learning (host TEXT, day INTEGER, n INTEGER, PRIMARY KEY (host, day));
     CREATE TABLE known_delegations (key TEXT, person TEXT, bytes TEXT, proof TEXT, expires_at INTEGER, learnt_at INTEGER, PRIMARY KEY (key, person));
   `);
@@ -71,15 +71,19 @@ const wire = (chain) => chain.map((d) => ({ bytes: b64url(d.bytes), sig: d.sig }
 
 const ANN = "https://ann.example", BOB = "https://bob.example", MAL = "https://mallory.example";
 const env = { DB: d1() };
-// The network: each site's /.well-known/afterwrd, as the real sites would answer; anything else fails.
+// The network: each site's /.well-known/afterwrd, as the real sites would answer (a chain, or {chain, settled}: how
+// many of its documents that site has decided); a site in `gone` has been deleted; anything else fails.
 const served = new Map();
+const gone = new Set();
 let fetched = [];
 globalThis.fetch = async (u) => {
   const url = new URL(String(u));
   fetched.push(url.origin);
-  const chain = url.pathname === "/.well-known/afterwrd" && served.get(url.origin);
-  if (!chain) throw new Error("no such site");
-  return new Response(JSON.stringify({ chain: wire(chain) }), { headers: { "Content-Type": "application/json" } });
+  if (gone.has(url.origin)) return new Response("There is nothing here yet", { status: 404 });
+  const answer = url.pathname === "/.well-known/afterwrd" && served.get(url.origin);
+  if (!answer) throw new Error("no such site");
+  const { chain, settled } = Array.isArray(answer) ? { chain: answer, settled: undefined } : answer;
+  return new Response(JSON.stringify({ chain: wire(chain), ...(settled !== undefined && { settled }) }), { headers: { "Content-Type": "application/json" } });
 };
 async function call(from, who) {
   const body = JSON.stringify({ via: { introduction: true } });
@@ -125,11 +129,132 @@ const newHosting = await newKeyPair(true);
 const doc0 = JSON.parse(new TextDecoder().decode(bob.chain[0].bytes));
 const doc1 = encode({ ...doc0, seq: 1, prev: bob.id, origin: NEW, hosting: await publicKeyText(newHosting.publicKey) });
 const fp1 = await fingerprintOf("identity", doc1);
-await env.DB.prepare("INSERT INTO identity_seen (fp, first_seen) VALUES (?, ?)").bind(fp1, Math.floor(Date.now() / 1000) - 8 * 86400).run();
-await identities.learnIdentity(env, [...bob.chain, { bytes: doc1, sig: { passkey: await bob.pk.sign([fp1]) } }]);
+// (In effect here once Bob's old site says it is there: security review 2026-11 M1, below.)
+served.set(BOB, { chain: [...bob.chain, { bytes: doc1, sig: { passkey: await bob.pk.sign([fp1]) } }], settled: 2 });
+await identities.fetchIdentity(env, BOB);
 const after = await env.DB.prepare("SELECT origin, origin_checked_at FROM identities WHERE person = ?").bind(bob.id).first();
 check("an identity that moves isn't confirmed at its new address until fetched from there", after.origin === NEW && after.origin_checked_at === null,
   JSON.stringify(after));
+
+// --- Slow changes wait for the identity's own site (security review 2026-11 M1) ------------------------------------
+// Each reader is a site of its own (its own database). A slow change takes effect at a reader only once the identity's
+// own site says it has there, however long the reader has waited itself: so a change the owner cancelled in time can't
+// take effect at a reader that didn't hear of the cancel, nor at one handed the chain cut off before the cancel.
+const NOW = Math.floor(Date.now() / 1000), DAY = 86400;
+const reader = () => ({ DB: d1() });
+/** Someone with two passkeys (phone, laptop) and a recovery code, at `origin`. */
+async function owner(origin) {
+  const phone = await softPasskey(origin), laptop = await softPasskey(origin);
+  const recovery = await recoveryKey(newRecoveryCode());
+  const hosting = await newKeyPair(true);
+  const content = { origin, passkeys: [phone.passkey, laptop.passkey], recovery: recovery.publicKey, hosting: await publicKeyText(hosting.publicKey) };
+  const doc0 = encode({ v: 2, kind: "identity", seq: 0, prev: null, ...content });
+  const id = await fingerprintOf("identity", doc0);
+  const chain = [{ bytes: doc0, sig: { passkey: await phone.sign([id]) } }];
+  /** The next document: `change` over what's in effect (the document before it, or `base`), signed by `by` (a passkey or "recovery"). */
+  const next = async (on, change, by, base = JSON.parse(new TextDecoder().decode(on.at(-1).bytes))) => {
+    const { cancels: _c, ...was } = base;
+    const bytes = encode({ ...was, seq: on.length, prev: await fingerprintOf("identity", on.at(-1).bytes), ...change });
+    const fp = await fingerprintOf("identity", bytes);
+    return [...on, { bytes, sig: by === "recovery" ? { recovery: await signAs("identity", recovery.privateKey, bytes) } : { passkey: await by.sign([fp]) } }];
+  };
+  return { origin, phone, laptop, recovery, content, chain, id, next, doc: (c, i) => JSON.parse(new TextDecoder().decode(c[i].bytes)) };
+}
+const fpOf = (c, i) => fingerprintOf("identity", c[i].bytes);
+/** A reader that first saw `chain`'s documents `daysAgo` days ago (all of them read cleanly then). */
+async function sawIt(r, chain, daysAgo) {
+  await identities.learnIdentity(r, chain);
+  for (let i = 0; i < chain.length; i++) await r.DB.prepare("UPDATE identity_seen SET first_seen = ? WHERE fp = ?").bind(NOW - daysAgo * DAY, await fpOf(chain, i)).run();
+}
+const hasLaptop = (state, c) => state.current.passkeys.some((p) => p.id === c.laptop.passkey.id);
+
+// A thief with Carol's phone removes her laptop and sets a recovery code of their own; Carol cancels it in time with
+// hers. A friend's site saw the thief's change ten days ago and didn't hear of the cancel.
+const CAROL = "https://carol.example";
+const carol = await owner(CAROL);
+const thief = await carol.next(carol.chain, { passkeys: [carol.phone.passkey], recovery: (await recoveryKey(newRecoveryCode())).publicKey }, carol.phone);
+const cancelled = await carol.next(thief, { ...carol.content, cancels: await fpOf(thief, 1) }, "recovery", carol.doc(thief, 0));
+const away = reader();
+await sawIt(away, thief, 10);
+let st = await identities.identityState(away, carol.id, { confirming: false });
+check("a slow change seen 10 days ago isn't in effect at a reader until Carol's site says it is", st?.pending && hasLaptop(st, carol) && st.current.recovery === carol.recovery.publicKey);
+served.set(CAROL, { chain: cancelled, settled: 3 });
+fetched = [];
+await identities.identityState(away, carol.id);
+check("…the reader asks Carol's site once its own 7 days are up", fetched.includes(CAROL), `fetched ${fetched}`);
+st = await identities.identityState(away, carol.id, { confirming: false });
+check("…learns the cancel there, and the thief's change never takes effect", st && !st.pending && hasLaptop(st, carol) && st.current.recovery === carol.recovery.publicKey && !st.problem);
+fetched = [];
+await identities.identityState(away, carol.id);
+check("…and with nothing waiting, nothing more is asked", fetched.length === 0);
+
+// Anyone can hand a reader that hasn't met Carol her chain cut off before the cancel. The change waits there, and her
+// site is asked when the reader's 7 days are up, so it never takes effect.
+const stranger = reader();
+await sawIt(stranger, thief, 8);
+st = await identities.identityState(stranger, carol.id, { confirming: false });
+check("a cancelled change handed to a reader that never met Carol doesn't take effect", st?.pending && hasLaptop(st, carol));
+await identities.fetchIdentity(stranger, CAROL);
+st = await identities.identityState(stranger, carol.id, { confirming: false });
+check("…and her site puts it right", st && !st.pending && hasLaptop(st, carol));
+
+// Dave removes his laptop himself. His site says the change is still waiting there, then that it's taken effect.
+const DAVE = "https://dave.example";
+const dave = await owner(DAVE);
+const removed = await dave.next(dave.chain, { passkeys: [dave.phone.passkey] }, dave.phone);
+const friend = reader();
+await sawIt(friend, removed, 8);
+served.set(DAVE, { chain: removed, settled: 1 });
+await identities.fetchIdentity(friend, DAVE);
+st = await identities.identityState(friend, dave.id, { confirming: false });
+check("a change Dave's site says is still waiting there waits at a reader too, whatever the reader's clock says", st?.pending && hasLaptop(st, dave));
+served.set(DAVE, { chain: removed, settled: 2 });
+await identities.fetchIdentity(friend, DAVE);
+st = await identities.identityState(friend, dave.id, { confirming: false });
+check("…and takes effect there once his site says it has", st && !st.pending && !hasLaptop(st, dave));
+// Now confirmed, it can't be undone at that reader: a cancel signed with the laptop (in the document before it), however
+// it arrives, is out of place.
+const late = await dave.next(removed, { ...dave.content, cancels: await fpOf(removed, 1) }, dave.laptop, dave.doc(removed, 0));
+await identities.learnIdentity(friend, late);
+st = await identities.identityState(friend, dave.id, { confirming: false });
+check("…after which a cancel signed with the removed passkey changes nothing", st && !st.pending && !hasLaptop(st, dave) && !st.frozen);
+
+// A brand-new reader of a chain with an old slow change and more after it reads all of it at once, from Dave's own site
+// (before, it waited 7 days for each slow change in the chain, as if each were new).
+const tablet = await softPasskey(DAVE);
+const longer = await dave.next(removed, { passkeys: [dave.phone.passkey, tablet.passkey] }, dave.phone);
+served.set(DAVE, { chain: longer, settled: 3 });
+const newFriend = reader();
+st = await identities.fetchIdentity(newFriend, DAVE);
+check("a new reader takes a whole chain its own site has decided, at once", st && !st.pending && st.current.seq === 2 && st.current.passkeys.some((p) => p.id === tablet.passkey.id));
+// From a site older than 2.8.0, which doesn't say: everything but the last document has been decided there.
+const older = reader();
+served.set(DAVE, longer);
+st = await identities.fetchIdentity(older, DAVE);
+check("…and from a site that doesn't say, all it has followed by more", st && !st.pending && st.current.seq === 2);
+
+// What a reader saw before 2.8.0 (noted with confirmed_at 0 by migration 0076) settles by its 7 days, as it did then.
+const before = reader();
+await sawIt(before, removed, 8);
+await before.DB.prepare("UPDATE identity_seen SET confirmed_at = 0").run();
+st = await identities.identityState(before, dave.id, { confirming: false });
+check("a change seen before 2.8.0 settles by the reader's own 7 days", st && !st.pending && !hasLaptop(st, dave));
+
+// Erin moves to a new site, and later deletes her old one. A new reader meets her at her new site: the old one can't be
+// asked, so the site where her chain now ends says.
+const ERIN = "https://erin.example", ERIN2 = "https://erin-new.example";
+const erin = await owner(ERIN);
+const there = await softPasskey(ERIN2);
+const moved = await erin.next(erin.chain, { origin: ERIN2, passkeys: [there.passkey], hosting: await publicKeyText((await newKeyPair(true)).publicKey) }, erin.phone);
+served.set(ERIN2, { chain: moved, settled: 2 });
+gone.add(ERIN);
+st = await identities.fetchIdentity(reader(), ERIN2);
+check("a move whose old site has been deleted is confirmed by the site the chain ends at", st?.current.origin === ERIN2 && !st.pending);
+// But while the old site is there, only it decides: a site the chain moves to can't confirm the move itself.
+gone.delete(ERIN);
+served.set(ERIN, { chain: moved, settled: 1 });
+st = await identities.fetchIdentity(reader(), ERIN2);
+check("…while the old site answers, the new one can't", st === null);
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

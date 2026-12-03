@@ -14,7 +14,7 @@ import { checkList } from "./lists.js";
 import { fitToKeep, keepThread, keptList } from "./threads.js";
 import { MemberRules } from "./members.js";
 import { ID_RE, ownHost } from "./items.js";
-import { ownOrigin } from "./keys.js";
+import { ownOrigin, stampSent } from "./keys.js";
 import { parseRecord } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
 import { now, Refusal } from "./util.js";
@@ -42,7 +42,9 @@ async function ready(env, sent, kinds, list) {
   const delegation = await env.DB.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(record.key, now()).first();
   if (!delegation) throw new Refusal("This browser can't sign for you any more. Sign out and sign in again.");
   const own = await env.DB.prepare("SELECT profile FROM own_identity WHERE id = 1").first();
-  return { record, body: { sent, delegation: { bytes: String(delegation.bytes), proof: JSON.parse(String(delegation.proof)) },
+  // `sent` as it goes: stamped by this site (keys.js stampSent).
+  const stamped = await stampSent(env, sent);
+  return { record, sent: stamped, body: { sent: stamped, delegation: { bytes: String(delegation.bytes), proof: JSON.parse(String(delegation.proof)) },
     ...(own?.profile && { profile: JSON.parse(String(own.profile)) }) } };
 }
 
@@ -54,16 +56,16 @@ const keepSent = (env, record, sent, receipt, error = null) => keepSentAs(env, {
  * with the group's receipt; returns what the group answered. Throws a Refusal if it can't be sent, or isn't taken.
  */
 export async function relaySent(env, sent, kinds, list, send) {
-  const { record, body } = await ready(env, sent, kinds, list);
+  const { record, body, sent: stamped } = await ready(env, sent, kinds, list);
   let reply;
   try { reply = await send(body); } catch (error) { throw new Refusal(error.message); }
-  await keepSent(env, record, sent, reply.receipt ?? null);
+  await keepSent(env, record, stamped, reply.receipt ?? null);
   return reply;
 }
 
 /** Asks to join a group with an identity (`info`: linkInfo's answer), with the owner's signed `join`. Returns its id here. */
 export async function joinSigned(env, info, sent) {
-  const { record, body } = await ready(env, sent, ["join"], String(info.person));
+  const { record, body, sent: stamped } = await ready(env, sent, ["join"], String(info.person));
   // The group's identity, from its own address, must be the one the link's group says.
   const group = await fetchIdentity(env, info.origin);
   if (!group || group.id !== info.person) throw new Refusal("That group's identity doesn't check.");
@@ -71,7 +73,7 @@ export async function joinSigned(env, info, sent) {
   try {
     reply = await callFriend(env, await ownOrigin(env.DB), info.origin, `/_join/${info.token}/accept`, { body, timeout: 25_000 });
   } catch (error) { throw new Refusal(error.message); }
-  await keepSent(env, record, sent, reply.receipt ?? null);
+  await keepSent(env, record, stamped, reply.receipt ?? null);
   const db = env.DB;
   await db.prepare("DELETE FROM groups WHERE origin = ? AND remote_id = ? AND joined_at IS NULL").bind(info.origin, info.id).run();
   const row = await db.prepare(`INSERT INTO groups (name, about, created_at, origin, remote_id, host_name, role, identity, joined_at)
@@ -159,15 +161,15 @@ export async function waitingPoint(env, group) {
 
 /** POST /_groups/<id>/records: the owner's signed record about the group's members, passed on. Returns {record, fp}. */
 export async function relayGroupRecord(env, group, sent, send, { clear = false } = {}) {
-  const { record, body } = await ready(env, sent, ["approve", "remove", "role", "leave", "close"], String(group.identity));
+  const { record, body, sent: stamped } = await ready(env, sent, ["approve", "remove", "role", "leave", "close"], String(group.identity));
   let reply;
   try { reply = await send("/_group/records", { ...body, ...(clear && record.kind === "remove" && { clear: true }) }); } catch (error) {
     // A leave is kept to send again (sentchecks.js).
-    await keepSent(env, record, sent, null, error);
+    await keepSent(env, record, stamped, null, error);
     if (!(error.status === 409 && error.message === "duplicate")) throw new Refusal(`${String(error.message).replace(/\.$/, "")}.${willRetry(record)}`);
     reply = {};
   }
-  return { record, fp: await keepSent(env, record, sent, reply.receipt ?? null) };
+  return { record, fp: await keepSent(env, record, stamped, reply.receipt ?? null) };
 }
 
 /**

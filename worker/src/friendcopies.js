@@ -13,7 +13,7 @@ import { rateWindow } from "./limits.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./threads.js";
 import { busyUntil, callFriend, friendPerson, switchConnection } from "./calls.js";
 import { answersAsAfterwrd, fetchIdentity, identityState, keepNewerProfile, learnPeopleIn, checkProfile, signersIn } from "./identities.js";
-import { ownMove } from "./keys.js";
+import { ownMove, stampSent } from "./keys.js";
 import { checkReceipts, queueReceipts } from "./receipts.js";
 import { compareMine, compareThread, keepSent, TAKEN_SQL, willRetry } from "./sentchecks.js";
 import { checkRecord } from "./records.js";
@@ -414,7 +414,12 @@ export function cleanTally(t) {
 
 /** Switches `connection` to where `person`'s identity says they are now, if that's in effect here; returns whether it did. */
 async function followMove(env, connection, person) {
-  const state = await identityState(env, person);
+  let state = await identityState(env, person, { confirming: false });
+  // Its 7 days are up here: it takes effect once their old site says it has there (identities.js confirmFrom).
+  if (state?.pending && !state.frozen && now() >= state.effectiveAt) {
+    await fetchIdentity(env, state.current.origin).catch(() => null);
+    state = await identityState(env, person, { confirming: false });
+  }
   if (!state || state.frozen || state.problem || state.current.origin === connection.origin) return false;
   return switchConnection(env, connection, state.current.origin);
 }
@@ -690,6 +695,7 @@ export async function relayRecord(request, env, url, connectionId, id) {
   // This site passes on only what its owner's browsers signed: the delegation behind it, kept here.
   const delegation = await env.DB.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(record.key, now()).first();
   if (!delegation) return refused("This browser can't sign for you any more. Sign out and sign in again.");
+  sent = await stampSent(env, sent);
   // With the owner's signed name, so the host can name them to everyone else in the thread, friends of theirs or not.
   const own = await env.DB.prepare("SELECT profile FROM own_identity WHERE id = 1").first();
   let answer;

@@ -10,6 +10,7 @@ import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
 import { newOwner, settled, setUpSigning, siteCall, siteSql as sql } from "./helpers.mjs";
 import { signCall } from "../../src/signedcalls.js";
+import { headOf, PAGE } from "../../src/lists.js";
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
@@ -411,12 +412,27 @@ check("…sent again at the next round, and taken", await roundUntil(() =>
 await ann.goto(`${A}/`);
 check("…and Home no longer says so", !(await ann.$eval("main", (m) => m.innerText)).includes("hasn't taken your delete"));
 // Something signed as Ann that her site never sent (a stolen key used elsewhere, T6): here, signed in her browser and
-// sent straight to Bob's site.
+// sent straight to Bob's site. It has no stamp from Ann's site (records.js), so Bob's site won't take it.
 await ann.goto(bobsPostPage);
 const stolen = await signHere(ann, { kind: "comment" }, { text: "Not from Ann's site" });
 const annDelegation = sql(stateA, "SELECT bytes, proof FROM delegations ORDER BY expires_at DESC LIMIT 1")[0];
-check("…a comment signed with Ann's key but sent around her site is taken by Bob's", (await siteCall(stateA, A, `${B}/_p/records`,
-  { sent: stolen.sent, delegation: { bytes: annDelegation.bytes, proof: JSON.parse(annDelegation.proof) } })).status === 200);
+check("…a comment signed with Ann's key but sent around her site isn't taken by Bob's: her site didn't stamp it", (await siteCall(stateA, A, `${B}/_p/records`,
+  { sent: stolen.sent, delegation: { bytes: annDelegation.bytes, proof: JSON.parse(annDelegation.proof) } })).status >= 400);
+// A modified site of Bob's takes it anyway: added to his post's list by hand, numbered and chained on as a host would.
+{
+  const pages = sql(stateB, `SELECT page, entries FROM list_pages WHERE list = '${bobPostId}' ORDER BY page`);
+  const last = JSON.parse(pages.at(-1).entries).at(-1);
+  const taken = Math.floor(Date.now() / 1000);
+  const n = last.n + 1;
+  const entry = { n, fp: stolen.fp, taken, head: await headOf({ host: bobPerson, list: bobPostId, prev: last.head, n, fp: stolen.fp, taken }), sent: stolen.sent };
+  const page = Math.floor((n - 1) / PAGE);
+  const onPage = pages.find((p) => p.page === page);
+  const entries = [...(onPage ? JSON.parse(onPage.entries) : []), entry];
+  sql(stateB, `INSERT INTO list_pages (list, page, entries) VALUES ('${bobPostId}', ${page}, '${JSON.stringify(entries).replaceAll("'", "''")}')
+    ON CONFLICT(list, page) DO UPDATE SET entries = excluded.entries;
+    UPDATE lists SET n = ${n}, head = '${entry.head}' WHERE id = '${bobPostId}';
+    INSERT INTO authored (fp, author, list, n, taken) VALUES ('${stolen.fp}', '${annPerson}', '${bobPostId}', ${n}, ${taken});`);
+}
 // And one Bob's site only says is Ann's, with nothing signed: a made-up row in its index of who wrote what.
 const madeUpFp = "m".repeat(43);
 sql(stateB, `INSERT INTO authored (fp, author, list, n, taken) VALUES ('${madeUpFp}', '${annPerson}', '${bobPostId}', 1, ${Math.floor(Date.now() / 1000) - 3600})`);
