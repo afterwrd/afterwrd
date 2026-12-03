@@ -152,9 +152,15 @@ const server = createServer(async (req, res) => {
 });
 await new Promise((r) => server.listen(8799, "127.0.0.1", r));
 // The new site. At first its address shows Cloudflare's holding page, as a new workers.dev address does for a while;
-// then afterwrd answers.
+// then afterwrd answers. The browser's own knocks (no-cors) are cut off at first, as a brand-new workers.dev name's
+// are until Cloudflare has its certificate, though the installer's server already gets through.
 let versionAsks = 0;
+let browserKnocks = 0;
 const site = createServer((req, res) => {
+  if (req.url.startsWith("/_version") && req.headers["sec-fetch-mode"] === "no-cors") {
+    if (++browserKnocks % 3 !== 0) return req.socket.destroy();
+    return res.end("{}");
+  }
   if (req.url.startsWith("/_version") && ++versionAsks <= 2) {
     res.statusCode = 404;
     res.setHeader("Content-Type", "text/html");
@@ -278,6 +284,8 @@ check("then it goes straight on to the new site's setup link, their name after t
   && /^[0-9a-f]{48}$/.test(setupCode ?? ""), fresh.next);
 check("it waits past Cloudflare's \"nothing here yet\" page until afterwrd itself answers", versionAsks >= 3
   && stepCalls.filter((s) => s.step === "ready").length >= 3, `asked ${versionAsks} times`);
+check("…and until this browser can get through to it too, not just the installer", browserKnocks >= 3 && browserKnocks % 3 === 0,
+  `knocked ${browserKnocks} times`);
 check("…and the token is dropped here", !(await fresh.page.cookies(BASE)).some((c) => c.name.includes("install_token")));
 check("every file came from the release, checked", calls.some((c) => c.includes("assets/upload")) && made.modules.join() === "index.js");
 check("…every site file, a few at a time over several requests", state["tok-fresh"].uploaded?.size === MANIFEST.assets.length
@@ -431,7 +439,7 @@ const stray = await fetch(`${BASE}/done?code=stray.one-time-code&state=nope`, { 
 check("a code that this browser didn't start is refused", stray.status === 303 && (stray.headers.get("location") ?? "").includes("error=")
   && !exchanges.some((e) => e.code === "stray.one-time-code"));
 const headers = (await fetch(BASE)).headers;
-check("the page can only call this site, and can't be framed", (headers.get("content-security-policy") ?? "").includes("connect-src 'self';")
+check("the page can only call this site and knock at the new one, and can't be framed", (headers.get("content-security-policy") ?? "").includes(`connect-src 'self' ${NEW_SITE};`)
   && headers.get("content-security-policy").includes("frame-ancestors 'none'") && headers.get("referrer-policy") === "no-referrer");
 
 check("no script errors", errors.length === 0, errors.join(" | "));

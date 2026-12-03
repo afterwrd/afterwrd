@@ -273,6 +273,41 @@ await Promise.all([settled(owner), owner.click("main article.card:first-of-type 
 check("a deleted post's id stays a tombstone", sql(`SELECT deleted_at FROM lists WHERE id = '${deletedId}'`)[0]?.deleted_at > 0
   && sql(`SELECT COUNT(*) AS n FROM items WHERE id = '${deletedId}'`)[0].n === 0);
 
+// From the Facebook download: a photo on its own, then a post with its photos, each for good, and importing the
+// download again doesn't bring them back (photos.js, importer.js finish).
+const fbPost = () => sql("SELECT id, key FROM posts WHERE source = 'facebook' AND text = 'A test photo'")[0] ?? null;
+const [fbPhoto] = sql(`SELECT m.id, m.hash, m.thumb_hash FROM media m JOIN posts p ON p.id = m.post_id
+  WHERE p.source = 'facebook' AND p.text = 'A test photo' AND m.hash IS NOT NULL`);
+const fbKey = fbPost()?.key;
+await owner.goto(`${BASE}/photos/${fbPhoto?.id}`);
+await Promise.all([owner.waitForNavigation(), owner.click(`form[action="/_admin/photos/${fbPhoto?.id}/delete"] button`)]);
+check("a photo from the Facebook download can be deleted, and goes back to its post", owner.url() === `${BASE}/posts/${fbKey}`, owner.url());
+check("…its row and file gone, the post kept", sql(`SELECT COUNT(*) AS n FROM media WHERE hash = '${fbPhoto?.hash}'`)[0].n === 0
+  && (await get(fbPhoto.hash)).status === 404 && fbPost()?.key === fbKey);
+check("…and remembered", sql(`SELECT COUNT(*) AS n FROM facebook_removed WHERE what = 'media' AND key = '${fbPhoto?.hash}'`)[0].n === 1);
+check("importing again doesn't bring the photo back", !(await importZip(owner))
+  && sql(`SELECT COUNT(*) AS n FROM media WHERE hash = '${fbPhoto?.hash}'`)[0].n === 0 && (await get(fbPhoto.hash)).status === 404
+  && fbPost()?.key === fbKey);
+// The photo back again, as if it were never deleted, for the post's delete to take.
+sql("DELETE FROM facebook_removed");
+check("(it comes back once forgotten)", !(await importZip(owner)) && sql(`SELECT COUNT(*) AS n FROM media WHERE hash = '${fbPhoto?.hash}' AND source = 'facebook'`)[0].n >= 1);
+await owner.goto(`${BASE}/posts/${fbKey}`);
+check("an imported post's page offers Delete, saying its photos go too", (await owner.$eval(`form[action="/_admin/facebook/posts/${fbKey}/delete"]`,
+  (f) => f.dataset.confirm).catch(() => "")).includes("and its photos"));
+await Promise.all([owner.waitForNavigation(), owner.click(`form[action="/_admin/facebook/posts/${fbKey}/delete"] button`)]);
+check("deleting it goes to Posts, with the post, its photo and its file gone", owner.url() === `${BASE}/posts` && !fbPost()
+  && sql(`SELECT COUNT(*) AS n FROM media WHERE hash = '${fbPhoto?.hash}'`)[0].n === 0 && (await get(fbPhoto.hash)).status === 404);
+check("…its page with it", (await fetch(`${BASE}/posts/${fbKey}`, { headers: { Cookie: `__Host-session=${cookie}` } })).status === 404);
+check("importing again doesn't bring it back, and keeps the rest", !(await importZip(owner)) && !fbPost()
+  && sql(`SELECT COUNT(*) AS n FROM media WHERE hash = '${fbPhoto?.hash}'`)[0].n === 0
+  && sql("SELECT COUNT(*) AS n FROM posts WHERE source = 'facebook' AND text = 'Hello from the installer test'")[0].n === 1);
+const otherKey = sql("SELECT key FROM posts WHERE source = 'facebook'")[0]?.key;
+const deleteOther = (headers) => fetch(`${BASE}/_admin/facebook/posts/${otherKey}/delete`, { method: "POST", redirect: "manual", headers });
+await deleteOther({ Origin: BASE });
+check("signed out, nobody can delete one", sql(`SELECT COUNT(*) AS n FROM posts WHERE key = '${otherKey}'`)[0].n === 1);
+check("…nor another site, with the owner's cookie", (await deleteOther({ Cookie: `__Host-session=${cookie}`, Origin: "https://evil.example" })).status === 403
+  && sql(`SELECT COUNT(*) AS n FROM posts WHERE key = '${otherKey}'`)[0].n === 1);
+
 // Phone: composer with photos picked.
 await owner.setViewport({ width: 375, height: 800, isMobile: true });
 await owner.goto(`${BASE}/posts`);

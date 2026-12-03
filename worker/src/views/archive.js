@@ -294,6 +294,9 @@ export function photoPage(ctx, { m, setKey, setTitle, prev, next, index, total, 
       </form>`)}
       ${m.source === "afterwrd" && !photoItem && html`<form method="post" action="/_admin/photos/${m.id}/delete"
         data-confirm="Delete this photo? This can’t be undone." data-confirm-ok="Delete"><button class="chip danger">Delete photo</button></form>`}
+      ${m.source === "facebook" && html`<form method="post" action="/_admin/photos/${m.id}/delete"
+        data-confirm="${`Delete this ${m.kind === "video" ? "video" : "photo"} from your Facebook download, wherever it’s shown here? Importing the download again won’t bring it back. This can’t be undone.`}"
+        data-confirm-ok="Delete"><button class="chip danger">Delete ${m.kind === "video" ? "video" : "photo"}</button></form>`}
       ${photoItem && photoDelete(photoItem, itemPost)}
     </div>
     ${photoItem && likesFor(photoItem.photo.likes)}
@@ -381,9 +384,13 @@ ${pager(ctx, paging)}`);
 }
 
 export function postPage(ctx, { post: p }) {
+  const things = p.media?.length ? (p.media.some((m) => m.kind === "video") ? " and its photos and videos" : " and its photos") : "";
   return page(ctx, summary(p.title, ctx.me.name) || "Post", html`
 ${has(ctx, "posts") && html`<p class="crumbs"><a href="/posts">Posts</a> /</p>`}
-<div class="feed">${postCard(ctx, p)}</div>`);
+<div class="feed">${postCard(ctx, p)}</div>
+${p.source === "facebook" && html`<form class="photo-tools" method="post" action="/_admin/facebook/posts/${p.key}/delete"
+  data-confirm="${`Delete this post from your Facebook download${things}? Importing the download again won’t bring it back. This can’t be undone.`}"
+  data-confirm-ok="Delete"><button class="chip danger">Delete post</button></form>`}`);
 }
 
 export function activityPage(ctx, { items, paging }) {

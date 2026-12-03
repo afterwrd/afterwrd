@@ -4,7 +4,8 @@
 //   POST /_admin/import/rows       {table, rows} into <table>_next
 //   POST /_admin/import/missing    {hashes} -> which files aren't stored yet
 //   PUT  /_admin/import/files/<sha256>   one photo, video or thumbnail
-//   POST /_admin/import/finish     {sections}: swap every _next table in at once, then delete unused files
+//   POST /_admin/import/finish     {sections}: swap every _next table in at once (leaving out what the owner deleted
+//                                  from an earlier one: photos.js), then delete unused files
 // /_admin/import/move is the other kind of import: a whole afterwrd site from its Download everything (move.js).
 // Visitors keep seeing the previous import until finish swaps the tables in one transaction. Posts, photos and albums
 // made on afterwrd share their tables with Facebook's (schema.js `merged`) and are never touched by an import.
@@ -174,6 +175,14 @@ async function finish(env, { sections, friends = [] }) {
       ...Object.entries(indexes).map(([name, column]) => `CREATE INDEX ${name} ON ${table}(${column})`),
     ];
   });
+  // What the owner deleted from an earlier import (photos.js), left out of this one: a post with its photos and
+  // videos, and a photo or video wherever it's shown.
+  const deleted = (what) => `(SELECT key FROM facebook_removed WHERE what = '${what}')`;
+  const leftOut = [
+    `DELETE FROM media WHERE source = 'facebook' AND (hash IN ${deleted("media")}
+      OR post_id IN (SELECT id FROM posts WHERE source = 'facebook' AND key IN ${deleted("post")}))`,
+    `DELETE FROM posts WHERE source = 'facebook' AND key IN ${deleted("post")}`,
+  ];
   // Then no link to a row this import didn't bring (a section left out) or didn't keep: unlinked, so a row made later
   // and given that number (an album of the owner's, say) can't pick up Facebook's photos, or share them.
   const kept = (target) => (ARCHIVE[target].merged ? `(SELECT id FROM ${target} WHERE source = 'facebook')` : `(SELECT id FROM ${target})`);
@@ -183,6 +192,7 @@ async function finish(env, { sections, friends = [] }) {
         AND ${column} NOT IN ${kept(target)}`)));
   await db.batch([
     ...statements.map((s) => db.prepare(s)),
+    ...leftOut.map((s) => db.prepare(s)),
     ...unlinked.map((s) => db.prepare(s)),
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('sections', ?)").bind(JSON.stringify(sections)),
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('friends_see', ?)").bind(JSON.stringify(friendsSee)),

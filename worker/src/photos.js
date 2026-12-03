@@ -3,10 +3,12 @@
 //   POST /_admin/photos                     {album: <id>|"new", name?, description?, role?, photos}
 //   POST /_admin/albums/<id>/edit           name, description (a form)
 //   POST /_admin/albums/<id>/delete         (a form)
-//   POST /_admin/photos/<id>/delete         (a form)
+//   POST /_admin/photos/<id>/delete         (a form): one made here, or one from the Facebook download
+//   POST /_admin/facebook/posts/<key>/delete   (a form): a post from the Facebook download, with its photos and videos
 //   POST /_admin/profile                    role (profile|cover), hash, back (a form): any photo here
-// Only albums and photos made on afterwrd (source 'afterwrd') can change, and "Posted on afterwrd" (role 'posts', where
-// photos posted without an album go) is neither renamed nor deleted.
+// Only albums made on afterwrd (source 'afterwrd') can change, and "Posted on afterwrd" (role 'posts', where photos
+// posted without an album go) is neither renamed nor deleted. What's deleted from the Facebook download is remembered
+// (facebook_removed), so importing it again leaves it out (importer.js finish).
 import { profileToSign } from "./ownprofile.js";
 import { birthdayToSign } from "./birthdays.js";
 import { safeNext } from "./auth.js";
@@ -89,8 +91,13 @@ export async function handlePhotos(request, env, url, owner) {
   if (photo) {
     const gone = await deletePhoto(env, Number(photo[1]));
     if (!gone) return Response.redirect(back.href, 303);
-    const to = gone.album !== null ? `/photos/album/${gone.album}` : gone.inPost ? "/posts" : "/photos";
+    const to = gone.post ? `/posts/${gone.post}` : gone.album !== null ? `/photos/album/${gone.album}` : gone.inPost ? "/posts" : "/photos";
     return Response.redirect(`${url.origin}${to}`, 303);
+  }
+  const facebookPost = /^\/_admin\/facebook\/posts\/(post-\d+-[0-9a-f]{8})\/delete$/.exec(url.pathname);
+  if (facebookPost) {
+    await deleteFacebookPost(env, facebookPost[1]);
+    return Response.redirect(`${url.origin}/posts`, 303);
   }
   return new Response("Not found", { status: 404 });
 }
@@ -135,11 +142,60 @@ export async function deleteAlbum(env, albumId) {
 /** Deletes a photo made here. Returns where it was: { album } (its id) and { inPost }; or null if it isn't one. */
 export async function deletePhoto(env, photoId) {
   const db = env.DB;
-  const f = await db.prepare("SELECT * FROM media WHERE id = ? AND source = 'afterwrd'").bind(photoId).first();
+  const f = await db.prepare("SELECT * FROM media WHERE id = ? AND source IN ('afterwrd', 'facebook')").bind(photoId).first();
   if (!f) return null;
+  if (f.source === "facebook") {
+    // From the Facebook download: every copy of it there (a video is often both in a post and in Videos), for good.
+    const post = f.post_id === null ? null : await db.prepare("SELECT key FROM posts WHERE id = ? AND source = 'facebook'").bind(f.post_id).first();
+    const files = await removeFacebookMedia(env, f.hash ? { hashes: [f.hash] } : { ids: [f.id] });
+    await removeUnusedFiles(env, files);
+    return { album: f.album_id, inPost: f.post_id !== null, post: post?.key ?? null };
+  }
   await db.prepare("DELETE FROM media WHERE id = ?").bind(f.id).run();
   await removeUnusedFiles(env, [f.hash, f.thumb_hash]);
   return { album: f.album_id, inPost: f.post_id !== null };
+}
+
+/**
+ * A post from the Facebook download, with its photos and videos (wherever else they're shown too), for good: importing
+ * the download again leaves them out. False if there's no such post.
+ * @param {any} env @param {string} key
+ */
+export async function deleteFacebookPost(env, key) {
+  const db = env.DB;
+  const post = await db.prepare("SELECT id FROM posts WHERE key = ? AND source = 'facebook'").bind(key).first();
+  if (!post) return false;
+  const { results } = await db.prepare("SELECT id, hash FROM media WHERE post_id = ? AND source = 'facebook'").bind(post.id).all();
+  const files = await removeFacebookMedia(env, { hashes: results.map((m) => m.hash).filter(Boolean), ids: results.map((m) => m.id) }, [
+    db.prepare("INSERT OR IGNORE INTO facebook_removed (what, key, removed_at) VALUES ('post', ?, ?)").bind(key, now()),
+    db.prepare("DELETE FROM facebook_post_tags WHERE post_id = ?").bind(post.id),
+    db.prepare("DELETE FROM posts WHERE id = ?").bind(post.id),
+  ]);
+  await removeUnusedFiles(env, files);
+  return true;
+}
+
+/**
+ * Deletes Facebook's photos and videos, by file (`hashes`: remembered, so an import leaves them out, and every row
+ * with that file goes) or by row (`ids`: those without a file), with `also` in the same batch; nothing is left
+ * pointing at them (an album's cover, Facebook's profile picture). Returns their files, to remove if nothing else uses them.
+ * @param {any} env @param {{ hashes?: string[], ids?: number[] }} which @param {any[]} [also]
+ */
+async function removeFacebookMedia(env, { hashes = [], ids = [] }, also = []) {
+  const db = env.DB;
+  const where = "source = 'facebook' AND (hash IN (SELECT value FROM json_each(?1)) OR id IN (SELECT value FROM json_each(?2)))";
+  const list = [JSON.stringify(hashes), JSON.stringify(ids)];
+  const { results: gone } = await db.prepare(`SELECT id, hash, thumb_hash FROM media WHERE ${where}`).bind(...list).all();
+  const goneIds = JSON.stringify(gone.map((m) => m.id));
+  await db.batch([
+    ...hashes.map((h) => db.prepare("INSERT OR IGNORE INTO facebook_removed (what, key, removed_at) VALUES ('media', ?, ?)").bind(h, now())),
+    db.prepare("UPDATE albums SET cover_media_id = NULL WHERE cover_media_id IN (SELECT value FROM json_each(?))").bind(goneIds),
+    db.prepare("UPDATE facebook_people SET profile_media_id = NULL WHERE profile_media_id IN (SELECT value FROM json_each(?))").bind(goneIds),
+    db.prepare("UPDATE facebook_people SET cover_media_id = NULL WHERE cover_media_id IN (SELECT value FROM json_each(?))").bind(goneIds),
+    db.prepare("DELETE FROM media WHERE id IN (SELECT value FROM json_each(?))").bind(goneIds),
+    ...also,
+  ]);
+  return gone.flatMap((m) => [m.hash, m.thumb_hash]);
 }
 
 /**

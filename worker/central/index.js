@@ -64,10 +64,13 @@ export default {
 };
 
 function headersFor({ testing, env }) {
-  // The page fetches nothing but this site (which looks at the new site for it, to see when it's started).
+  // The page fetches this site (which looks at the new site for it, to see when it's started), and knocks on the new
+  // site's door itself, without reading the answer, to see that this browser can reach it too: a brand-new workers.dev
+  // name has no certificate for a few minutes, while Cloudflare's own servers can already get through.
+  const newSite = testing && env.TEST_SITE_URL ? new URL(env.TEST_SITE_URL).origin : "https://*.workers.dev";
   return {
     "Cache-Control": "no-store",
-    "Content-Security-Policy": `default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,
+    "Content-Security-Policy": `default-src 'none'; connect-src 'self' ${newSite}; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,
     "Strict-Transport-Security": "max-age=31536000",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -471,6 +474,8 @@ ${STYLES}
 <section id="ready" class="ready" hidden>
   <h2>Your site is ready</h2>
   <p>It's at <b id="address"></b>. Next, on your site, you make a passkey to sign in with (your face, fingerprint or phone PIN).</p>
+  <p class="meta" id="slow" hidden>Cloudflare hasn't quite finished setting up its address. If your site says it can't
+  provide a secure connection, wait a few minutes and reload that page: don't close it, as its address is your way in.</p>
   <a class="button" id="continue" href="/">Set up my site</a>
 </section>
 
@@ -614,9 +619,17 @@ ${STYLES}
       log("Setting up your site…");
       const { next } = await step("deploy", { account: account.id, name, version, jwt });
       log("Starting your site at " + new URL(site).host + "…");
-      for (let i = 0; i < 90; i++) {
-        if ((await step("ready", { account: account.id, name }).catch(() => ({}))).ready) break;
-        await new Promise((r) => setTimeout(r, 2000));
+      // Ready when afterwrd itself answers (asked from the installer's server, which can read the answer) and this
+      // browser can get through to it too: a brand-new workers.dev name has no certificate for a few minutes, so going
+      // on sooner shows "This site can't provide a secure connection". Up to about 12 minutes; then the button, and why.
+      const reachable = () => fetch(site + "/_version", { mode: "no-cors", cache: "no-store", credentials: "omit" }).then(() => true, () => false);
+      let answering = false, started = false, waitedOn = 0;
+      for (let i = 0; i < 360 && !started; i++) {
+        if (i) await new Promise((r) => setTimeout(r, 2000));
+        answering ||= Boolean((await step("ready", { account: account.id, name }).catch(() => ({}))).ready);
+        if (!answering) continue;
+        started = await reachable();
+        if (!started && ++waitedOn === 8) log("Cloudflare is still getting your new address ready. This can take a few minutes: keep this page open.");
       }
       tick(logList.lastElementChild);
       await step("finish").catch(() => {});
@@ -625,6 +638,13 @@ ${STYLES}
       if (invite) handOn.set("invite", invite);
       $("continue").href = next + "#" + handOn.toString();
       try { localStorage.removeItem(KEPT); } catch {}
+      if (!started) {
+        // Not through yet after all that: don't send them to an error page. The button (whose address carries the
+        // setup code, so it's kept on this page) and what to do if it shows an error.
+        $("slow").hidden = false;
+        $("ready").hidden = false;
+        return;
+      }
       // Straight on to the new site. The "ready" box, with its button, shows only if the browser holds back the move:
       // shown first, it flashed up just as the page went.
       location.assign($("continue").href);

@@ -52,7 +52,7 @@ export async function handleAdmin(request, env, url, owner) {
   if (/^\/_admin\/birthday(\/sign|\/to-sign)?$/.test(url.pathname)) return handleBirthday(request, env, url, owner);
   // The owner's friend lists, for choosing who sees a post (friendlists.js).
   if (url.pathname === "/_admin/lists" || url.pathname.startsWith("/_admin/lists/")) return handleFriendLists(request, env, url);
-  if (/^\/_admin\/(photos|albums|profile)(\/|$)/.test(url.pathname)) return handlePhotos(request, env, url, owner);
+  if (/^\/_admin\/(photos|albums|profile|facebook)(\/|$)/.test(url.pathname)) return handlePhotos(request, env, url, owner);
   if (url.pathname === "/_admin/export" || url.pathname.startsWith("/_admin/export/")) return handleExport(request, env, url, owner);
   if (url.pathname === "/_admin/connections" || url.pathname.startsWith("/_admin/connections/")) {
     return handleConnections(request, env, url, owner);
