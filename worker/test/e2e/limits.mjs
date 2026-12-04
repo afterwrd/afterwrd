@@ -232,8 +232,18 @@ fill(stateA, 20_000);
 await ann.goto(`${A}/`);
 check("Ann's own site at 20% on three days: still nothing", !(await ann.$("#busy-account")));
 fill(stateG, 40_000);
+// The group was started as a site already running elsewhere (/_groups/create/local), so its use isn't Ann's account's:
+// her site doesn't keep it. Its pull is waited for, then nothing has been kept.
+const pulledAfter = async (since) => waitFor(() => Number(sql(stateA, `SELECT items_checked_at FROM groups WHERE id = ${annGroup}`)[0].items_checked_at) >= since);
+const askedAt = Math.floor(seconds());
+sql(stateA, `UPDATE groups SET items_checked_at = 0 WHERE id = ${annGroup}`);
 await ann.goto(`${A}/groups/${annGroup}`);
-check("the group's site reports its own week to its owner's", await waitFor(() => n(stateA, `usage WHERE site = 'group:${annGroup}' AND requests >= 40000`) === 3));
+check("a group whose site Ann's didn't make can't count towards her account", await pulledAfter(askedAt)
+  && n(stateA, "usage WHERE site LIKE 'group:%'") === 0);
+// As if Ann's site had made the group's Worker in her account (groupsites.js).
+sql(stateA, `UPDATE groups SET script = 'ann-walkers', items_checked_at = 0 WHERE id = ${annGroup}`);
+await ann.goto(`${A}/groups/${annGroup}`);
+check("the group's site reports its own week to its owner's",await waitFor(() => n(stateA, `usage WHERE site = 'group:${annGroup}' AND requests >= 40000`) === 3));
 check("…to its owner only", n(stateC, "usage WHERE site LIKE 'group:%'") === 0);
 await ann.goto(`${A}/`);
 const busy = await text(ann, "#busy-account");
