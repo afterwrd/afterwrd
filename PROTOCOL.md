@@ -704,6 +704,10 @@ A proof is valid for every statement in its list, so one prompt can sign several
 **By the recovery key.** `sig` is `{recovery: signature}`: an Ed25519 signature (64 bytes, base64url) by the key in
 `recovery`, over `"afterwrd identity 2\n" + bytes` (section 3 `signAs("identity", …)`).
 
+**By the recovery key and the hosting key before it** (since 2.11.0). `sig` is `{recovery: signature, hosting:
+signature}`: as above, and an Ed25519 signature over the same bytes by the `hosting` key of the document in effect
+before it. Only for a new hosting key (4.4).
+
 Source: `src/identity.js` `checkPasskeyProof`; `public/static/signed.js` `statementsChallenge`, `checkAs`.
 
 ### 4.4 Reading a chain
@@ -725,6 +729,7 @@ Then the reader compares it with the document in effect (`before`) and classifie
 |---|---|---|
 | Only adds passkeys | a passkey in `before` | at once ("fast") |
 | Anything else: removes or alters a passkey, a new `recovery`, a new `hosting`, a new `origin`, `closed` | a passkey in `before`, or the recovery key | 7 days after the identity's own site first saw it ("slow"); at any other site, once the identity's own site says so |
+| A person's new `hosting` and nothing else (since 2.11.0) | the recovery key and the hosting key in `before`, both (4.3) | at once, from when this reader first saw it |
 | Anything at all | the recovery key | as a slow change |
 
 A passkey counts as removed if no passkey in the new list has the same `id` and the same JSON serialisation.
@@ -892,6 +897,7 @@ reference implementation makes these (all between the owner's browser and their 
 | `hosting` | a new hosting key, made by the site for this change (since 2.10.0) | a listed passkey | slow |
 | `move` | new `origin`, `hosting` and `passkeys` (4.13) | a listed passkey | slow |
 | `devices` | `passkeys` replaced by those on the site now, and (since 2.10.0) a new hosting key | the recovery key | slow |
+| recover `hosting` | a new hosting key, made by the site for this change (since 2.11.0) | the recovery key, and the site adds its own hosting key's signature | at once |
 | `cancel` | `cancels` the pending document, content as before it | a listed passkey (not for a recovery-signed change) or the recovery key | at once |
 
 The next document copies `origin`, `passkeys`, `recovery` and `hosting` from the document in effect, then overrides
@@ -914,6 +920,13 @@ it, with a passkey (`public/static/passkey.js` `passkeySigns`) or with the recov
 > Readers take the new key once the site says the change has taken effect (4.6); until a reader has asked, a call
 > signed with the new key fails there once, and the reader fetches the identity again (2.3). The site appends
 > no document at its own address naming a hosting key it doesn't hold (security review 2026-12 A1).
+>
+> With the recovery code it needn't wait (since 2.11.0): the owner's browser signs the new document with the recovery
+> key, and the site adds a signature by the hosting key in effect, so the change takes effect at once, everywhere,
+> without the identity's own site having to confirm it. Someone with a copy of the old key alone can't do this (they
+> haven't the recovery code), nor can someone with the recovery code alone (they haven't the key), so it can't be used
+> to take a site over faster than the slow path allows. A reader that hasn't yet seen the new document finds a call
+> signed with the new key fails once, and fetches the identity again (2.3).
 
 Source: `src/keys.js` `start`, `finish`, `changeStart`, `changeFinish`, `recoverStart`, `recoverFinish`, `nextDocument`,
 `appendDocument`; `src/views/devices.js`.

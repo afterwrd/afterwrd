@@ -370,6 +370,28 @@ check("oversized or malformed documents aren't identities", (await readIdentity(
     passkeys: [phone.passkey], recovery: rec.publicKey, hosting: await publicKeyText((await newKeyPair()).publicKey) });
   const strayRes = await post("recover/finish", { doc: b64url(stray), signature: await signAs("identity", rec.privateKey, stray) });
   check("a change naming a site key this site doesn't hold isn't added", strayRes.status === 400 && (await ownIdentity(env.DB)).chain.length === chain.length);
+  // With the recovery code, a new site key takes effect at once: the site's key before it signs the change too, so only
+  // someone holding both (the owner, taking their site back) can do it, and the copy stops counting straight away.
+  const quick = await post("recover/start", { change: "hosting" });
+  const quickDoc = fromB64url(quick.data.doc);
+  const quickKey = hostingIn(quick.data.doc);
+  const quickFin = await post("recover/finish", { doc: quick.data.doc, signature: await signAs("identity", rec.privateKey, quickDoc) });
+  own = await ownIdentity(env.DB);
+  check("A1: with the recovery code, a new site key takes effect at once", quickFin.status === 200 && own.state.current.hosting === quickKey
+    && quickKey !== fresh && !own.state.pending && (await hostingKey(env)).publicKey === quickKey);
+  const afterQuick = own.chain;
+  // A reader that saw everything before it long ago, and this change just now.
+  const quickFp = await fingerprintOf("identity", afterQuick.at(-1).bytes);
+  const readNow = (c) => readIdentity(c, (fp) => Math.floor(Date.now() / 1000) - (fp === quickFp ? 0 : 30 * DAY), Math.floor(Date.now() / 1000));
+  const stranger = await readNow(afterQuick);
+  check("…for every reader, without waiting to hear from the owner's site", stranger.current.hosting === quickKey && !stranger.pending);
+  const unsignedByOld = afterQuick.map((d, i) => (i === afterQuick.length - 1 ? { bytes: d.bytes, sig: { recovery: d.sig.recovery } } : d));
+  const slow = await readNow(unsignedByOld);
+  check("…but signed with the recovery code alone, it waits 7 days", slow.current.hosting === fresh && slow.pending?.hosting === quickKey);
+  const otherKeySig = await signAs("identity", (await newKeyPair()).privateKey, afterQuick.at(-1).bytes);
+  const wrongOld = afterQuick.map((d, i) => (i === afterQuick.length - 1 ? { bytes: d.bytes, sig: { recovery: d.sig.recovery, hosting: otherKeySig } } : d));
+  const wrong = await readNow(wrongOld);
+  check("…as it does signed by some other key than the site's before", wrong.current.hosting === fresh && wrong.pending?.hosting === quickKey);
   // Getting back in after losing every device, with the recovery code: the passkeys here sign, and the site gets a new key.
   const tablet = await softPasskey();
   raw.prepare("INSERT INTO users (id, name, created_at) VALUES (1, 'Ann Example', 0) ON CONFLICT DO NOTHING").run();

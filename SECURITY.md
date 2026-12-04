@@ -91,8 +91,10 @@ in before then (left as it was, a safety copy), and for groups, until a later ve
 Someone who could change Workers in your account, even briefly, could have deployed code that read your site's own
 key: the one your friends' and groups' sites go by to know a call is from your site. Putting the code right doesn't
 take that copy away. So once it's put right (*Repair* on install.afterwrd.app), give your site a new key in *Your
-devices* (since 2.10.0). It takes over after 7 days, and from then on the copy is no use. Getting back in with your
-recovery code after losing every device does the same.
+devices* (since 2.10.0). It takes over after 7 days, and from then on the copy is no use. With your recovery code it
+takes over at once (since 2.11.0): your site signs the change with its old key as well, so it needs both the code and
+the key, and whoever has only a copy of the key can't do it. Getting back in with your recovery code after losing every
+device gives your site a new key too, after 7 days.
 
 Automatic updates, if turned on, ask once for **Background Access** with *Workers Editor* only: changing (not making)
 Workers, nothing else. It lasts until turned off on the Update page or revoked under *Connected Applications*. The

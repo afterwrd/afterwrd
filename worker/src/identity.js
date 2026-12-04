@@ -12,8 +12,11 @@
 // A change takes effect:
 //   at once      if it only adds passkeys or replaces the hosting key, signed by a current passkey (a new device's
 //                passkey starts signing when a device that already signs lets it)
-//   after 7 days anything else (removing a passkey, a new recovery key, a new address, closing) or anything signed with
-//                the recovery key. The 7 days run from when the identity's own site FIRST SAW the change, never from a
+//                A person's new hosting key alone, signed with BOTH the recovery key and the hosting key before it, also
+//                takes effect at once (security review 2026-12 A1): for the owner taking their site back from someone
+//                who got into their Cloudflare account and may have copied the key, who doesn't have the recovery code.
+//   after 7 days anything else (removing a passkey, a new recovery key, a new address, closing) or anything else signed
+//                with the recovery key. The 7 days run from when the identity's own site FIRST SAW the change, never from a
 //                time written in it, so backdating can't skip them. Meanwhile it's "pending", and a cancel (the document
 //                before it, again) puts things back. A change made with a passkey can be cancelled by any passkey from
 //                before it or the recovery key; one made with the recovery key only by the recovery key. So someone who
@@ -48,7 +51,7 @@ export const MAX_DOCUMENT = 4096;
 /** @typedef {{ id: string, key: string, origin: string }} Passkey */
 /** @typedef {{ v: 2, kind: "identity", seq: number, prev: string | null, origin: string, passkeys: Passkey[], recovery?: string, hosting: string, owner?: string, closed?: true, cancels?: string }} IdentityDoc */
 /** @typedef {{ credential: string, nonce: string, statements: string[], response: { authenticatorData: string, clientDataJSON: string, signature: string, userHandle?: string } }} PasskeyProof */
-/** @typedef {{ passkey?: PasskeyProof, recovery?: string }} Signature */
+/** @typedef {{ passkey?: PasskeyProof, recovery?: string, hosting?: string }} Signature `hosting`: by the hosting key before it */
 /** @typedef {{ bytes: Uint8Array, sig: Signature }} SignedDoc */
 
 const isOrigin = (o) => {
@@ -225,7 +228,13 @@ export async function readIdentity(chain, firstSeen, at, { owner = null, confirm
     // owner's whenever a reader first meets it. Otherwise a reader who learnt the identity today (a new friend, a site
     // taking a move) would refuse yesterday's comment from the owner's second phone. Honest hosts' "taken at" times
     // are never before the key existed, so this lets nothing in that a reader who'd watched all along would refuse.
+    // A person's new hosting key and nothing else, signed with the recovery key and the old hosting key too: at once,
+    // from when this reader first saw it (what the old key signs after that is no longer theirs).
+    const newHostAtOnce = byRecovery && !group && typeof sig?.hosting === "string" && doc.hosting !== before.hosting
+      && sameKeys({ ...content(doc), hosting: null }, { ...content(before), hosting: null })
+      && (await checkAs("identity", before.hosting, bytes, sig.hosting));
     if (kind === "fast" && !byRecovery) { state.current = doc; state.currentFp = fp; state.history.push({ doc, from: state.history.at(-1).from }); }
+    else if (newHostAtOnce) { state.current = doc; state.currentFp = fp; state.history.push({ doc, from: firstSeen(fp) }); }
     else { state.pending = doc; state.pendingFp = fp; state.pendingByRecovery = byRecovery; state.effectiveAt = firstSeen(fp) + SLOW_SECONDS; }
     prevFp = fp;
   }

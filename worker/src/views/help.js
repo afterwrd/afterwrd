@@ -97,7 +97,8 @@ export const helpBody = ({ version = null, details = null } = {}) => html`<nav c
           type <strong>install.afterwrd.app/repair</strong> into your browser yourself. It's done from there, not from your
           site, and keeps your posts, photos, friends and settings.</li>
         <li>Then give your site a new key, in <a href="/_admin#site-key">Your devices</a>: whoever changed your site may have
-          kept a copy of the key it has, and could go on acting as your site with it. The new one takes over after 7 days.</li>
+          kept a copy of the key it has, and could go on acting as your site with it. The new one takes over after 7 days, or
+          at once if you use your recovery code.</li>
         <li>Tell us privately, at <a href="mailto:security@afterwrd.app">security@afterwrd.app</a>, with what it found.
           We'll help you with anything else.</li>
       </ol></li>

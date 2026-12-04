@@ -28,8 +28,10 @@
 //               (after 7 days; move.js has the new site's side, and docs/signed-conversations.md "4f in detail" the whole)
 //   GET  /_admin/keys/move#<request> agreeing to move, on the old site: the page a new site sends the owner to
 //   POST /_admin/keys/move/check     {request, proof} -> {to}: whether that's a move this site would sign
-//   POST /_admin/keys/recover/start  {change: "devices" | "cancel"} -> {doc}: signed in the browser with the recovery
-//   POST /_admin/keys/recover/finish {doc, signature}                    code's key, never a passkey
+//   POST /_admin/keys/recover/start  {change: "devices" | "cancel" | "hosting"} -> {doc}: signed in the browser with the
+//   POST /_admin/keys/recover/finish {doc, signature}                    recovery code's key, never a passkey
+//     hosting  a new key for the site, at once: this site signs it with its key before too (identity.js), so only
+//              someone with the recovery code AND the site's key can (security review 2026-12 A1)
 //     devices   the passkeys this site has now are the ones that sign, and the site has a new hosting key (after 7
 //               days): back in after losing every device, when someone else may have had the site too
 // A browser here that can't sign yet (it signed in before this site had the owner's identity: a move, movein.js):
@@ -45,7 +47,7 @@ import { siteOrigin } from "./sites.js";
 import { readChain, seenTimes } from "./identities.js";
 import { makeStamp } from "./records.js";
 import { readChallenge, safeNext, spendChallenge, withChallenge } from "./auth.js";
-import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, newKeyPair } from "../public/static/signed.js";
+import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, newKeyPair, signAs } from "../public/static/signed.js";
 import { html, json, now, randomToken } from "./util.js";
 import { later } from "./later.js";
 import { tellGroupsIdentity } from "./membership.js";
@@ -439,6 +441,11 @@ async function recoverStart(env, url, owner, { change }) {
   if (change === "cancel") {
     if (!own.state.pending) return json({ error: "Nothing is waiting to change." }, 409);
     doc = await nextDocument(own, { cancels: own.state.pendingFp });
+  } else if (change === "hosting") {
+    const busy = waiting(own);
+    if (busy) return busy;
+    if (own.state.current.origin !== url.origin) return json({ error: "Your identity isn't at this site's address." }, 409);
+    doc = await nextDocument(own, { hosting: await newHostingKey(env) });
   } else if (change === "devices") {
     const busy = waiting(own);
     if (busy) return busy;
@@ -457,8 +464,17 @@ async function recoverStart(env, url, owner, { change }) {
 async function recoverFinish(env, { doc: docText, signature }) {
   const own = await ownIdentity(env.DB);
   const bytes = typeof docText === "string" ? fromB64url(docText) : null;
-  if (!own || !bytes || !parseIdentity(bytes) || typeof signature !== "string") return json({ error: "That didn't work. Try again." }, 400);
-  const state = await appendDocument(env, own, { bytes, sig: { recovery: signature } });
+  const doc = bytes && parseIdentity(bytes);
+  if (!own || !doc || typeof signature !== "string") return json({ error: "That didn't work. Try again." }, 400);
+  const sig = { recovery: signature };
+  // A new hosting key and nothing else: this site's key before it signs too, so it takes effect at once (identity.js).
+  const { current } = own.state;
+  if (!own.state.pending && doc.hosting !== current.hosting && doc.origin === current.origin
+    && JSON.stringify([doc.passkeys, doc.recovery ?? null, doc.closed ?? false]) === JSON.stringify([current.passkeys, current.recovery ?? null, current.closed ?? false])) {
+    const old = await hostingKey(env);
+    if (old.publicKey === current.hosting) sig.hosting = await signAs("identity", old.privateKey, bytes);
+  }
+  const state = await appendDocument(env, own, { bytes, sig });
   if (!state) return json({ error: "That isn't your recovery code, or something changed meanwhile." }, 400);
   return json({ ok: true, effectiveAt: state.effectiveAt });
 }

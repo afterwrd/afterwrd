@@ -226,7 +226,7 @@ const useCode = async (page, code, waitFor = () => reloaded(page)) => {
   await page.goto(`${BASE}/_admin`);
   await page.click("#recovery summary");
   await page.type("#recovery-code", code);
-  await Promise.all([waitFor(), page.click("button[data-recovery]")]);
+  await Promise.all([waitFor(), page.click("#recovery button[data-recovery]")]);
 };
 await useCode(laptop, newRecoveryCodeLike(), () => laptop.waitForFunction(() => document.getElementById("error").textContent.trim(), { timeout: 15_000 }));
 check("a recovery code that isn't the owner's is refused", (await laptop.$eval("#error", (e) => e.textContent)).includes("isn't your recovery code") && docs().length === 5,
@@ -278,6 +278,15 @@ const swapped = await phone.evaluate(async () => {
 });
 check("finishing a change with a document the site didn't make is refused", swapped.status === 400 && docs().length === 11
   && swapped.ownHosting === docs()[10].hosting, JSON.stringify(swapped));
+// With the recovery code, a new key for the site takes over at once (security review 2026-12 A1): the site's key before it
+// signs the change too, so whoever copied that key can't, without the code.
+await phone.goto(`${BASE}/_admin`);
+await phone.click("#site-key summary");
+await phone.type("#site-key-code", recoveryCode);
+await Promise.all([reloaded(phone), phone.click("button[data-recovery=hosting]")]);
+const ownChain = sql("SELECT chain FROM own_identity")[0];
+check("the recovery code gives the site a new key at once", docs().length === 12 && docs()[11].hosting !== docs()[10].hosting
+  && !(await waitingCard(phone)) && typeof JSON.parse(ownChain.chain).at(-1).sig.hosting === "string", await waitingCard(phone));
 
 // A release that fixes a security problem: Home says so, and so does the Update page. (A made-up release, saved as
 // if the owner's site had just checked GitHub.)

@@ -83,8 +83,8 @@ ${favicon()}
   #error { color: var(--danger); font-weight: 700; }
   #error:empty { display: none; }
   .code { font: 600 1.2rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; word-break: break-all; margin: 0; }
-  #recovery-form { display: flex; flex-direction: column; gap: 0.6rem; align-items: flex-start; }
-  #recovery-form input[type=text] { width: 100%; font: inherit; padding: 0.55rem 0.95rem; border: 1px solid var(--border); border-radius: 999px; background: var(--sunken); color: var(--text); }
+  #recovery-form, #site-key-form { display: flex; flex-direction: column; gap: 0.6rem; align-items: flex-start; }
+  #recovery-form input[type=text], #site-key-form input[type=text] { width: 100%; font: inherit; padding: 0.55rem 0.95rem; border: 1px solid var(--border); border-radius: 999px; background: var(--sunken); color: var(--text); }
 </style>
 </head>
 <body>
@@ -140,12 +140,15 @@ ${pending && html`<section class="card" id="identity-change"><strong>Waiting unt
     <input type="text" id="recovery-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" aria-label="Recovery code">
     <button class="chip" data-recovery="${pending ? "cancel" : "devices"}">${pending ? "Cancel the change" : "Use my recovery code"}</button></form>
 </details>
-${thisSigns && !pending && html`<details class="card" id="site-key"><summary><strong>Your site's key</strong></summary>
+${!pending && html`<details class="card" id="site-key"><summary><strong>Your site's key</strong></summary>
   <p class="meta">Your site has a key of its own, which your friends' and groups' sites go by to know it's yours. If someone
   else may have got into your Cloudflare account, or a friend's site found your site's code changed, give your site a new
-  key once it's put right: whoever got in may have kept a copy, and could go on acting as your site with it. The new key
-  takes over after 7 days, and you can cancel it until then.</p>
-  <div class="row"><button class="chip" data-sign="hosting">Give your site a new key</button></div></details>`}`}
+  key once it's put right: whoever got in may have kept a copy, and could go on acting as your site with it.</p>
+  ${thisSigns && html`<p class="meta">With this device, the new key takes over after 7 days, and you can cancel it until then.</p>
+  <div class="row"><button class="chip" data-sign="hosting">Give your site a new key</button></div>`}
+  <form id="site-key-form" class="recovery-form"><p class="meta">With your recovery code, it takes over at once.</p>
+    <input type="text" id="site-key-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" aria-label="Recovery code">
+    <button class="chip" data-recovery="hosting">New key now, with my recovery code</button></form></details>`}`}
 <h2 id="notifications">Notifications</h2>
 <p class="meta">Only when a friend invites you to an event, an event you haven't said no to changes or is called off,
 or someone mentions you (or writes @here in a group you're in): never for other posts, comments or anything else.
@@ -278,7 +281,7 @@ ${identity && html`${mentionData("signing-data", { identity, thisSigns, passkeys
       } else if (button.dataset.sign) {
         await change({ change: button.dataset.sign });
       } else {
-        const key = await S.recoveryKey(document.getElementById("recovery-code").value);
+        const key = await S.recoveryKey(document.getElementById(button.dataset.recovery === "hosting" ? "site-key-code" : "recovery-code").value);
         if (!key) throw new Error("That isn't a recovery code: five groups of five letters and numbers.");
         const start = await post("/_admin/keys/recover/start", { change: button.dataset.recovery });
         const signature = await S.signAs("identity", key.privateKey, S.fromB64url(start.doc));
