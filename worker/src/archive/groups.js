@@ -63,9 +63,12 @@ export async function eventsIndex(ctx, params) {
   const at = now();
   const joined = await db.prepare("SELECT * FROM groups WHERE joined_at IS NOT NULL AND identity IS NOT NULL ORDER BY name COLLATE NOCASE").all();
   // The owner's signed events, and friends' they're invited to (kept as copies), with their answers.
-  const [ownSigned, friendSigned] = await Promise.all([
+  // Friends' read twice: those that could be in the view, and those still to come (for invitations), each at most so many
+  // a friend (friendcopies.js friendEvents).
+  const [ownSigned, friendSigned, friendComing] = await Promise.all([
     db.prepare("SELECT id, content FROM items WHERE audience = 'invited'").all(),
-    friendEvents(db),
+    friendEvents(db, from, to),
+    friendEvents(db, at, Number.MAX_SAFE_INTEGER),
   ]);
   const inSpan = (e) => finishedAt(e) >= from && e.starts_at < to;
   const items = [
@@ -78,7 +81,7 @@ export async function eventsIndex(ctx, params) {
   // Groups' events are kept here as copies (groupcopies.js): nothing to ask. Each date of a repeating one (6d) on its
   // own, with the owner's answer to it.
   for (const g of joined.results) {
-    for (const p of await groups_.groupEvents(ctx.env, g)) {
+    for (const p of await groups_.groupEvents(ctx.env, g, [], { from, to })) {
       for (const d of datesOf(p.event, { from, to })) {
         if (d.answer === "no" || !inSpan(d)) continue;
         items.push(calendarItem(d, { kind: "group", href: `/groups/${g.id}/posts/${p.id}${d.date ? `?date=${d.date}` : ""}`, who: g.name, answer: d.answer }));
@@ -91,7 +94,7 @@ export async function eventsIndex(ctx, params) {
     invitations: [
       // Invitations still to answer, for events still to come and not called off: answered here as anywhere else,
       // signed, and passed on by this site (friendcopies.js).
-      ...friendSigned.filter((c) => !c.event.answer && !c.event.cancelled_at && finishedAt(c.event) >= at && c.list)
+      ...friendComing.filter((c) => !c.event.answer && !c.event.cancelled_at && finishedAt(c.event) >= at && c.list)
         .map((c) => calendarItem(c.event, { connection: c.connection.id, key: c.id, who: c.connection.name, href: `/friend/${c.connection.id}/posts/${c.id}`,
           relay: `/_admin/friend/${c.connection.id}/items/${c.id}/records`, list: c.list, version: c.version })),
     ].sort((a, b) => a.starts_at - b.starts_at),

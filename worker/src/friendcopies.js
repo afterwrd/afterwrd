@@ -591,10 +591,26 @@ export async function olderItems(env, from, connection, before) {
   return { items, next: data.more === true && items.length ? Math.min(...items.map((i) => i.created_at)) : null, unreachable: false };
 }
 
-/** Friends' events kept here (copies), as pages show them: for the calendar and invitations (Events). */
-export async function friendEvents(db) {
-  const { results } = await db.prepare(`SELECT c.*, k.name, k.origin, CASE WHEN k.avatar_exp > ? THEN k.avatar_url END AS avatar_url FROM copies c JOIN connections k ON k.id = c.connection_id
-    WHERE k.approved_at IS NOT NULL AND json_extract(c.content, '$.type') = 'event' ORDER BY c.created_at DESC LIMIT 500`).bind(now()).all();
+/**
+ * SQL for an event copy (`c`) that could fall between ?1 and ?2: it starts before ?2, and finishes (calendar.js
+ * finishedAt: never more than a day after its start or end) on or after ?1, or it repeats. Pages check exactly.
+ */
+export const eventMayFall = (c) => `json_extract(${c}.content, '$.event.starts_at') < ?2 AND (json_extract(${c}.content, '$.event.rrule') IS NOT NULL
+  OR COALESCE(json_extract(${c}.content, '$.event.ends_at'), json_extract(${c}.content, '$.event.starts_at')) + 86400 >= ?1)`;
+// Events from one friend Events reads at most, soonest first (as many as trimming keeps: trimCopies).
+const EVENTS_A_FRIEND = 100;
+
+/**
+ * Friends' events kept here (copies) that could fall between `from` and `to`, as pages show them: for the calendar and
+ * invitations (Events). Read by when they are, at most EVENTS_A_FRIEND from each friend, soonest first: so one friend's
+ * many events, or ones dated far ahead, can't push everyone else's off the page (security review 2026-12 K1).
+ */
+export async function friendEvents(db, from, to) {
+  const { results } = await db.prepare(`SELECT * FROM (SELECT c.*, k.name, k.origin, CASE WHEN k.avatar_exp > ?3 THEN k.avatar_url END AS avatar_url,
+      ROW_NUMBER() OVER (PARTITION BY c.connection_id ORDER BY json_extract(c.content, '$.event.starts_at')) AS nth
+    FROM copies c JOIN connections k ON k.id = c.connection_id
+    WHERE k.approved_at IS NOT NULL AND json_extract(c.content, '$.type') = 'event' AND ${eventMayFall("c")})
+    WHERE nth <= ?4 ORDER BY json_extract(content, '$.event.starts_at') LIMIT 2000`).bind(from, to, now(), EVENTS_A_FRIEND).all();
   return copiesShown(db, results);
 }
 

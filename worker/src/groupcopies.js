@@ -20,7 +20,7 @@ import { mutedAmong } from "./mutes.js";
 import { busyUntil, callFriend } from "./calls.js";
 import { ANSWERS, cleanEvent, eventChanged, eventWhen, hasDate, onDate } from "./calendar.js";
 import { dateTally } from "./itemkinds.js";
-import { cleanLikes, copyAllowance, copyFromRow, countCopies, groupCopies, keepCopy, LINKS_AGAIN, linksRunningOut, lookupsWith,
+import { cleanLikes, copyAllowance, copyFromRow, countCopies, eventMayFall, groupCopies, keepCopy, LINKS_AGAIN, linksRunningOut, lookupsWith,
   trimCopies } from "./friendcopies.js";
 import { identityState, learnPeopleIn, signersIn } from "./identities.js";
 import { ID_RE, keepKnown, namesFor, ownHost } from "./items.js";
@@ -909,9 +909,15 @@ export async function pinnedPosts(env, from, group, ids, people = []) {
   return shown;
 }
 
-/** A signed group's events kept here (copies), as pages show them: for its calendar, and the owner's Events. */
-export async function groupEvents(env, group, people = []) {
-  const { results } = await env.DB.prepare(`SELECT * FROM copies WHERE group_id = ? AND json_extract(content, '$.type') = 'event'
-    ORDER BY created_at DESC LIMIT 500`).bind(group.id).all();
+/**
+ * A signed group's events kept here (copies), as pages show them: for its calendar, and (only those that could fall
+ * between `span.from` and `span.to`, soonest first) the owner's Events.
+ */
+export async function groupEvents(env, group, people = [], span = null) {
+  const { results } = span
+    ? await env.DB.prepare(`SELECT * FROM copies c WHERE group_id = ?3 AND json_extract(content, '$.type') = 'event' AND ${eventMayFall("c")}
+      ORDER BY json_extract(content, '$.event.starts_at') LIMIT 500`).bind(span.from, span.to, group.id).all()
+    : await env.DB.prepare(`SELECT * FROM copies WHERE group_id = ? AND json_extract(content, '$.type') = 'event'
+      ORDER BY created_at DESC LIMIT 500`).bind(group.id).all();
   return groupCopiesShown(env, group, results, people);
 }
