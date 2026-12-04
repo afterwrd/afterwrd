@@ -23,6 +23,9 @@
     "typescript": "7.0.2",
     "wrangler": "4.156.2"
   },
+  "overrides": {
+    "ws": "8.23.1"
+  },
   "afterwrd": {
     "releases": "afterwrd/afterwrd",
     "site": "afterwrd.app",
