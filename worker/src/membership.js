@@ -285,6 +285,7 @@ export const groupGoneHere = (group) => { const shut = closedGroup(group); retur
 export const forgetGroup = (db, group) => db.batch([
   db.prepare("DELETE FROM copies WHERE group_id = ?").bind(group.id),
   db.prepare("DELETE FROM notices WHERE group_id = ?").bind(group.id),
+  db.prepare("DELETE FROM mention_receipts WHERE group_id = ?").bind(group.id),
   db.prepare("DELETE FROM groups WHERE id = ?").bind(group.id),
 ]);
 

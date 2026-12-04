@@ -28,6 +28,7 @@ import { json, now } from "./util.js";
 const MAX_BODY = 64 * 1024;
 // A host that can't be asked is asked again at the next pulls of its posts, for this long; then it's left unchecked.
 const CHECK_SECONDS = 2 * 86400;
+const UNCHECKED = 20; // receipts from one friend or group waiting to be checked, at most (receiveReceipt)
 
 // --- sending ------------------------------------------------------------------------------------------------------------
 
@@ -118,9 +119,13 @@ export async function receiveReceipt(request, env, url, work) {
   const actor = await actorName(env.DB, record.author, { signed: new Map(signed ? [[record.author, signed.name]] : []), me: me.person });
   const photo = note.photo && ID_RE.test(note.photo.post ?? "") && Number.isSafeInteger(note.photo.index) && note.photo.index >= 1 && note.photo.index <= 20 ? note.photo : null;
   const target = photo ? `${photo.post}/photos/${photo.index}` : item;
-  await env.DB.prepare(`INSERT OR IGNORE INTO mention_receipts (fp, connection_id, group_id, item, n, head, writer, state, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'unchecked', ?)`).bind(got.fp, connection ? connection.id : null, group ? group.id : null, item, took.n, took.head,
-    record.author, now()).run();
+  // Kept to be checked only while fewer than UNCHECKED from this friend or group wait (security review 2026-12 D4): the
+  // check reads the host's whole conversation, so a friend sending receipts by the thousand can't set off one each.
+  const at = now();
+  const kept = await env.DB.prepare(`INSERT OR IGNORE INTO mention_receipts (fp, connection_id, group_id, item, n, head, writer, state, created_at)
+    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'unchecked', ?8 WHERE (SELECT COUNT(*) FROM mention_receipts
+      WHERE ${connection ? "connection_id = ?2" : "group_id = ?3"} AND state = 'unchecked' AND created_at > ?9) < ?10`)
+    .bind(got.fp, connection ? connection.id : null, group ? group.id : null, item, took.n, took.head, record.author, at, at - CHECK_SECONDS, UNCHECKED).run();
   // The mention, whether or not the host's own note has come (the same notice either way: one per record).
   const text = got.content?.text ?? "";
   const holder = connection ? { connection: Number(connection.id) } : { group: Number(group.id) };
@@ -129,7 +134,8 @@ export async function receiveReceipt(request, env, url, work) {
     await tellMention(env, url.origin, work, { ...holder, title: String((connection ?? group).name), actor, text, comment: true, author: record.author,
       url: where, tag: connection ? `mention-${connection.id}-${target}` : `mention-g${group.id}-${target}` });
   }
-  // Then whether the host shows the owner here the same conversation at that point.
+  // Then whether the host shows the owner here the same conversation at that point: only for a receipt just kept.
+  if (!kept.meta.changes) return quiet();
   const checking = (connection ? checkReceipts(env, url.origin, connection, got.fp) : checkGroupReceipts(env, url.origin, group, got.fp))
     .catch((error) => console.error("receipt check:", error.message));
   if (work?.waitUntil) work.waitUntil(checking);

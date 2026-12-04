@@ -24,6 +24,7 @@ export const friendGone = (db, connectionId) => [
   db.prepare("DELETE FROM item_uninvited WHERE connection_id = ?").bind(connectionId),
   db.prepare("DELETE FROM copies WHERE connection_id = ?").bind(connectionId),
   db.prepare("DELETE FROM notices WHERE connection_id = ?").bind(connectionId),
+  db.prepare("DELETE FROM mention_receipts WHERE connection_id = ?").bind(connectionId),
 ];
 
 // --- the owner's forms ------------------------------------------------------------------------------------------------
