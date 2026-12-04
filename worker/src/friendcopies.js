@@ -357,6 +357,12 @@ export async function keepCopy(env, { connection = null, group = null, host, aut
   if (got.content?.type === "event" && !event) return null;
   const tally = cleanTally(item.tally);
   const list = Number.isSafeInteger(item.list?.n) && item.list.n >= 1 && ID_RE.test(item.list.head ?? "") ? item.list : null;
+  // The copy as it's kept: its earlier versions and when it was last edited are the signed ones (signedNow), never its
+  // host's word. Returned too, so what's shown without keeping it (groupcopies.js readOlder) is this very row.
+  const row = { id: item.id, connection_id: connection, group_id: group, author: got.record.author, record: JSON.stringify(item.sent),
+    content: JSON.stringify(content), earlier: JSON.stringify(Array.isArray(item.earlier) ? item.earlier.slice(0, 20) : []),
+    edited_at: Number.isSafeInteger(item.edited_at) ? item.edited_at : null, comments: commentCount(item.comments), created_at: written,
+    changed_at: Number(item.changed_at) || now(), tally: tally ? JSON.stringify(tally) : null, list_n: list?.n ?? null, list_head: list?.head ?? null };
   // Kept only for where it came from: a copy is never moved from one friend or group to another.
   const statement = env.DB.prepare(`INSERT INTO copies (id, connection_id, group_id, author, record, content, earlier, edited_at, comments, created_at,
     changed_at, tally, list_n, list_head)
@@ -364,10 +370,9 @@ export async function keepCopy(env, { connection = null, group = null, host, aut
     edited_at = excluded.edited_at, comments = excluded.comments, changed_at = excluded.changed_at, tally = excluded.tally,
     list_n = excluded.list_n, list_head = excluded.list_head
     WHERE copies.connection_id IS excluded.connection_id AND copies.group_id IS excluded.group_id`)
-    .bind(item.id, connection, group, got.record.author, JSON.stringify(item.sent), JSON.stringify(content), JSON.stringify(Array.isArray(item.earlier) ? item.earlier.slice(0, 20) : []),
-      Number.isSafeInteger(item.edited_at) ? item.edited_at : null, commentCount(item.comments), written, Number(item.changed_at) || now(),
-      tally ? JSON.stringify(tally) : null, list?.n ?? null, list?.head ?? null);
-  return { statement, record: got.record, content };
+    .bind(row.id, row.connection_id, row.group_id, row.author, row.record, row.content, row.earlier, row.edited_at, row.comments,
+      row.created_at, row.changed_at, row.tally, row.list_n, row.list_head);
+  return { statement, record: got.record, content, row };
 }
 
 /**

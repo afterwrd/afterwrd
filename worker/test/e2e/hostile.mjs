@@ -30,7 +30,7 @@ const errors = [];
 
 // --- the proxy ------------------------------------------------------------------------------------------------------------
 
-const hostile = { on: false, round: 0, twisted: 0, old: false };
+const hostile = { on: false, round: 0, twisted: 0, old: false, earlier: null };
 // A group's site from before 2.6.0 (`old`), as a member's newer site finds it: albums and pinning aren't there yet.
 const OLD_GROUP_LACKS = /^\/_group\/(albums|admin\/pin)(\/|\?|$)/;
 const MARK = `" data-pwned="1" '><i data-pwned>pwned</i>`;
@@ -66,7 +66,9 @@ function proxy(listen, target) {
         res.end(JSON.stringify({ error: "Not found." }));
         return;
       }
-      const twisting = hostile.on && req.headers["afterwrd-from"] === A;
+      // (`earlier`: only the group's posts, each given those earlier versions, unsigned, and an edit time.)
+      const adding = hostile.earlier && listen === 8790 && (req.url ?? "").startsWith("/_p/items");
+      const twisting = (hostile.on || adding) && req.headers["afterwrd-from"] === A;
       const headers = { ...req.headers };
       if (twisting) delete headers["accept-encoding"];
       const out = http.request({ host: "127.0.0.1", port: target, method: req.method, path: req.url, headers }, (up) => {
@@ -79,7 +81,11 @@ function proxy(listen, target) {
         up.on("data", (c) => got.push(c));
         up.on("end", () => {
           let text = Buffer.concat(got).toString("utf8");
-          try { text = JSON.stringify(twistAll(JSON.parse(text), hostile.round)); } catch {}
+          try {
+            const data = JSON.parse(text);
+            text = JSON.stringify(adding ? { ...data, items: data.items?.map((i) => ({ ...i, edited_at: 1, earlier: hostile.earlier })) }
+              : twistAll(data, hostile.round));
+          } catch {}
           const h = { ...up.headers };
           delete h["content-length"]; delete h["content-encoding"]; delete h["transfer-encoding"];
           res.writeHead(up.statusCode ?? 502, { ...h, "content-length": Buffer.byteLength(text) });
@@ -235,6 +241,21 @@ sql(stateA, "UPDATE connections SET items_checked_at = 0, items_since = 0, links
 sql(stateA, "UPDATE groups SET items_checked_at = 0, items_since = 0, links_asked_at = 0");
 await ann.goto(`${A}/groups/${annGroup}`);
 check("…and once they're honest again, Ann's group page shows its posts", (await ann.$eval("main", (m) => m.innerText).catch(() => "")).includes("Who's up for Sunday?"));
+
+// A group's site saying a real member's post had other words before, which its writer never signed: its older posts page shows
+// the post as its signed records make it, with no earlier versions but those (none here); and earlier versions that
+// aren't words and times don't stop the page.
+const olderPage = `/groups/${annGroup}?before=${Math.floor(Date.now() / 1000) + 3600}`;
+hostile.earlier = [{ text: "Words its writer never wrote", replaced_at: 1 }];
+const forged = await ann.goto(`${A}${olderPage}`);
+const forgedText = await ann.$eval("main", (m) => m.textContent).catch(() => "");
+check("a group's older posts show no earlier versions its site made up", forged?.status() === 200 && forgedText.includes("Who's up for Sunday?")
+  && !forgedText.includes("Words its writer never wrote"), forgedText.slice(0, 300));
+hostile.earlier = [{ text: { not: "words" }, replaced_at: "never" }, ["x"]];
+const broken = await ann.goto(`${A}${olderPage}`);
+check("…and earlier versions that aren't words don't stop the page", broken?.status() === 200
+  && (await ann.$eval("main", (m) => m.textContent).catch(() => "")).includes("Who's up for Sunday?"), String(broken?.status()));
+hostile.earlier = null;
 
 // A group's site on an older afterwrd, before albums and pins: its Photos still shows its photos, with why there are
 // no albums, rather than an error; pinning there says it needs updating.

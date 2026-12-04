@@ -20,7 +20,7 @@ import { mutedAmong } from "./mutes.js";
 import { busyUntil, callFriend } from "./calls.js";
 import { ANSWERS, cleanEvent, eventChanged, eventWhen, hasDate, onDate } from "./calendar.js";
 import { dateTally } from "./itemkinds.js";
-import { cleanLikes, cleanTally, commentCount, copyAllowance, copyFromRow, countCopies, groupCopies, keepCopy, LINKS_AGAIN, linksRunningOut, lookupsWith,
+import { cleanLikes, copyAllowance, copyFromRow, countCopies, groupCopies, keepCopy, LINKS_AGAIN, linksRunningOut, lookupsWith,
   trimCopies } from "./friendcopies.js";
 import { identityState, learnPeopleIn, signersIn } from "./identities.js";
 import { ID_RE, keepKnown, namesFor, ownHost } from "./items.js";
@@ -39,7 +39,7 @@ import { checkRecord } from "./records.js";
 import { signedFile } from "./share.js";
 import { safeNext } from "./auth.js";
 import { messagePage } from "./views/pages.js";
-import { DATE_RE, parseRecord, writtenAt } from "../public/static/records.js";
+import { DATE_RE, parseRecord } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
 import { html, json, now, Refusal, withoutKeys } from "./util.js";
 import { keepGroupUsage } from "./allowances.js";
@@ -341,14 +341,8 @@ async function readOlder(env, from, group, query) {
     // Checked as a copy would be, then shown from what was checked, without keeping it.
     const kept = await keepCopy(env, { group: Number(group.id), host: String(group.identity), site: String(group.origin), rules }, item, data.delegations);
     if (!kept) continue;
-    rows.push({ id: item.id, group_id: group.id, author: kept.record.author, record: JSON.stringify(item.sent), content: JSON.stringify(kept.content),
-      earlier: JSON.stringify(Array.isArray(item.earlier) ? item.earlier.slice(0, 20) : []), edited_at: Number.isSafeInteger(item.edited_at) ? item.edited_at : null,
-      comments: commentCount(item.comments), created_at: writtenAt(kept.record, Number(item.taken)), tally: cleanTally(item.tally) ? JSON.stringify(cleanTally(item.tally)) : null,
-      // Where the group says the list is up to, checked as keepCopy checks it (friendcopies.js): the head reaches the
-      // data-sign-* attributes on the forms here, so a head that isn't an id is dropped, and its n with it.
-      ...(Number.isSafeInteger(item.list?.n) && item.list.n >= 1 && ID_RE.test(item.list?.head ?? "")
-        ? { list_n: item.list.n, list_head: item.list.head } : { list_n: null, list_head: null }),
-      checked_n: null, checked_head: null, changed_at: Number.isSafeInteger(item.changed_at) ? item.changed_at : now() });
+    // The row keepCopy would keep, as it is: its earlier versions and edit time the signed ones, not the group's word.
+    rows.push({ ...kept.row, checked_n: null, checked_head: null });
   }
   const posts = await groupCopiesShown(env, group, rows, info?.people);
   return { info, posts, error: null, next: data.more === true && rows.length ? Number(rows.at(-1).created_at) : null };
