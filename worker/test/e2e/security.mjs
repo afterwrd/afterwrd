@@ -63,6 +63,8 @@ check("session cookie is __Host-, HttpOnly, Secure", Boolean(cookie && cookie.ht
 const csp = (await fetch(`${BASE}/_auth/login`)).headers.get("content-security-policy") ?? "";
 check("CSP blocks plugins, <base> and foreign form posts", ["object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].every((d) => csp.includes(d)), csp);
 check("CSP lets pages call only this site", csp.includes("connect-src 'self'"), csp);
+check("CSP loads nothing else from elsewhere but pictures and video: no frames, fonts or stylesheets (B3)",
+  ["default-src 'self'", "frame-src 'none'", "style-src 'self' 'unsafe-inline'"].every((d) => csp.includes(d)), csp);
 // Scripts: only from the site's files, or the page's own, carrying the nonce made for that answer (nonce.js).
 const nonceOf = (policy) => /^script-src 'self' 'nonce-([\w-]{24})';/.exec(policy ?? "")?.[1];
 const inlineScripts = (body) => [...body.matchAll(/<script\b([^>]*)>/g)].map((m) => m[1]).filter((a) => !/\bsrc=|application\/json/.test(a));

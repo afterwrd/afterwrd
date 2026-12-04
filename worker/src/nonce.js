@@ -26,4 +26,10 @@ export const contentSecurityPolicy = (value) => `script-src 'self'${value ? ` 'n
 // No framing, plugins, <base> tricks or forms posting elsewhere. Pages' own calls (fetch) go only to this site, so a
 // library running in the page, such as zip.js reading a Facebook download, can't send what it reads anywhere else
 // that way. Calls to Cloudflare, GitHub and friends' sites are made by the Worker, not the page.
-export const BASE_POLICY = "connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'";
+//
+// Everything else is this site's own unless named (security review 2026-12 B3): no frames, fonts or stylesheets from
+// elsewhere. Pictures and video can come from anywhere, as friends' and groups' signed photo links are on their own
+// sites (data: and blob: for the icons in the stylesheet and photos picked to upload). Styles allow inline ones, as
+// pages use style attributes; a stylesheet from elsewhere still can't load.
+export const BASE_POLICY = "default-src 'self'; img-src * data: blob:; media-src * blob:; style-src 'self' 'unsafe-inline'; "
+  + "frame-src 'none'; worker-src 'self'; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'";
