@@ -27,7 +27,7 @@ import { ID_RE, keepKnown, namesFor, ownHost } from "./items.js";
 import { checkHead, checkList, dateList, headOf } from "./lists.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./threads.js";
 import { CLOSE_SECONDS, MAX_GROUP_PHOTOS } from "./groups.js";
-import { groupGoneHere, parseGroup, refresh } from "./membership.js";
+import { groupGoneHere, isAdmin, lookForClose, parseGroup, refresh, signedRole } from "./membership.js";
 import { keepNotice, tellMention } from "./notes.js";
 import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "./notify.js";
 import { checkPhotos, removeUnusedFiles } from "./posts.js";
@@ -89,8 +89,9 @@ export async function pullGroup(env, from, group, { since: again = null } = {}) 
       break;
     }
     if (page === 0) info = parseGroup(data.context, String(group.origin), Number(group.remote_id), env);
-    // A group the owner here started: how busy its site has been, for Home's busy-account warning (allowances.js).
-    if (page === 0 && data.usage) await keepGroupUsage(db, Number(group.id), data.usage).catch(() => null);
+    // A group whose Worker this site made, in the owner's own account: how busy its site has been, for Home's
+    // busy-account warning (allowances.js). Any other group's use isn't this account's, whatever it says.
+    if (page === 0 && data.usage && group.script) await keepGroupUsage(db, Number(group.id), data.usage).catch(() => null);
     // Anything signed as the owner here that this site never sent (sentchecks.js).
     if (page === 0 && again === null) await compareMine(env, { group }, data.mine).catch(() => null);
     const sentKeys = await fillGaps(env, from, group, data);
@@ -127,6 +128,8 @@ export async function pullGroup(env, from, group, { since: again = null } = {}) 
   // Mention receipts the group's site couldn't be asked about before (receipts.js): it's answering now.
   await checkGroupReceipts(env, from, group).catch(() => null);
   if (info) await refresh(db, group, info);
+  // It says its owner closed it, and their signed close hasn't reached this site: looked for (at most once a day).
+  if (info?.closedBy && !group.closed_by) await lookForClose(env, group).catch(() => null);
   return info;
 }
 
@@ -684,20 +687,24 @@ export async function receiveGroupNote(env, url, work, group, me, note) {
   if (note.kind === "closed") return groupClosed(env, url, group, me, note);
   // Something raised with the admins (reports.js), for this site's owner as one of them: quietly in Notifications, and on
   // the phone too if it might be illegal (a few a day from one group at most). What it is, they see on Things to look at.
+  // Only if they are one as the group's owner signed it, not on the group's word (its site could say anyone is).
   if (note.kind === "report") {
-    if (!["owner", "admin"].includes(String(group.role)) || typeof note.id !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(note.id)) return json({ ok: true }, 202);
+    if (typeof note.id !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(note.id) || !isAdmin(group) || (await signedRole(env, group)) === "member") {
+      return json({ ok: true }, 202);
+    }
     const illegal = note.illegal === true;
     const at = now();
-    const buzzed = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM notices WHERE group_id = ? AND kind = 'report' AND about = 'illegal' AND created_at > ?")
-      .bind(g, at - 86400).first())?.n ?? 0);
     // A budget of their own (REPORT_NOTICES a day from a group), outside the one other notices share (notes.js), so
-    // neither can crowd out the other.
+    // neither can crowd out the other; and of those that might be illegal, the phone hears of the first 3 a day,
+    // counted in the same statement, so several at once can't all pass.
     const kept = await env.DB.prepare(`INSERT INTO notices (kind, fp, group_id, own, target, actor, text, created_at, item, about)
       SELECT 'report', ?1, ?2, 0, 'reports', ?3, ?4, ?5, 'reports', ?6
       WHERE (SELECT COUNT(*) FROM notices WHERE group_id = ?2 AND kind = 'report' AND created_at > ?5 - 86400) < ?7
-      ON CONFLICT (kind, fp) DO NOTHING RETURNING id`).bind(`report-${note.id}`, g, String(group.name),
-      illegal ? "someone thinks something here might be illegal." : "someone has raised something with the admins.", at, illegal ? "illegal" : null, REPORT_NOTICES).first();
-    if (kept && illegal && buzzed < 3) {
+      ON CONFLICT (kind, fp) DO NOTHING
+      RETURNING id, (SELECT COUNT(*) FROM notices WHERE group_id = ?2 AND kind = 'report' AND about = 'illegal' AND created_at > ?5 - 86400) AS buzzed`)
+      .bind(`report-${note.id}`, g, String(group.name), illegal ? "someone thinks something here might be illegal." : "someone has raised something with the admins.",
+        at, illegal ? "illegal" : null, REPORT_NOTICES).first();
+    if (kept && illegal && Number(kept.buzzed) <= 3) {
       notifyLater(env, url.origin, work, { title: String(group.name), text: "Someone thinks something here might be illegal. Have a look.",
         hidden: "Something to look at", url: `/groups/${g}/reports`, tag: `report-g${g}-${note.id}` });
     }

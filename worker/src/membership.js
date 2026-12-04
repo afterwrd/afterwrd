@@ -30,7 +30,10 @@ import { ALBUM_RE, cleanName, closedGroup, MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROU
 import { handleGroupSites } from "./groupsites.js";
 import { handleGroupIdentity } from "./groupidentity.js";
 import { callFriend } from "./calls.js";
-import { joinPoint, joinSigned, membersPoint, relayGroupRecord, signedGroup, waitingPoint } from "./groupjoin.js";
+import { checkedMembers, joinPoint, joinSigned, membersPoint, relayGroupRecord, signedGroup, waitingPoint } from "./groupjoin.js";
+import { keptList } from "./threads.js";
+import { MemberRules } from "./members.js";
+import { ID_RE, ownHost } from "./items.js";
 import { checkRoles, postSigned, relayToGroup } from "./groupcopies.js";
 import { lookupsWith } from "./friendcopies.js";
 import { identityState, learnPeopleIn, signersIn } from "./identities.js";
@@ -88,8 +91,8 @@ export function parseGroup(g, site, n, env) {
       .map((a) => ({ id: a.id, name: a.name.trim(), by: /^[A-Za-z0-9_-]{43}$/.test(a["afterwrd:by"] ?? "") ? a["afterwrd:by"] : null })),
     // How many photos a post there may have, as the group says (never more than this site allows).
     maxPhotos: Number.isSafeInteger(g["afterwrd:maxPhotos"]) && g["afterwrd:maxPhotos"] >= 1 ? Math.min(g["afterwrd:maxPhotos"], MAX_GROUP_PHOTOS) : MAX_GROUP_PHOTOS,
-    // Closed by its owner (step 6e): when. The group's word, until its signed `close` arrives (groupcopies.js).
-    closedAt: seconds(g["afterwrd:closedAt"]),
+    // Closed by its owner (step 6e): the fingerprint of their signed `close`, as the group says. Only the close itself, checked,
+    // closes it here (groupcopies.js groupClosed; membersAgain): never the group's word.
     closedBy: /^[A-Za-z0-9_-]{43}$/.test(g["afterwrd:close"] ?? "") ? g["afterwrd:close"] : null,
   };
 }
@@ -139,16 +142,69 @@ export async function tellGroupsIdentity(env) {
   await Promise.all(results.map((g) => call(env, g, "/_group/member/identity", { length }).catch(() => null)));
 }
 
-/** Keeps a group's name, owner, our role and whether it's closed up to date, from what it just said. */
+/**
+ * Keeps a group's name, owner, our role, pins and albums up to date, from what it just said: the group's word, for its
+ * pages (what it lets anyone do there, it decides). Whether it's closed is never taken from it (groupClosed), and our
+ * role is checked against what's signed before this site does anything on its own because of it (signedRole).
+ */
 export async function refresh(db, group, info) {
-  const closedAt = group.closed_at ?? info.closedAt ?? null;
   const pinned = JSON.stringify(info.pinned ?? []);
   const albums = JSON.stringify(info.albums ?? []);
   if (info.name === group.name && info.about === group.about && info.role === group.role && (info.owner ?? group.host_name) === group.host_name
-    && closedAt === (group.closed_at ?? null) && pinned === (group.pinned ?? "[]") && albums === (group.albums ?? "[]")) return;
-  Object.assign(group, { name: info.name, about: info.about, role: info.role, host_name: info.owner ?? group.host_name, closed_at: closedAt, pinned, albums });
-  await db.prepare("UPDATE groups SET name = ?, about = ?, role = ?, host_name = ?, closed_at = ?, pinned = ?, albums = ? WHERE id = ?")
-    .bind(group.name, group.about, group.role, group.host_name, closedAt, pinned, albums, group.id).run();
+    && pinned === (group.pinned ?? "[]") && albums === (group.albums ?? "[]")) return;
+  Object.assign(group, { name: info.name, about: info.about, role: info.role, host_name: info.owner ?? group.host_name, pinned, albums });
+  await db.prepare("UPDATE groups SET name = ?, about = ?, role = ?, host_name = ?, pinned = ?, albums = ? WHERE id = ?")
+    .bind(group.name, group.about, group.role, group.host_name, pinned, albums, group.id).run();
+}
+
+const MEMBERS_AGAIN_SECONDS = 86400;
+
+/**
+ * The group's members list read again and checked (groupjoin.js checkedMembers), when the group says something only
+ * that list can show (that its owner closed it; that the owner here is an admin) and what this site keeps doesn't say
+ * so: at most once a day a group, or a group could have this site read it every time it asks. A close found there is
+ * kept, as its note would have been (groupcopies.js groupClosed). Returns what checkedMembers does, or null.
+ * @param {Env} env @param {Row<"groups">} group
+ */
+async function membersAgain(env, group) {
+  const at = now();
+  const claimed = await env.DB.prepare("UPDATE groups SET members_checked_at = ? WHERE id = ? AND COALESCE(members_checked_at, 0) <= ?")
+    .bind(at, group.id, at - MEMBERS_AGAIN_SECONDS).run();
+  if (!claimed.meta.changes) return null;
+  const checked = await checkedMembers(env, group, (path) => call(env, group, path)).catch(() => null);
+  if (!checked) return null;
+  const close = [...((await keptList(env.DB, String(group.identity))) ?? []), ...checked.entries].find((e) => e.record?.kind === "close");
+  if (close && Number.isSafeInteger(close.taken) && ID_RE.test(close.fp ?? "")) {
+    await env.DB.prepare("UPDATE groups SET closed_at = ?, closed_by = ? WHERE id = ? AND closed_by IS NULL").bind(close.taken, close.fp, group.id).run();
+  }
+  return checked;
+}
+
+/**
+ * A group that says its owner has closed it, when this site hasn't had their signed close (its note didn't arrive):
+ * looked for on its members list (at most once a day: membersAgain).
+ * @param {Env} env @param {Row<"groups">} group
+ */
+export const lookForClose = (env, group) => membersAgain(env, group);
+
+/**
+ * The owner here's role in `group` as what's signed says, never on the group's word alone: "owner" if the group's
+ * identity names them; "admin" if its members list, as this site checked it, says its owner made them one (read again
+ * from the group at most once a day, when the group says so and what's kept doesn't); otherwise "member".
+ * @param {Env} env @param {Row<"groups">} group @returns {Promise<"owner" | "admin" | "member">}
+ */
+export async function signedRole(env, group) {
+  const host = group.identity ? String(group.identity) : null;
+  const state = host && (await identityState(env, host));
+  const owner = state?.current.owner ? String(state.current.owner) : null;
+  if (!host || !owner) return "member";
+  const me = await ownHost(env);
+  if (owner === me.person) return "owner";
+  const kept = await keptList(env.DB, host);
+  if (kept && (await new MemberRules({ host, list: host, owner }).carryOn(kept)).roleOf(me.person) === "admin") return "admin";
+  if (!isAdmin(group)) return "member";
+  const checked = await membersAgain(env, group);
+  return checked?.rules.roleOf(me.person) === "admin" ? "admin" : "member";
 }
 
 /** Who's in a group, as it says; for an admin, everyone, with requests to join. */

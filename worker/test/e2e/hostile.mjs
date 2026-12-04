@@ -13,10 +13,10 @@
 //   node hostile.mjs <fixtures dir> <A state> <B state> <G state>
 import http from "node:http";
 import puppeteer from "puppeteer-core";
-import { befriend, letInto, newOwner, settled, signedGroupPost, siteSql as sql, startSignedGroup } from "./helpers.mjs";
+import { befriend, count as n, letInto, newOwner, settled, signedGroupPost, siteCall, siteSql as sql, startSignedGroup } from "./helpers.mjs";
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
-const [fixtures, stateA, stateB] = process.argv.slice(2);
+const [fixtures, stateA, stateB, stateG] = process.argv.slice(2);
 const A = "http://localhost:8787";
 const B = "http://localhost:8788"; // the proxy, in front of Bob's site on 8798
 const G = "http://localhost:8790"; // …and of the group's on 8800
@@ -30,7 +30,7 @@ const errors = [];
 
 // --- the proxy ------------------------------------------------------------------------------------------------------------
 
-const hostile = { on: false, round: 0, twisted: 0, old: false, earlier: null };
+const hostile = { on: false, round: 0, twisted: 0, old: false, earlier: null, word: null };
 // A group's site from before 2.6.0 (`old`), as a member's newer site finds it: albums and pinning aren't there yet.
 const OLD_GROUP_LACKS = /^\/_group\/(albums|admin\/pin)(\/|\?|$)/;
 const MARK = `" data-pwned="1" '><i data-pwned>pwned</i>`;
@@ -68,7 +68,9 @@ function proxy(listen, target) {
       }
       // (`earlier`: only the group's posts, each given those earlier versions, unsigned, and an edit time.)
       const adding = hostile.earlier && listen === 8790 && (req.url ?? "").startsWith("/_p/items");
-      const twisting = (hostile.on || adding) && req.headers["afterwrd-from"] === A;
+      // (`word`: what the group says of itself, added to it wherever it says it.)
+      const saying = hostile.word && listen === 8790;
+      const twisting = (hostile.on || adding || saying) && req.headers["afterwrd-from"] === A;
       const headers = { ...req.headers };
       if (twisting) delete headers["accept-encoding"];
       const out = http.request({ host: "127.0.0.1", port: target, method: req.method, path: req.url, headers }, (up) => {
@@ -84,6 +86,7 @@ function proxy(listen, target) {
           try {
             const data = JSON.parse(text);
             text = JSON.stringify(adding ? { ...data, items: data.items?.map((i) => ({ ...i, edited_at: 1, earlier: hostile.earlier })) }
+              : saying ? (data?.context?.type === "Group" ? { ...data, context: { ...data.context, ...hostile.word } } : data)
               : twistAll(data, hostile.round));
           } catch {}
           const h = { ...up.headers };
@@ -256,6 +259,25 @@ const broken = await ann.goto(`${A}${olderPage}`);
 check("…and earlier versions that aren't words don't stop the page", broken?.status() === 200
   && (await ann.$eval("main", (m) => m.textContent).catch(() => "")).includes("Who's up for Sunday?"), String(broken?.status()));
 hostile.earlier = null;
+
+// A group's site saying, unsigned, that it's closed, and that Ann (a member) is one of its admins: her site neither
+// takes it as closed (nor stops reading it, nor deletes its posts), nor tells her what's raised with its admins.
+hostile.word = { "afterwrd:closedAt": "1970-01-02T00:00:00Z", "afterwrd:close": "C".repeat(43), "afterwrd:role": "admin" };
+sql(stateA, "UPDATE groups SET items_checked_at = 0, links_asked_at = 0");
+await ann.goto(`${A}/groups/${annGroup}/members`);
+await ann.goto(`${A}/`);
+const said = await (async () => { for (let i = 0; i < 30; i++) { const r = sql(stateA, `SELECT role, members_checked_at FROM groups WHERE id = ${annGroup}`)[0];
+  if (r.role === "admin" && r.members_checked_at) return true; await new Promise((ok) => setTimeout(ok, 500)); } return false; })();
+check("a group's word that it's closed isn't taken: only its owner's signed close", said
+  && sql(stateA, `SELECT closed_at FROM groups WHERE id = ${annGroup}`)[0].closed_at === null && n(stateA, `copies WHERE group_id = ${annGroup}`) > 0,
+  JSON.stringify(sql(stateA, `SELECT role, closed_at, members_checked_at FROM groups WHERE id = ${annGroup}`)[0]));
+await ann.goto(`${A}/groups/${annGroup}`);
+const pageNow = await ann.$eval("main", (m) => m.textContent).catch(() => "");
+check("…and its page doesn't say it's closed", pageNow.includes("Who's up for Sunday?") && !/· closed|has closed/.test(pageNow), pageNow.slice(0, 200));
+const report = await siteCall(stateG, G, `${A}/_p/notes`, { v: 2, kind: "report", id: "r".repeat(20), illegal: true });
+check("a group that only says Ann's an admin can't have her told of things raised with its admins", report.status === 202
+  && n(stateA, "notices WHERE kind = 'report'") === 0, String(report.status));
+hostile.word = null;
 
 // A group's site on an older afterwrd, before albums and pins: its Photos still shows its photos, with why there are
 // no albums, rather than an error; pinning there says it needs updating.

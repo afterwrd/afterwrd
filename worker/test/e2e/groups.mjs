@@ -185,6 +185,17 @@ check("each is in by their own signed join, and Ann's signed approval, on the gr
 await Promise.all([ann.waitForNavigation(), ann.click(`button[data-group-record="role"][data-role="admin"][data-about="${bobJoin}"]`)]);
 check("Ann makes Bob an admin", sql(stateG, `SELECT role FROM group_members WHERE id = ${bobMember}`)[0].role === "admin");
 check("Cat can't run the group", (await call(G, "/_group/admin/link", catKey, {})).status === 403);
+// Something raised with the admins reaches an admin the owner made (by their signed role: membership.js signedRole), and
+// not a member the group's site merely calls one (security review 2026-12 E4).
+await bob.goto(`${B}/groups/${sql(stateB, "SELECT id FROM groups")[0].id}/members`);
+const reportNote = (state, id) => siteCall(stateG, G, `${state === stateB ? B : C}/_p/notes`, { v: 2, kind: "report", id, illegal: true });
+check("an admin's site is told when something's raised with the admins", (await reportNote(stateB, "r".repeat(20))).status === 202
+  && n(stateB, "notices WHERE kind = 'report' AND about = 'illegal'") === 1);
+sql(stateC, "UPDATE groups SET role = 'admin'"); // as if the group's site had said so
+check("…but a member the group's site only says is an admin isn't", (await reportNote(stateC, "s".repeat(20))).status === 202
+  && n(stateC, "notices WHERE kind = 'report'") === 0);
+sql(stateC, "UPDATE groups SET role = 'member'");
+sql(stateB, "DELETE FROM notices WHERE kind = 'report'"); // (the notices counted below are about posts and comments)
 const linkRow = sql(stateG, "SELECT requests FROM group_links")[0];
 check("each request counts against the invite link", linkRow?.requests === 2);
 sql(stateG, "UPDATE group_links SET requests = 100");

@@ -3137,7 +3137,7 @@ common with 9.2:
 | `calloff` | group only: an admin, or the event's writer, calling an event off. With `date` (`YYYY-MM-DD`), one date of a repeating event, on that date's own list, where `entry.n` may be 1. The record's `date` must equal the note's. |
 | `gone` | as from a friend |
 | `closed` | group only: the owner's `close` on the group's members list (the list whose id is the group's person id), with the group's receipt. It must be by the group's owner. The receiver marks the group closed. |
-| `report` | group only: `{v: 2, kind: "report", id, illegal}`, something raised with the admins (8.15). Nothing in it is signed or checked. The receiver keeps it only if the group's last word on its own role was `owner` or `admin`, and `id` is 16 to 64 base64url characters: as a notice in a budget of its own, 20 a day from one group, and on the phones for `illegal: true`, 3 a day from one group. |
+| `report` | group only: `{v: 2, kind: "report", id, illegal}`, something raised with the admins (8.15). Nothing in it is signed or checked. The receiver keeps it only if its owner is the group's `owner` or an `admin` as what's signed says (since 2.10.0): the group's identity's `owner`, or the owner's `role` record on the members list as the receiver last checked it, read again at most once a day if the group says they're an admin and that doesn't. Not on the group's word alone. And `id` must be 16 to 64 base64url characters. It's kept as a notice in a budget of its own, 20 a day from one group, and on the phones for `illegal: true`, the first 3 a day from one group. |
 
 Checks 1, 2 and 4 of 9.2 apply, with the group's hosting key and the group as host. Any member's comment is accepted
 (the writer needn't be a friend), and the writer is named from what the receiver knows, else their signed name, else
@@ -3764,7 +3764,7 @@ signed by its owner. The calls have the same paths as a person's site's (section
     date;
   - `roles`: proof that the admins who called off events in these posts are admins (below);
   - `usage`: only to the owner, and only on Cloudflare: how busy the group's site has been this week, since it shares
-    the owner's account.
+    the owner's account. A member's site takes it only from a group whose Worker it made (since 2.10.0).
 
   It has no `identity` or `profile`. With `since`, `people` and `delegations` hold only those new to the group's site
   since (less a minute). A member's site missing someone asks with `POST /_p/people`.
@@ -3922,8 +3922,9 @@ The owner closes a group with a signed `close` on its members list, sent to `POS
 takes it:
 
 - it's closed from the `close`'s `taken` time, and its invite link is deleted;
-- every member is sent a `closed` note (10.12). A member who misses it learns from `afterwrd:closedAt` and
-  `afterwrd:close` in the next pull;
+- every member is sent a `closed` note (10.12). A member's site that missed it, and sees `afterwrd:close` in a pull,
+  reads the members list again (at most once a day) and takes the `close` from there, checked. Never `afterwrd:closedAt`
+  on its own: that's only the group's word (since 2.10.0);
 - for the next 30 days it's read-only. Members can still read who's in, posts, threads and dates, ask what became of
   their records, and delete their own records with `delete`. Everything else is refused: a new post, other records,
   members-list records (`leave` included), `POST /_p/report`, and admin calls other than reading the members and the
