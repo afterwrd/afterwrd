@@ -450,7 +450,6 @@ check("…and the group's site still says that key is Ann's", sql(stateG, `SELEC
 // A call from Lee's address, as Lee, with a signature that doesn't check: the group's site may look Lee's identity up
 // again in case her key changed, but its answer doesn't wait for that, so it comes as fast as it would for a stranger.
 // (Lee's site is slow to say who she is here: an answer that waited would take 3 seconds.)
-sql(stateG, `UPDATE identities SET updated_at = 0 WHERE person = ${q(fakes[1].id)}`);
 const leeBefore = identityAsked[1];
 slowIdentity[1] = 3000;
 {

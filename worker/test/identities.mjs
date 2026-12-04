@@ -30,6 +30,7 @@ function d1() {
       profile TEXT, updated_at INTEGER NOT NULL, moving_to TEXT, moving_at INTEGER, confirm_asked_at INTEGER);
     CREATE TABLE identity_seen (fp TEXT PRIMARY KEY, first_seen INTEGER NOT NULL, confirmed_at INTEGER);
     CREATE TABLE learning (host TEXT, day INTEGER, n INTEGER, PRIMARY KEY (host, day));
+    CREATE TABLE refetches (id INTEGER PRIMARY KEY CHECK (id = 1), day INTEGER NOT NULL, n INTEGER NOT NULL);
     CREATE TABLE known_delegations (key TEXT, person TEXT, bytes TEXT, proof TEXT, expires_at INTEGER, learnt_at INTEGER, PRIMARY KEY (key, person));
   `);
   return { prepare: (sql) => new Stmt(db, sql), async batch(s) { const out = []; for (const x of s) out.push(await x.run()); return out; } };
@@ -312,6 +313,37 @@ const franAgain = await fran.next(franRemoved, { passkeys: [fran.laptop.passkey,
 served.set(FRAN, { chain: franAgain, settled: 3 });
 st = await identities.fetchIdentity(r4, FRAN);
 check("a different version served by Fran's own site replaces the one a reader had", st?.current.seq === 2 && (await sameAs(r4, franAgain)));
+
+// --- Fetching again on a call that doesn't check (security review 2026-12 3m-3) -----------------------------------------
+// A stranger naming a friend in calls nobody signed made this site write two rows and fetch the friend's address every
+// 10 minutes, outside every allowance. Now nothing is written for it, and the whole site has a daily budget.
+const HAL = "https://hal.example";
+const hal = await person(HAL);
+served.set(HAL, hal.chain);
+const r6 = reader();
+await identities.fetchIdentity(r6, HAL);
+const halRow = async () => ({ ...(await r6.DB.prepare("SELECT updated_at, origin_checked_at FROM identities WHERE person = ?").bind(hal.id).first()) });
+const halBefore = await halRow();
+const badAt = async () => {
+  const body = "{}", url = `${READER}/_connect/ask`;
+  const headers = new Headers(await signedcalls.signCall({ method: "POST", url, body, person: hal.id, from: HAL, privateKey: (await newKeyPair(true)).privateKey }));
+  fetched = [];
+  return signedcalls.checkCall({ method: "POST", url, headers, body: new TextEncoder().encode(body) },
+    { ownOrigin: READER, hostingKeyOf: (p, s, o) => identities.hostingKeyFor(r6, p, s, o) });
+};
+await new Promise((resolve) => setTimeout(resolve, 1100)); // a second on, so a write of `now` would show
+caller = await badAt();
+const firstFetched = fetched.includes(HAL);
+const halAfter = await halRow();
+check("3m-3: a call naming a friend, signed by nobody, is refused; their address is asked again, and nothing is written",
+  caller === null && firstFetched && halAfter.updated_at === halBefore.updated_at && halAfter.origin_checked_at === halBefore.origin_checked_at,
+  `${JSON.stringify(halBefore)} -> ${JSON.stringify(halAfter)}`);
+caller = await badAt();
+check("…and a second within 10 minutes asks nothing", caller === null && !fetched.includes(HAL), `fetched ${fetched}`);
+const r7 = reader();
+let allowed = 0;
+for (let i = 0; i < 305; i++) if (await identities.mayRefetch(r7, `someone-${i}`)) allowed++;
+check("…and the whole site fetches again at most 300 a day, however many people are named", allowed === 300, String(allowed));
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

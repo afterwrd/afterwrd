@@ -8,7 +8,7 @@
 //   GET  /_group/members         …with `list`: the members list as signed, for members' sites to check
 import { checkCall, signCall } from "./signedcalls.js";
 import { markMemberRemoved } from "./reports.js";
-import { fetchIdentity, hostingKeyFor, identityState, checkProfile, keepNewerProfile } from "./identities.js";
+import { fetchIdentity, hostingKeyFor, identityState, mayRefetch, checkProfile, keepNewerProfile } from "./identities.js";
 import { keepKnown, lookupsFor, ownHost, sentDelegationOf, withDelegation } from "./items.js";
 import { listEntries, readList, takeRecord } from "./hosted.js";
 import { PAGE } from "./lists.js";
@@ -30,7 +30,6 @@ export async function groupSelf(env) {
 }
 
 const KEYID_RE = /keyid="([A-Za-z0-9_-]{43})"/;
-const REFETCH_SECONDS = 600;
 
 /**
  * The member a signed call is from (their row in group_members), or null. Only addresses of members who joined with
@@ -79,13 +78,10 @@ const moveRow = async (env, member, to) => Boolean((await env.DB.prepare(`UPDATE
 
 /**
  * A member's identity fetched again from `origin`, where this site knows them to be, once the answer has gone, at most
- * every 10 minutes (signedMember).
+ * every 10 minutes and within the day's budget for the whole site (identities.js mayRefetch; signedMember).
  */
 async function refetchLater(env, person, origin) {
-  const row = await env.DB.prepare("SELECT updated_at FROM identities WHERE person = ?").bind(person).first();
-  if (!row || Number(row.updated_at ?? 0) > now() - REFETCH_SECONDS) return;
-  await env.DB.prepare("UPDATE identities SET updated_at = ? WHERE person = ?").bind(now(), person).run();
-  later(fetchIdentity(env, origin).catch(() => null));
+  if (await mayRefetch(env, person)) later(fetchIdentity(env, origin).catch(() => null));
 }
 
 /**

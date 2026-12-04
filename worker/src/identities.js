@@ -15,6 +15,7 @@ import { b64url, checkAs, decode, fingerprintOf, fromB64url } from "../public/st
 import { checkDelegation } from "./identity.js";
 import { json, now } from "./util.js";
 import { later } from "./later.js";
+import { dayOf } from "./limits.js";
 import { recordTrouble } from "./records.js";
 
 const MAX_CHAIN = 200;
@@ -267,7 +268,8 @@ export async function fetchIdentity(env, origin, { signed = null } = {}) {
   // Any change waiting here that its own site has decided: read again with what it said.
   if (state && (await confirmFrom(env, chain, answer))) state = await learnIdentity(env, chain, { owner, from: site });
   if (!state || state.current.origin !== site) return null;
-  await env.DB.prepare("UPDATE identities SET origin_checked_at = ? WHERE person = ?").bind(now(), state.id).run();
+  // Only the first time: fetched again with nothing new, it writes nothing.
+  await env.DB.prepare("UPDATE identities SET origin_checked_at = ? WHERE person = ? AND origin_checked_at IS NULL").bind(now(), state.id).run();
   return state;
 }
 
@@ -395,7 +397,29 @@ async function stateIn(db, person) {
   return readChain(db, chain, await seenTimes(db, chain), now());
 }
 
+// Fetching someone's identity again because a call didn't check with the key known (hostingKeyFor `again`, and a
+// group's refetchLater): at most every 10 minutes for each person, counted in this object's memory so it writes
+// nothing, and REFETCH_A_DAY a day for the whole site (table `refetches`), so naming people this site knows in calls
+// nobody signed can't make it write and fetch without end (security review 2026-12 3m-3). Before, each time wrote
+// `updated_at`, which also put that person in every friend's next answer (friendhost.js learntSince).
 const REFETCH_SECONDS = 600;
+const REFETCH_A_DAY = 300;
+/** @type {Map<string, number>} person -> when last fetched again */
+const refetched = new Map();
+
+/** Whether `person`'s identity may be fetched again now (see above); counts it if so. */
+export async function mayRefetch(env, person) {
+  const at = now();
+  if ((refetched.get(person) ?? 0) > at - REFETCH_SECONDS) return false;
+  if (refetched.size >= 10_000) for (const [p, t] of refetched) if (t <= at - REFETCH_SECONDS) refetched.delete(p);
+  const day = dayOf(at);
+  const took = await env.DB.prepare(`INSERT INTO refetches (id, day, n) VALUES (1, ?1, 1)
+    ON CONFLICT(id) DO UPDATE SET n = CASE WHEN day = ?1 THEN n + 1 ELSE 1 END, day = ?1 WHERE day != ?1 OR n < ?2 RETURNING n`)
+    .bind(day, REFETCH_A_DAY).first();
+  if (!took) return false;
+  refetched.set(person, at);
+  return true;
+}
 
 /**
  * The hosting key `person` signs calls from `from` with: from what's known, or by fetching their identity from there.
@@ -406,14 +430,11 @@ const REFETCH_SECONDS = 600;
 export async function hostingKeyFor(env, person, from, { again = false, verifies = null } = {}) {
   const row = await env.DB.prepare("SELECT chain, updated_at, origin, origin_checked_at FROM identities WHERE person = ?").bind(person).first();
   const signed = verifies && (async (state) => state.id === person && (await verifies(state.current.hosting)));
-  // Asked again (a signature that didn't check with the key known): fetched afresh, but not more than every 10 minutes
-  // for anyone, so bad signatures can't make this site fetch from them over and over.
+  // Asked again (a signature that didn't check with the key known): fetched afresh, within mayRefetch's limits, so bad
+  // signatures can't make this site fetch from them over and over.
   if (again) {
-    if (!row || Number(row.updated_at ?? 0) > now() - REFETCH_SECONDS) return null;
-    const refresh = (async () => {
-      await env.DB.prepare("UPDATE identities SET updated_at = ? WHERE person = ?").bind(now(), person).run();
-      return fetchIdentity(env, from, { signed });
-    })().catch(() => null);
+    if (!row || !(await mayRefetch(env, person))) return null;
+    const refresh = fetchIdentity(env, from, { signed }).catch(() => null);
     // Fetched after the answer has gone, when there's a request to hand it to: how long a refused call takes then says
     // nothing about whether the caller named someone this site knows (a friend, a member). They're let in next time.
     if (later(refresh)) return null;
