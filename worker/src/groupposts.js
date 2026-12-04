@@ -217,10 +217,20 @@ export async function handleGroupItems(request, env, url) {
         WHERE i.type = 'post' AND i.created_at < ?${album ? " AND json_extract(i.content, '$.album') = ?" : ""}${withPhotos ? " AND json_array_length(i.content, '$.photos') > 0" : ""}
         ORDER BY i.created_at DESC LIMIT ?`).bind(before, ...(album ? [album] : []), BEFORE_PAGE + 1).all()
       // A post whose likes changed counts as changed for its writer alone (likes.js): `seen_at` is when, for this member.
-      : await db.prepare(`SELECT * FROM (SELECT i.*, l.n AS list_n, l.head AS list_head,
-          CASE WHEN i.author = ?3 AND COALESCE(i.likes_changed_at, 0) > i.changed_at THEN i.likes_changed_at ELSE i.changed_at END AS seen_at
-          FROM items i JOIN lists l ON l.id = i.id WHERE i.type = 'post')
-        WHERE seen_at > ?1 ORDER BY seen_at LIMIT ?2`).bind(since, SINCE_PAGE + 1, String(member.identity)).all()
+      // In two halves, each read in order from its own index and cut to a page, so a pull reads what changed and not
+      // every post the group has (security review 2026-12 F1): posts whose `seen_at` is their `changed_at`
+      // (items_changed), and this member's own posts whose likes changed after the post did (items_likes).
+      : await db.prepare(`SELECT * FROM (
+          SELECT * FROM (SELECT i.*, l.n AS list_n, l.head AS list_head, i.changed_at AS seen_at
+            FROM items i JOIN lists l ON l.id = i.id
+            WHERE i.changed_at > ?1 AND i.type = 'post' AND NOT (i.author = ?3 AND COALESCE(i.likes_changed_at, 0) > i.changed_at)
+            ORDER BY i.changed_at LIMIT ?2)
+          UNION ALL
+          SELECT * FROM (SELECT i.*, l.n AS list_n, l.head AS list_head, i.likes_changed_at AS seen_at
+            FROM items i JOIN lists l ON l.id = i.id
+            WHERE i.author = ?3 AND i.likes_changed_at > ?1 AND i.likes_changed_at > i.changed_at AND i.type = 'post'
+            ORDER BY i.likes_changed_at LIMIT ?2))
+        ORDER BY seen_at LIMIT ?2`).bind(since, SINCE_PAGE + 1, String(member.identity)).all()
         .then((r) => ({ results: r.results.map((x) => ({ ...x, changed_at: x.seen_at })) }));
     const size = before ? BEFORE_PAGE : SINCE_PAGE;
     const more = results.length > size;

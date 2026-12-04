@@ -94,6 +94,7 @@ import m0078 from "../migrations/0078_no_freezing.sql";
 import m0079 from "../migrations/0079_copies_kept.sql";
 import m0080 from "../migrations/0080_group_word.sql";
 import m0081 from "../migrations/0081_members_changed.js";
+import m0082 from "../migrations/0082_likes_index.sql";
 import pkg from "../package.json";
 
 // Every file in migrations/, in order. A new migration needs adding here too.
@@ -179,6 +180,7 @@ const MIGRATIONS = [
   ["0079_copies_kept.sql", m0079],
   ["0080_group_word.sql", m0080],
   ["0081_members_changed", m0081],
+  ["0082_likes_index.sql", m0082],
 ];
 const VERSION = pkg.version;
 /** The database this code makes: its newest migration. Two sites have the same tables exactly when this matches. */
