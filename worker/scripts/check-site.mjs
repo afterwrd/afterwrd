@@ -4,12 +4,18 @@
 // It doesn't look at how the Worker is set up (bindings, logging, deployments); a friend's check (src/checks.js) does.
 //
 //   read -rs CF_TOKEN && export CF_TOKEN                     (paste the token, press Enter; nothing shows)
-//   node worker/scripts/check-site.mjs <worker name>         (compared with the latest release)
+//   node worker/scripts/check-site.mjs <worker name>         (compared with the newest signed release)
 //   node worker/scripts/check-site.mjs <worker name> --version 0.23.0
 //   node worker/scripts/check-site.mjs <worker name> --manifest worker/release/0.23.0/manifest.json   (your own rebuild)
 //   …add --account <id> if the token can see more than one account.
+//
+// A release is compared by the manifest afterwrd's signed list names (its SHA-256), checked against the release key in
+// package.json, as sites do (src/signing.js): never by whatever GitHub serves as the release's manifest.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { checks } from "./sign.mjs";
+
+const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
 const args = process.argv.slice(2);
 const option = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
@@ -28,12 +34,17 @@ const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function release() {
   if (manifestPath) return JSON.parse(readFileSync(manifestPath, "utf8"));
-  const url = version
-    ? `https://github.com/afterwrd/afterwrd/releases/download/v${version}/manifest.json`
-    : "https://github.com/afterwrd/afterwrd/releases/latest/download/manifest.json";
-  const response = await fetch(url);
+  const listed = await fetch(`https://raw.githubusercontent.com/${pkg.afterwrd.releases}/main/signatures/index.json`);
+  if (!listed.ok) throw new Error(`Couldn't download afterwrd's signed list of releases (${listed.status}).`);
+  const list = await listed.json();
+  if (!checks(list, pkg.afterwrd.releaseKey)) throw new Error("afterwrd's list of releases isn't signed with the key in package.json, so nothing was compared.");
+  const signed = version ? list.releases.find((r) => r.version === version) : list.releases[0];
+  if (!signed) throw new Error(`afterwrd ${version} isn't in the signed list of releases.`);
+  const response = await fetch(`https://github.com/${pkg.afterwrd.releases}/releases/download/v${signed.version}/manifest.json`);
   if (!response.ok) throw new Error(`Couldn't download the release's manifest (${response.status}).`);
-  return response.json();
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (sha256(bytes) !== signed.manifest_sha256) throw new Error(`The manifest GitHub serves for ${signed.version} isn't the one afterwrd signed.`);
+  return JSON.parse(bytes.toString("utf8"));
 }
 
 if (!account) {
@@ -45,7 +56,8 @@ if (!account) {
   }
   account = accounts.result[0].id;
 }
-const manifest = await release();
+let manifest;
+try { manifest = await release(); } catch (error) { console.error(error.message); process.exit(2); }
 const code = await get(`/accounts/${account}/workers/scripts/${encodeURIComponent(script)}`);
 if (!code.ok || !(code.headers.get("content-type") ?? "").startsWith("multipart/form-data")) {
   console.error(`Couldn't download ${script}'s code (HTTP ${code.status}).`);
