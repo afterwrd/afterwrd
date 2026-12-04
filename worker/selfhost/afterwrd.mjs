@@ -15,7 +15,7 @@ import { rmSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { changeSites, DATA, HOST_RE, readSites, TOOLS_SOCKET } from "./serve.mjs";
+import { changeSites, DATA, HOST_RE, newOutboxKey, readSites, TOOLS_SOCKET } from "./serve.mjs";
 
 const args = process.argv.slice(2);
 const siteFlag = args.indexOf("--site");
@@ -105,7 +105,7 @@ if (command === "owner") {
   try {
     changeSites((now) => {
       if (now.some((s) => s.host === host)) throw new Error(`There's already a site at ${host} on this server.`);
-      return [...now, { host, group: true, key }];
+      return [...now, { host, group: true, key, outboxKey: newOutboxKey() }];
     });
   } catch (error) {
     fail(error.message);

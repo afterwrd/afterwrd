@@ -9,7 +9,8 @@
 //   host    its address (my.example.com): visits for it come through the router, and other sites here reach it
 //           directly (outbound.js)
 //   data    the folder holding its database, photos and outbox
-//   vars    settings: HOSTING=self always; GROUP_KEY for a group's site
+//   vars    settings: HOSTING=self always; GROUP_KEY for a group's site; OUTBOX_KEY, the key every call to the site's
+//           objects carries (src/sqlite.js objectNamed), which the tools send too
 //   group   a group's site (no owner, no tools)
 //   local   tests only: it may call addresses on this computer, where the other test sites are
 //   listen  tests only: its own address to listen on (127.0.0.1:8787), instead of coming through the router
@@ -71,7 +72,7 @@ export function writeConfig(build, sites, { router = null, tools = null, elsewhe
   const people = routed.filter((s) => !s.group);
   if (tools && people.length) {
     services.push(`(name = "tools", worker = ${worker(meta, [esm("tools.js"), esm("d1.js")], [
-      `(name = "SITES", json = ${text(JSON.stringify(Object.fromEntries(people.map((s) => [s.host, [`D_${s.id}`, `S_${s.id}`]]))))})`,
+      `(name = "SITES", json = ${text(JSON.stringify(Object.fromEntries(people.map((s) => [s.host, [`D_${s.id}`, `S_${s.id}`, s.vars?.OUTBOX_KEY ?? ""]]))))})`,
       ...people.map((s) => `(name = "D_${s.id}", durableObjectNamespace = (className = "Outbox", serviceName = "site-${s.id}"))`),
       ...people.map((s) => `(name = "S_${s.id}", service = "site-${s.id}")`)])})`);
     sockets.push(`(name = "tools", address = ${text(tools)}, http = (), service = "tools")`);

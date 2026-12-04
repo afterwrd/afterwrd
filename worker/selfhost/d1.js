@@ -88,11 +88,16 @@ class Statement {
 
 /**
  * env.DB for a site whose database is the Database Durable Object in `namespace`. The object is looked up for each
- * call: a stub made while answering one request can't be used while answering another.
+ * call: a stub made while answering one request can't be used while answering another. With `key`, the object is the
+ * site's own (an Outbox named "site": src/sqlite.js), whose every call carries the site's key first (outbox.js allowed).
+ * @param {any} namespace @param {string} [name] @param {string} [key]
  */
-export function d1(namespace, name = "db") {
+export function d1(namespace, name = "db", key) {
   const db = {
-    send: (statements, together) => namespace.get(namespace.idFromName(name)).query(statements, together),
+    send: (statements, together) => {
+      const stub = namespace.get(namespace.idFromName(name));
+      return key === undefined ? stub.query(statements, together) : stub.query(key, statements, together);
+    },
     prepare: (sql) => new Statement(db, sql),
     async batch(statements) {
       if (!statements.length) return [];

@@ -2,7 +2,8 @@
 // device, and getting back in after losing every device. It listens only inside the container (config.mjs), and
 // works on each site's database through the object that holds it (the site's Outbox named "site", with d1.js's
 // client), as the site itself does, rather than opening the file behind the site's back.
-//   env.SITES  {"<host>": ["<object binding>", "<site binding>"]} for each person's site: its objects, and the site
+//   env.SITES  {"<host>": ["<object binding>", "<site binding>", "<key>"]} for each person's site: its objects, the
+//              site, and the key every call to its objects carries (its OUTBOX_KEY: serve.mjs)
 //   POST /owner   {host, name?}  makes `name` the owner of a new site, or (no name) a link for another device
 //   POST /recover {host}         signs every device out; the link it gives makes a passkey that replaces the others
 //   GET  /sites                  the sites this server runs now
@@ -36,11 +37,12 @@ export default {
     const body = await request.json().catch(() => ({}));
     const host = String(body.host ?? "").toLowerCase();
     if (!Object.hasOwn(sites, host)) return json({ error: `There's no person's site at ${host || "that address"} on this server.` }, 404);
-    const [database, site] = sites[host];
+    const [database, site, key = ""] = sites[host];
     // A visit first, so a brand-new site has made its tables (migrate.js runs on every site's first request).
     await (await env[site].fetch(`https://${host}/_version`)).body?.cancel();
-    // The site's database is in its own object (an Outbox named "site": src/sqlite.js), which answers statements.
-    const db = d1(env[database], "site");
+    // The site's database is in its own object (an Outbox named "site": src/sqlite.js), which answers statements
+    // carrying the site's own key, as the site's own calls do.
+    const db = d1(env[database], "site", key);
     const owner = await db.prepare("SELECT id, name FROM users LIMIT 1").first();
 
     if (url.pathname === "/owner") {

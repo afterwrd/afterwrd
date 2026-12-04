@@ -2,6 +2,8 @@
 //
 // The sites are listed in <data>/sites.json: {"sites": [{"host": "me.example.com"}, {"host": "walkers.example.com",
 // "group": true, "key": "<its GROUP_KEY>"}]}. The first time, it's made from AFTERWRD_ADDRESS (your site's address).
+// Each site also has an "outboxKey": the key every call to its objects carries (src/sqlite.js objectNamed; the tools
+// send it too), made here for any site without one.
 // Each site's data is in <data>/sites/<host>/. When sites.json changes (afterwrd.mjs new-group, delete-group),
 // workerd is started again with the new list, which takes a few seconds.
 //   AFTERWRD_DATA     the data folder (default /data)
@@ -9,6 +11,7 @@
 //   AFTERWRD_ADDRESS  your site's address, the first time
 //   AFTERWRD_LISTEN   where visits come in, from Caddy or a tunnel (default *:8080)
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, unwatchFile, watchFile, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeConfig } from "./config.mjs";
@@ -35,6 +38,7 @@ export function readSites() {
     if (seen.has(site.host)) throw new Error(`${SITES_FILE} lists ${site.host} twice.`);
     seen.add(site.host);
     if (site.group && !/^[\w-]{32,}$/.test(site.key ?? "")) throw new Error(`${SITES_FILE}: the group at ${site.host} has no key.`);
+    if (site.outboxKey !== undefined && !/^[\w-]{32,}$/.test(site.outboxKey)) throw new Error(`${SITES_FILE}: ${site.host}'s outboxKey isn't one this made.`);
   }
   return sites;
 }
@@ -62,6 +66,15 @@ export function changeSites(change) {
   }
 }
 
+/** A new key for a site's objects (its OUTBOX_KEY). */
+export const newOutboxKey = () => randomBytes(32).toString("base64url");
+
+/** Gives every site that has no key for its objects one (sites listed before 2.10.0, or added by hand). */
+function giveKeys() {
+  if (readSites().every((site) => site.outboxKey)) return;
+  changeSites((sites) => sites.map((site) => (site.outboxKey ? site : { ...site, outboxKey: newOutboxKey() })));
+}
+
 /** Saves the list of sites, all at once. */
 export function saveSites(sites) {
   mkdirSync(DATA, { recursive: true });
@@ -76,7 +89,8 @@ function forConfig(sites) {
     let id = site.host.replace(/[^a-z0-9]/g, "");
     while (ids.has(id)) id += "x";
     ids.add(id);
-    return { id, host: site.host, data: join(DATA, "sites", site.host), group: Boolean(site.group), vars: site.group ? { GROUP_KEY: site.key } : {} };
+    return { id, host: site.host, data: join(DATA, "sites", site.host), group: Boolean(site.group),
+      vars: { ...(site.group ? { GROUP_KEY: site.key } : {}), ...(site.outboxKey ? { OUTBOX_KEY: site.outboxKey } : {}) } };
   });
 }
 
@@ -87,13 +101,14 @@ function start() {
       console.error("Set AFTERWRD_ADDRESS (in compose.yaml) to your site's address, like me.example.com, and start again.");
       process.exit(1);
     }
-    saveSites([{ host: address }]);
+    saveSites([{ host: address, outboxKey: newOutboxKey() }]);
   }
   let workerd = null;
   let stopping = false;
   let restarting = false;
   let listed = "";
   const run = () => {
+    giveKeys();
     const sites = readSites();
     listed = JSON.stringify(sites);
     mkdirSync(TOOLS_DIR, { recursive: true, mode: 0o700 });

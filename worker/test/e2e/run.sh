@@ -120,6 +120,7 @@ run_move() { local slow="--var TEST_SLOW_SECONDS:90"; EXTRA_A="$slow" EXTRA_B="$
 run_selfhosted() { # a self-hosted site (A, HOSTING=self: src/hosting.js) next to one on Cloudflare (B), and a group's site
   local close="--var TEST_CLOSE_SECONDS:30" # a closed group goes 30 seconds after, here (groups.js)
   EXTRA_A="--var HOSTING:self $close" EXTRA_B="--var TEST_SELF_HOSTED:http://localhost:8787" EXTRA_G="$close" three_sites selfhosted.mjs group
+  suite selfhosttools.mjs # the server itself (selfhost/): workerd, its router and tools, and new-group
 }
 run_notifications() { # notifications on the owner's devices (src/push.js), their encryption (src/webpush.js), the app
   echo "== webpush"

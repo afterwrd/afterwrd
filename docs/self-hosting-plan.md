@@ -52,7 +52,7 @@ server, picking by hostname, each with its own data folder:
 
 ```
 /data/
-  sites.json                    which sites, their addresses, and each group's GROUP_KEY
+  sites.json                    which sites, their addresses, each group's GROUP_KEY, and each site's outboxKey (OUTBOX_KEY)
   sites/<host>/database/        the database (SQLite, in a Durable Object)
   sites/<host>/media/           photos and videos
   sites/<host>/outbox/          notes waiting to go to friends
