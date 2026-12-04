@@ -46,7 +46,7 @@ export async function activity(ctx, params) {
 export const INTRODUCTION_DAYS = 60;
 export const INTRODUCTIONS_SQL = `SELECT i.id, i.origin, i.name, i.note, c.name AS by_name FROM introductions i
       JOIN connections c ON c.id = i.connection_id AND c.approved_at IS NOT NULL AND c.reached_at IS NOT NULL
-      WHERE i.created_at > ? AND i.asked IS NULL AND NOT EXISTS (SELECT 1 FROM connections k WHERE k.origin = i.origin AND k.connected_at IS NOT NULL)
+      WHERE i.created_at > ? AND i.asked IS NULL AND i.dismissed_at IS NULL AND NOT EXISTS (SELECT 1 FROM connections k WHERE k.origin = i.origin AND k.connected_at IS NOT NULL)
       ORDER BY i.created_at DESC`;
 
 /**

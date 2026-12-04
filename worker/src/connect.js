@@ -186,7 +186,7 @@ async function ask(request, env, url) {
 
 // Introductions still good: from a friend still here who has also approved the owner here (their site has answered).
 const LIVE_INTRODUCTION = `JOIN connections c ON c.id = i.connection_id AND c.approved_at IS NOT NULL AND c.reached_at IS NOT NULL
-  WHERE i.origin = ? AND i.created_at > ?`;
+  WHERE i.origin = ? AND i.created_at > ? AND i.dismissed_at IS NULL`;
 
 /** The introduction to `origin` the owner here holds, as { id, name, by }, or null. */
 export const liveIntroduction = (db, origin) => db.prepare(`SELECT i.id, i.name, i.asked, c.name AS by FROM introductions i ${LIVE_INTRODUCTION}
@@ -258,17 +258,20 @@ export async function receiveIntroduction(env, url, peer, body) {
       WHERE (SELECT COUNT(*) FROM introduce_log WHERE connection_id = ?2 AND at > ?1 - 86400) < ?3 RETURNING at`).bind(at, peer.id, INTRODUCTIONS.perFriendDay),
   ]);
   if (!counted.results.length) return [{ error: "That's a lot of introductions for now. Try again later." }, 429];
-  // Already friends (or asking), turned down, or already introduced by them: nothing to do. Over what's kept from one
-  // friend, or overall: not kept either. The same answer for all of them.
+  // Already friends (or asking), turned down, already introduced by them, or put away by the owner when anyone
+  // introduced them (kept for the 60 days, so the same ones can't come back each day: security review 2026-12 C2):
+  // nothing to do. Over what's kept from one friend, or overall: not kept either. The same answer for all of them.
   const known = await db.prepare(`SELECT 1 FROM connections WHERE origin = ?1 AND connected_at IS NOT NULL
-    UNION SELECT 1 FROM declined_asks WHERE origin = ?1 UNION SELECT 1 FROM introductions WHERE origin = ?1 AND connection_id = ?2
+    UNION SELECT 1 FROM declined_asks WHERE origin = ?1
+    UNION SELECT 1 FROM introductions WHERE origin = ?1 AND (connection_id = ?2 OR dismissed_at IS NOT NULL)
     UNION SELECT 1 FROM blocks b JOIN identities i ON i.person = b.person WHERE i.origin = ?1`)
     .bind(origin, peer.id).first();
   if (known) return [{ ok: true }, 200];
   await db.batch([
     db.prepare("DELETE FROM introductions WHERE created_at < ?").bind(at - INTRODUCTIONS.days * 86400),
     db.prepare(`INSERT INTO introductions (connection_id, origin, name, note, created_at, asked)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?8 WHERE (SELECT COUNT(*) FROM introductions WHERE connection_id = ?1) < ?6 AND (SELECT COUNT(*) FROM introductions) < ?7
+      SELECT ?1, ?2, ?3, ?4, ?5, ?8 WHERE (SELECT COUNT(*) FROM introductions WHERE connection_id = ?1 AND dismissed_at IS NULL) < ?6
+        AND (SELECT COUNT(*) FROM introductions WHERE dismissed_at IS NULL) < ?7
       ON CONFLICT (connection_id, origin) DO NOTHING`).bind(peer.id, origin, cleanName(body.name), note || null, at, INTRODUCTIONS.perFriend,
       INTRODUCTIONS.kept, body.asked === true ? 1 : null),
   ]);
@@ -511,9 +514,9 @@ export async function decideRequest(env, origin, id, approving) {
   }
 }
 
-/** Forgets an introduction. */
+/** Puts an introduction away: off Home and Friends, and not taken again for its 60 days, from anyone (receiveIntroduction). */
 export async function dismissIntroduction(env, id) {
-  await env.DB.prepare("DELETE FROM introductions WHERE id = ?").bind(id).run();
+  await env.DB.prepare("UPDATE introductions SET dismissed_at = ? WHERE id = ?").bind(now(), id).run();
 }
 
 /**

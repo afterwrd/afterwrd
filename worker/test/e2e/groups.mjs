@@ -900,6 +900,17 @@ check("Bob can still ask Ann himself", n(stateA, `connections WHERE origin = '${
 await ann.goto(`${A}/friend`);
 await Promise.all([ann.waitForNavigation(), ann.click('.requests button[formaction$="/approve"]')]);
 check("…and Ann approves", n(stateA, `connections WHERE origin = '${B}' AND approved_at IS NOT NULL`) === 1);
+// An introduction Ann puts away isn't taken again from Cat for its 60 days (security review 2026-12 C2).
+const NOBODY = "https://nobody.example";
+await siteCall(stateC, C, `${A}/_p/introduce`, { origin: NOBODY, name: "Nobody" });
+const nobodyId = sql(stateA, `SELECT id FROM introductions WHERE origin = '${NOBODY}'`)[0]?.id;
+await ann.goto(`${A}/friend`);
+const dismissed = await ann.evaluate((id) => fetch(`/_admin/connections/introductions/${id}/dismiss`, { method: "POST", redirect: "manual" }).then((r) => r.status), nobodyId);
+await siteCall(stateC, C, `${A}/_p/introduce`, { origin: NOBODY, name: "Nobody again" });
+await ann.goto(`${A}/friend`);
+check("an introduction Ann puts away goes, and the same one sent again isn't kept", Boolean(nobodyId) && dismissed < 400
+  && n(stateA, `introductions WHERE origin = '${NOBODY}'`) === 1 && n(stateA, `introductions WHERE origin = '${NOBODY}' AND dismissed_at IS NOT NULL`) === 1
+  && !(await text(ann, "main")).includes("Nobody"), String(dismissed));
 await bob.goto(`${B}/`);
 await bob.setViewport({ width: 390, height: 844 });
 await bob.goto(`${B}/groups/${bobGroup}/members`);
