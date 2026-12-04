@@ -1,7 +1,7 @@
 // Daily limits (docs/signed-conversations.md, step 8): src/allowances.js, limits.js, hosted.js overDailyRecords,
 // notes.js keepNotice. Three people's sites (Ann on 8787, Bob on 8788, Cat on 8789) and Ann's group's (G, 8790). Ann
 // Bob and Cat are all friends, and all three are in the group. Small limits stand in for the real ones (run.sh):
-//   Bob's site: 40 calls a caller a day, and a day of 90 seconds (TEST_LIMITS, TEST_DAY_SECONDS)
+//   Bob's site: 40 calls a caller a day, and a day of 30 seconds (TEST_LIMITS, TEST_DAY_SECONDS)
 //   Cat's site: 3 records a writer a day, 2 notices from one writer a day, 1 of them to the phone
 //   the group's site: 3 records a member a day
 // A stand-in push service on 8796 counts what reaches Cat's "phone".
@@ -20,7 +20,7 @@ const G = "http://localhost:8790";
 const PUSH = "http://localhost:8796";
 const CODE = "local-test-setup-code";
 const GROUP_KEY = "local-test-group-key";
-const B_DAY = 90; // run.sh: TEST_DAY_SECONDS on Bob's site
+const B_DAY = 30; // run.sh: TEST_DAY_SECONDS on Bob's site
 const results = [];
 const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
@@ -190,7 +190,7 @@ const removed = await ann.evaluate(async (g, f) => {
 }, annGroup, { kind: "remove", host: groupPerson, item: walkId, seen: point(walkId), prev: lastSent(stateA, walkId), about: catsFp });
 check("…but as the group's owner she can still remove Cat's comment", await waitFor(() => n(stateG, `authored WHERE fp = '${catsFp}' AND author IS NULL`) === 1), String(removed));
 
-// --- 8a: each caller's allowance on a site (Bob's: 40 calls a day, a day of 90 seconds) --------------------------------
+// --- 8a: each caller's allowance on a site (Bob's: 40 calls a day, a day of 30 seconds) --------------------------------
 
 await compose(bob, B, "Ferry times");
 const ferry = await friendCard(ann, A, "Ferry times");

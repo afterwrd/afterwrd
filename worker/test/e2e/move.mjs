@@ -107,9 +107,9 @@ async function move(page, file) {
 }
 const text = async (page, url, selector = "main") => { await page.goto(url); return page.$eval(selector, (m) => m.innerText).catch(() => ""); };
 const notices = async (page, site) => { await page.goto(`${site}/`); return page.$$eval(".stream > .notice", (n) => n.map((x) => x.textContent.replace(/\s+/g, " ").trim())); };
-// The 7 days are 90 seconds on these test sites (run.sh: TEST_SLOW_SECONDS), each counted from when that site first saw
+// The 7 days are 30 seconds on these test sites (run.sh: TEST_SLOW_SECONDS), each counted from when that site first saw
 // the change: waiting for the last of them (Bob's site, which hears at its next ask) is "a week later".
-const SLOW_SECONDS = 90;
+const SLOW_SECONDS = 30;
 async function weekLater() {
   const last = Math.max(...[stateA, stateB, stateC].map((s) => Number(sql(s, "SELECT MAX(first_seen) AS t FROM identity_seen")[0]?.t ?? 0)));
   const wait = (last + SLOW_SECONDS + 2) * 1000 - Date.now();

@@ -159,12 +159,15 @@ const fromSam = (path, body) => siteCall(stateB, B, A + path, body).then(answer)
 const fromAnn = (path, body) => siteCall(stateA, A, B + path, body).then(answer);
 const stranger = (site, path, body) => fetch(site + path, { method: "POST", headers: { "Afterwrd-From": "http://localhost:8795", "Content-Type": "application/json" },
   body: JSON.stringify(body) }).then(answer);
-// Sam's daily run, waited for until its check of Ann's site has been kept (or `ms` has passed).
+// Sam's daily run, waited for until its check of Ann's site has been kept (or `ms` has passed). By the newest row's id,
+// not how many there are: a site keeps only the last few checks of a friend, so once it has them each new one goes in
+// as the oldest goes, and the count stays the same.
 async function samsRun(ms = 40000) {
-  const before = sql(stateB, "SELECT COUNT(*) AS n FROM friend_checks")[0].n;
+  const newest = () => sql(stateB, "SELECT COALESCE(MAX(id), 0) AS id FROM friend_checks")[0].id;
+  const before = newest();
   await fetch(`${B}/__scheduled?cron=${encodeURIComponent("* * * * *")}`);
   for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) {
-    if (sql(stateB, "SELECT COUNT(*) AS n FROM friend_checks")[0].n > before) { await sleep(1500); break; }
+    if (newest() > before) { await sleep(1500); break; }
   }
   return sql(stateB, "SELECT verdict, result FROM friend_checks ORDER BY id DESC LIMIT 1")[0];
 }

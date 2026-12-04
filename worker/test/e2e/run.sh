@@ -47,12 +47,23 @@ PHOTOS="$HERE/fixtures/photos"
 # the update tests change for a moment.
 if [ -d "$WORKER/.wrangler/state" ]; then rm -rf "$OUT/saved-state"; mv "$WORKER/.wrangler/state" "$OUT/saved-state"; fi
 cp "$WORKER/package.json" "$OUT/package.json.saved"
+# Stops the local sites whose wrangler matches any of the patterns given, and waits (at most 10 seconds) until they and
+# everything they started (workerd, which holds the port and the database) have gone, so the next can start.
+tree() { local pid; for pid in "$@"; do echo "$pid"; tree $(pgrep -P "$pid"); done; }
+halt() {
+  local pattern pids=""
+  for pattern in "$@"; do pids="$pids $(tree $(pgrep -f "$pattern"))"; done
+  for pattern in "$@"; do pkill -f "$pattern" 2>/dev/null; done
+  for _ in $(seq 1 100); do
+    # shellcheck disable=SC2086
+    kill -0 $pids 2>/dev/null || return 0 # (true while any is left)
+    sleep 0.1
+  done
+  # shellcheck disable=SC2086
+  kill $pids 2>/dev/null; sleep 1
+}
 restore() {
-  pkill -f "wrangler dev --port 87" 2>/dev/null
-  pkill -f "wrangler dev --name afterwrd-87" 2>/dev/null
-  pkill -f "wrangler dev --name afterwrd-88" 2>/dev/null
-  pkill -f "wrangler dev -c central" 2>/dev/null
-  sleep 1
+  halt "wrangler dev --port 87" "wrangler dev --name afterwrd-87" "wrangler dev --name afterwrd-88" "wrangler dev -c central"
   cp "$OUT/package.json.saved" "$WORKER/package.json"
   rm -rf "$WORKER/.wrangler/state"
   if [ -d "$OUT/saved-state" ]; then mkdir -p "$WORKER/.wrangler"; mv "$OUT/saved-state" "$WORKER/.wrangler/state"; fi
@@ -64,16 +75,25 @@ trap restore EXIT
 # Every record needs its writer's site's stamp from the start, here (records.js STAMPS_FROM), so a way of sending one
 # that doesn't stamp it shows up.
 CHECKS="--var CHECK_PAGE_DATA:1 --var TEST_STAMPS_FROM:0 ${TEST_VARS:-}" # TEST_VARS: settings for every test site, e.g. "--var TEST_DB_DELAY:15"
-wait_for() { for _ in $(seq 1 90); do curl -s -o /dev/null "http://localhost:$1/_auth/login" && return 0; sleep 1; done; echo "Site on $1 didn't start" >&2; return 1; }
+wait_for() { for _ in $(seq 1 450); do curl -s -o /dev/null "http://localhost:$1/_auth/login" && return 0; sleep 0.2; done; echo "Site on $1 didn't start" >&2; return 1; }
 start() { # [code dir] [extra wrangler args…] — one fresh site on 8787
   local dir="$WORKER"
   if [ "${1:-}" != "" ] && [ -d "$1" ]; then dir="$1"; shift; fi
   (cd "$dir" && "$WRANGLER" dev --port 8787 --ip 127.0.0.1 --var SETUP_CODE:local-test-setup-code $CHECKS "$@" > "$OUT/dev.log" 2>&1 &)
   wait_for 8787
 }
-stop() { pkill -f "wrangler dev --port 8787" 2>/dev/null; sleep 2; }
+stop() { halt "wrangler dev --port 8787"; }
 fresh() { stop; rm -rf "$WORKER/.wrangler/state"; start "$@"; }
-suite() { echo "== $1"; (cd "$HERE" && node "$@") | grep -v '^PASS' ; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1; }
+# Each suite's whole output, every line with the seconds since it started, goes to out/times/<suite>.txt, and how long
+# it took to out/times/summary.txt, to see where a run's time goes.
+TIMES="$OUT/times"; rm -rf "$TIMES"; mkdir -p "$TIMES"
+stamp() { perl -MTime::HiRes=time -e '$| = 1; $t = time; open(F, ">", shift) or die; select((select(F), $| = 1)[0]);
+  while (<STDIN>) { printf F "%6.1f %s", time - $t, $_; print }' "$1"; }
+suite() {
+  echo "== $1"; local t0=$SECONDS
+  (cd "$HERE" && node "$@") | stamp "$TIMES/${1%.mjs}.txt" | grep -v '^PASS' ; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
+  echo "  suite $1: $((SECONDS - t0))s" >> "$TIMES/summary.txt"
+}
 
 run_core() { # each on a new site (the first with the key its objects' calls carry, as an installed site has: sqlite.js)
   fresh --var OUTBOX_KEY:local-test-outbox-key; suite security.mjs
@@ -108,17 +128,16 @@ three_sites() { # $1: the suite, run against three sites, each with its own data
   done
   wait_for 8787 && wait_for 8788 && wait_for 8789 && { [ "${2:-}" != group ] || wait_for 8790; }
   suite "$1" "$OUT/fake-export.zip" "$PHOTOS" "$OUT/stateA" "$OUT/stateB" "$OUT/stateC" "$OUT/stateG"
-  pkill -f "wrangler dev --name afterwrd-87" 2>/dev/null
-  pkill -f "wrangler dev -c central" 2>/dev/null; sleep 2
+  halt "wrangler dev --name afterwrd-87" "wrangler dev -c central"
 }
 # Ann's site checks what she sent with a "day" of 8 seconds (TEST_SENT_SECONDS, local sites only: sentchecks.js).
 run_feed() { EXTRA_A="--var TEST_SENT_SECONDS:8" three_sites feed.mjs; }
-# A whole site moved to a new one, with its identity (src/move.js, src/movein.js): a change of address waits 90 seconds
+# A whole site moved to a new one, with its identity (src/move.js, src/movein.js): a change of address waits 30 seconds
 # here rather than 7 days (TEST_SLOW_SECONDS, local sites only), so the test sees it take effect.
 # Bob's group (G) follows Ann to her new site.
-run_move() { local slow="--var TEST_SLOW_SECONDS:90"; EXTRA_A="$slow" EXTRA_B="$slow" EXTRA_C="$slow" EXTRA_G="$slow" three_sites move.mjs group; }
+run_move() { local slow="--var TEST_SLOW_SECONDS:30"; EXTRA_A="$slow" EXTRA_B="$slow" EXTRA_C="$slow" EXTRA_G="$slow" three_sites move.mjs group; }
 run_selfhosted() { # a self-hosted site (A, HOSTING=self: src/hosting.js) next to one on Cloudflare (B), and a group's site
-  local close="--var TEST_CLOSE_SECONDS:30" # a closed group goes 30 seconds after, here (groups.js)
+  local close="--var TEST_CLOSE_SECONDS:10" # a closed group goes 10 seconds after, here (groups.js)
   EXTRA_A="--var HOSTING:self $close" EXTRA_B="--var TEST_SELF_HOSTED:http://localhost:8787" EXTRA_G="$close" three_sites selfhosted.mjs group
   suite selfhosttools.mjs # the server itself (selfhost/): workerd, its router and tools, and new-group
 }
@@ -133,19 +152,19 @@ run_notifications() { # notifications on the owner's devices (src/push.js), thei
   (cd "$WORKER" && node --no-warnings test/identities.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
   three_sites notifications.mjs
 }
-# A closed group goes 30 seconds after, here, rather than 30 days (TEST_CLOSE_SECONDS, local sites only: groups.js).
+# A closed group goes 10 seconds after, here, rather than 30 days (TEST_CLOSE_SECONDS, local sites only: groups.js).
 run_groups() {
-  local close="--var TEST_CLOSE_SECONDS:30"
+  local close="--var TEST_CLOSE_SECONDS:10"
   EXTRA_A="$close" EXTRA_B="$close" EXTRA_C="$close" EXTRA_G="$close" three_sites groups.mjs group
 }
 run_polls() { three_sites polls.mjs group; }
 run_mentions() { three_sites mentions.mjs group; }
 run_safety() { three_sites safety.mjs group; } # docs/safety-plan.md: removing comments, comments off, mute
 # Daily limits (src/allowances.js, docs/signed-conversations.md step 8), small enough to reach (TEST_LIMITS, local sites
-# only: limits.js): Bob's site, 40 calls a caller and a day of 90 seconds; Cat's, 3 records a writer and 2 notices from
+# only: limits.js): Bob's site, 40 calls a caller and a day of 30 seconds; Cat's, 3 records a writer and 2 notices from
 # one writer (1 to the phone); the group's, 3 records a member.
 run_limits() {
-  EXTRA_B="--var TEST_LIMITS:calls=40 --var TEST_DAY_SECONDS:90" EXTRA_C="--var TEST_LIMITS:records=3,notices=2,pushes=1" \
+  EXTRA_B="--var TEST_LIMITS:calls=40 --var TEST_DAY_SECONDS:30" EXTRA_C="--var TEST_LIMITS:records=3,notices=2,pushes=1" \
     EXTRA_G="--var TEST_LIMITS:records=3" three_sites limits.mjs group
 }
 run_events() { three_sites events.mjs group; }
@@ -176,7 +195,7 @@ run_hostile() {
   done
   wait_for 8787 && wait_for 8798 && wait_for 8800
   suite hostile.mjs "$PHOTOS" "$OUT/stateA" "$OUT/stateB" "$OUT/stateG"
-  pkill -f "wrangler dev --name afterwrd-87" 2>/dev/null; pkill -f "wrangler dev --name afterwrd-88" 2>/dev/null; sleep 2
+  halt "wrangler dev --name afterwrd-87" "wrangler dev --name afterwrd-88"
 }
 # Hosts that misbehave (docs/signed-conversations.md step 9a): Cat's site checks what she sent with a "day" of 8 seconds.
 run_hosts() { EXTRA_C="--var TEST_SENT_SECONDS:8" three_sites hosts.mjs group; }
@@ -191,10 +210,10 @@ run_upgrade() { # $1: an earlier release's tag (default v2.6.1)
   for site in 8787:A 8788:B 8790:G; do rm -rf "$OUT/state${site##*:}"; done
   upgrade_sites "$OUT/old/worker"
   suite upgrade.mjs before "$PHOTOS" "$OUT/stateA" "$OUT/stateB" "$OUT/stateG"
-  pkill -f "wrangler dev --name afterwrd-87" 2>/dev/null; sleep 3
+  halt "wrangler dev --name afterwrd-87"
   upgrade_sites "$WORKER"
   suite upgrade.mjs after "$PHOTOS" "$OUT/stateA" "$OUT/stateB" "$OUT/stateG"
-  pkill -f "wrangler dev --name afterwrd-87" 2>/dev/null; sleep 2
+  halt "wrangler dev --name afterwrd-87"
   git -C "$WORKER" worktree remove --force "$OUT/old"
 }
 upgrade_sites() { # $1: the code's folder
@@ -215,7 +234,7 @@ run_central() { # the installer at install.afterwrd.app, on 8791, with stand-ins
   wait_for 8791
   suite central.mjs
   suite relay.mjs # afterwrd.app's Connect page, served by the installer's Worker, everything around it stood in for
-  pkill -f "wrangler dev -c central" 2>/dev/null; sleep 1
+  halt "wrangler dev -c central"
 }
 run_recover() { # getting back in without a passkey (recover.js): one site, a stand-in for Cloudflare on 8799 (recover.mjs runs it)
   fresh --var ALLOW_LOCAL_SITES:1 --var OAUTH_TOKEN_URL:http://127.0.0.1:8799/token \
@@ -248,7 +267,7 @@ run_friendchecks() { # friends' automatic checks (src/friendchecks.js): Ann's si
   done
   wait_for 8787 && wait_for 8788
   suite friendchecks.mjs "$OUT/stateA" "$OUT/stateB"
-  pkill -f "wrangler dev --name afterwrd-87" 2>/dev/null; sleep 2
+  halt "wrangler dev --name afterwrd-87"
 }
 run_screenshots() { three_sites screenshots.mjs group; } # the README's pictures, in docs/screenshots (not a test)
 run_forged() { # everything without a browser (test/quick.sh): logic, hostile input, keys, records and lists, checks
@@ -256,14 +275,18 @@ run_forged() { # everything without a browser (test/quick.sh): logic, hostile in
 }
 
 if [ $# -eq 0 ]; then set -- core fresh albums notifications update auto friendchecks feed move groups polls mentions safety limits events audiences older likes birthdays labels pinned groupphotos hostile upgrade hosts selfhosted recover central forged; fi
+RUN_START=$SECONDS
 while [ $# -gt 0 ]; do
+  name="$1"; t0=$SECONDS
   case "$1" in
     upgrade) if [[ "${2:-}" =~ ^v[0-9] ]]; then shift; run_upgrade "$1"; else run_upgrade; fi ;;
     core|fresh|albums|update|auto|friendchecks|feed|move|groups|recover|central|forged|screenshots|notifications|polls|mentions|safety|limits|events|audiences|older|likes|birthdays|labels|pinned|groupphotos|hostile|hosts|selfhosted) "run_$1" ;;
     *) echo "Unknown suite: $1" >&2; FAILED=1 ;;
   esac
+  echo "$name: $((SECONDS - t0))s" >> "$TIMES/summary.txt"
   shift
 done
+echo "everything: $((SECONDS - RUN_START))s" >> "$TIMES/summary.txt"
 
 if [ "$FAILED" = 0 ]; then echo "All passed."; else echo "Something failed (see above; logs and screenshots are in $OUT)."; fi
 exit "$FAILED"

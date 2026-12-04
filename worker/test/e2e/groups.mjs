@@ -1054,7 +1054,7 @@ check("…and another can't be started until it's in effect", keyAgain.status ==
 const groupPublished = await (await fetch(`${G}/.well-known/afterwrd`)).json().catch(() => ({}));
 check("…the group publishes it", groupPublished.chain?.length === 2);
 
-// Closing (step 6e): Ann's browser key signs `close` on the members list. Everyone's told; for 30 days (30 seconds
+// Closing (step 6e): Ann's browser key signs `close` on the members list. Everyone's told; for 30 days (10 seconds
 // here) it's read-only, but for people deleting what they wrote; then it goes, and Ann deletes its site.
 check("Ann can't delete the group's site before closing it", (await post(ann, `/_groups/${annGroup}/delete`, {})).status === 400);
 await ann.goto(`${A}/groups/${annGroup}/members`);
@@ -1076,7 +1076,7 @@ check("…but can delete what she wrote", (await relaySigned(cat, catAgain, { ki
 check("the invite link stops working", (await fetch(link)).status === 404);
 check("Ann can't make a new one", (await post(ann, `/_groups/${annGroup}/link`, {})).status === 400);
 check("…nor delete its site yet", (await post(ann, `/_groups/${annGroup}/delete`, {})).status === 400);
-await pause(Math.max(0, (closedAt + 31) * 1000 - Date.now()));
+await pause(Math.max(0, (closedAt + 11) * 1000 - Date.now())); // run.sh: TEST_CLOSE_SECONDS
 await cat.goto(`${C}/groups/${catAgain}`);
 check("30 days (here, seconds) on, it's gone for Cat", (await text(cat)).includes("closed, and gone"), (await text(cat)).slice(0, 300));
 check("…and the group's site has emptied itself", (await call(G, "/_p/items", asCat)).status === 410
