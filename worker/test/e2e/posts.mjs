@@ -255,9 +255,18 @@ await (await owner.$("#composer input[type=file]")).uploadFile(`${fixtures}/phot
 await Promise.all([owner.waitForNavigation({ timeout: 60_000 }), owner.click("#composer button.post")]);
 const address = await owner.$eval("main article.card:first-of-type a.when", (a) => a.getAttribute("href"));
 await openComments("main article.card:first-of-type");
-await owner.type("main article.card:first-of-type .say textarea", "Still here?");
+await owner.type("main article.card:first-of-type .say textarea", "Still here? https://elsewhere.example/page?back=1");
 await Promise.all([settled(owner), owner.click("main article.card:first-of-type .say button")]);
-const [lone] = sql(`SELECT m.id FROM media m JOIN item_photos ip ON ip.photo = m.item_id WHERE ip.post = '${itemIdOf("Words and a photo")}'`);
+// The card is drawn again in place, its own links (a photo's ✕) told to come back here: a link in someone's words
+// that happens to say "back=" stays exactly as written.
+check("a link in a comment keeps its address when the card is drawn again in place", await owner.$$eval("main article.card:first-of-type .comment a",
+  (l) => l.map((a) => a.getAttribute("href"))).then((l) => l.includes("https://elsewhere.example/page?back=1"), () => false));
+const [lone] = sql(`SELECT m.id, m.hash FROM media m JOIN item_photos ip ON ip.photo = m.item_id WHERE ip.post = '${itemIdOf("Words and a photo")}'`);
+// Only a signed change to the post takes a photo out of it: the delete for an unsigned photo leaves it be.
+const unsigned = await fetch(`${BASE}/_admin/photos/${lone.id}/delete`, { method: "POST", redirect: "manual",
+  headers: { Cookie: `__Host-session=${cookie}`, Origin: BASE } });
+check("a signed post's photo can't be deleted as if it were an unsigned one", unsigned.status === 303
+  && sql(`SELECT COUNT(*) AS n FROM media WHERE id = ${lone.id}`)[0].n === 1 && (await get(lone.hash)).ok, `HTTP ${unsigned.status}`);
 await owner.goto(`${BASE}/photos/${lone.id}`);
 await Promise.all([owner.waitForNavigation(), owner.click(".photo-tools .danger")]);
 await owner.goto(BASE + address);

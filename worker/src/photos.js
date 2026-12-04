@@ -151,6 +151,9 @@ export async function deletePhoto(env, photoId) {
     await removeUnusedFiles(env, files);
     return { album: f.album_id, inPost: f.post_id !== null, post: post?.key ?? null };
   }
+  // A photo in a signed post goes only with a signed change to it (its post's own Delete: views/items.js photoDelete),
+  // never on its own here: the post would go on naming a photo this site no longer has (security review 2026-12 K3).
+  if (f.item_id !== null) return null;
   await db.prepare("DELETE FROM media WHERE id = ?").bind(f.id).run();
   await removeUnusedFiles(env, [f.hash, f.thumb_hash]);
   return { album: f.album_id, inPost: f.post_id !== null };

@@ -61,8 +61,8 @@ const MAX_TEXT = 1_000_000; // the Facebook archive's own text (its posts can be
 const MAX_NAME = 100;
 const MAX_ID = 1e12; // as the Facebook import's ids (importer.js): room to spare, far inside JavaScript's safe integers
 // Times that are in the past by nature: none may be later than now (a comment dated 2099 would use up a friend's
-// allowance for good, limits counting what's recent). A start, an end or a poll's closing time may be ahead.
-const PAST_RE = /^(created|edited|replaced|voted|changed|cancelled|closed|taken)_at$|^last_modified$/;
+// allowance for good, limits counting what's recent), here or in the Facebook import (importer.js). A start, an end or a poll's closing time may be ahead.
+export const PAST_RE = /^(created|edited|replaced|voted|changed|cancelled|closed|taken)_at$|^last_modified$/;
 // Longest text a column may hold: as afterwrd lets it be written. Posts written here are checked as rows (rows()).
 // Looked up when used, not when this file starts: limits read from other files as it starts could be found before
 // they're set, if a change elsewhere altered the order files start in, and silently fall back to MAX_TEXT.

@@ -41,7 +41,12 @@ async function refusal(res) {
 function backHere(fresh, here) {
   fresh.querySelectorAll('input[name="back"]').forEach((input) => { input.value = here; });
   fresh.querySelectorAll('a[href*="back="]').forEach((a) => {
-    const url = new URL(a.getAttribute("href"), location.href);
+    // Only the site's own links (a photo's ✕): never a link in someone's words, which may have "back=" in it too, and
+    // would otherwise be turned into a path on this site under words naming somewhere else.
+    const href = a.getAttribute("href") ?? "";
+    if (!href.startsWith("/") || href.startsWith("//")) return;
+    const url = new URL(href, location.href);
+    if (url.origin !== location.origin) return;
     const was = url.searchParams.get("back") ?? "";
     url.searchParams.set("back", here + (was.includes("#") ? was.slice(was.indexOf("#")) : ""));
     a.setAttribute("href", url.pathname + url.search);

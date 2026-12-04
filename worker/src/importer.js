@@ -13,7 +13,7 @@ import { POST_KEY_RE } from "../public/static/activity.js";
 import { ARCHIVE, createTable, MAX_FILE, SERVABLE_TYPES } from "../public/static/import/schema.js";
 import { SECTIONS } from "../public/static/import/select.js";
 import { importPage } from "./views/import.js";
-import { handleMove } from "./move.js";
+import { handleMove, PAST_RE } from "./move.js";
 import { HASH_RE, mediaStore } from "./media.js";
 import { html, json, pageData } from "./util.js";
 import { headerMe } from "./photos.js";
@@ -102,6 +102,9 @@ function checked(table, column, type, value) {
   const bad = () => new Error(`Unexpected value for ${table}.${column}.`);
   if (type.startsWith("INTEGER")) {
     if (!Number.isSafeInteger(value)) throw bad();
+    // A time that's in the past by nature, as a move takes it (move.js): never after now, or one made-up post could
+    // stay at the top of every page that sorts by date, and of friends' views of them.
+    if (PAST_RE.test(column) && (value < 0 || value > Math.floor(Date.now() / 1000) + 600)) throw bad();
   } else if (type.startsWith("REAL")) {
     if (typeof value !== "number" || !Number.isFinite(value)) throw bad();
   } else if (typeof value !== "string" || value.length > 1_000_000) throw bad();

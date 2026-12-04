@@ -254,6 +254,12 @@ check("import refuses ids that could reach another row's", (await post("/_admin/
 const facebookPost = (key) => ({ table: "posts", rows: [{ id: 1, key, created_at: 1700000000, kind: "status" }] });
 check("import refuses a post without a proper address", (await post("/_admin/import/rows", facebookPost("../../x"), ownerCookie)).status === 400
   && (await post("/_admin/import/rows", facebookPost(null), ownerCookie)).status === 400);
+// A time that can only be in the past, set years ahead, would keep the post at the top of every list for good.
+const facebookPostAt = (created_at) => ({ table: "posts", rows: [{ id: 2, key: "post-2-0123abcd", created_at, kind: "status" }] });
+check("import refuses a post dated in the future, or before 1970", (await post("/_admin/import/rows",
+  facebookPostAt(Math.floor(Date.now() / 1000) + 10 * 365 * 86400), ownerCookie)).status === 400
+  && (await post("/_admin/import/rows", facebookPostAt(-1), ownerCookie)).status === 400);
+check("…but takes one dated in the past", (await post("/_admin/import/rows", facebookPostAt(1700000000), ownerCookie)).ok);
 
 // --- media store: re-uploading can't damage a stored file -----------------------------------------
 const bytes = Buffer.from("not really a jpeg, but bytes are bytes");
