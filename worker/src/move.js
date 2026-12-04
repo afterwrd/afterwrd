@@ -30,6 +30,7 @@ import { DATABASE } from "./migrate.js";
 import { siteOrigin } from "./sites.js";
 import { headerMe } from "./photos.js";
 import { html, json, now, pageData } from "./util.js";
+import { recountShared } from "./share.js";
 import { movePage } from "./views/import.js";
 import { handleMoveIdentity, identityStatements, moveIn, sentOk, verifyLists } from "./movein.js";
 import { b64url, utf8 } from "../public/static/signed.js";
@@ -311,6 +312,7 @@ async function finish(env, url, about) {
       // A download from before friends' choice was its own (migrations/0059): friends see what was published, as there.
       db.prepare(`INSERT OR IGNORE INTO settings (key, value) SELECT 'friends_see', (SELECT json_group_array(j.value) FROM settings s,
         json_each(s.value) j WHERE s.key = 'sections' AND j.value IN ('posts', 'photos')) WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'sections')`),
+      ...recountShared(db),
     ]);
   } catch (error) {
     await ready(env, url, about); // something was made here meanwhile: say so

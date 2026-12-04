@@ -30,6 +30,8 @@ export { keepSentKeys } from "../../src/groupcopies.js";
 export { trimCopies, copyAllowance, countCopies, friendCopies, groupCopies } from "../../src/friendcopies.js";
 export { ensureSchema } from "../../src/migrate.js";
 export { Outbox } from "../../src/outbox.js";
+// What lists.mjs tests of what friends are shown of the Facebook download (security review 2026-12 G1).
+export { sharePosts, shareAlbum, sharePhoto, shareAlbums } from "../../src/share.js";
 export { objectNamed } from "../../src/sqlite.js";
 // What sitecheck.mjs tests: a check of a site's code and setup, read from Cloudflare (friends' checks).
 export { checkSite, siteIn } from "../../src/checks.js";

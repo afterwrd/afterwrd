@@ -18,6 +18,26 @@ import { fromBase64Url, now, randomToken, toBase64Url } from "./util.js";
 
 const POSTS_PAGE = 30;
 const PHOTOS_PAGE = 150;
+// A photo's place in its set ("12 / 300") is counted only in a set this size or smaller: past it, the count would read
+// most of the set on every photo opened, so it isn't given.
+const PLACE_COUNTED = 1000;
+
+// How many of Facebook's posts, and of its photos and videos in no album, there are, kept (`share_counts`) so friends'
+// pages needn't count the whole download every time (security review 2026-12 G1). Counted again whenever they change:
+// importing (importer.js), moving (move.js), deleting from the download (photos.js removeFacebookMedia).
+const RECOUNT = [
+  "DELETE FROM share_counts",
+  "INSERT INTO share_counts (key, n) SELECT 'posts', COUNT(*) FROM posts WHERE source = 'facebook'",
+  `INSERT INTO share_counts (key, n) SELECT CASE kind WHEN 'video' THEN 'videos' ELSE 'other' END, COUNT(*) FROM media
+    WHERE album_id IS NULL AND source = 'facebook' AND hash IS NOT NULL AND kind IN ('photo', 'video') GROUP BY kind`,
+];
+/** The statements that count Facebook's posts and loose photos and videos again, for a batch. */
+export const recountShared = (db) => RECOUNT.map((s) => db.prepare(s));
+/** A kept count (`posts`, `other`, `videos`), or null if there isn't one. */
+const keptCount = async (db, key) => {
+  const row = await db.prepare("SELECT n FROM share_counts WHERE key = ?").bind(key).first();
+  return row ? Number(row.n) : null;
+};
 
 // --- signed links to files ------------------------------------------------------------------------------------------
 
@@ -161,13 +181,14 @@ async function notes(env, site, posts, peer) {
 export async function sharePosts(env, site, page, name, peer) {
   const db = env.DB;
   const shared = (await chosen(db)).includes("posts");
-  const where = "WHERE p.source <> 'afterwrd'";
-  const [count, rows] = shared ? await db.batch([
-    db.prepare(`SELECT COUNT(*) AS n FROM posts p ${where}`),
-    db.prepare(`SELECT p.* FROM posts p ${where} ORDER BY p.created_at DESC, p.id DESC LIMIT ?1 OFFSET ?2`)
-      .bind(POSTS_PAGE, (page - 1) * POSTS_PAGE),
-  ]) : [{ results: [{ n: 0 }] }, { results: [] }];
-  const total = Number(count.results[0].n);
+  const where = "WHERE p.source = 'facebook'";
+  const total = !shared ? 0
+    : (await keptCount(db, "posts")) ?? Number((await db.prepare(`SELECT COUNT(*) AS n FROM posts p ${where}`).first())?.n ?? 0);
+  // A page past the end (a friend's site asking for the owner's picture alone: friends.js friendPicture) reads nothing.
+  const rows = shared && (page - 1) * POSTS_PAGE < total
+    ? await db.prepare(`SELECT p.* FROM posts p ${where} ORDER BY p.created_at DESC, p.id DESC LIMIT ?1 OFFSET ?2`)
+      .bind(POSTS_PAGE, (page - 1) * POSTS_PAGE).all()
+    : { results: [] };
   return {
     type: "OrderedCollectionPage", attributedTo: await ownerActor(env, site, name), totalItems: total, "afterwrd:page": page,
     "afterwrd:hasNext": page * POSTS_PAGE < total, orderedItems: await notes(env, site, rows.results, peer),
@@ -193,11 +214,22 @@ async function setKeys(db) {
 const LIMITED = "EXISTS (SELECT 1 FROM item_photos ip JOIN items i ON i.id = ip.post WHERE ip.photo = media.item_id AND i.audience = 'invited')";
 const NOT_CHOSEN = `NOT ${LIMITED}`;
 
+// Photos in a set in the order they're shown, as indexes media_loose and media_album_order have them, so a page, a
+// cover or a photo's neighbours are read from where they are, not after reading the whole set.
+const ORDER = "COALESCE(created_at, 0), id";
+const ORDER_DESC = "COALESCE(created_at, 0) DESC, id DESC";
+
 async function setInfo(db, key) {
   const { where, ...rest } = mediaSet(key);
   const set = { ...rest, where: `${where} AND ${NOT_CHOSEN}` };
-  const stats = await db.prepare(`SELECT COUNT(*) AS count, MIN(created_at) AS first_ts, MAX(created_at) AS last_ts,
-    MAX(id) AS last_id FROM media WHERE ${set.where} AND hash IS NOT NULL`).bind(...set.params).first();
+  // Facebook's photos and videos in no album: counted ahead (RECOUNT), first and last from the index.
+  const kept = key === "other" || key === "videos" ? await keptCount(db, key) : null;
+  const stats = kept === null
+    ? await db.prepare(`SELECT COUNT(*) AS count, MIN(created_at) AS first_ts, MAX(created_at) AS last_ts
+      FROM media WHERE ${set.where} AND hash IS NOT NULL`).bind(...set.params).first()
+    : { count: kept,
+      first_ts: (await db.prepare(`SELECT created_at FROM media WHERE ${set.where} AND hash IS NOT NULL ORDER BY ${ORDER} LIMIT 1`).bind(...set.params).first())?.created_at ?? null,
+      last_ts: (await db.prepare(`SELECT created_at FROM media WHERE ${set.where} AND hash IS NOT NULL ORDER BY ${ORDER_DESC} LIMIT 1`).bind(...set.params).first())?.created_at ?? null };
   const album = set.title === null ? await db.prepare("SELECT * FROM albums WHERE id = ?").bind(...set.params).first() : null;
   return { set, stats, name: set.title ?? album?.name, album };
 }
@@ -208,7 +240,7 @@ export async function shareAlbums(env, site, peer) {
   for (const key of await setKeys(db)) {
     const { set, stats, name, album } = await setInfo(db, key);
     if (!stats.count) continue;
-    const cover = await db.prepare(`SELECT * FROM media WHERE ${album?.cover_media_id ? `id = ? AND ${NOT_CHOSEN}` : `${set.where} AND hash IS NOT NULL ORDER BY created_at DESC`} LIMIT 1`)
+    const cover = await db.prepare(`SELECT * FROM media WHERE ${album?.cover_media_id ? `id = ? AND ${NOT_CHOSEN}` : `${set.where} AND hash IS NOT NULL ORDER BY ${ORDER_DESC}`} LIMIT 1`)
       .bind(...(album?.cover_media_id ? [album.cover_media_id] : set.params)).first();
     items.push({
       type: "Collection", name, totalItems: stats.count, "afterwrd:key": key,
@@ -222,8 +254,8 @@ export async function shareAlbum(env, site, key, page, peer) {
   const db = env.DB;
   if (!(await setKeys(db)).includes(key)) return null;
   const { set, stats, name, album } = await setInfo(db, key);
-  const { results } = await db.prepare(`SELECT * FROM media WHERE ${set.where} AND hash IS NOT NULL
-    ORDER BY COALESCE(created_at, 0), id LIMIT ? OFFSET ?`).bind(...set.params, PHOTOS_PAGE, (page - 1) * PHOTOS_PAGE).all();
+  const { results } = (page - 1) * PHOTOS_PAGE < Number(stats.count) ? await db.prepare(`SELECT * FROM media WHERE ${set.where} AND hash IS NOT NULL
+    ORDER BY ${ORDER} LIMIT ? OFFSET ?`).bind(...set.params, PHOTOS_PAGE, (page - 1) * PHOTOS_PAGE).all() : { results: [] };
   return {
     type: "OrderedCollectionPage", name, summary: album?.description || undefined, totalItems: stats.count,
     published: iso(stats.first_ts), updated: iso(stats.last_ts), "afterwrd:key": key, "afterwrd:page": page,
@@ -263,17 +295,19 @@ export async function sharePhoto(env, site, hash, peer) {
   const neighbours = {};
   if (key && (await setKeys(db)).includes(key)) {
     const { set, stats, name } = await setInfo(db, key);
-    const order = "(COALESCE(created_at, 0), id)";
+    const order = `(${ORDER})`;
     const at = [m.created_at ?? 0, m.id];
+    const counted = Number(stats.count) <= PLACE_COUNTED;
     const [prev, next, before] = await db.batch([
       db.prepare(`SELECT hash FROM media WHERE ${set.where} AND hash IS NOT NULL AND ${order} < (?, ?)
-        ORDER BY COALESCE(created_at, 0) DESC, id DESC LIMIT 1`).bind(...set.params, ...at),
+        ORDER BY ${ORDER_DESC} LIMIT 1`).bind(...set.params, ...at),
       db.prepare(`SELECT hash FROM media WHERE ${set.where} AND hash IS NOT NULL AND ${order} > (?, ?)
-        ORDER BY COALESCE(created_at, 0), id LIMIT 1`).bind(...set.params, ...at),
-      db.prepare(`SELECT COUNT(*) AS n FROM media WHERE ${set.where} AND hash IS NOT NULL AND ${order} < (?, ?)`).bind(...set.params, ...at),
+        ORDER BY ${ORDER} LIMIT 1`).bind(...set.params, ...at),
+      ...(counted ? [db.prepare(`SELECT COUNT(*) AS n FROM media WHERE ${set.where} AND hash IS NOT NULL AND ${order} < (?, ?)`).bind(...set.params, ...at)] : []),
     ]);
     Object.assign(neighbours, {
-      "afterwrd:album": { key, name, totalItems: stats.count, index: before.results[0].n + 1 },
+      // Its place, "12 / 300", only in a set small enough to count (PLACE_COUNTED); otherwise neither, and none is shown.
+      "afterwrd:album": counted ? { key, name, totalItems: stats.count, index: before.results[0].n + 1 } : { key, name },
       "afterwrd:prev": prev.results[0]?.hash, "afterwrd:next": next.results[0]?.hash,
     });
   }

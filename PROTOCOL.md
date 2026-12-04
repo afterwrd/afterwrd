@@ -2900,11 +2900,11 @@ sent. The owner's signed posts never come this way: only `/_p/items`.
 
 | Call | Answer |
 |---|---|
-| `GET /_p/posts?page=n` | `OrderedCollectionPage` of Facebook posts, newest first, 30 a page: `totalItems`, `afterwrd:page`, `afterwrd:hasNext`, `attributedTo` (the owner as a `Person`, with `icon` and `image`), `orderedItems` (`Note`s). Empty (`totalItems: 0`) unless the owner shares Posts |
+| `GET /_p/posts?page=n` | `OrderedCollectionPage` of Facebook posts, newest first, 30 a page: `totalItems`, `afterwrd:page`, `afterwrd:hasNext`, `attributedTo` (the owner as a `Person`, with `icon` and `image`), `orderedItems` (`Note`s). Empty (`totalItems: 0`) unless the owner shares Posts. A page past the last has no `orderedItems` (`?page=10000` is how a reader asks for `attributedTo` alone) |
 | `GET /_p/posts/<key>` | one `Note`, with `attributedTo` the owner; 404 unless shared. `<key>` is `post-<digits>-<8 hex>` |
 | `GET /_p/albums` | `Collection` of albums, each a `Collection` with `name`, `totalItems`, `afterwrd:key`, `published` (first photo), `updated` (last), `icon` (cover). Albums made on the site always; Facebook's, and the sets `other` and `videos`, if the owner shares Photos. Empty albums are left out |
 | `GET /_p/albums/<key>?page=n` | `OrderedCollectionPage` of `Image`s and `Video`s, oldest first, 150 a page, with `name`, `summary`, `totalItems`, `afterwrd:key`, `afterwrd:page`, `afterwrd:hasNext`. `<key>` is digits, `other` or `videos`; 404 if not shared |
-| `GET /_p/photos/<sha256>` | one `Image` or `Video`, if it's in a shared album or came with a shared post; 404 otherwise. With `afterwrd:album` `{key, name, totalItems, index}` and `afterwrd:prev` / `afterwrd:next` (neighbours' hashes) when it's in a shared album; with `afterwrd:item` `{post, index}` (1-based) when it's a photo in a signed post (the reader opens it there, by 8.8); otherwise with `afterwrd:postedWith`, the shared post it came with |
+| `GET /_p/photos/<sha256>` | one `Image` or `Video`, if it's in a shared album or came with a shared post; 404 otherwise. With `afterwrd:album` `{key, name, totalItems, index}` (`totalItems` and `index` only in an album of 1,000 or fewer, so a site needn't count a large one on every photo) and `afterwrd:prev` / `afterwrd:next` (neighbours' hashes) when it's in a shared album; with `afterwrd:item` `{post, index}` (1-based) when it's a photo in a signed post (the reader opens it there, by 8.8); otherwise with `afterwrd:postedWith`, the shared post it came with |
 
 `page` is clamped to 1–10,000. A `Note` has `id`, `attributedTo`, `published`, `summary` (title), `content`,
 `attachment` (media, and a `Link` for a shared link), `tag` (`Mention`s with a name only: people tagged on Facebook),

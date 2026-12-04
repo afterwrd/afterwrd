@@ -14,6 +14,7 @@ import { birthdayToSign } from "./birthdays.js";
 import { safeNext } from "./auth.js";
 import { addPhotos, checkPhotos, removeUnusedFiles, roleAlbum, ROLE_ALBUMS } from "./posts.js";
 import { html, json, now, pageData, Refusal } from "./util.js";
+import { recountShared } from "./share.js";
 import { addPage } from "./views/photos.js";
 
 const MAX_BATCH = 50;
@@ -197,6 +198,7 @@ async function removeFacebookMedia(env, { hashes = [], ids = [] }, also = []) {
     db.prepare("UPDATE facebook_people SET cover_media_id = NULL WHERE cover_media_id IN (SELECT value FROM json_each(?))").bind(goneIds),
     db.prepare("DELETE FROM media WHERE id IN (SELECT value FROM json_each(?))").bind(goneIds),
     ...also,
+    ...recountShared(db),
   ]);
   return gone.flatMap((m) => [m.hash, m.thumb_hash]);
 }

@@ -5,7 +5,7 @@
 import { pathToFileURL } from "node:url";
 const { signed, readIdentity, makeRecord, checkRecord, recordTrouble, makeStamp, testStampsFrom, Rules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord, readList, local, MemberRules,
   forgetPeople, learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed, trimCopies, copyAllowance, countCopies, friendCopies, groupCopies,
-  signedMember, withWork }
+  signedMember, withWork, sharePosts, shareAlbum, sharePhoto, shareAlbums }
   = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
@@ -713,6 +713,59 @@ let siteSchema = [];
   await forgetPeople(env);
   check("…until they aren't: then their identity and browser keys go", !known(bob)
     && count(`SELECT COUNT(*) AS n FROM known_delegations WHERE person = '${bob.id}'`) === 0);
+}
+
+
+// --- what friends are shown of the Facebook download, read without going through all of it (share.js, G1) -------------
+{
+  const raw = new DatabaseSync(":memory:");
+  const total = () => raw.prepare("SELECT total_changes() AS t").get().t;
+  const ran = [];
+  const storage = {
+    sql: { exec(text, ...params) {
+      ran.push({ text, params });
+      const before = total();
+      const rows = raw.prepare(text).all(...params);
+      return { toArray: () => rows, one: () => rows[0], rowsRead: rows.length, rowsWritten: total() - before, columnNames: rows[0] ? Object.keys(rows[0]) : [] };
+    } },
+    transactionSync(fn) { raw.exec("BEGIN"); try { const r = fn(); raw.exec("COMMIT"); return r; } catch (e) { raw.exec("ROLLBACK"); throw e; } },
+  };
+  const env = { DB: local(storage), OUTBOX_KEY: "k" };
+  for (const { sql } of siteSchema) raw.exec(sql);
+  raw.exec("BEGIN");
+  for (let i = 1; i <= 100; i++) raw.prepare("INSERT INTO posts (id, source, key, created_at, text) VALUES (?, 'facebook', ?, ?, 'x')").run(i, `post-${i}-abcd1234`, 1_500_000_000 + i);
+  for (let i = 1; i <= 1500; i++) raw.prepare("INSERT INTO media (id, source, path, kind, created_at, post_id, hash) VALUES (?, 'facebook', 'p', 'photo', ?, ?, ?)")
+    .run(i, 1_500_000_000 + i, 1 + (i % 100), i.toString(16).padStart(64, "0"));
+  raw.exec("COMMIT");
+  raw.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('friends_see', '[\"posts\",\"photos\"]')");
+  raw.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('sections', '[\"posts\",\"photos\"]')");
+  raw.exec("DELETE FROM share_counts");
+  raw.exec("INSERT INTO share_counts (key, n) SELECT 'posts', COUNT(*) FROM posts WHERE source = 'facebook'");
+  raw.exec("INSERT INTO share_counts (key, n) SELECT 'other', COUNT(*) FROM media WHERE album_id IS NULL AND source = 'facebook' AND kind = 'photo'");
+  const peer = { id: 1 };
+  const site = "https://ann.example";
+  // Every statement a call made that reads the download, with how SQLite reads it.
+  const plans = async (call) => {
+    ran.length = 0;
+    const answer = await call();
+    const reads = ran.filter((r) => /FROM (posts|media)\b/.test(r.text) && /^\s*SELECT/i.test(r.text));
+    return { answer, reads, scans: reads.flatMap((r) => raw.prepare(`EXPLAIN QUERY PLAN ${r.text}`).all(...r.params).map((p) => p.detail))
+      .filter((d) => /^SCAN (media|posts|p)\b/.test(d)), // (sorts of a page's own rows are fine)
+      detail: reads.map((r) => `${r.text.replace(/\s+/g, " ").slice(0, 160)} => ${raw.prepare(`EXPLAIN QUERY PLAN ${r.text}`).all(...r.params).map((p) => p.detail).join("; ")}`) };
+  };
+  let got = await plans(() => sharePosts(env, site, 10000, "Ann", peer));
+  check("G1: the call for the owner's picture alone (posts page 10,000) reads none of the download", got.reads.every((r) => !/LIMIT/.test(r.text))
+    && got.answer.totalItems === 100 && got.answer.orderedItems.length === 0, got.reads.map((r) => r.text.replace(/\s+/g, " ")).join(" | "));
+  got = await plans(() => sharePosts(env, site, 2, "Ann", peer));
+  check("…a page of posts reads it from an index, not all of it", got.answer.orderedItems.length === 30 && got.scans.length === 0, got.detail.join(" || "));
+  got = await plans(() => shareAlbum(env, site, "other", 3, peer));
+  check("…so does a page of Other photos", got.answer.orderedItems.length === 150 && got.answer.totalItems === 1500 && got.scans.length === 0, got.scans.join(" | "));
+  got = await plans(() => shareAlbums(env, site, peer));
+  check("…and the list of albums", got.answer.items.some((a) => a["afterwrd:key"] === "other" && a.totalItems === 1500) && got.scans.length === 0, got.scans.join(" | "));
+  got = await plans(() => sharePhoto(env, site, (700).toString(16).padStart(64, "0"), peer));
+  check("…and a photo, with its neighbours, but no place in a set too big to count", got.answer["afterwrd:album"]?.key === "other"
+    && got.answer["afterwrd:album"].index === undefined && got.answer["afterwrd:prev"] === (699).toString(16).padStart(64, "0")
+    && got.answer["afterwrd:next"] === (701).toString(16).padStart(64, "0") && got.scans.length === 0, `${JSON.stringify(got.answer["afterwrd:album"])} ${got.detail.join(" || ")}`);
 }
 
 

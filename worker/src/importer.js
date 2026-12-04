@@ -17,7 +17,7 @@ import { handleMove, PAST_RE } from "./move.js";
 import { HASH_RE, mediaStore } from "./media.js";
 import { html, json, pageData } from "./util.js";
 import { headerMe } from "./photos.js";
-import { friendsSee } from "./share.js";
+import { friendsSee, recountShared } from "./share.js";
 
 // Of the Facebook download, what friends' sites can be shown (share.js), if the owner says so.
 const FRIENDS_CAN_SEE = ["posts", "photos"];
@@ -201,6 +201,7 @@ async function finish(env, { sections, friends = [] }) {
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('friends_see', ?)").bind(JSON.stringify(friendsSee)),
     // Imported again: Home stops asking for it (sitecopy.js, when the archive was too big to move).
     db.prepare("DELETE FROM settings WHERE key = 'archive_dropped'"),
+    ...recountShared(db),
   ]);
 
   const { results } = await env.DB.prepare(`
