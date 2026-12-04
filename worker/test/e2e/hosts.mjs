@@ -12,7 +12,7 @@ import { b64url, concat, encode, fingerprintOf, fromB64url, newKeyPair, newRecov
   statementsChallenge, utf8 } from "../../public/static/signed.js";
 import { headOf, PAGE, signHead } from "../../src/lists.js";
 import { signCall } from "../../src/signedcalls.js";
-import { makeStamp } from "../../src/records.js";
+import { makeStamp, stampKept } from "../../src/records.js";
 import { befriend, count as n, letInto, newOwner, settled, setUpSigning, siteCall, siteSql as sql, startSignedGroup } from "./helpers.mjs";
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
@@ -313,7 +313,9 @@ async function madeUp(origin, name) {
   const delegation = { bytes: b64url(delegationBytes), proof: await passkeySigns([id, await fingerprintOf("delegation", delegationBytes)]) };
   const chain = [{ bytes: b64url(doc), sig: { passkey: await passkeySigns([id]) } }];
   const profileBytes = encode({ v: 2, kind: "profile", person: id, name, at });
-  const profile = { bytes: b64url(profileBytes), key, signature: await signAs("profile", browserKey.privateKey, profileBytes), delegation };
+  // Stamped by their "site", as every site stamps the profile it keeps (records.js keptStamp).
+  const profile = { bytes: b64url(profileBytes), key, signature: await signAs("profile", browserKey.privateKey, profileBytes), delegation,
+    stamp: await stampKept(hosting.privateKey, "profile", profileBytes, at) };
   const call = async (url, body) => {
     const text_ = JSON.stringify(body);
     const headers = await signCall({ method: "POST", url, body: text_, person: id, from: origin, privateKey: hosting.privateKey });
