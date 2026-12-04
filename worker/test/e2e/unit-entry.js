@@ -32,6 +32,9 @@ export { ensureSchema } from "../../src/migrate.js";
 export { Outbox } from "../../src/outbox.js";
 // What lists.mjs tests of what friends are shown of the Facebook download (security review 2026-12 G1).
 export { sharePosts, shareAlbum, sharePhoto, shareAlbums } from "../../src/share.js";
+// …and of how much an import may write in a day (H4).
+export { writesCheck } from "../../src/importer.js";
+export { ARCHIVE } from "../../public/static/import/schema.js";
 export { objectNamed } from "../../src/sqlite.js";
 // What sitecheck.mjs tests: a check of a site's code and setup, read from Cloudflare (friends' checks).
 export { checkSite, siteIn } from "../../src/checks.js";

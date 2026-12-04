@@ -31,6 +31,7 @@ import { siteOrigin } from "./sites.js";
 import { headerMe } from "./photos.js";
 import { html, json, now, pageData } from "./util.js";
 import { recountShared } from "./share.js";
+import { writesCheck } from "./importer.js";
 import { movePage } from "./views/import.js";
 import { handleMoveIdentity, identityStatements, moveIn, sentOk, verifyLists } from "./movein.js";
 import { b64url, utf8 } from "../public/static/signed.js";
@@ -98,6 +99,11 @@ export async function handleMove(request, env, url, owner) {
     if (path === "/check") {
       const { ok, from, tables } = await ready(env, url, body.about);
       return json({ ok, from, tables });
+    }
+    // How much it will write today (importer.js writesCheck): any table a download can bring.
+    if (path === "/size") {
+      return json(await writesCheck(env, Object.fromEntries([...MOVED, ...SIGNED, ...CHECK_ONLY].map((t) => [t, true])), body)
+        .catch((error) => { throw new MoveRefused(error.message); }));
     }
     if (path === "/start") return json(await start(env, url, body.about));
     if (path === "/rows") return json(await rows(env, url, body));

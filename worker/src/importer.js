@@ -16,6 +16,9 @@ import { importPage } from "./views/import.js";
 import { handleMove, PAST_RE } from "./move.js";
 import { HASH_RE, mediaStore } from "./media.js";
 import { html, json, pageData } from "./util.js";
+import { ACCOUNT, dayOf } from "./limits.js";
+import { ownUsage } from "./allowances.js";
+import { selfHosted } from "./hosting.js";
 import { headerMe } from "./photos.js";
 import { friendsSee, recountShared } from "./share.js";
 
@@ -40,6 +43,7 @@ export async function handleImport(request, env, url, owner) {
 
   const body = await request.json().catch(() => ({}));
   try {
+    if (path === "/check") return json(await writesCheck(env, ARCHIVE, body, { replacing: true }));
     if (path === "/start") return await start(env);
     if (path === "/rows") return await rows(env, body);
     if (path === "/missing") return await missing(env, body);
@@ -48,6 +52,49 @@ export async function handleImport(request, env, url, owner) {
     return json({ error: error.message }, 400);
   }
   return new Response("Not found", { status: 404 });
+}
+
+// How much an import or a move may write (security review 2026-12 H4). Cloudflare's free plan allows ACCOUNT.written
+// rows written a day for the whole account (an index entry is a row too), and once they're used the site and its
+// groups can't save anything until midnight UTC. The rows go in all at once at the end, so rows that need more than
+// ROWS_AT_MOST of a day are refused; a whole import that would take today past SAFE is asked about first. Photos and
+// videos already sent aren't sent again, so those can carry on another day.
+const ROWS_AT_MOST = 0.9;
+const SAFE = 0.9;
+const WRITES_A_FILE = 8; // a file and its thumbnail, each a row and a chunk, with their keys (media.js)
+
+/**
+ * About how many rows an import or move of `rows` ({table: how many}) and `files` (how many photos and videos at
+ * most) would write, how many the account has written today, and whether that's too many: { writes, files, today,
+ * limit, tooBig, mayStop }. Nothing to say on a self-hosted site (hosting.js: no daily limits). `replacing`: an import,
+ * whose rows take the place of the last import's (each of those deleted is written too).
+ * @param {Env} env @param {Record<string, any>} known the tables that may come, by name @param {any} body
+ */
+export async function writesCheck(env, known, { rows = {}, files = 0 } = {}, { replacing = false } = {}) {
+  if (selfHosted(env)) return { ok: true };
+  const db = env.DB;
+  let writes = 0;
+  for (const [table, n] of Object.entries(rows && typeof rows === "object" ? rows : {})) {
+    if (!Object.hasOwn(known, table) || !Number.isSafeInteger(n) || n < 0) throw new Error("Bad rows.");
+    // Its indexes (one that covers only some rows, as media's for photos in no album or in an album, counted once).
+    const index = await db.prepare(`SELECT SUM(sql IS NULL OR sql NOT LIKE '% WHERE %') AS full, SUM(sql LIKE '% WHERE %') AS some
+      FROM sqlite_master WHERE type = 'index' AND tbl_name = ?`).bind(table).first();
+    const indexes = Number(index?.full ?? 0) + Math.min(1, Number(index?.some ?? 0));
+    // Each row twice (taken in, then put in place), and its index entries once.
+    writes += n * (2 + indexes);
+    if (replacing) {
+      const merged = ARCHIVE[table]?.merged;
+      const there = Number((await db.prepare(`SELECT COUNT(*) AS n FROM ${table}${merged ? " WHERE source = 'facebook'" : ""}`).first().catch(() => null))?.n ?? 0);
+      writes += there * (1 + indexes);
+    }
+  }
+  const fileWrites = (Number.isSafeInteger(files) && files > 0 ? files : 0) * WRITES_A_FILE;
+  const day = dayOf();
+  const own = (await ownUsage(db)).find((d) => d.day === day)?.written ?? 0;
+  const groups = Number((await db.prepare("SELECT SUM(rows_written) AS n FROM usage WHERE site LIKE 'group:%' AND day = ?").bind(day).first())?.n ?? 0);
+  const today = own + groups;
+  return { writes, files: fileWrites, today, limit: ACCOUNT.written,
+    tooBig: writes > ACCOUNT.written * ROWS_AT_MOST, mayStop: today + writes + fileWrites > ACCOUNT.written * SAFE };
 }
 
 async function start(env) {

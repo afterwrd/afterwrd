@@ -4,6 +4,7 @@
 // site's passkey asks, and the owner agrees on their old site.
 /* global zip */
 import { MEDIA_TYPES } from "./schema.js";
+import { roomFor } from "./room.js";
 import { passkeySigns } from "../passkey.js";
 import { fingerprintOf, fromB64url, signAs } from "../signed.js";
 import { keyAllowed, newBrowserKey } from "../browserkey.js";
@@ -152,6 +153,14 @@ async function run() {
   }
   const postCount = data.posts.length + (data.items ?? []).filter((i) => i.type === "post").length;
   progress(1, 1, `From ${new URL(about.site).host}: ${postCount.toLocaleString("en-GB")} posts, ${data.media.length.toLocaleString("en-GB")} photos and videos`);
+  // Whether Cloudflare's free plan has room for it today (src/importer.js writesCheck).
+  const rows = Object.fromEntries(tables.map((t) => [t, data[t].length]));
+  if (!(await roomFor(await api("/move/size", { rows, files: data.media.length }), "This move"))) {
+    $("go").disabled = false;
+    $("progress").hidden = true;
+    window.onbeforeunload = null;
+    return;
+  }
 
   step("Sending photos and videos");
   const types = new Map();

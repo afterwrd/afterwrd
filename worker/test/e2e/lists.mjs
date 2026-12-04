@@ -5,7 +5,7 @@
 import { pathToFileURL } from "node:url";
 const { signed, readIdentity, makeRecord, checkRecord, recordTrouble, makeStamp, testStampsFrom, Rules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord, readList, local, MemberRules,
   forgetPeople, learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed, trimCopies, copyAllowance, countCopies, friendCopies, groupCopies,
-  signedMember, withWork, sharePosts, shareAlbum, sharePhoto, shareAlbums }
+  signedMember, withWork, sharePosts, shareAlbum, sharePhoto, shareAlbums, writesCheck, ARCHIVE }
   = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
@@ -766,6 +766,19 @@ let siteSchema = [];
   check("…and a photo, with its neighbours, but no place in a set too big to count", got.answer["afterwrd:album"]?.key === "other"
     && got.answer["afterwrd:album"].index === undefined && got.answer["afterwrd:prev"] === (699).toString(16).padStart(64, "0")
     && got.answer["afterwrd:next"] === (701).toString(16).padStart(64, "0") && got.scans.length === 0, `${JSON.stringify(got.answer["afterwrd:album"])} ${got.detail.join(" || ")}`);
+
+  // How much an import may write in a day (importer.js writesCheck, security review 2026-12 H4): the 100 posts and
+  // 1,500 photos here are written again (deleted) when an import replaces them.
+  const small = await writesCheck(env, ARCHIVE, { rows: { posts: 100, facebook_comments: 200 }, files: 50 }, { replacing: true });
+  check("H4: a small import is let through", !small.tooBig && !small.mayStop && small.writes > 0, JSON.stringify(small));
+  const photos = await writesCheck(env, ARCHIVE, { rows: { posts: 1000, media: 1500 }, files: 12_000 }, { replacing: true });
+  check("…one with many photos to send is asked about (today's might run out)", !photos.tooBig && photos.mayStop, JSON.stringify(photos));
+  const huge = await writesCheck(env, ARCHIVE, { rows: { posts: 10_000, media: 20_000 }, files: 0 }, { replacing: true });
+  check("…and one whose rows alone are too many for a day is refused", huge.tooBig, JSON.stringify(huge));
+  let bad = null;
+  try { await writesCheck(env, ARCHIVE, { rows: { "connections; DROP TABLE posts": 1 } }); } catch (error) { bad = error; }
+  check("…naming only the tables an import brings", bad?.message === "Bad rows.");
+  check("…and nothing to say on a self-hosted site", (await writesCheck({ ...env, HOSTING: "self" }, ARCHIVE, { rows: { posts: 1e6 } })).ok === true);
 }
 
 

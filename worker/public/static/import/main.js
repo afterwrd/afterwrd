@@ -6,6 +6,7 @@ import { mediaType, photoInfo, sha256 } from "./images.js";
 import { ARCHIVE } from "./schema.js";
 import { select } from "./select.js";
 import { folderSource, zipSource } from "./sources.js";
+import { roomFor } from "./room.js";
 
 const ROWS_PER_REQUEST_BYTES = 150_000;
 const FILE_BATCH = 24; // files prepared, checked and uploaded together
@@ -110,6 +111,15 @@ async function run() {
   const { tables: publish, tooBig } = select(tables, sections, (m) => (source.has(m.file) ? source.size(m.file) : null),
     { locations });
   for (const [path, size] of tooBig) note(`Left out ${path} (${sizeText(size)}): too big for the site.`);
+
+  // Whether Cloudflare's free plan has room for it today (src/importer.js writesCheck).
+  const rows = Object.fromEntries(Object.entries(publish).map(([table, list]) => [table, list.length]));
+  if (!(await roomFor(await api("/check", { rows, files: publish.media.length }), "Bringing this in"))) {
+    $("go").disabled = false;
+    $("progress").hidden = true;
+    window.onbeforeunload = null;
+    return;
+  }
 
   step("Uploading photos and videos");
   await uploadMedia(source, publish.media);
