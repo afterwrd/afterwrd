@@ -25,7 +25,7 @@ import { itemFromList, namesFor, ownHost, shownMentions } from "./items.js";
 import { mutedAmong } from "./mutes.js";
 import { friendsAmong, peopleShown } from "./names.js";
 import { eventShown, pollShown, pollTrouble } from "./itemkinds.js";
-import { ANSWERS, cleanEvent, finishedAt, hasDate } from "./calendar.js";
+import { ANSWERS, MAX_REPEAT_DAYS, cleanEvent, hasDate } from "./calendar.js";
 import { safeNext } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { html, now } from "./util.js";
@@ -38,10 +38,18 @@ export const QUIET_SECONDS = 86_400;
 const PAGES = 3;
 // What one friend's site can make this one keep (security review 2026-11 H3, M6): so many items from a page, so many
 // copies a day (pulls and new-post notes together), and their newest KEEP posts (with their events still to come, and
-// anything the owner here has acted on in the last 30 days), as for a group (groupcopies.js trim).
+// anything the owner here has acted on in the last 30 days), as for a group (groupcopies.js trim). A group's copies
+// count against the same daily allowance (security review 2026-12 E2).
 const PAGE_ITEMS = 60;
 const COPIES_A_DAY = 600;
 export const KEEP = 200;
+// Of a friend's or group's events still to come, beyond their newest posts, only the UPCOMING soonest are kept, and only
+// those starting within a year: each one's end is its site's word, so otherwise a friend or group could make this site
+// keep any number, dated years ahead (security review 2026-12 D3, E2).
+const UPCOMING = 100;
+const HORIZON = 366 * 86400;
+// A host's "taken at" no later than this ahead of now: Home and Events sort by it (security review 2026-12 D2).
+const TAKEN_AHEAD = 86400;
 /** Likes as a group's site says them (likes.js): {count, people}, tidied, or null. */
 export const cleanLikes = (l) => (l && Number.isSafeInteger(l.count) && l.count >= 0 && Array.isArray(l.people)
   ? { count: Math.min(l.count, 1e6), people: l.people.filter((p) => typeof p === "string" && /^[A-Za-z0-9_-]{43}$/.test(p)).slice(0, 200) } : null);
@@ -195,7 +203,7 @@ export async function pullItems(env, from, connection, { since: again = null } =
     }
     const statements = [noteAnswer(env.DB, connection)];
     const sent = Array.isArray(data.items) ? data.items : [];
-    const items = sent.slice(0, Math.min(PAGE_ITEMS, await copyAllowance(env.DB, connection.id)));
+    const items = sent.slice(0, Math.min(PAGE_ITEMS, await copyAllowance(env.DB, friendCopies(connection.id))));
     let taken = 0;
     for (const item of items) {
       const kept = await keepItem(env, connection, person, item, data.delegations);
@@ -208,7 +216,7 @@ export async function pullItems(env, from, connection, { since: again = null } =
     // left out is skipped for good. (Oldest change first; the same second again, as kept copies are only updated.)
     const cut = items.length < sent.length;
     const last = Number(items.at(-1)?.changed_at);
-    if (taken) statements.push(countCopies(env.DB, connection.id, taken));
+    if (taken) statements.push(countCopies(env.DB, friendCopies(connection.id), taken));
     for (const id of Array.isArray(data.gone) ? data.gone.slice(0, 500) : []) {
       if (ID_RE.test(id)) {
         statements.push(env.DB.prepare("DELETE FROM copies WHERE id = ? AND connection_id = ?").bind(id, connection.id),
@@ -229,36 +237,57 @@ export async function pullItems(env, from, connection, { since: again = null } =
 }
 
 const today = () => Math.floor(now() / 86400);
-/** How many more of this friend's posts this site may copy today (COPIES_A_DAY, pulls and notes together). */
-export async function copyAllowance(db, connectionId) {
-  const row = await db.prepare("SELECT n FROM copy_allowance WHERE connection_id = ? AND day = ?").bind(connectionId, today()).first();
+/** Where copies came from, as the daily allowance counts them: a friend's site (connections.id) or a group's (groups.id). */
+export const friendCopies = (connectionId) => `c${Number(connectionId)}`;
+export const groupCopies = (groupId) => `g${Number(groupId)}`;
+/** How many more posts this site may copy today from `source` (COPIES_A_DAY, pulls and notes together). */
+export async function copyAllowance(db, source) {
+  const row = await db.prepare("SELECT n FROM copy_allowance WHERE source = ? AND day = ?").bind(source, today()).first();
   return Math.max(0, COPIES_A_DAY - Number(row?.n ?? 0));
 }
-/** The statement counting `n` copies of this friend's against today's allowance (and clearing days gone). */
-export function countCopies(db, connectionId, n) {
-  return db.prepare(`INSERT INTO copy_allowance (connection_id, day, n) VALUES (?1, ?2, ?3)
-    ON CONFLICT(connection_id, day) DO UPDATE SET n = n + excluded.n`).bind(connectionId, today(), n);
+/** The statement counting `n` copies from `source` against today's allowance. */
+export function countCopies(db, source, n) {
+  return db.prepare(`INSERT INTO copy_allowance (source, day, n) VALUES (?1, ?2, ?3)
+    ON CONFLICT(source, day) DO UPDATE SET n = n + excluded.n`).bind(source, today(), n);
+}
+
+// When a copy's event has finished, at the latest, from its `content` (as calendar.js finishedAt works it out; for one
+// that repeats, a little after its rule can last); NULL for a copy that isn't an event, or one that's called off.
+const EVENT_END = `CASE WHEN json_extract(content, '$.event.starts_at') IS NULL OR json_extract(content, '$.event.cancelled') THEN NULL
+  WHEN json_extract(content, '$.event.rrule') IS NOT NULL THEN json_extract(content, '$.event.starts_at') + ${(MAX_REPEAT_DAYS + 40) * 86400}
+  WHEN json_extract(content, '$.event.all_day') THEN COALESCE(json_extract(content, '$.event.ends_at'), json_extract(content, '$.event.starts_at')) + 86400
+  ELSE COALESCE(json_extract(content, '$.event.ends_at'), json_extract(content, '$.event.starts_at') + 10800) END`;
+
+/**
+ * Keeps a friend's or a group's newest `keep` copies here; of older ones, those in `acted` (ids), any read in the last
+ * day (olderItems: `kept_until`), and their UPCOMING soonest events still to come that start within a year. The rest
+ * go, in one statement: nothing is read into memory, however many there are (security review 2026-12 D3, E2).
+ * @param {D1Database} db @param {"connection_id" | "group_id"} column @param {number} id @param {number} keep @param {string[]} acted
+ */
+export async function trimCopies(db, column, id, keep, acted) {
+  if (column !== "connection_id" && column !== "group_id") throw new Error("Copies of what?");
+  const at = now();
+  await db.batch([
+    db.prepare(`WITH older AS (SELECT id, content, kept_until FROM copies WHERE ${column} = ?1 ORDER BY created_at DESC LIMIT -1 OFFSET ?2),
+      upcoming AS (SELECT id FROM older WHERE ${EVENT_END} > ?4 AND json_extract(content, '$.event.starts_at') < ?5
+        ORDER BY json_extract(content, '$.event.starts_at') LIMIT ?6)
+      DELETE FROM copies WHERE ${column} = ?1 AND id IN (SELECT id FROM older WHERE COALESCE(kept_until, 0) <= ?4)
+        AND id NOT IN (SELECT value FROM json_each(?3)) AND id NOT IN (SELECT id FROM upcoming)`)
+      .bind(id, keep, JSON.stringify(acted), at, at + HORIZON, UPCOMING),
+    db.prepare("DELETE FROM copy_allowance WHERE day < ?").bind(today() - 1),
+  ]);
 }
 
 /**
  * Keeps a friend's newest KEEP posts here, with their events still to come and anything the owner here has acted on in
- * the last 30 days (a friend's page shows their newest 100); older ones go.
+ * the last 30 days (a friend's page shows their newest 100); older ones go (trimCopies).
  */
 export async function trimFriend(env, connection) {
   const db = env.DB;
-  const { results } = await db.prepare("SELECT id, content, kept_until FROM copies WHERE connection_id = ? ORDER BY created_at DESC LIMIT -1 OFFSET ?")
-    .bind(connection.id, KEEP).all();
-  await db.prepare("DELETE FROM copy_allowance WHERE day < ?").bind(today() - 1).run();
-  if (!results.length) return;
   const person = connection.identity ? String(connection.identity) : null;
-  const acted = new Set(person ? (await db.prepare("SELECT DISTINCT item FROM sent WHERE host = ? AND created_at > ?").bind(person, now() - 30 * 86400).all())
-    .results.map((r) => String(r.item).split("/")[0]) : []);
-  const old = results.filter((r) => {
-    const content = JSON.parse(String(r.content));
-    // (Not an older post read in the last day, either: olderItems.)
-    return !acted.has(String(r.id)) && !(Number(r.kept_until) > now()) && !(content.event && !content.event.cancelled && finishedAt(content.event) > now());
-  }).map((r) => String(r.id));
-  if (old.length) await db.prepare("DELETE FROM copies WHERE connection_id = ? AND id IN (SELECT value FROM json_each(?))").bind(connection.id, JSON.stringify(old)).run();
+  const acted = person ? (await db.prepare("SELECT DISTINCT item FROM sent WHERE host = ? AND created_at > ?").bind(person, now() - 30 * 86400).all())
+    .results.map((r) => String(r.item).split("/")[0]) : [];
+  await trimCopies(db, "connection_id", Number(connection.id), KEEP, [...new Set(acted)]);
 }
 
 /**
@@ -277,7 +306,7 @@ export function keepItem(env, connection, person, item, delegations) {
  * say who may call off someone's event in a group. Returns {statement (keeping it), record, content} or null.
  */
 export async function keepCopy(env, { connection = null, group = null, host, author = null, rules = null, site }, item, delegations) {
-  if (!ID_RE.test(item?.id ?? "")) return null;
+  if (!ID_RE.test(item?.id ?? "") || !(Number(item.taken) <= now() + TAKEN_AHEAD)) return null;
   const got = await checkRecord(item.sent, { ...lookupsWith(env, delegations), at: Number(item.taken) });
   if (!got || got.fp !== item.id || got.record.kind !== "item" || got.record.host !== host || (author && got.record.author !== author)) return null;
   // Signed by its host rather than its writer: only a friend's birthday post, on the day, as they said it may be (birthdays.js).

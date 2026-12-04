@@ -18,9 +18,10 @@ import { rateWindow } from "./limits.js";
 import { blockedAmong, isBlocked } from "./blocks.js";
 import { mutedAmong } from "./mutes.js";
 import { busyUntil, callFriend } from "./calls.js";
-import { ANSWERS, cleanEvent, eventChanged, eventWhen, finishedAt, hasDate, onDate } from "./calendar.js";
+import { ANSWERS, cleanEvent, eventChanged, eventWhen, hasDate, onDate } from "./calendar.js";
 import { dateTally } from "./itemkinds.js";
-import { cleanLikes, cleanTally, commentCount, copyFromRow, keepCopy, LINKS_AGAIN, linksRunningOut, lookupsWith } from "./friendcopies.js";
+import { cleanLikes, cleanTally, commentCount, copyAllowance, copyFromRow, countCopies, groupCopies, keepCopy, LINKS_AGAIN, linksRunningOut, lookupsWith,
+  trimCopies } from "./friendcopies.js";
 import { identityState, learnPeopleIn, signersIn } from "./identities.js";
 import { ID_RE, keepKnown, namesFor, ownHost } from "./items.js";
 import { checkHead, checkList, dateList, headOf } from "./lists.js";
@@ -97,23 +98,32 @@ export async function pullGroup(env, from, group, { since: again = null } = {}) 
     await keepSentKeys(env, sentKeys);
     const rules = await copyRules(env, group, data);
     const statements = [];
-    for (const item of Array.isArray(data.items) ? data.items.slice(0, 60) : []) {
+    // Within today's allowance of copies from this group, as for a friend (friendcopies.js: security review 2026-12 E2).
+    const sent = Array.isArray(data.items) ? data.items : [];
+    const items = sent.slice(0, Math.min(60, await copyAllowance(db, groupCopies(group.id))));
+    let taken = 0;
+    for (const item of items) {
       const kept = await keepCopy(env, { group: Number(group.id), host: String(group.identity), site: String(group.origin), rules }, item, data.delegations);
-      if (kept) statements.push(kept.statement);
+      if (kept) { statements.push(kept.statement); taken++; }
     }
+    if (taken) statements.push(countCopies(db, groupCopies(group.id), taken));
+    // Cut short (a page past 60, or today's allowance used): asked again from where this stopped, as for a friend.
+    const cut = items.length < sent.length;
+    const last = Number(items.at(-1)?.changed_at);
     for (const id of Array.isArray(data.gone) ? data.gone.slice(0, 500) : []) {
       if (ID_RE.test(id)) {
         statements.push(db.prepare("DELETE FROM copies WHERE id = ? AND group_id = ?").bind(id, group.id),
           db.prepare("UPDATE notices SET text = NULL WHERE item = ? AND group_id = ? AND text IS NOT NULL").bind(id, group.id)); // (security review 2026-11 L16)
       }
     }
-    since = Number.isSafeInteger(data.until) ? Math.max(since, data.until) : since;
+    since = cut ? (Number.isSafeInteger(last) ? Math.max(since, Math.min(last - 1, Number(data.until) || last)) : since)
+      : Number.isSafeInteger(data.until) ? Math.max(since, data.until) : since;
     statements.push(db.prepare("UPDATE groups SET items_since = ?, items_checked_at = ? WHERE id = ?").bind(Math.max(since, upTo), now(), group.id));
     await db.batch(statements);
-    if (!data.more) break;
+    if (!data.more || (cut && !items.length)) break;
   }
   group.items_since = Math.max(since, upTo);
-  await trim(env, group);
+  await trimGroup(env, group);
   // Mention receipts the group's site couldn't be asked about before (receipts.js): it's answering now.
   await checkGroupReceipts(env, from, group).catch(() => null);
   if (info) await refresh(db, group, info);
@@ -193,22 +203,15 @@ export async function keepSentKeys(env, sentKeys) {
 
 /**
  * Keeps a group's newest KEEP posts here, its events still to come, its pinned posts, and anything the owner here has
- * acted on in the last 30 days; older ones are read from the group when they're wanted.
+ * acted on in the last 30 days; older ones are read from the group when they're wanted (friendcopies.js trimCopies).
  */
-async function trim(env, group) {
+async function trimGroup(env, group) {
   const db = env.DB;
-  const { results } = await db.prepare(`SELECT id, content FROM copies WHERE group_id = ? ORDER BY created_at DESC LIMIT -1 OFFSET ?`)
-    .bind(group.id, KEEP).all();
-  if (!results.length) return;
   // (`sent.item` is the list: one date's of a repeating event is "<post>/<date>".)
   const acted = new Set((await db.prepare("SELECT DISTINCT item FROM sent WHERE host = ? AND created_at > ?").bind(group.identity, now() - 30 * 86400).all())
     .results.map((r) => String(r.item).split("/")[0]));
   for (const id of pinnedHere(group)) acted.add(id);
-  const old = results.filter((r) => {
-    const content = JSON.parse(String(r.content));
-    return !acted.has(String(r.id)) && !(content.event && !content.event.cancelled && finishedAt(content.event) > now());
-  }).map((r) => String(r.id));
-  if (old.length) await db.prepare("DELETE FROM copies WHERE group_id = ? AND id IN (SELECT value FROM json_each(?))").bind(group.id, JSON.stringify(old)).run();
+  await trimCopies(db, "group_id", Number(group.id), KEEP, [...acted]);
 }
 
 /** Asks every signed group's site not asked in the last hour (in the background, from Home). */
@@ -635,10 +638,14 @@ export async function receiveGroupNote(env, url, work, group, me, note) {
   const g = Number(group.id);
   const link = (target) => `/groups/${g}/posts/${target}`;
   if (note.kind === "item") {
+    // Within today's allowance of copies from this group (as a friend's: notes.js receiveItem): past it, the post comes
+    // at the next pull instead.
+    if (!(await copyAllowance(env.DB, groupCopies(g)))) return json({ ok: true }, 202);
     await learnPeople(env, note.people, note, group);
     const kept = await keepCopy(env, { group: g, host, site: String(group.origin), rules: await copyRules(env, group, {}) }, note.item, note.delegations);
     if (!kept) return json({ error: "That isn't a post in this group." }, 400);
-    await kept.statement.run();
+    await env.DB.batch([kept.statement, countCopies(env.DB, groupCopies(g), 1)]);
+    await trimGroup(env, group);
     const id = String(note.item.id);
     const author = kept.record.author;
     // Their own, or from someone the owner's blocked (kept, folded away on the group's page: blocks.js): nothing to tell.

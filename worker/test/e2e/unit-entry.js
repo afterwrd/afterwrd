@@ -26,6 +26,8 @@ export { fold } from "../../src/names.js";
 // What lists.mjs tests of learning people and keeping their keys (the review of the fixes: F1, F2).
 export { learnPeopleIn, signersIn } from "../../src/identities.js";
 export { keepSentKeys } from "../../src/groupcopies.js";
+// What lists.mjs tests of trimming copies (security review 2026-12 D3, E2).
+export { trimCopies, copyAllowance, countCopies, friendCopies, groupCopies } from "../../src/friendcopies.js";
 export { ensureSchema } from "../../src/migrate.js";
 export { Outbox } from "../../src/outbox.js";
 export { objectNamed } from "../../src/sqlite.js";

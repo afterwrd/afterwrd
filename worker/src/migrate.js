@@ -91,6 +91,7 @@ import m0075 from "../migrations/0075_afterwrd_1_gone.js";
 import m0076 from "../migrations/0076_identity_confirmed.sql";
 import m0077 from "../migrations/0077_facebook_removed.sql";
 import m0078 from "../migrations/0078_no_freezing.sql";
+import m0079 from "../migrations/0079_copies_kept.sql";
 import pkg from "../package.json";
 
 // Every file in migrations/, in order. A new migration needs adding here too.
@@ -173,6 +174,7 @@ const MIGRATIONS = [
   ["0076_identity_confirmed.sql", m0076],
   ["0077_facebook_removed.sql", m0077],
   ["0078_no_freezing.sql", m0078],
+  ["0079_copies_kept.sql", m0079],
 ];
 const VERSION = pkg.version;
 /** The database this code makes: its newest migration. Two sites have the same tables exactly when this matches. */

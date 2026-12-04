@@ -913,7 +913,7 @@ check("…and goes from Ann's copy", sql(stateA, `SELECT COUNT(*) AS n FROM copi
   sql(stateA, `DELETE FROM copies WHERE id LIKE 'old%'`);
   // Today's allowance used up: Bob's new post isn't copied until it's tomorrow (here, until the count's cleared).
   const day = Math.floor(Date.now() / 1000 / 86400);
-  sql(stateA, `INSERT OR REPLACE INTO copy_allowance (connection_id, day, n) VALUES (${bobId}, ${day}, 600)`);
+  sql(stateA, `INSERT OR REPLACE INTO copy_allowance (source, day, n) VALUES ('c${bobId}', ${day}, 600)`);
   await compose(bob, B, "Over the allowance");
   await ann.goto(`${A}/friend/${bobId}/posts`);
   const shown = async () => (await ann.$eval("main", (m) => m.textContent)).includes("Over the allowance");

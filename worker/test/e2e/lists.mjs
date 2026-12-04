@@ -4,7 +4,7 @@
 // bad host tries its luck with readers.
 import { pathToFileURL } from "node:url";
 const { signed, readIdentity, makeRecord, checkRecord, recordTrouble, makeStamp, testStampsFrom, Rules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord, readList, local, MemberRules,
-  learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed }
+  learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed, trimCopies, copyAllowance, countCopies, friendCopies, groupCopies }
   = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
@@ -606,6 +606,8 @@ check("a comment slipped in after closing is spotted, though the host signed it"
 }
 
 // --- learning people and keeping their keys from what another site sends (identities.js, groupcopies.js) ---------------
+/** The schema every migration makes (ensureSchema runs once a process), for another database below. */
+let siteSchema = [];
 {
   // A site's whole database, on Node's SQLite, as the site's object has it.
   const raw = new DatabaseSync(":memory:");
@@ -620,6 +622,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   };
   const env = { DB: local(storage) };
   await ensureSchema(env); // every migration, as a site runs them
+  siteSchema = raw.prepare("SELECT type, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type = 'table' DESC").all();
   const real = Math.floor(Date.now() / 1000);
   const count = (sql) => raw.prepare(sql).get()?.n ?? 0;
   const fake = (who, key = "k".repeat(43)) => ({ record: b64url(encode({ v: 2, kind: "comment", author: who.id, key })), sig: "x".repeat(86) });
@@ -671,6 +674,67 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   // A site from before the key (until its next update adds one) answers any call, as it did.
   const old = new Outbox({ id: { name: "vault" }, storage: { sql } }, {});
   check("a site without a key yet still answers its own calls", old.secret(undefined, "auto_refresh") === "secret token");
+}
+
+// --- what a friend's or group's site can make this one keep (friendcopies.js trimCopies; security review 2026-12 D3, E2) --
+{
+  const raw = new DatabaseSync(":memory:");
+  const total = () => raw.prepare("SELECT total_changes() AS t").get().t;
+  const storage = {
+    sql: { exec(text, ...params) {
+      const before = total();
+      const rows = raw.prepare(text).all(...params);
+      return { toArray: () => rows, one: () => rows[0], rowsRead: rows.length, rowsWritten: total() - before, columnNames: rows[0] ? Object.keys(rows[0]) : [] };
+    } },
+    transactionSync(fn) { raw.exec("BEGIN"); try { const r = fn(); raw.exec("COMMIT"); return r; } catch (e) { raw.exec("ROLLBACK"); throw e; } },
+  };
+  const db = local(storage);
+  for (const { sql } of siteSchema) raw.exec(sql);
+  const real = Math.floor(Date.now() / 1000);
+  const insert = raw.prepare(`INSERT INTO copies (id, connection_id, group_id, author, record, content, comments, created_at, changed_at, kept_until)
+    VALUES (?, ?, ?, 'a', '{}', ?, 0, ?, ?, ?)`);
+  const event = (starts, extra = {}) => JSON.stringify({ text: "", photos: [], type: "event", event: { title: "x", starts_at: starts, ends_at: null, all_day: 0,
+    time_zone: "Europe/London", place: null, ...extra } });
+  const post = JSON.stringify({ text: "hi", photos: [] });
+  let n = 0;
+  const add = (where, content, created, keptUntil = null) => insert.run(`p${n++}`, where.c ?? null, where.g ?? null, content, created, created, keptUntil);
+  // A friend's site sends 5,000 events dated far ahead (D3), and ordinary posts; then some it really has coming up.
+  const friend = { c: 7 };
+  for (let i = 0; i < 300; i++) add(friend, post, real - 86400 - i);                       // older ordinary posts
+  for (let i = 0; i < 5000; i++) add(friend, event(4_000_000_000 + i), real - 2 * 86400 - i); // events in 2096
+  for (let i = 0; i < 150; i++) add(friend, event(real + 86400 * (10 + i)), real - 3 * 86400 - i); // real ones, coming up within a year
+  add(friend, event(real + 86400 * 5, { cancelled: true }), real - 4 * 86400);              // called off
+  add(friend, event(real - 30 * 86400), real - 40 * 86400);                                   // over
+  add(friend, post, real - 50 * 86400, real + 3600);                                           // an older post read in the last day
+  add(friend, post, real - 60 * 86400);                                                        // one the owner commented on
+  const acted = `p${n - 1}`, readToday = `p${n - 2}`, over = `p${n - 3}`, calledOff = `p${n - 4}`;
+  const newest = raw.prepare("SELECT id FROM copies WHERE connection_id = 7 ORDER BY created_at DESC LIMIT 200").all().map((r) => r.id);
+  const other = { c: 8 };
+  for (let i = 0; i < 10; i++) add(other, event(4_000_000_000 + i), real - 5 * 86400);
+  await trimCopies(db, "connection_id", 7, 200, [acted]);
+  const left = new Set(raw.prepare("SELECT id FROM copies WHERE connection_id = 7").all().map((r) => r.id));
+  const far = raw.prepare("SELECT COUNT(*) AS n FROM copies WHERE connection_id = 7 AND json_extract(content, '$.event.starts_at') >= 4000000000").get().n;
+  const soon = raw.prepare(`SELECT COUNT(*) AS n FROM copies WHERE connection_id = 7 AND json_extract(content, '$.event.starts_at') BETWEEN ${real} AND ${real + 366 * 86400}
+    AND id NOT IN (SELECT value FROM json_each(?))`).get(JSON.stringify(newest)).n;
+  check("a friend's far-future events (5,000, dated 2096) aren't kept past their newest 200 posts", far === 0 && newest.every((id) => left.has(id)), `${far} kept`);
+  check("…but their soonest 100 still to come within a year are, beyond the newest", soon === 100, String(soon));
+  check("…as is a post the owner acted on, and one read in the last day; not one called off, or over", left.has(acted) && left.has(readToday)
+    && !left.has(calledOff) && !left.has(over));
+  check("…and another friend's copies are left alone", raw.prepare("SELECT COUNT(*) AS n FROM copies WHERE connection_id = 8").get().n === 10);
+  check("…so what's kept stays bounded: newest + 100 + what the owner acted on", left.size === 200 + 100 + 2, String(left.size));
+  // A group's: the same, by group.
+  const group = { g: 3 };
+  for (let i = 0; i < 2000; i++) add(group, event(4_000_000_000 + i), real - i);
+  for (let i = 0; i < 60; i++) add(group, post, real - 10_000 - i);
+  await trimCopies(db, "group_id", 3, 50, []);
+  check("a group's far-future events go the same way, past its newest 50", raw.prepare("SELECT COUNT(*) AS n FROM copies WHERE group_id = 3").get().n === 50);
+  // The daily allowance: by friend or group, apart.
+  await countCopies(db, friendCopies(7), 590).run();
+  await countCopies(db, groupCopies(7), 5).run();
+  check("copies count against a day's allowance by where they came from: a friend and a group apart",
+    (await copyAllowance(db, friendCopies(7))) === 10 && (await copyAllowance(db, groupCopies(7))) === 595 && (await copyAllowance(db, groupCopies(8))) === 600);
+  let refused = false; try { await trimCopies(db, "author", 1, 1, []); } catch { refused = true; }
+  check("trimming takes only the two columns copies come by", refused);
 }
 
 process.exit(failed ? 1 : 0);

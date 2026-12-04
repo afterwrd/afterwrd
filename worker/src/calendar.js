@@ -432,7 +432,7 @@ export function dayName({ year, month, day }) {
 
 export const REPEATS = ["weekly", "fortnightly", "monthly-date", "monthly-day", "monthly-last"];
 const MAX_DATES = 60;
-const MAX_REPEAT_DAYS = 366;
+export const MAX_REPEAT_DAYS = 366;
 const BYDAY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 const ORDINALS = ["first", "second", "third", "fourth"];
 const RULE_RE = /^FREQ=(?:WEEKLY(;INTERVAL=2)?|MONTHLY;(?:BYMONTHDAY=([1-9]|[12]\d|3[01])|BYDAY=(-1|[1-4])(SU|MO|TU|WE|TH|FR|SA)));UNTIL=(\d{8})$/;
