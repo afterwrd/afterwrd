@@ -22,6 +22,7 @@ import { groupNoteFor } from "./groupposts.js";
 import { ownHost } from "./items.js";
 import { ownOrigin } from "./keys.js";
 import { signCall } from "./signedcalls.js";
+import { tellGroupsAfter } from "./membership.js";
 
 const BATCH = 40;
 const TIMEOUT_MS = 5000;
@@ -259,6 +260,13 @@ export class Outbox extends DurableObject {
     await this.#wake(Date.now());
   }
 
+  /** The owner's groups after group `after` are still to be told of an identity change (membership.js tellGroupsIdentity). */
+  async tellGroupsAfter(key, after) {
+    this.allowed(key);
+    this.#keep("groups_after", String(after));
+    await this.#wake(Date.now());
+  }
+
   /** Queues a fat note about a signed post (notes.js): {origin, kind, item, fp?, audience? | recipients?}. */
   async sendNote(key, { origin, kind, item, fp = null, audience = null, recipients = null }) {
     this.allowed(key);
@@ -286,8 +294,15 @@ export class Outbox extends DurableObject {
       }
     }
     let room = BATCH;
+    const groupsAfter = this.#read("groups_after");
+    if (groupsAfter !== null) {
+      const { told, more } = await tellGroupsAfter(this.env, Number(groupsAfter), room).catch(() => ({ told: 0, more: null }));
+      this.#keep("groups_after", more === null ? null : String(more));
+      room -= told;
+    }
     room -= await this.sendNotes(room);
-    const next = Math.min(...["fat_notes", "note_retries"].map((t) => this.sql.exec(`SELECT MIN(due) AS due FROM ${t} WHERE due < ?`, DONE).one().due ?? Infinity));
+    const next = Math.min(this.#read("groups_after") === null ? Infinity : Date.now(),
+      ...["fat_notes", "note_retries"].map((t) => this.sql.exec(`SELECT MIN(due) AS due FROM ${t} WHERE due < ?`, DONE).one().due ?? Infinity));
     if (next !== Infinity) await this.ctx.storage.setAlarm(Math.max(next, Date.now() + 1000));
   }
 

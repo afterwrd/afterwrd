@@ -30,6 +30,7 @@ import { ALBUM_RE, cleanName, closedGroup, MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROU
 import { handleGroupSites } from "./groupsites.js";
 import { handleGroupIdentity } from "./groupidentity.js";
 import { callFriend } from "./calls.js";
+import { outbox } from "./outbox.js";
 import { checkedMembers, joinPoint, joinSigned, membersPoint, relayGroupRecord, signedGroup, waitingPoint } from "./groupjoin.js";
 import { keptList } from "./threads.js";
 import { MemberRules } from "./members.js";
@@ -132,14 +133,30 @@ const call = async (env, group, path, body) => {
 /**
  * Tells every group the owner's in that their identity has changed (keys.js appendDocument: a passkey, the recovery
  * code, a change of address or its cancelling), so each fetches it again from here (groupmembers.js identityAgain).
+ * The first GROUPS_AT_ONCE now; any more from the outbox's alarm, as many at a time (a request may call only 50 other
+ * sites on the free plan, so more than that at once would leave some never told: security review 2026-12, C5c-08).
  */
 export async function tellGroupsIdentity(env) {
+  const { more } = await tellGroupsAfter(env, 0, GROUPS_AT_ONCE);
+  if (more !== null) await outbox(env).tellGroupsAfter(more);
+}
+const GROUPS_AT_ONCE = 40;
+
+/**
+ * tellGroupsIdentity for at most `limit` groups after group `after` (by id): {told, more}, `more` the last one told if
+ * there may be others after it, else null.
+ * @param {Env} env @param {number} after @param {number} limit
+ */
+export async function tellGroupsAfter(env, after, limit) {
   const [{ results }, own] = await env.DB.batch([
-    env.DB.prepare("SELECT id, origin, identity FROM groups WHERE joined_at IS NOT NULL AND identity IS NOT NULL AND closed_at IS NULL"),
+    env.DB.prepare(`SELECT id, origin, identity FROM groups WHERE joined_at IS NOT NULL AND identity IS NOT NULL AND closed_at IS NULL
+      AND id > ? ORDER BY id LIMIT ?`).bind(after, limit),
     env.DB.prepare("SELECT json_array_length(chain) AS length FROM own_identity WHERE id = 1"),
   ]);
-  const length = Number(own.results[0]?.length ?? 0);
-  await Promise.all(results.map((g) => call(env, g, "/_group/member/identity", { length }).catch(() => null)));
+  const length = Number(/** @type {any} */ (own.results[0])?.length ?? 0);
+  const groups = /** @type {any[]} */ (results);
+  await Promise.all(groups.map((g) => call(env, g, "/_group/member/identity", { length }).catch(() => null)));
+  return { told: groups.length, more: groups.length === limit ? Number(groups.at(-1).id) : null };
 }
 
 /**
