@@ -22,10 +22,12 @@ export const rateWindow = (seconds) => Math.max(1, Math.round(seconds / squeeze)
 // --- Daily limits (step 8 of docs/signed-conversations.md, "8 in detail") ----------------------------------------------
 //
 // calls, rows: each caller's allowance on this site a day (allowances.js), by their identity: 2% of the account's
-//   requests and 1% of its reads. records: the records one writer's site may leave here a day, across every post (on
+//   requests and 1% of its reads. written: the rows a caller's calls, and this site's pulls from them, may have this
+//   site write a day, 10% of the account's (security review 2026-12 3m-3: one budget for everything a friend or group
+//   causes, rather than a cap for each route). records: the records one writer's site may leave here a day, across every post (on
 //   top of 20 an item: lists.js). notices, pushes: what one writer may set off on the owner's Notifications, and on
 //   their phones, a day, across every friend's site and group (notes.js).
-export const LIMITS = { calls: 2000, rows: 50_000, records: 200, notices: 20, pushes: 5 };
+export const LIMITS = { calls: 2000, rows: 50_000, written: 10_000, records: 200, notices: 20, pushes: 5 };
 // The free plan's daily limits for a whole Cloudflare account, which the busy-account warning measures against.
 export const ACCOUNT = { requests: 100_000, read: 5_000_000, written: 100_000 };
 let daySeconds = 86400;

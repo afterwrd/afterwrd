@@ -5,7 +5,7 @@
 import { pathToFileURL } from "node:url";
 const { signed, readIdentity, makeRecord, checkRecord, recordTrouble, makeStamp, testStampsFrom, Rules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord, readList, local, MemberRules,
   forgetPeople, learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed, trimCopies, copyAllowance, countCopies, friendCopies, groupCopies,
-  signedMember, withWork, sharePosts, shareAlbum, sharePhoto, shareAlbums, writesCheck, ARCHIVE }
+  signedMember, withWork, sharePosts, shareAlbum, sharePhoto, shareAlbums, writesCheck, ARCHIVE, chargedTo, LIMITS, testLimits, measure, measured }
   = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
@@ -924,6 +924,35 @@ let siteSchema = [];
   await probe(ann.id);
   check("…and within 10 minutes it doesn't look her up again", fetched.length === 0, fetched.join());
   globalThis.fetch = realFetch;
+}
+
+// --- one daily budget for what a friend's or group's site makes this one write (allowances.js chargedTo: 3m-3) ---------
+{
+  const raw = new DatabaseSync(":memory:");
+  for (const { sql } of siteSchema) raw.exec(sql);
+  const total = () => raw.prepare("SELECT total_changes() AS t").get().t;
+  const storage = {
+    sql: { exec(text, ...params) {
+      const before = total();
+      const rows = raw.prepare(text).all(...params);
+      return { toArray: () => rows, one: () => rows[0], rowsRead: rows.length, rowsWritten: total() - before, columnNames: rows[0] ? Object.keys(rows[0]) : [] };
+    } },
+    transactionSync(fn) { raw.exec("BEGIN"); try { const r = fn(); raw.exec("COMMIT"); return r; } catch (e) { raw.exec("ROLLBACK"); throw e; } },
+  };
+  const env = measured({ DB: local(storage) });
+  const was = LIMITS.written;
+  testLimits({ ALLOW_LOCAL_SITES: "1", TEST_LIMITS: "written=3" });
+  let n = 0;
+  const pull = () => async () => {
+    for (let i = 0; i < 3; i++) await env.DB.prepare("INSERT INTO usage (day, site, requests, rows_read, rows_written) VALUES (?, 'x', 0, 0, 0)").bind(++n).run();
+    return "kept";
+  };
+  const [first, second, other] = await measure(async () => [await chargedTo(env, "P".repeat(43), pull()), await chargedTo(env, "P".repeat(43), pull()),
+    await chargedTo(env, "Q".repeat(43), pull())]);
+  check("what keeping a friend's posts writes is charged to them, and runs while they have room", first.result === "kept");
+  check("…past their day's share, the next pull from them doesn't run", second.skipped === true && n === 6, `${JSON.stringify(second)} ${n}`);
+  check("…while another friend's still does", other.result === "kept");
+  testLimits({ ALLOW_LOCAL_SITES: "1", TEST_LIMITS: `written=${was}` });
 }
 
 process.exit(failed ? 1 : 0);

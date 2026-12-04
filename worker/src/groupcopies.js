@@ -42,7 +42,7 @@ import { messagePage } from "./views/pages.js";
 import { DATE_RE, parseRecord } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
 import { html, json, now, Refusal, withoutKeys } from "./util.js";
-import { keepGroupUsage } from "./allowances.js";
+import { chargedTo, keepGroupUsage } from "./allowances.js";
 
 const REPORT_NOTICES = 20; // a day from one group: things raised with its admins (reports.js)
 
@@ -72,7 +72,16 @@ const ask = async (env, from, group, path, body = null) => callFriend(env, from,
  * checked: on the group's site, signed by whoever wrote it). Returns the group as the member sees it (its name, members
  * and their role: membership.js parseGroup), or throws as callFriend does.
  */
-export async function pullGroup(env, from, group, { since: again = null } = {}) {
+export async function pullGroup(env, from, group, options = {}) {
+  // What keeping its posts writes is charged to the group (allowances.js): past its day's share, it isn't pulled from
+  // until tomorrow, and its pages say so.
+  const charged = await chargedTo(env, group.identity == null ? null : String(group.identity), () => pullFromGroup(env, from, group, options));
+  if (charged.skipped) throw new Refusal("This group has sent your site as much as it can keep from one group today. Its new posts show here after midnight UTC.", 429);
+  return charged.result;
+}
+
+/** pullGroup, uncharged. @param {any} env @param {string} from @param {any} group @param {{ since?: number }} [options] */
+async function pullFromGroup(env, from, group, { since: again = null } = {}) {
   const db = env.DB;
   // `since`: asked again from here (refreshGroupLinks), as friendcopies.js pullItems is; where this site is up to never moves back.
   const upTo = Number(group.items_since ?? 0);

@@ -50,3 +50,7 @@ export { default as afterwrd1Gone } from "../../migrations/0075_afterwrd_1_gone.
 // What lists.mjs tests of a group finding a member who calls from somewhere else (security review 2026-12 F2).
 export { signedMember } from "../../src/groupmembers.js";
 export { withWork } from "../../src/later.js";
+// What lists.mjs tests of the daily write budget a calling site has (security review 2026-12 3m-3).
+export { chargedTo } from "../../src/allowances.js";
+export { LIMITS, testLimits } from "../../src/limits.js";
+export { measure, measured } from "../../src/timing.js";

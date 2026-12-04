@@ -2,8 +2,10 @@
 // docs/signed-conversations.md, "8 in detail").
 //
 // Serving allowances: each site calling this one (by its owner's identity, once their signature has checked) may make
-// LIMITS.calls calls a day and have LIMITS.rows rows read for it, counted in this object's memory, so counting costs no
-// rows. A caller past a quarter of either is also saved (`allowances`), at most every ten minutes, so letting the
+// LIMITS.calls calls a day and have LIMITS.rows rows read and LIMITS.written rows written for it, counted in this
+// object's memory, so counting costs no rows. What this site writes pulling a friend's or group's posts for the owner
+// counts against that friend's or group's rows written too (chargedTo), so one budget covers everything they can make
+// it write (security review 2026-12 3m-3); past it, they're not pulled from until the day ends. A caller past a quarter of either is also saved (`allowances`), at most every ten minutes, so letting the
 // object go to sleep doesn't start them afresh. Past it, every call is refused (429, with when to try again) until the
 // day ends, at midnight UTC as Cloudflare's own limits do. Refused calls still count towards Cloudflare's daily
 // requests, so this holds back a buggy or greedy site, not a determined one (section 10).
@@ -13,7 +15,7 @@
 // each pull (groupposts.js, groupcopies.js); the owner's site adds them up, and Home says so calmly if the account
 // has been over half of a daily limit on three days in a week (decision 13).
 import { ACCOUNT, dayOf, LIMITS, nextDayAt, usage } from "./limits.js";
-import { noteCaller, requestCaller } from "./timing.js";
+import { countedApart, noteCaller, requestCaller } from "./timing.js";
 import { selfHosted } from "./hosting.js";
 import { now, Refusal } from "./util.js";
 
@@ -29,17 +31,18 @@ export class OverAllowance extends Refusal {
   }
 }
 
-/** @type {Map<string, { day: number, calls: number, rows: number, savedAt: number }>} */
+/** @type {Map<string, { day: number, calls: number, rows: number, written: number, savedAt: number }>} */
 const callers = new Map();
 let loadedDay = -1;
 let usageSavedAt = 0;
 
-const quarter = (c) => c.calls * 4 >= LIMITS.calls || c.rows * 4 >= LIMITS.rows;
+const quarter = (c) => c.calls * 4 >= LIMITS.calls || c.rows * 4 >= LIMITS.rows || c.written * 4 >= LIMITS.written;
+const over = (c) => c.calls >= LIMITS.calls || c.rows >= LIMITS.rows || c.written >= LIMITS.written;
 
 function entry(person, day) {
   let c = callers.get(person);
   if (!c || c.day !== day) {
-    c = { day, calls: 0, rows: 0, savedAt: 0 };
+    c = { day, calls: 0, rows: 0, written: 0, savedAt: 0 };
     callers.set(person, c);
   }
   return c;
@@ -53,22 +56,54 @@ function entry(person, day) {
 export async function admit(env, person) {
   if (!person) return;
   const at = now();
+  const c = await today(env, person, at);
+  if (over(c)) throw new OverAllowance(nextDayAt(at));
+  c.calls++;
+  noteCaller(person);
+}
+
+/** `person`'s counts today, with those saved before this object last slept read in once a day. */
+async function today(env, person, at) {
   const day = dayOf(at);
   if (loadedDay !== day) {
     // Callers already busy today, from before this object last slept: one read, once a day.
     loadedDay = day;
     for (const [p, c] of callers) if (c.day !== day) callers.delete(p);
-    const { results } = await env.DB.prepare("SELECT person, calls, rows FROM allowances WHERE day = ?").bind(day).all();
+    const { results } = await env.DB.prepare("SELECT person, calls, rows, written FROM allowances WHERE day = ?").bind(day).all();
     for (const r of results) {
       const c = entry(String(r.person), day);
       c.calls = Math.max(c.calls, Number(r.calls));
       c.rows = Math.max(c.rows, Number(r.rows));
+      c.written = Math.max(c.written, Number(r.written ?? 0));
     }
   }
-  const c = entry(person, day);
-  if (c.calls >= LIMITS.calls || c.rows >= LIMITS.rows) throw new OverAllowance(nextDayAt(at));
-  c.calls++;
-  noteCaller(person);
+  return entry(person, day);
+}
+
+/**
+ * Runs `work` for the owner that writes what `person`'s site (a friend's or a group's) sent, such as pulling their
+ * posts, with the rows it writes charged to `person`'s allowance here; or, past it, doesn't run it: {skipped: true}.
+ * @template T @param {{ DB: D1Database }} env @param {string | null | undefined} person @param {() => Promise<T>} work
+ * @returns {Promise<{ result?: T, skipped?: boolean }>}
+ */
+export async function chargedTo(env, person, work) {
+  if (!person) return { result: await work() };
+  const at = now();
+  const c = await today(env, person, at);
+  if (c.written >= LIMITS.written) return { skipped: true };
+  const { result, written } = await countedApart(work);
+  c.written += written;
+  await saveNow(env, person, c, at);
+  return { result };
+}
+
+/** A busy caller's counts saved, at most every ten minutes. */
+async function saveNow(env, person, c, at) {
+  if (!quarter(c) || at - c.savedAt < SAVE_SECONDS) return;
+  c.savedAt = at;
+  await env.DB.prepare(`INSERT INTO allowances (person, day, calls, rows, written) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (person) DO UPDATE SET day = excluded.day, calls = excluded.calls, rows = excluded.rows, written = excluded.written`)
+    .bind(person, c.day, c.calls, c.rows, c.written).run();
 }
 
 /**
@@ -82,11 +117,8 @@ export async function settle(env) {
   if (done?.person) {
     const c = entry(done.person, dayOf(at));
     c.rows += done.rows;
-    if (quarter(c) && at - c.savedAt >= SAVE_SECONDS) {
-      c.savedAt = at;
-      await env.DB.prepare(`INSERT INTO allowances (person, day, calls, rows) VALUES (?, ?, ?, ?)
-        ON CONFLICT (person) DO UPDATE SET day = excluded.day, calls = excluded.calls, rows = excluded.rows`).bind(done.person, c.day, c.calls, c.rows).run();
-    }
+    c.written += done.written;
+    await saveNow(env, done.person, c, at);
   }
   if (selfHosted(env) || at - usageSavedAt < SAVE_SECONDS) return;
   usageSavedAt = at;

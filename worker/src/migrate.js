@@ -99,6 +99,7 @@ import m0083 from "../migrations/0083_refetches.sql";
 import m0084 from "../migrations/0084_people_brought.sql";
 import m0085 from "../migrations/0085_introductions_dismissed.sql";
 import m0086 from "../migrations/0086_share_counts.sql";
+import m0087 from "../migrations/0087_allowance_writes.sql";
 import pkg from "../package.json";
 
 // Every file in migrations/, in order. A new migration needs adding here too.
@@ -189,6 +190,7 @@ const MIGRATIONS = [
   ["0084_people_brought.sql", m0084],
   ["0085_introductions_dismissed.sql", m0085],
   ["0086_share_counts.sql", m0086],
+  ["0087_allowance_writes.sql", m0087],
 ];
 const VERSION = pkg.version;
 /** The database this code makes: its newest migration. Two sites have the same tables exactly when this matches. */

@@ -29,6 +29,7 @@ import { ANSWERS, MAX_REPEAT_DAYS, cleanEvent, hasDate } from "./calendar.js";
 import { safeNext } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { html, now } from "./util.js";
+import { chargedTo } from "./allowances.js";
 
 export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/signed-conversations.md decision 12)
 const UNMOVED_SECONDS = 86400; // how often a friend's site with no identity yet is asked (its owner hasn't set up signing)
@@ -128,7 +129,15 @@ const AGAIN_SECONDS = 600; // a friend's first refusal, asked again this soon
  * @param {{ since?: number }} [options] `since`: asked again from here (refreshLinks), not from where this site is up
  *   to; where it's up to stays as it was, or moves on, never back.
  */
-export async function pullItems(env, from, connection, { since: again = null } = {}) {
+export async function pullItems(env, from, connection, options = {}) {
+  // What keeping their posts writes is charged to them (allowances.js): past their day's share, nothing new is kept from
+  // them until tomorrow (0 came), and nothing's held against their site.
+  const charged = await chargedTo(env, connection.identity == null ? null : String(connection.identity), () => pullFrom(env, from, connection, options));
+  return charged.skipped ? 0 : /** @type {number | null} */ (charged.result);
+}
+
+/** pullItems, uncharged. @param {any} env @param {string} from @param {Row<"connections">} connection @param {{ since?: number }} [options] */
+async function pullFrom(env, from, connection, { since: again = null } = {}) {
   const failed = async (error) => {
     // Moved here in the last fortnight: a friend's site that doesn't know this address yet hasn't followed yet (it
     // waits its own 7 days from when it heard: calls.js). That's "not yet", not having been removed.

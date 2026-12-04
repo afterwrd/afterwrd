@@ -24,7 +24,7 @@ import { squeezeFrom } from "./limits.js";
 /**
  * @typedef {{ n: number, ms: number, active: number, since: number, rounds: number }} Clock
  * @typedef {{ start: number, db: Clock, sites: Clock, objects: number, show: boolean, delays: { db: number, sites: number },
- *   sql: { ms: number, rows: number }, scale?: Scale, caller?: string }} Timing
+ *   sql: { ms: number, rows: number, written: number }, scale?: Scale, caller?: string }} Timing
  * @typedef {{ object: any, refused: number, cursors: any[], texts: string[], writes: number, pending: Promise<unknown>[] }} Scale
  */
 
@@ -79,7 +79,7 @@ globalThis.fetch = (...args) => {
 };
 
 const fresh = () => ({ start: Date.now(), db: clock(), sites: clock(), objects: 0, show: false, delays: { db: 0, sites: 0 },
-  sql: { ms: 0, rows: 0 } });
+  sql: { ms: 0, rows: 0, written: 0 } });
 
 /**
  * Runs `answer` (one request) with its own timing. In a scale test, a request is already being measured as one run of
@@ -98,10 +98,29 @@ export function noteCaller(person) {
   if (timing) timing.caller = person;
 }
 
-/** Who this request was from (noteCaller), if anyone, and the rows it has read so far; null outside a request. */
+/** Who this request was from (noteCaller), if anyone, and the rows it has read and written so far; null outside a request. */
 export function requestCaller() {
   const timing = current.getStore();
-  return timing ? { person: timing.caller ?? null, rows: timing.sql.rows } : null;
+  return timing ? { person: timing.caller ?? null, rows: timing.sql.rows, written: timing.sql.written } : null;
+}
+
+/**
+ * Runs `work` with the rows it reads and writes counted apart, then added to the request's figures as usual:
+ * {result, written}. For work done for the owner but caused by another site (allowances.js chargedTo): its writes are
+ * left out of the request's, which are charged to the request's caller.
+ * @template T @param {() => Promise<T>} work @returns {Promise<{ result: T, written: number }>}
+ */
+export async function countedApart(work) {
+  const parent = current.getStore();
+  if (!parent) return { result: await work(), written: 0 };
+  const child = { ...parent, sql: { ms: 0, rows: 0, written: 0 } };
+  try {
+    return { result: await current.run(child, work), written: child.sql.written };
+  } finally {
+    parent.sql.ms += child.sql.ms;
+    parent.sql.rows += child.sql.rows;
+    // (Not its writes: they're charged to whoever caused them, not to whoever the request is from as well.)
+  }
 }
 
 // --- Scale tests (test/scale; docs/speed-and-scale-plan.md, "Scale test") ----------------------------------------
@@ -290,6 +309,7 @@ function ran(results) {
   if (timing) for (const r of [results].flat()) {
     timing.sql.ms += Number(r?.meta?.duration) || 0;
     timing.sql.rows += Number(r?.meta?.rows_read) || 0;
+    timing.sql.written += Number(r?.meta?.rows_written) || 0;
   }
   return results;
 }
