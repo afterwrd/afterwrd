@@ -64,13 +64,17 @@ async function cloudflare(token, method, path, body, contentType) {
   // Someone with a site already (repair): their site, a group's site they made, and a Worker that isn't afterwrd.
   if (token === "tok-repair" && !s.settings) {
     // Their site has a secret afterwrd doesn't use, as someone with their Cloudflare login might plant.
-    s.settings = { [`${A}/afterwrd`]: [...SITE_BINDINGS, { type: "secret_text", name: "ALLOW_LOCAL_SITES" }],
+    // More than a repair removes in one request (central/index.js SECRETS_AT_ONCE), so it takes two (J2).
+    s.settings = { [`${A}/afterwrd`]: [...SITE_BINDINGS, { type: "secret_text", name: "ALLOW_LOCAL_SITES" },
+      ...Array.from({ length: 24 }, (_, i) => ({ type: "secret_text", name: `PLANTED_${i}` }))],
       [`${A}/walkers`]: [...SITE_BINDINGS, { type: "secret_text", name: "GROUP_KEY" }], [`${A}/blog`]: [] };
     for (const key of Object.keys(s.settings)) s.workers[key] = true;
   }
   if (path === "/accounts") return ok(accountsFor(token));
   if ((m = /^\/accounts\/(\w+)\/workers\/scripts\/([\w-]+)\/secrets\/(\w+)$/.exec(path)) && method === "DELETE") {
     (s.removedSecrets ??= []).push(`${m[2]}/${m[3]}`);
+    const key = `${m[1]}/${m[2]}`;
+    if (s.settings?.[key]) s.settings[key] = s.settings[key].filter((b) => !(b.type === "secret_text" && b.name === m[3]));
     return ok(null);
   }
   if ((m = /^\/accounts\/(\w+)\/workers\/scripts$/.exec(path)) && method === "GET") {
@@ -86,6 +90,7 @@ async function cloudflare(token, method, path, body, contentType) {
     }
     return s.domains[m[1]] ? ok({ subdomain: s.domains[m[1]] }) : fail(404, "No subdomain registered.");
   }
+  if ((m = /^\/accounts\/(\w+)\/workers\/scripts\/([\w-]+)\/script-settings$/.exec(path))) return ok(s.logging?.[`${m[1]}/${m[2]}`] ?? {});
   if ((m = /^\/accounts\/(\w+)\/workers\/scripts\/([\w-]+)\/settings$/.exec(path))) {
     return s.workers[`${m[1]}/${m[2]}`] ? ok({ bindings: s.settings?.[`${m[1]}/${m[2]}`] ?? [] }) : fail(404, "Not found");
   }
@@ -406,16 +411,31 @@ signing.releases = realSigning;
   });
   check("a Worker that isn't afterwrd can't be put back over", /doesn't look like an afterwrd site/.test(refusedRepair.error ?? "") && state["tok-repair"].deployed.length === before,
     JSON.stringify(refusedRepair));
+  // A site whose requests are copied to a tail Worker (paid plans only) isn't put back: the owner is told what to remove.
+  const step = (body) => page.evaluate(async (b) => (await fetch("/step/repair", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(b) })).json(), { account: "a".repeat(32), version: "9.9.9", jwt: "x", ...body });
+  state["tok-repair"].logging = { [`${"a".repeat(32)}/afterwrd`]: { tail_consumers: [{ service: "listener" }] } };
+  const tailed = await step({ name: "afterwrd" });
+  check("a site whose requests go to a tail Worker isn't put back, and the owner's told what to remove (J2)",
+    /a tail Worker/.test(tailed.error ?? "") && state["tok-repair"].deployed.length === before && !state["tok-repair"].removedSecrets, JSON.stringify(tailed));
+  delete state["tok-repair"].logging;
+  // A group's key is kept only if the owner says it's a group's site: planted on a person's site, it goes (J2).
+  await step({ name: "walkers", group: true });
+  check("a group's key is kept when the owner says it's a group's site", !(state["tok-repair"].removedSecrets ?? []).includes("walkers/GROUP_KEY"));
+  await step({ name: "walkers", group: false });
+  check("…and taken away when they say it's their own site", (state["tok-repair"].removedSecrets ?? []).includes("walkers/GROUP_KEY"));
+  state["tok-repair"].removedSecrets = undefined;
+  const beforeSite = state["tok-repair"].deployed.length;
   await page.click("#use-site");
   await page.waitForSelector("#ready:not([hidden])", { timeout: 30000 })
     .catch(async () => { throw new Error(`Repair didn't finish: ${await page.$eval("#error", (e) => e.textContent)}`); });
-  const put = state["tok-repair"].deployed.slice(before);
+  const put = state["tok-repair"].deployed.slice(beforeSite);
   const meta = put[0]?.metadata ?? {};
   check("it puts the signed release over that site's code, keeping its database and its own secrets", put.length === 1 && put[0].script === "afterwrd"
     && meta.bindings.some((b) => b.type === "d1" && b.id === "site-db") && meta.keep_bindings?.includes("secret_text") && !meta.migrations,
     JSON.stringify(meta).slice(0, 300));
-  check("…removing a secret afterwrd doesn't use, and making the key to its objects afresh",
-    JSON.stringify(state["tok-repair"].removedSecrets) === JSON.stringify(["afterwrd/ALLOW_LOCAL_SITES"])
+  check("…removing every secret afterwrd doesn't use (25, over two requests), and making the key to its objects afresh",
+    state["tok-repair"].removedSecrets?.length === 25 && state["tok-repair"].removedSecrets.every((x) => x.startsWith("afterwrd/"))
     && meta.bindings.filter((b) => b.type === "secret_text").map((b) => b.name).join() === "OUTBOX_KEY"
     && (await page.$eval("#log", (l) => l.textContent)).includes("ALLOW_LOCAL_SITES"), JSON.stringify(state["tok-repair"].removedSecrets));
   check("…and says it's done, with the way to the site", (await page.$eval("#ready", (r) => r.textContent)).includes("running afterwrd's own code again"));

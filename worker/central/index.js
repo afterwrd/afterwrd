@@ -41,6 +41,8 @@ const SITES_LOOKED = 25;
 // The secrets an afterwrd site has (src/checks.js SECRETS), and a group's site its own key besides: a repair removes any other.
 const SITE_SECRETS = new Set(["SETUP_CODE", "UPDATE_TOKEN", "OUTBOX_KEY"]);
 const GROUP_SECRETS = new Set([...SITE_SECRETS, "GROUP_KEY"]);
+// Planted secrets a repair removes in one request (each is a call to Cloudflare; a request may make 50).
+const SECRETS_AT_ONCE = 20;
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
 export default {
@@ -289,24 +291,35 @@ const STEPS = {
 
   // The newest signed release over the site's code, as an update puts it: its database, stores and secrets kept, so
   // nothing in it changes but the code (and the site files with it).
-  // Secrets afterwrd didn't put there (one planted to switch on test settings, say) are removed first, and the key that
-  // calls to the site's own objects carry is made afresh, so nothing someone else chose survives a repair.
-  async repair(token, { account, name, version, jwt }, here) {
+  // Secrets afterwrd didn't put there (one planted to switch on test settings, say) are removed first, as many requests
+  // as it takes (`more`: the page asks again), and the key that calls to the site's own objects carry is made afresh,
+  // so nothing someone else chose survives a repair. A group's key is kept only if the owner says on the page that it
+  // is a group's site (`group`): planted on a person's site, it would make it a group's Worker, so the Worker's own
+  // secrets can't be what says so (security review 2026-12 J2). Logs sent elsewhere stop it: afterwrd never sets that,
+  // and a repair can't be sure of undoing it, so the owner is told what to remove.
+  async repair(token, { account, name, version, jwt, group = false }, here) {
     await ownAccount(token, account);
     const script = siteName(name);
     const settings = await workerSettings(token, account, script);
-    const kind = afterwrdKind(settings);
-    if (!kind) throw new Error("That Worker doesn't look like an afterwrd site, so it wasn't changed.");
+    if (!afterwrdKind(settings)) throw new Error("That Worker doesn't look like an afterwrd site, so it wasn't changed.");
     if (typeof jwt !== "string" || !jwt) throw new Error("The site files weren't uploaded. Try again.");
-    const keep = kind === "group" ? GROUP_SECRETS : SITE_SECRETS;
-    const planted = settings.bindings.filter((b) => b.type === "secret_text" && !keep.has(b.name)).map((b) => String(b.name)).slice(0, 10);
-    for (const secret of planted) {
+    const logging = (await api(token, `/accounts/${account}/workers/scripts/${script}/script-settings`)) ?? {};
+    const elsewhere = [(logging.tail_consumers ?? []).length && "a tail Worker", logging.logpush && "Logpush",
+      (logging.observability?.logs?.destinations ?? []).length && "a log destination"].filter(Boolean);
+    if (elsewhere.length) {
+      throw new Error(`Its requests or logs are sent somewhere else (${elsewhere.join(", ")}), which afterwrd never sets up. In Cloudflare, open Workers, then this site's Worker, then Settings, remove it, then try again here. If you didn't set it up, someone else did: look at Cloudflare's Audit Log.`);
+    }
+    const keep = group === true ? GROUP_SECRETS : SITE_SECRETS;
+    const planted = settings.bindings.filter((b) => b.type === "secret_text" && !keep.has(b.name)).map((b) => String(b.name));
+    const now_ = planted.slice(0, SECRETS_AT_ONCE);
+    for (const secret of now_) {
       await api(token, `/accounts/${account}/workers/scripts/${script}/secrets/${encodeURIComponent(secret)}`, { method: "DELETE" });
     }
+    if (planted.length > now_.length) return { ok: false, more: true, removed: now_ };
     const fresh = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
     await deployVersion(token, account, script, await release(here, version), { jwt, databaseId: existingDatabase(settings),
       settings: { ...settings, bindings: settings.bindings.filter((b) => !planted.includes(b.name)) }, secrets: { OUTBOX_KEY: fresh } });
-    return { ok: true, removed: planted };
+    return { ok: true, removed: now_ };
   },
 
   finish() {}, // handled in route: drops the token
@@ -465,6 +478,14 @@ ${STYLES}
   <p class="meta" id="taken"></p>
   <p class="field"><input type="text" id="name" autocomplete="off" spellcheck="false" autocapitalize="none" aria-label="Your site's name"></p>
   <button id="use-name">Use this name</button>
+</section>
+
+<section id="group-ask" hidden>
+  <h2>Is <b id="group-host"></b> a group's site?</h2>
+  <p>It has a group's key. If it's one of your groups, keep it. If it's your own site, it shouldn't have one, so it's
+  taken away.</p>
+  <button id="is-group">Yes, it's a group's site</button>
+  <button id="not-group" class="secondary">No, it's my own site</button>
 </section>
 
 <ol id="log"></ol>
@@ -702,6 +723,14 @@ ${STYLES}
   <button id="use-site">Put it back as released</button>
 </section>
 
+<section id="group-ask" hidden>
+  <h2>Is <b id="group-host"></b> a group's site?</h2>
+  <p>It has a group's key. If it's one of your groups, keep it. If it's your own site, it shouldn't have one, so it's
+  taken away.</p>
+  <button id="is-group">Yes, it's a group's site</button>
+  <button id="not-group" class="secondary">No, it's my own site</button>
+</section>
+
 <ol id="log"></ol>
 <p id="error" role="alert">${error ? escapeHtml(error) : ""}</p>
 <button id="again" class="secondary" hidden>Try again</button>
@@ -756,8 +785,26 @@ ${STYLES}
       for (let i = 0; i < 30 && !jwt; i++) ({ jwt } = await step("assets", { account: chosen.account, name: chosen.script, version }));
       if (!jwt) throw new Error("Couldn't finish uploading afterwrd's site files. Try again in a minute.");
       log("Putting it back on " + new URL(site).host + "…");
-      const done = await step("repair", { account: chosen.account, name: chosen.script, version, jwt });
-      if (done.removed?.length) log("Removed settings afterwrd doesn't use: " + done.removed.join(", ") + ". If you didn't add them, someone else did: sign in to Cloudflare and look at its Audit Log.");
+      let group = false;
+      if (chosen.group) {
+        // Whether it's a group's site is the owner's word, not the Worker's (a group's key could have been planted).
+        $("group-host").textContent = new URL(site).host;
+        $("group-ask").hidden = false;
+        group = (await new Promise((resolve) => {
+          $("is-group").addEventListener("click", () => resolve(true), { once: true });
+          $("not-group").addEventListener("click", () => resolve(false), { once: true });
+        }));
+        $("group-ask").hidden = true;
+      }
+      const removed = [];
+      let done;
+      for (let i = 0; i < 20; i++) {
+        done = await step("repair", { account: chosen.account, name: chosen.script, version, jwt, group });
+        removed.push(...(done.removed ?? []));
+        if (!done.more) break;
+      }
+      if (done.more) throw new Error("There are still more settings to remove than expected. Try again.");
+      if (removed.length) log("Removed settings afterwrd doesn't use: " + removed.join(", ") + ". If you didn't add them, someone else did: sign in to Cloudflare and look at its Audit Log.");
       log("Waiting for it to answer…");
       for (let i = 0; i < 60; i++) {
         if ((await step("ready", { account: chosen.account, name: chosen.script }).catch(() => ({}))).ready) break;
