@@ -34,11 +34,11 @@ export const HOST_KINDS = new Set(["remove", "close"]);
 export let STAMPS_FROM = 1797292800;
 /**
  * From when (this reader's clock, seconds) every record needs its writer's site's stamp, whenever its host says it took
- * it (security review 2026-12 A3, 4b-1): 4 Jan 2027, about three weeks after 2.11.0. By then each site has stamped what
- * its owner sent before stamps and given the stamps to each host (backstamp.js), so a host's "taken at" never decides
- * which key may have signed. A later release takes STAMPS_FROM, this and the back-stamping away: every record needs one.
+ * it (security review 2026-12 A3, 4b-1): 21 Dec 2026, about a fortnight after 2.11.0. By then each site has stamped
+ * what its owner sent before stamps and given the stamps to each host (backstamp.js), so a host's "taken at" never
+ * decides which key may have signed. A later release takes STAMPS_FROM, this and the back-stamping away: every record needs one.
  */
-export let STAMPS_REQUIRED = 1799020800;
+export let STAMPS_REQUIRED = 1797811200;
 /**
  * Local test sites only (app.js, with ALLOW_LOCAL_SITES and TEST_STAMPS_FROM), and the quick tests: stamps needed from
  * `at` (a host's "taken at"), and from then by the clock. `required`: from when by the clock, if not then.

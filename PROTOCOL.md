@@ -1324,8 +1324,8 @@ when all of these hold (`src/records.js` `checkRecord`, which never throws):
    the stamp's `at` (since 2.11.0: a back-stamp is signed with the key its site had when it made it), and `at`
    (below) is no more than 300 seconds before the stamp's `at`: a host can't take a record before its writer's site
    sent it. If it has none, `at` is before `STAMPS_FROM` (1,797,292,800: 15 December 2026, a week after 2.8.0
-   started stamping) and the reader's clock is before `STAMPS_REQUIRED` (since 2.11.0: 1,799,020,800, 4 January
-   2027, by when every site has back-stamped, 5.1). Otherwise the record doesn't check: as
+   started stamping) and the reader's clock is before `STAMPS_REQUIRED` (since 2.11.0: 1,797,811,200, 21 December
+   2026, by when every site has back-stamped, 5.1). Otherwise the record doesn't check: as
    `"unstamped"`, which a reader of a list shows as failed (left out), not as the host's doing (6.10), since the
    writer's site may not have updated yet; a stamp that doesn't check is `"bad"`. A stamp by a hosting key the author's
    identity is still changing to at this reader (a move not confirmed yet) is `"author"`: not judged yet.
@@ -4361,7 +4361,7 @@ Source: `src/friendcalls.js` `handleFriendCalls`; `src/checks.js` `receiveChecke
 - **`taken` times are the host's word.** Readers don't check that they rise or that they're in the past. The edit
   window and a poll's closing go by them. A stamped record can't be taken before its stamp, and its key is checked
   at the stamp's time, not `taken`.
-- **Records from before stamps.** Until `STAMPS_REQUIRED` (4 January 2027), a record without a stamp still checks if
+- **Records from before stamps.** Until `STAMPS_REQUIRED` (21 December 2026), a record without a stamp still checks if
   its host says it took it before `STAMPS_FROM` (5.3). So until then, someone holding a passkey that was in someone's
   identity before 15 December 2026, and later removed, could sign new records and have a host they run date them
   before then. From `STAMPS_REQUIRED`, none checks without a stamp, and each site drops the copies it kept of any
