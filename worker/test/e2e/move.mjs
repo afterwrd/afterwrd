@@ -82,13 +82,16 @@ async function download(page, site, label, { media = true } = {}) {
   return { problem, file, list, read, json: (name) => JSON.parse(read(name).toString()) };
 }
 // A copy of a download with something changed in one of its files.
-function altered(original, label, name, change) {
+function altered(original, label, name, change, ...more) {
   const dir = `${OUT}/move/${label}`;
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   execFileSync("unzip", ["-q", original.file, "-d", dir]);
-  const path = `${dir}/${original.list.find((f) => f.endsWith(`/${name}`))}`;
-  writeFileSync(path, JSON.stringify(change(JSON.parse(readFileSync(path, "utf8")))));
+  // More than one file changed: [name, change] pairs after the first.
+  for (const [n, c] of [[name, change], ...more]) {
+    const path = `${dir}/${original.list.find((f) => f.endsWith(`/${n}`))}`;
+    writeFileSync(path, JSON.stringify(c(JSON.parse(readFileSync(path, "utf8")))));
+  }
   const top = original.list[0].split("/")[0];
   execFileSync("zip", ["-q", "-r", "-0", `${dir}/altered.zip`, top], { cwd: dir });
   return `${dir}/altered.zip`;
@@ -303,10 +306,24 @@ const retimedProblem = await move(ann2, retimed);
 check("a list that's been changed doesn't check, and nothing moves", retimedProblem.includes("doesn't check") && nothingMoved(), retimedProblem);
 const padded = altered(zip, "padded", "site/lists.json", (rows) => rows.map((l) => (l.id !== movingPost ? l : { ...l, n: l.n + 1 })));
 const paddedProblem = await move(ann2, padded);
-check("…nor does one that says it's longer than it is", paddedProblem.includes("doesn't check") && nothingMoved(), paddedProblem);
+check("…nor does one that says it's longer than it is", /doesn't check|older than what your old site holds/.test(paddedProblem) && nothingMoved(), paddedProblem);
+// A download made before the last comment on a post (security review 2026-12 H1): it checks as far as it goes, but A
+// holds more, and C asks A.
+const lastOf = (rows) => JSON.parse(rows.find((p) => p.list === movingPost && JSON.parse(p.entries).length).entries);
+const shorter = altered(zip, "shorter", "site/list_pages.json", (rows) => rows.map((p) => (p.list !== movingPost ? p
+  : { ...p, entries: JSON.stringify(JSON.parse(p.entries).slice(0, -1)) })), ["site/lists.json", (rows) => rows.map((l) => (l.id !== movingPost ? l
+  : { ...l, n: l.n - 1, head: lastOf(zip.json("site/list_pages.json")).at(-2).head }))]);
+const shorterProblem = await move(ann2, shorter);
+check("a download older than what A holds is refused, though every list in it checks", shorterProblem.includes("older than what your old site holds") && nothingMoved(), shorterProblem);
 
-const problem = await move(ann2, zip.file);
+// Friends and likes the download names that A doesn't have (security review 2026-12 H2) don't come.
+const stranger = "s".repeat(43);
+const padding = altered(zip, "padding", "site/connections.json", (rows) => [...rows, { ...rows[0], id: 999, origin: "https://stranger.example", identity: stranger }],
+  ["site/likes.json", (rows) => [...rows, { item: movingPost, person: stranger, liked: 1, at: 1797000000, sent: "{}" }]]);
+const problem = await move(ann2, padding);
 check("the move finishes", !problem, problem);
+check("…without a friend or a like A doesn't have, however the download names them", count(stateC, `connections WHERE identity = '${stranger}'`) === 0
+  && count(stateC, `likes WHERE person = '${stranger}'`) === 0 && count(stateC, "connections") === count(stateA, "connections"));
 await ann2.screenshot({ path: `${OUT}/move-done.png` });
 check("Ann's identity is C's now: the same chain, nothing waiting", JSON.stringify(chainOf(stateC)) === JSON.stringify(chainOf(stateA))
   && sql(stateC, "SELECT person FROM own_identity")[0]?.person === person && count(stateC, "move_in") === 0);

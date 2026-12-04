@@ -160,7 +160,15 @@ async function verify(env, url, { about, after = "" }) {
   const { mi } = await ready(env, url, about);
   if (!mi) refuse("There's nothing to check in this download.");
   if (typeof after !== "string" || after.length > 43) refuse("Bad request.");
-  const checked = await verifyLists(env, url, mi, after);
+  /** @type {any} */
+  let checked;
+  try { checked = await verifyLists(env, url, mi, after); } catch (error) {
+    if (error?.status === 409) refuse(error.message);
+    throw error;
+  }
+  if (checked.problem === "stale") {
+    refuse("This download is older than what your old site holds now, so nothing was moved. Make it again on your old site (Download everything), now the move has taken effect, and bring that one in.");
+  }
   if (checked.problem) {
     refuse("One of your posts doesn't check against your identity, so nothing was moved. Make the download again on your old site, and if it happens again, tell whoever runs it.");
   }
@@ -296,7 +304,7 @@ async function finish(env, url, about) {
   }
   // With an identity (movein.js): only if every list was checked as it now is; the identity becomes this site's.
   const signed = mi ? identityStatements(url, mi).map(([sql, ...binds]) => db.prepare(sql).bind(...binds)) : [];
-  const dropping = [...tables.map((t) => `DROP TABLE ${t}_move`), ...(mi ? ["DROP TABLE move_checked"] : [])];
+  const dropping = [...tables.map((t) => `DROP TABLE ${t}_move`), ...(mi ? ["DROP TABLE move_checked", "DROP TABLE IF EXISTS move_people"] : [])];
   // Nothing from afterwrd 1, in a download made before its posts were removed (migrations/0075): the same as went here.
   statements.push("DELETE FROM posts WHERE source = 'afterwrd'",
     "DELETE FROM media WHERE source = 'afterwrd' AND post_id IS NOT NULL AND item_id IS NULL");

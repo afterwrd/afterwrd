@@ -13,6 +13,7 @@ import { receiveNotes } from "./notes.js";
 import { receiveReceipt } from "./receipts.js";
 import { handleIdentity } from "./identities.js";
 import { testSlowSeconds } from "./identity.js";
+import { answerNewSite } from "./movein.js";
 import { startBackStamp } from "./backstamp.js";
 import { testStampsFrom } from "./records.js";
 import { handleAdmin } from "./admin.js";
@@ -205,6 +206,8 @@ async function route(request, env, work) {
   }
   // What became of reports, asked by their secret ids alone (reports.js): unsigned, so asking doesn't say who reported.
   if (url.pathname === "/_p/reports/check") return handleReportCheck(request, env);
+  // Moved away: the new site asking what this one holds, to check the download it was given (movein.js).
+  if (url.pathname === "/_p/moved") return answerNewSite(request, env, url);
   // afterwrd 2: friends' sites asking about the owner's signed posts, and passing on their owners' comments (friendhost.js).
   if (url.pathname === "/_p/items" || url.pathname.startsWith("/_p/items/") || url.pathname === "/_p/records" || url.pathname === "/_p/records/check" || url.pathname === "/_p/records/stamp"
     || url.pathname === "/_p/report" || url.pathname === "/_p/like") return handleFriendItems(request, env, url, work);

@@ -10,10 +10,19 @@
 // Until the move takes effect here (7 days after this site first saw it), this site has no identity of its own: it
 // signs nothing, takes no records and can't make friends. Then Bring everything over checks every list in the download
 // against the identity as it was (verifyLists) and takes them as they are, signing their checkpoints with its own key.
+// It also asks the old site, which still answers its new site once the move is in effect there (security review
+// 2026-12 H1, H2), with a call signed as the owner from here:
+//   POST <old site>/_p/moved  {lists: {after, upTo}} -> {lists: [{id, n, head}…], more}: its lists, to refuse a download
+//                             older than what it holds (one made before the move took effect, or an old copy);
+//                             {people: {kind, after}} -> {rows, more}: its friends, groups, who each post is for, and
+//                             likes, which the download can't prove: only those it gives come.
 import { checkList, CHECKPOINT, signHead } from "./lists.js";
 import { checkPasskeyProof, moveOf } from "./identity.js";
 import { checkProfile, confirmFrom, fetchServed, identityState, learnIdentity, noteSeen, parseChain, readChain, seenTimes } from "./identities.js";
-import { hostingKey, proofFrom } from "./keys.js";
+import { hostingKey, ownIdentity, ownMove, proofFrom } from "./keys.js";
+import { bodyBytes, bodyJson } from "./calls.js";
+import { checkCall, signCall } from "./signedcalls.js";
+import { parseRecord } from "../public/static/records.js";
 import { readChallenge, spendChallenge, withChallenge } from "./auth.js";
 import { itemFromList } from "./items.js";
 import { siteOrigin } from "./sites.js";
@@ -21,6 +30,9 @@ import { b64url, decode, encode, fingerprintOf, fromB64url, utf8 } from "../publ
 import { json, now, randomToken } from "./util.js";
 
 const VERIFY_BATCH = 20;
+const LISTS_AT_ONCE = 1000;
+const PEOPLE_AT_ONCE = 5000;
+const PEOPLE_KINDS = ["friends", "groups", "guests", "likes"];
 
 /**
  * The move here, as this site sees it now; null if there isn't one. `stage`:
@@ -181,6 +193,99 @@ function lookupsFor(env, mi) {
   };
 }
 
+// --- asking the old site (security review 2026-12 H1, H2) ---------------------------------------------------------------
+
+/**
+ * POST /_p/moved, on the old site once the owner's move is in effect here: answers only a call signed as the owner by
+ * the site their identity has moved to (its hosting key), never anyone else. 404 otherwise, as if it weren't here.
+ */
+export async function answerNewSite(request, env, url) {
+  const notHere = () => json({ error: "Not found." }, 404);
+  if (request.method !== "POST" || !(await ownMove(env.DB, url.origin))?.done) return notHere();
+  const own = await ownIdentity(env.DB);
+  const to = own?.state.current;
+  if (!own || !to || to.origin === url.origin) return notHere();
+  const body = await bodyBytes(request);
+  const caller = await checkCall({ method: request.method, url: request.url, headers: request.headers, body },
+    { ownOrigin: url.origin, hostingKeyOf: async (person, from, options) => (!options?.again && person === own.person && from === to.origin ? to.hosting : null) });
+  if (!caller) return json({ error: "Not signed by the site you've moved to." }, 401);
+  const asked = bodyJson(body);
+  const db = env.DB;
+  if (asked.lists && typeof asked.lists === "object") {
+    const after = String(asked.lists.after ?? "");
+    const upTo = typeof asked.lists.upTo === "string" ? asked.lists.upTo : null;
+    const { results } = await db.prepare(`SELECT id, n, head FROM lists WHERE deleted_at IS NULL AND id > ?1 AND (?2 IS NULL OR id <= ?2)
+      ORDER BY id LIMIT ?3`).bind(after, upTo, LISTS_AT_ONCE + 1).all();
+    return json({ lists: results.slice(0, LISTS_AT_ONCE).map((r) => ({ id: String(r.id), n: Number(r.n), head: String(r.head) })), more: results.length > LISTS_AT_ONCE });
+  }
+  if (asked.people && PEOPLE_KINDS.includes(asked.people.kind)) {
+    const after = Number(asked.people.after ?? 0) || 0;
+    const query = {
+      friends: "SELECT rowid AS r, identity AS a, origin AS b, '' AS c FROM connections WHERE approved_at IS NOT NULL AND identity IS NOT NULL",
+      groups: "SELECT rowid AS r, identity AS a, origin AS b, '' AS c FROM groups WHERE identity IS NOT NULL AND origin IS NOT NULL",
+      guests: "SELECT rowid AS r, item AS a, person AS b, '' AS c FROM item_guests",
+      likes: "SELECT rowid AS r, item AS a, person AS b, CAST(liked AS TEXT) AS c FROM likes",
+    }[asked.people.kind];
+    const { results } = await db.prepare(`SELECT * FROM (${query}) WHERE r > ? ORDER BY r LIMIT ?`).bind(after, PEOPLE_AT_ONCE + 1).all();
+    const rows = results.slice(0, PEOPLE_AT_ONCE);
+    return json({ rows: rows.map((r) => [String(r.a), String(r.b), String(r.c)]), after: Number(rows.at(-1)?.r ?? after), more: results.length > PEOPLE_AT_ONCE });
+  }
+  return json({ error: "Not found." }, 404);
+}
+
+/** A call to the old site (`mi.from`), signed as the owner by this site. Throws a Refusal-like error if it can't. */
+async function askOldSite(env, url, mi, body) {
+  const text = JSON.stringify(body);
+  const target = `${mi.from}/_p/moved`;
+  const headers = await signCall({ method: "POST", url: target, body: text, person: mi.person, from: url.origin, privateKey: (await hostingKey(env)).privateKey });
+  const response = await fetch(target, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(15_000),
+    headers: { ...headers, "Content-Type": "application/json" }, body: text }).catch(() => null);
+  const data = response?.ok ? await response.json().catch(() => null) : null;
+  if (!data || typeof data !== "object") {
+    throw Object.assign(new Error(`Your old site (${new URL(mi.from).host}) needs to be there, and on afterwrd 2.11.0 or later, until everything's brought over: it's asked what it holds, so an older download can't be taken by mistake. Update it, or try again in a moment.`), { status: 409 });
+  }
+  return data;
+}
+
+/**
+ * Before the first list is checked: the old site's friends, groups, who each post is for, and likes, kept here
+ * (move_people) for Bring everything over to take only those (identityStatements). Nothing in the download proves them.
+ */
+async function oldSitesPeople(env, url, mi) {
+  const db = env.DB;
+  await db.prepare("CREATE TABLE IF NOT EXISTS move_people (kind TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, c TEXT NOT NULL, PRIMARY KEY (kind, a, b, c))").run();
+  await db.prepare("DELETE FROM move_people").run();
+  for (const kind of PEOPLE_KINDS) {
+    let after = 0;
+    for (let page = 0; page < 20; page++) {
+      const data = await askOldSite(env, url, mi, { people: { kind, after } });
+      const rows = Array.isArray(data.rows) ? data.rows.filter((r) => Array.isArray(r) && r.length === 3 && r.every((x) => typeof x === "string" && x.length <= 300)) : [];
+      for (let i = 0; i < rows.length; i += 500) {
+        await db.prepare("INSERT OR IGNORE INTO move_people (kind, a, b, c) SELECT ?, json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]') FROM json_each(?)")
+          .bind(kind, JSON.stringify(rows.slice(i, i + 500))).run();
+      }
+      if (!data.more) break;
+      after = Number(data.after) || 0;
+    }
+  }
+}
+
+/**
+ * Whether the download's lists after `after` (up to `upTo`, or to the end) are exactly the old site's now: the same
+ * lists, each as long and ending with the same running fingerprint. A download made before the move took effect there,
+ * or an old copy, is shorter somewhere.
+ */
+async function sameAsOldSite(env, url, mi, after, upTo, lists) {
+  const data = await askOldSite(env, url, mi, { lists: { after, upTo } });
+  if (data.more || !Array.isArray(data.lists)) return false;
+  const theirs = new Map(data.lists.map((l) => [String(l?.id), l]));
+  const ours = lists.filter((l) => l.deleted_at === null || l.deleted_at === undefined);
+  return theirs.size === ours.length && ours.every((l) => {
+    const t = theirs.get(String(l.id));
+    return t && Number(t.n) === Number(l.n) && String(t.head) === String(l.head);
+  });
+}
+
 /**
  * Checks the next lists in the download (after `after`, in id order) as any reader would, against the identity as it
  * was (the old site's hosting key signed them), and works each post's row out again from its list rather than trust
@@ -193,6 +298,10 @@ export async function verifyLists(env, url, mi, after) {
   await db.prepare("CREATE TABLE IF NOT EXISTS move_checked (list TEXT PRIMARY KEY, n INTEGER NOT NULL, head TEXT NOT NULL, checkpoints TEXT NOT NULL, authored TEXT)").run();
   const { results: lists } = await db.prepare("SELECT id, owner, n, head FROM lists_move WHERE id > ? AND deleted_at IS NULL ORDER BY id LIMIT ?")
     .bind(String(after ?? ""), VERIFY_BATCH).all();
+  // What the old site holds, compared first (security review 2026-12 H1, H2).
+  if (!after) await oldSitesPeople(env, url, mi);
+  const upTo = lists.length === VERIFY_BATCH ? String(lists.at(-1).id) : null;
+  if (!(await sameAsOldSite(env, url, mi, String(after ?? ""), upTo, lists))) return { problem: "stale" };
   const key = await hostingKey(env);
   const lookups = lookupsFor(env, mi);
   for (const l of lists) {
@@ -205,9 +314,15 @@ export async function verifyLists(env, url, mi, after) {
     const signedHead = await signHead(key.privateKey, { host: mi.person, list: id, n, head });
     const checked = await checkList({ host: mi.person, hostingKey: key.publicKey, list: id, owner, entries, signedHead, lookups });
     if (checked.problem || checked.upTo !== n || checked.head !== head || entries.length !== n) return { problem: id };
-    const item = await db.prepare("SELECT author, content, audience FROM items_move WHERE id = ?").bind(id).first();
+    const item = await db.prepare("SELECT author, content, audience, type FROM items_move WHERE id = ?").bind(id).first();
     if (item) {
       if (String(item.author) !== owner) return { problem: id };
+      // For those its first record says, never more (security review 2026-12 H2): invited if it names an audience.
+      const first = entries[0]?.sent ? parseRecord(fromB64url(entries[0].sent.record)) : null;
+      if (first?.audience && item.audience !== "invited") {
+        await db.batch([db.prepare("UPDATE items_move SET audience = 'invited' WHERE id = ?").bind(id), db.prepare("UPDATE lists_move SET invited = 1 WHERE id = ?").bind(id)]);
+        item.audience = "invited";
+      }
       const guests = item.audience === "invited"
         ? (await db.prepare("SELECT person FROM item_guests_move WHERE item = ?").bind(id).all()).results.map((r) => String(r.person)) : null;
       const w = itemFromList(id, item, entries, guests);
@@ -245,7 +360,12 @@ export function identityStatements(url, mi) {
     ["INSERT INTO own_identity (id, person, chain, created_at, moving_to, moving_at) VALUES (1, ?, ?, ?, ?, ?)",
       mi.person, JSON.stringify(mi.chain.map(({ bytes, sig }) => ({ bytes: b64url(bytes), sig }))), now(), move?.to ?? null, move?.at ?? null],
     ["DELETE FROM move_in"],
-    // Friends: as they were, approved, but never this site itself; and nothing pointing at what didn't come.
+    // Friends, groups, who each post is for and likes: only those the old site says it has (move_people: security
+    // review 2026-12 H2). Friends as they were, approved, but never this site itself; and nothing pointing at what didn't come.
+    ["DELETE FROM connections WHERE NOT EXISTS (SELECT 1 FROM move_people p WHERE p.kind = 'friends' AND p.a = connections.identity AND p.b = connections.origin)"],
+    ["DELETE FROM groups WHERE NOT EXISTS (SELECT 1 FROM move_people p WHERE p.kind = 'groups' AND p.a = groups.identity AND p.b = groups.origin)"],
+    ["DELETE FROM item_guests WHERE NOT EXISTS (SELECT 1 FROM move_people p WHERE p.kind = 'guests' AND p.a = item_guests.item AND p.b = item_guests.person)"],
+    ["DELETE FROM likes WHERE NOT EXISTS (SELECT 1 FROM move_people p WHERE p.kind = 'likes' AND p.a = likes.item AND p.b = likes.person AND p.c = CAST(likes.liked AS TEXT))"],
     ["DELETE FROM connections WHERE origin = ?", url.origin],
     ["UPDATE connections SET approved_at = COALESCE(approved_at, connected_at, ?), connected_at = COALESCE(connected_at, ?)", now(), now()],
     ["DELETE FROM items WHERE id NOT IN (SELECT id FROM lists WHERE deleted_at IS NULL)"],

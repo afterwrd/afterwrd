@@ -1124,7 +1124,7 @@ any old passkey, or the recovery key, can cancel it.
 | New site | before the move takes effect there | Has no identity: serves 404 at `/.well-known/afterwrd`, signs nothing, answers friends' calls `409 {"error":"Not moved here yet.","moving":true}`. It reads the old site's `/.well-known/afterwrd` to see the document. |
 | New site | once in effect | Takes the chain as its own and serves it. |
 | Old site | after it signs | Keeps serving the whole chain. Its own signed calls name the old address until the move takes effect there. |
-| Old site | once in effect | Answers friends' signed calls `410 {"error":"Moved.","moved":"<to>"}`, and refuses further identity changes ("change your identity there"). |
+| Old site | once in effect | Answers friends' signed calls `410 {"error":"Moved.","moved":"<to>"}`, and refuses further identity changes ("change your identity there"). Answers `POST /_p/moved` (below) from the new site. |
 | A friend's site | on any sign of a change (the chain length in `/_p/items`, or a 410) | Fetches the identity again from the old address. The fetch "fails" there (the document in effect no longer names it), but the chain is learnt, and with it where the person is moving and when. |
 | A friend's site | once in effect there | Calls the person at the new address, and takes their calls from it. Before then, a call from the new address gets `409 {"error":"Not moved here yet.","moving":true}`, which means "later", not "no". |
 | A group they're in | when told, and once in effect there | As a friend's site, told at once by the old site (`POST /_group/member/identity`, 10.5); until then their calls from the new address get 401. |
@@ -1133,8 +1133,28 @@ Each reader switches once the old site says the move has taken effect there (4.6
 own 7 days from first seeing the move. The new site waits for the same: it reads the old site's chain as any reader
 does.
 
+**Bringing the posts over** (since 2.11.0; security review 2026-12 H1, H2). The posts, their lists, friends and the rest
+come afterwards in the old site's download, which the new site checks list by list as any reader would. A list cut
+short checks too, so the new site also asks the old one what it holds, with `POST /_p/moved`: a signed call (section 2)
+whose `keyid` is the person and whose key is the hosting key the identity names now, from the address it names now.
+The old site answers only that call, and only once the move is in effect there (404 otherwise, 401 if the call doesn't
+check):
+
+- `{"lists": {"after": "<id>", "upTo": "<id>" | null}}` → `{lists: [{id, n, head}…], more}`: its lists not deleted,
+  by id, after `after` and up to `upTo` (to the end when null), at most 1,000. The new site refuses the download unless
+  its lists in that range are exactly these, each with the same `n` and `head`: a download made before the move took
+  effect, or an old copy, is refused, and the owner asked to make it again.
+- `{"people": {"kind": "friends" | "groups" | "guests" | "likes", "after": <n>}}` → `{rows: [[a, b, c]…], after, more}`, 5,000
+  at a time: approved friends `[identity, origin, ""]`, groups `[identity, origin, ""]`, who each post is for
+  `[item, person, ""]`, likes `[item, person, "1" | "0"]`. Nothing in the download proves these, so the new site takes
+  only the download's rows that the old site gives. A post whose first record names an audience is taken as for those
+  invited, whatever the download says.
+
+If the old site doesn't answer, nothing is brought over: it must stay up, on 2.11.0 or later, until it's done.
+
 Source: `src/keys.js` `moveRequest`, `moveCheck`, `changeStart`, `ownMove`, `ownOrigin`; `src/movein.js` `start`, `finish`,
-`fetchMove`; `src/identity.js` `moveOf`; `src/calls.js` `friendCalling`; `src/friendcopies.js`.
+`fetchMove`, `answerNewSite`, `verifyLists`, `identityStatements`; `src/identity.js` `moveOf`; `src/calls.js` `friendCalling`;
+`src/friendcopies.js`.
 
 ### 4.14 A group's identity
 
