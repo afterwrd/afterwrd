@@ -119,6 +119,9 @@ export async function groupNew(ctx) {
 /** Opened from a group's invite link: join it? */
 export async function groupJoin(ctx, params) {
   const link = params.get("link") ?? "";
+  // From a link on another site (a group's invite page sends people here): nothing is fetched until the owner says so,
+  // so another site can't make this one fetch an address of its choosing just by being visited.
+  if (ctx.fromElsewhere) return { confirm: true, link };
   try {
     const info = await groups.linkInfo(ctx.env, ctx.url, link);
     if (info.joined) return Response.redirect(`${ctx.url.origin}/groups/${info.joined}`, 302);

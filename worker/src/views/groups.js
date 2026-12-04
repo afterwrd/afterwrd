@@ -245,7 +245,18 @@ which are kept on the group's site.</p>
 }
 
 /** Join the group an invite link is for? (Or why not.) */
-export function groupJoinPage(ctx, { info = null, link = "", error = null }) {
+export function groupJoinPage(ctx, { info = null, link = "", error = null, confirm = false }) {
+  if (confirm) {
+    return page(ctx, "Join a group", html`
+<p class="crumbs"><a href="/groups">Groups</a> /</p>
+<h1>Open this group invite?</h1>
+<p>A page on another site sent you here with an invite to a group. Open it to see which group it is before you decide.</p>
+<form class="actions-row" action="/groups/join" method="get">
+  <input type="hidden" name="link" value="${link}">
+  <button class="chip primary" id="open">Open the invite</button>
+  <a class="chip" href="/groups">Not now</a>
+</form>`);
+  }
   if (error) {
     return page(ctx, "Join a group", html`
 <p class="crumbs"><a href="/groups">Groups</a> /</p>

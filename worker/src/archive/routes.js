@@ -107,6 +107,9 @@ export async function renderArchive(request, env, url, user, work) {
     env, db, url, user, work,
     zone: request.cf?.timezone ?? "Europe/London", // where the reader is, as near as Cloudflare can tell
     connected: Boolean(connectedToken(request)), // an hour's Cloudflare token from Connect (cloudflare.js), for groups
+    // Opened from a link on another site, not from this site's own pages or typed in (the session cookie is Lax, so it
+    // comes along): a page that does outbound work on a GET asks first (security review 2026-12 K2).
+    fromElsewhere: ["cross-site", "same-site"].includes(request.headers.get("Sec-Fetch-Site") ?? ""),
   };
   const framing = db.batch([
     db.prepare("SELECT value FROM settings WHERE key = 'sections'"),

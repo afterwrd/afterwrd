@@ -68,6 +68,9 @@ async function join(page, site, link, { typed = false } = {}) {
     await page.$eval("#site", (f) => { f.closest("details").open = true; });
     await page.type("#site input", site);
     await Promise.all([page.waitForNavigation(), page.click("#site button")]);
+    // Sent here from the group's site: asked first, with nothing fetched (K2).
+    page.joinAskedFirst = (await page.$eval("h1", (h) => h.textContent).catch(() => "")) === "Open this group invite?";
+    await Promise.all([page.waitForNavigation(), page.click("#open")]);
   } else {
     await page.goto(`${site}/groups`);
     page.joinBoxFirst = await page.$eval("main form", (f) => f.id === "join");
@@ -169,6 +172,7 @@ check("Bob's site can't read the group yet", (await call(G, "/_p/items", bobKey)
 check("…nor anything on Ann's site", (await call(A, "/_p/items", bobKey)).status === 401 && (await call(A, "/_group/posts", bobKey)).status !== 200);
 check("Cat opens the link instead: it says to paste it into Groups on her site, with the address box folded away, which still works",
   await join(cat, C, link, { typed: true }) && cat.joinPage.includes("paste it into Groups") && cat.joinFolded);
+check("…and her site, sent there by the group's site, asks before it opens the invite", cat.joinAskedFirst);
 const catKey = asCat;
 
 await ann.goto(`${A}/groups/${annGroup}`);
