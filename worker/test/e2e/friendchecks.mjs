@@ -37,7 +37,8 @@ LIST.signature2 = sign(null, Buffer.from(signedText2(LIST)), TEST_KEY).toString(
 const BINDINGS = [{ type: "assets", name: "ASSETS" }, { type: "d1", name: "DB", id: "x" },
   { type: "durable_object_namespace", name: "MEDIA", class_name: "MediaStore" }, { type: "durable_object_namespace", name: "OUTBOX", class_name: "Outbox" },
   { type: "secret_text", name: "SETUP_CODE" }, { type: "version_metadata", name: "VERSION" }];
-const cf = { live: null, versions: [], refreshes: [], asked: [], schedules: 0, refuse: new Set(), subdomain: "ann", past: [] };
+const cf = { live: null, versions: [], refreshes: [], asked: [], schedules: 0, refuse: new Set(), subdomain: "ann", past: [],
+  rotate: false, used: new Set() }; // rotate: a refresh token works once, as Cloudflare's do
 const versionItem = (id, number, ago, etag) => ({ id, number, at: iso(ago), etag });
 let n = 0;
 const server = createServer(async (req, res) => {
@@ -54,7 +55,8 @@ const server = createServer(async (req, res) => {
       return send(200, { access_token: `tok-check-${++n}`, refresh_token: `ref-check-${n}`, expires_in: 3600, scope: "offline_access workers-scripts.content_read" });
     }
     cf.refreshes.push(p.refresh_token);
-    if (cf.refuse.has(p.refresh_token)) return send(400, { error: "invalid_grant" });
+    if (cf.refuse.has(p.refresh_token) || (cf.rotate && cf.used.has(p.refresh_token))) return send(400, { error: "invalid_grant" });
+    cf.used.add(p.refresh_token);
     const kind = p.refresh_token.startsWith("ref-check") ? "check" : "auto";
     return send(200, { access_token: `tok-${kind}-${++n}`, refresh_token: `ref-${kind}-${n}`, expires_in: 3600 });
   }
@@ -216,6 +218,21 @@ const third = await fromSam("/_p/check-token", { type: "CheckToken" });
 check("a friend's site gets a one-hour read-only token", /^tok-check-\d+$/.test(first.json.token ?? "") && first.json.until > Date.now() / 1000 + 3000, JSON.stringify(first.json));
 check("…the same one again while it has long enough left (a new one would end the first)", second.json.token === first.json.token);
 check("…and two a day, no more", third.status === 429, String(third.status));
+sql(stateA, "DELETE FROM check_tokens");
+// Two asks at once, with no token kept yet (a new grant), against a Cloudflare whose refresh tokens work once: one
+// refresh at a time, so the second doesn't send the used one, get refused, and forget the grant (2026-12 J4).
+cf.rotate = true;
+await ann.goto(`${A}/_admin/update`);
+await ann.$eval("#checks-more", (d) => { d.open = true; });
+await Promise.all([ann.waitForNavigation(), ann.click("form[action='/_admin/checks/let-off'] button")]);
+const again2 = await connect(ann, "a[href='/_cloudflare/checks-start']", "checks.code-3");
+const refreshesBefore = cf.refreshes.length;
+const atOnce = await Promise.all([fromSam("/_p/check-token", { type: "CheckToken" }), fromSam("/_p/check-token", { type: "CheckToken" })]);
+await ann.goto(`${A}/_admin/update`);
+check("two asks for a token at once both get one, from one refresh", again2 === null && atOnce.every((r) => r.status === 200 && /^tok-check-\d+$/.test(r.json.token ?? ""))
+  && cf.refreshes.length === refreshesBefore + 1, `${atOnce.map((r) => r.status)} ${cf.refreshes.slice(refreshesBefore)}`);
+check("…and friends' checks stay on", (await text(ann, "#check")).includes("Your friends' sites check yours by themselves"), await text(ann, "#check"));
+cf.rotate = false;
 sql(stateA, "DELETE FROM check_tokens");
 
 // --- check links are gone (2.4): checks are friends' automatic ones only -----------------------------------------------
@@ -402,6 +419,21 @@ sql(stateA, "DELETE FROM check_tokens");
 check("…nor say it found something without having been handed a token", (await fromSam("/_p/check-failed", { type: "CheckFailed", site: A, found: ["code"] })).status === 403);
 sql(stateA, `INSERT INTO check_tokens (connection_id, at) VALUES ((SELECT id FROM connections LIMIT 1), ${Math.floor(Date.now() / 1000)})`);
 check("…and words of its own aren't taken", (await fromSam("/_p/check-failed", { type: "CheckFailed", site: A, found: ["Reinstall from evil.example"] })).status === 400);
+// Saying it checked and found the site genuine needs a token handed lately too; and other friends' passes don't push
+// a friend's finding out of what's kept before that friend has passed it (2026-12 J1).
+sql(stateA, "DELETE FROM check_tokens");
+check("a friend's site can't say it checked this one without having been handed a token", (await fromSam("/_p/checked", { type: "Checked", site: A, version: "9.9.9" })).status === 403);
+sql(stateA, `INSERT INTO check_tokens (connection_id, at) VALUES ((SELECT id FROM connections LIMIT 1), ${Math.floor(Date.now() / 1000)})`);
+{
+  const t = Math.floor(Date.now() / 1000) - 7200;
+  sql(stateA, `INSERT INTO checked (connection_id, name, version, checked_at, problems) VALUES (999, 'Ann Example', '9.9.9', ${t}, '["Its code isn''t the released code."]')`);
+  for (let i = 1; i <= 11; i++) sql(stateA, `INSERT INTO checked (connection_id, name, version, checked_at) VALUES (998, 'Sam Taylor', '9.9.9', ${t + i})`);
+  const passed = await fromSam("/_p/checked", { type: "Checked", site: A, version: "9.9.9" });
+  check("…and ten passes from other friends don't push out a friend's finding that friend hasn't passed", passed.status === 200
+    && sql(stateA, "SELECT COUNT(*) AS n FROM checked WHERE connection_id = 999")[0].n === 1
+    && sql(stateA, "SELECT COUNT(*) AS n FROM checked WHERE connection_id = 998")[0].n <= 10, String(passed.status)); // (the oldest pass went)
+  sql(stateA, "DELETE FROM checked WHERE connection_id IN (998, 999)");
+}
 
 // --- Ann's site busy (its checks for today used up, by other friends' sites say): not a refusal, until it's always so --
 const busyRun = async () => {

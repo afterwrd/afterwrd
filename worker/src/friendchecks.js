@@ -29,7 +29,7 @@
 //   POST /_admin/checks/found/<id>/seen   puts a finding away on Home
 import { objectNamed } from "./sqlite.js";
 import pkg from "../package.json";
-import { allowLink, allowPage, CLIENT_ID, CODE_RE, donePage, exchangeCode, grantClient, readCookie, testingHere, withCookie } from "./cloudflare.js";
+import { allowLink, allowPage, CLIENT_ID, CODE_RE, donePage, exchangeCode, grantClient, oneRefresh, readCookie, testingHere, withCookie } from "./cloudflare.js";
 import { autoState, SETUP_DONE, step } from "./auto.js";
 import { checkSite, filesThroughCode, cloudflareReader, siteFiles, siteIn, storageElsewhere } from "./checks.js";
 import { callFriend } from "./calls.js";
@@ -220,9 +220,17 @@ export async function giveCheckToken(env, url, peer, body) {
  */
 async function checkAccess(env, origin) {
   const box = vault(env);
-  let kept = null;
-  try { kept = JSON.parse((await box.secret("check_access")) ?? "null"); } catch {}
-  if (typeof kept?.token === "string" && kept.until - now() > TOKEN_LEFT) return kept;
+  const kept = async () => {
+    let access = null;
+    try { access = JSON.parse((await box.secret("check_access")) ?? "null"); } catch {}
+    return typeof access?.token === "string" && access.until - now() > TOKEN_LEFT ? access : null;
+  };
+  // One refresh at a time (cloudflare.js oneRefresh): a second ask meanwhile waits, then takes what the first kept.
+  return (await kept()) ?? oneRefresh(env.DB, "check", async () => (await kept()) ?? refreshCheck(env, origin, box));
+}
+
+/** A new access token from the read-only grant's refresh token (checkAccess, one at a time), kept; or null. */
+async function refreshCheck(env, origin, box) {
   const refresh = await box.secret("check_refresh");
   if (!refresh) return null;
   const endpoint = testingHere(env, origin) && env.OAUTH_TOKEN_URL ? env.OAUTH_TOKEN_URL : TOKEN_ENDPOINT;
@@ -308,11 +316,16 @@ const PASSED_SINCE = `EXISTS (SELECT 1 FROM checked p WHERE p.problems IS NULL A
 const AWAY = (key) => `COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = '${key}'), 0)`;
 
 /**
- * Keeps the newest ten checks of this site (passes and findings), and always the newest that found an upload, so
- * passes can't push it out before the owner's seen it.
+ * Keeps the newest ten checks of this site (passes and findings); always the newest that found an upload; and each
+ * friend's newest finding that no check of theirs (or the owner's) has passed since: so other friends' passes can't
+ * push a finding out before the owner's seen it, or its own friend has found the site well again (2026-12 J1).
  */
 export const pruneChecked = (db) => db.prepare(`DELETE FROM checked WHERE id NOT IN (SELECT id FROM checked ORDER BY id DESC LIMIT 10)
-  AND id != COALESCE((SELECT MAX(id) FROM checked c WHERE problems IS NOT NULL AND ${LASTING("c.")}), 0)`);
+  AND id != COALESCE((SELECT MAX(id) FROM checked c WHERE problems IS NOT NULL AND ${LASTING("c.")}), 0)
+  AND NOT (problems IS NOT NULL AND connection_id IS NOT NULL
+    AND id = (SELECT MAX(x.id) FROM checked x WHERE x.problems IS NOT NULL AND x.connection_id = checked.connection_id)
+    AND NOT EXISTS (SELECT 1 FROM checked p WHERE p.problems IS NULL AND p.checked_at > checked.checked_at
+      AND (p.connection_id = checked.connection_id OR p.connection_id IS NULL)))`);
 
 /**
  * The newest friend's check of this site that found something, if no friend's check since has passed (or, for an

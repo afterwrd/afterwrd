@@ -274,6 +274,34 @@ ${skip ? `<p class="meta"><a href="${escape(skip)}">Not now</a>: you can turn ${
 </html>`;
 }
 
+/**
+ * Runs `refresh` (swapping a grant's refresh token for a new access token) with no other refresh of the grant `name`
+ * going at once, from any request on any of the site's isolates: if two ran together, both would send the same refresh
+ * token, Cloudflare would refuse whichever came second (a refresh token works once), and that refusal would look like
+ * the grant being taken away, so it would be forgotten (security review 2026-12 J4). One that finds another under way
+ * waits for it (up to 10 seconds), then runs, and should read what that one kept first. Null if it waited that long.
+ * @template T @param {D1Database} db @param {string} name @param {() => Promise<T>} refresh @returns {Promise<T | null>}
+ */
+export async function oneRefresh(db, name, refresh) {
+  const key = `refreshing_${name}`;
+  for (let tries = 0; tries < 40; tries++) {
+    const at = Math.floor(Date.now() / 1000);
+    const mine = `${at}:${crypto.randomUUID()}`;
+    // (One left by a request that stopped part-way is taken over after a minute.)
+    const took = await db.prepare(`INSERT INTO settings (key, value) VALUES (?1, ?2)
+      ON CONFLICT (key) DO UPDATE SET value = ?2 WHERE CAST(settings.value AS INTEGER) < ?3`).bind(key, mine, at - 60).run();
+    if (took.meta?.changes) {
+      try {
+        return await refresh();
+      } finally {
+        await db.prepare("DELETE FROM settings WHERE key = ? AND value = ?").bind(key, mine).run();
+      }
+    }
+    await new Promise((done) => setTimeout(done, 250));
+  }
+  return null;
+}
+
 /** OAuth's own error codes (RFC 6749, 4.1.2.1): the only words of Cloudflare's answer a page here shows, or the relay passes on. */
 export const OAUTH_ERRORS = ["invalid_request", "unauthorized_client", "access_denied", "unsupported_response_type", "invalid_scope",
   "server_error", "temporarily_unavailable"];

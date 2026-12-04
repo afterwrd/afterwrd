@@ -30,7 +30,7 @@
 // kept for a later, owner-chosen restore.
 import { objectNamed } from "./sqlite.js";
 import pkg from "../package.json";
-import { allowLink, allowPage, CLIENT_ID, exchangeCode, grantClient, readCookie, testingHere, withCookie, CODE_RE, donePage } from "./cloudflare.js";
+import { allowLink, allowPage, CLIENT_ID, exchangeCode, grantClient, oneRefresh, readCookie, testingHere, withCookie, CODE_RE, donePage } from "./cloudflare.js";
 import { existingDatabase, FILES_AT_ONCE, findWorker, liveVersion, loadRelease, stageVersion, switchTo, uploadAssets, useApiBase, api } from "./deploy.js";
 import { isGroupWorker } from "./groupsites.js";
 import { checkNewer, ensureSchema } from "./migrate.js";
@@ -468,8 +468,13 @@ export async function backgroundToken(env, origin) {
   return accessToken(env, origin);
 }
 
-/** A fresh access token from the background grant, keeping the new refresh token first; null if there's no grant. */
-async function accessToken(env, origin) {
+/**
+ * A fresh access token from the background grant, keeping the new refresh token first; null if there's no grant. One
+ * at a time (cloudflare.js oneRefresh): one asked for meanwhile waits, then uses the refresh token that one kept.
+ */
+const accessToken = (env, origin) => oneRefresh(env.DB, "auto", () => refreshAuto(env, origin));
+
+async function refreshAuto(env, origin) {
   const box = vault(env);
   const refresh = await box.secret("auto_refresh");
   if (!refresh) return null;

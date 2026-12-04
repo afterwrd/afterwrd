@@ -378,6 +378,10 @@ export const when = (seconds) => new Date(seconds * 1000).toLocaleString("en-GB"
  */
 export async function receiveChecked(env, url, peer, body) {
   if (body?.type !== "Checked" || body.site !== url.origin) return [{ error: "That isn't a check of this site." }, 400];
+  // Only from a friend's site this one handed a token to lately, as for a finding (friendchecks.js receiveCheckFailed):
+  // one that hasn't checked can't say it found the site genuine (security review 2026-12 J1).
+  const handed = await env.DB.prepare("SELECT 1 FROM check_tokens WHERE connection_id = ? AND at > ?").bind(peer.id, now() - 7200).first();
+  if (!handed) return [{ error: "This site didn't hand your site a token to check it with." }, 403];
   const version = typeof body.version === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(body.version) ? body.version : null;
   // At most once an hour from one friend (a real check takes a while, and each is told once), so a site saying it
   // over and over can't wear out this one's database.
