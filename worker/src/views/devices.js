@@ -21,6 +21,7 @@ export function identityChange(pending) {
     pending.recovery && "your recovery code will change",
     pending.hosting === "other" && "a key that isn't this site's will sign for your site",
     pending.hosting === "back" && "your site's own key will sign for it again",
+    pending.hosting === "new" && "your site will start using a new key",
   ].filter(Boolean);
   return (parts.join(", and ") || "your identity will change") + (pending.byRecovery ? " (asked with your recovery code)" : "");
 }
@@ -127,10 +128,16 @@ ${pending && html`<section class="card" id="identity-change"><strong>Waiting unt
     <div class="row"><button class="chip primary" data-sign="new-code-kept">I've kept it: use this code</button></div></div>`}
   <form id="recovery-form"><p class="meta">${pending
     ? "Type your recovery code to cancel the change that's waiting."
-    : "Lost every device that signs for you? Type your recovery code to make the passkeys here the ones that sign for you. It takes effect after 7 days, and your other devices are told, in case it isn't you."}</p>
+    : "Lost every device that signs for you? Type your recovery code to make the passkeys here the ones that sign for you, and give your site a new key. It takes effect after 7 days, and your other devices are told, in case it isn't you."}</p>
     <input type="text" id="recovery-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" aria-label="Recovery code">
     <button class="chip" data-recovery="${pending ? "cancel" : "devices"}">${pending ? "Cancel the change" : "Use my recovery code"}</button></form>
-</details>`}
+</details>
+${thisSigns && !pending && html`<details class="card" id="site-key"><summary><strong>Your site's key</strong></summary>
+  <p class="meta">Your site has a key of its own, which your friends' and groups' sites go by to know it's yours. If someone
+  else may have got into your Cloudflare account, or a friend's site found your site's code changed, give your site a new
+  key once it's put right: whoever got in may have kept a copy, and could go on acting as your site with it. The new key
+  takes over after 7 days, and you can cancel it until then.</p>
+  <div class="row"><button class="chip" data-sign="hosting">Give your site a new key</button></div></details>`}`}
 <h2 id="notifications">Notifications</h2>
 <p class="meta">Only when a friend invites you to an event, an event you haven't said no to changes or is called off,
 or someone mentions you (or writes @here in a group you're in): never for other posts, comments or anything else.

@@ -226,8 +226,9 @@ await useCode(laptop, newRecoveryCodeLike(), () => laptop.waitForFunction(() => 
 check("a recovery code that isn't the owner's is refused", (await laptop.$eval("#error", (e) => e.textContent)).includes("isn't your recovery code") && docs().length === 5,
   await laptop.$eval("#error", (e) => e.textContent));
 await useCode(laptop, recoveryCode.toLowerCase().replace(/-/g, " "));
-check("the owner's recovery code (however it's typed) makes the passkeys here the ones that sign, after 7 days",
-  docs().length === 6 && docs()[5].passkeys.length === 2 && /1 passkey will stop signing for you \(asked with your recovery code\)/.test(await waitingCard(laptop)),
+check("the owner's recovery code (however it's typed) makes the passkeys here the ones that sign, and gives the site a new key, after 7 days",
+  docs().length === 6 && docs()[5].passkeys.length === 2 && docs()[5].hosting !== docs()[4].hosting
+  && /1 passkey will stop signing for you, and your site will start using a new key \(asked with your recovery code\)/.test(await waitingCard(laptop)),
   await waitingCard(laptop));
 const changeApi = (page) => page.evaluate(async () => (await fetch("/_admin/keys/change/start", { method: "POST",
   headers: { "Content-Type": "application/json" }, body: JSON.stringify({ change: "cancel" }) })).status);
@@ -245,6 +246,15 @@ check("a new recovery code waits 7 days too", /^([0-9A-Z]{5}-){4}[0-9A-Z]{5}$/.t
 await phone.goto(`${BASE}/_admin`);
 await Promise.all([reloaded(phone), phone.click("button[data-sign=cancel]")]);
 check("…and can be cancelled", docs().length === 9 && !(await waitingCard(phone)));
+// A new key for the site (security review 2026-12 A1): one passkey prompt, then 7 days (cancelled here, as above).
+await phone.goto(`${BASE}/_admin`);
+await phone.click("#site-key summary");
+await Promise.all([reloaded(phone), phone.click("button[data-sign=hosting]")]);
+check("giving the site a new key waits 7 days, and says so", docs().length === 10 && docs()[9].hosting !== docs()[8].hosting
+  && /your site will start using a new key/.test(await waitingCard(phone)) && !(await phone.$("#site-key")), await waitingCard(phone));
+await phone.goto(`${BASE}/_admin`);
+await Promise.all([reloaded(phone), phone.click("button[data-sign=cancel]")]);
+check("…and can be cancelled", docs().length === 11 && !(await waitingCard(phone)) && docs()[10].hosting === docs()[8].hosting);
 // The site takes only the document it made for the passkey to sign (security review 2026-11 H2): here, the same change
 // with a different hosting key slipped in, signed by the passkey with the same nonce, is refused, and nothing's added.
 const swapped = await phone.evaluate(async () => {
@@ -260,8 +270,8 @@ const swapped = await phone.evaluate(async () => {
   const finish = await post("/_admin/keys/change/finish", { doc: S.b64url(bytes), response });
   return { status: finish.status, ownHosting: made.hosting };
 });
-check("finishing a change with a document the site didn't make is refused", swapped.status === 400 && docs().length === 9
-  && swapped.ownHosting === docs()[8].hosting, JSON.stringify(swapped));
+check("finishing a change with a document the site didn't make is refused", swapped.status === 400 && docs().length === 11
+  && swapped.ownHosting === docs()[10].hosting, JSON.stringify(swapped));
 
 // A release that fixes a security problem: Home says so, and so does the Update page. (A made-up release, saved as
 // if the owner's site had just checked GitHub.)

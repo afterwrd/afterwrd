@@ -155,7 +155,8 @@ function checksPart(grant, failure, attempts = []) {
     <a href="/help#checks">what to do</a>.</p>
     <p><a class="chip" href="https://install.afterwrd.app/repair">Put your site back as released</a></p>
     <p class="meta">That's done on install.afterwrd.app, not here: a site whose code has changed can't be trusted to put itself
-    right. Your posts, photos, friends and settings stay as they are.</p></div>`;
+    right. Your posts, photos, friends and settings stay as they are. Then give your site a new key, in
+    <a href="/_admin#site-key">Your devices</a>: whoever changed it may have kept a copy of the one it has.</p></div>`;
   if (grant.on) return html`${found}<p id="checks-on">Your friends' sites check yours by themselves now and then, and tell you if anything's wrong.</p>`;
   const names = attempts.map((a) => `${a.name}'s`);
   const tried = attempts.length > 0 && html`<p class="notice" id="check-attempts">${names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`}

@@ -139,7 +139,8 @@ export function homePage(ctx, { own, friendOwn = [], groupOwn = [], next = null,
     ${recovered && html`<form class="notice alert" id="recovered" method="post" action="/_admin/devices/recovered-seen" data-region="" data-inplace="remove">
       You got back into your site on ${fmtDate(recovered)}, without a passkey. Every other device was signed out and its
       passkey removed, so a lost one can't sign in. To use another of your phones or computers again, add it in
-      <a href="/_admin">Your devices</a>. <button class="link">Done</button></form>`}
+      <a href="/_admin">Your devices</a>. Your recovery code, there, lets this device sign for you again, and gives your site
+      a new key in case someone else got into your Cloudflare account. <button class="link">Done</button></form>`}
     ${identityChange && html`<p class="notice alert" id="identity-change">Your identity is changing: ${identityChangeWords(identityChange)},
       on ${fmtDate(identityChange.at)}. Not you? <a href="/_admin#identity-change">Cancel it in Your devices</a>.</p>`}
     ${moved && html`<p class="notice alert" id="moved">You've moved to <a href="${moved.to}">${host(moved.to)}</a>. Friends' sites

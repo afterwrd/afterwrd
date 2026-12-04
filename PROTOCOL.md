@@ -885,8 +885,9 @@ reference implementation makes these (all between the owner's browser and their 
 | `allow` | adds every passkey on the site that isn't listed | a listed passkey | fast |
 | `remove` | drops one passkey (never the last) | a listed passkey | slow |
 | `recovery` | a new recovery key | a listed passkey | slow |
+| `hosting` | a new hosting key, made by the site for this change (since 2.10.0) | a listed passkey | slow |
 | `move` | new `origin`, `hosting` and `passkeys` (4.13) | a listed passkey | slow |
-| `devices` | `passkeys` replaced by those on the site now | the recovery key | slow |
+| `devices` | `passkeys` replaced by those on the site now, and (since 2.10.0) a new hosting key | the recovery key | slow |
 | `cancel` | `cancels` the pending document, content as before it | a listed passkey (not for a recovery-signed change) or the recovery key | at once |
 
 The next document copies `origin`, `passkeys`, `recovery` and `hosting` from the document in effect, then overrides
@@ -900,6 +901,15 @@ it, with a passkey (`public/static/passkey.js` `passkeySigns`) or with the recov
 > passkey also puts back any key it set. A cancel keeps the content of the document before the pending one, as above.
 > `change/finish` takes only the document `change/start` made: the nonce it hands out ends with that document's
 > fingerprint. Nothing ever makes a document with `closed: true`.
+
+> Note: a site's hosting key is its own, but anyone who could read the site's storage, even briefly (someone with
+> access to the owner's Cloudflare account, or a self-hosted server's data), may have kept a copy, and with it can sign
+> calls as that site for as long as the identity names it. `hosting` and `devices` (since 2.10.0) take it back: the
+> site makes a new key pair, keeps it beside the one in use, and names it in the next document. The old key signs
+> until the change is in effect at the site itself (its own 7 days), then the new one does, and the old one is deleted.
+> Readers take the new key once the site says the change has taken effect (4.6); until a reader has asked, a call
+> signed with the new key fails there once, and the reader fetches the identity again (2.3). The site appends
+> no document at its own address naming a hosting key it doesn't hold (security review 2026-12 A1).
 
 Source: `src/keys.js` `start`, `finish`, `changeStart`, `changeFinish`, `recoverStart`, `recoverFinish`, `nextDocument`,
 `appendDocument`; `src/views/devices.js`.

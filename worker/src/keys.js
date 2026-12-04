@@ -1,6 +1,8 @@
 // The owner's keys (afterwrd 2: docs/signed-conversations.md, section 1). Three kinds live with this site:
 // - the hosting key, the site's own (settings 'hosting_key', made on first use): it signs what the site does as host,
-//   and its calls to other sites, never anything as the owner;
+//   and its calls to other sites, never anything as the owner. The owner can give the site a new one (the "hosting"
+//   change below), for when someone else may have had a copy: it's kept beside the old one ('hosting_key_next') and
+//   signs from when the change takes effect (security review 2026-12 A1);
 // - the owner's identity (own_identity): a chain of identity documents signed with their passkeys (src/identity.js);
 // - delegations: the browser keys allowed to sign for the owner, each for 30 days from signing in on that browser.
 // The private halves of the passkeys and browser keys never come here; the recovery code never comes here at all.
@@ -20,6 +22,7 @@
 //     allow     every passkey the owner has here signs for them (at once)
 //     remove    one stops (after 7 days); Your devices also removes it from signing in, at once
 //     recovery  a new recovery code (after 7 days)
+//     hosting   a new hosting key for this site (after 7 days)
 //     cancel    a change that's waiting doesn't happen
 //     move      a new address: a new site's hosting key and passkey, from the move request that site's passkey signed
 //               (after 7 days; move.js has the new site's side, and docs/signed-conversations.md "4f in detail" the whole)
@@ -27,7 +30,8 @@
 //   POST /_admin/keys/move/check     {request, proof} -> {to}: whether that's a move this site would sign
 //   POST /_admin/keys/recover/start  {change: "devices" | "cancel"} -> {doc}: signed in the browser with the recovery
 //   POST /_admin/keys/recover/finish {doc, signature}                    code's key, never a passkey
-//     devices   the passkeys this site has now are the ones that sign (after 7 days): back in after losing every device
+//     devices   the passkeys this site has now are the ones that sign, and the site has a new hosting key (after 7
+//               days): back in after losing every device, when someone else may have had the site too
 // A browser here that can't sign yet (it signed in before this site had the owner's identity: a move, movein.js):
 //   POST /_admin/keys/browser/start  {browserKey} -> {nonce, delegation, allow}: one prompt, as at sign-in
 //   POST /_admin/keys/browser/finish {delegation, response} -> {person, expires}
@@ -51,24 +55,71 @@ export const DELEGATION_SECONDS = 30 * 86400; // as long as a session
 const KEY_RE = /^[A-Za-z0-9_-]{43}$/;
 const PKCS8_PREFIX = "MC4CAQAwBQYDK2VwBCIEI"; // base64url of an Ed25519 PKCS #8 key's fixed first bytes, for a sanity check
 
+/** @type {{ privateKey: CryptoKey, publicKey: string, until: number | null } | null} the key in use, until when */
 let hosting = null;
 
-/** The site's hosting key: {privateKey, publicKey (base64url)}, made on first use and kept in settings. */
+/** A hosting key kept in settings (PKCS #8, base64url) as {privateKey, publicKey (base64url)}. */
+async function readHostingKey(value) {
+  if (!String(value).startsWith(PKCS8_PREFIX)) throw new Error("The hosting key isn't readable.");
+  const pkcs8 = fromB64url(String(value));
+  const extractable = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, true, ["sign"]);
+  const { x } = /** @type {JsonWebKey} */ (await crypto.subtle.exportKey("jwk", extractable));
+  return { privateKey: await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, false, ["sign"]), publicKey: String(x) };
+}
+
+/**
+ * The site's hosting key: {privateKey, publicKey (base64url)}, made on first use and kept in settings. While the owner's
+ * "hosting" change waits, the new key is kept beside it ('hosting_key_next') and the old one signs; once the change is
+ * in effect here, the new one takes the old one's place. A new key no change names (cancelled, or never signed) is
+ * never used, and the next one made replaces it.
+ */
 export async function hostingKey(env) {
-  if (hosting) return hosting;
-  let row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'hosting_key'").first();
+  if (hosting && (hosting.until === null || now() < hosting.until)) return hosting;
+  hosting = null;
+  const db = env.DB;
+  let row = await db.prepare("SELECT value FROM settings WHERE key = 'hosting_key'").first();
   if (!row) {
     const pair = await newKeyPair(true);
     const pkcs8 = b64url(/** @type {ArrayBuffer} */ (await crypto.subtle.exportKey("pkcs8", pair.privateKey)));
-    await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('hosting_key', ?)").bind(pkcs8).run();
-    row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'hosting_key'").first(); // whichever won a race
+    await db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('hosting_key', ?)").bind(pkcs8).run();
+    row = await db.prepare("SELECT value FROM settings WHERE key = 'hosting_key'").first(); // whichever won a race
   }
-  if (!String(row.value).startsWith(PKCS8_PREFIX)) throw new Error("The hosting key isn't readable.");
-  const pkcs8 = fromB64url(row.value);
-  const extractable = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, true, ["sign"]);
-  const { x } = /** @type {JsonWebKey} */ (await crypto.subtle.exportKey("jwk", extractable));
-  hosting = { privateKey: await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, false, ["sign"]), publicKey: x };
+  const next = await db.prepare("SELECT value FROM settings WHERE key = 'hosting_key_next'").first();
+  let until = null;
+  if (next) {
+    const pair = await readHostingKey(next.value);
+    const { state } = (await ownIdentity(db)) ?? {};
+    if (state?.current.hosting === pair.publicKey) {
+      await db.batch([
+        db.prepare("UPDATE settings SET value = ? WHERE key = 'hosting_key'").bind(next.value),
+        db.prepare("DELETE FROM settings WHERE key = 'hosting_key_next' AND value = ?").bind(next.value),
+      ]);
+      hosting = { ...pair, until: null };
+      return hosting;
+    }
+    if (state?.pending?.hosting === pair.publicKey) until = state.effectiveAt;
+  }
+  hosting = { ...(await readHostingKey(row.value)), until };
   return hosting;
+}
+
+/**
+ * A new hosting key for the owner's "hosting" change (or a recovery's "devices"), kept beside the one in use until the
+ * change takes effect (hostingKey). Returns its public half. Starting again before signing makes another in its place.
+ */
+async function newHostingKey(env) {
+  const pair = await newKeyPair(true);
+  const pkcs8 = b64url(/** @type {ArrayBuffer} */ (await crypto.subtle.exportKey("pkcs8", pair.privateKey)));
+  await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('hosting_key_next', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1")
+    .bind(pkcs8).run();
+  hosting = null;
+  return (await readHostingKey(pkcs8)).publicKey;
+}
+
+/** The public halves of the hosting keys this site holds: the one in use and any new one waiting. */
+async function heldHostingKeys(env) {
+  const next = await env.DB.prepare("SELECT value FROM settings WHERE key = 'hosting_key_next'").first();
+  return [(await hostingKey(env)).publicKey, ...(next ? [(await readHostingKey(next.value)).publicKey] : [])];
 }
 
 
@@ -275,6 +326,10 @@ async function nextDocument(own, fields) {
  * added one meanwhile. Returns the identity as it reads now, or null.
  */
 async function appendDocument(env, own, entry) {
+  // At this address, only a hosting key this site holds: one it couldn't sign with would cut it off from everyone.
+  const doc = parseIdentity(entry.bytes);
+  if (!doc || (doc.origin === own.state.current.origin && doc.hosting !== own.state.current.hosting
+    && !(await heldHostingKeys(env)).includes(doc.hosting))) return null;
   const fp = await fingerprintOf("identity", entry.bytes);
   const chain = [...own.chain, entry];
   const at = now();
@@ -290,6 +345,7 @@ async function appendDocument(env, own, entry) {
       .bind(move?.to ?? null, move?.at ?? null, chain.length),
   ]);
   if (!updated.meta.changes) return null;
+  hosting = null; // a new hosting key waiting: when it takes effect (hostingKey)
   // Its groups are told, so each fetches it again now: a change of address starts its 7 days there when it starts for
   // friends (who learn at their next ask), rather than when the new site first calls (membership.js).
   const telling = tellGroupsIdentity(env).catch(() => null);
@@ -348,6 +404,9 @@ async function changeStart(env, url, owner, { change, credential, recovery, requ
     } else if (change === "recovery") {
       if (!KEY_RE.test(recovery ?? "") || recovery === current.recovery) return json({ error: "That didn't work. Try again." }, 400);
       doc = await nextDocument(own, { recovery, hosting: await hostingFor(env, url, own) });
+    } else if (change === "hosting") {
+      if (current.origin !== url.origin) return json({ error: "Your identity isn't at this site's address." }, 409);
+      doc = await nextDocument(own, { hosting: await newHostingKey(env) });
     } else {
       return json({ error: "That didn't work. Try again." }, 400);
     }
@@ -386,7 +445,9 @@ async function recoverStart(env, url, owner, { change }) {
     const mine = await sitePasskeys(env, url, owner);
     const same = mine.length === own.state.current.passkeys.length && mine.every((p) => own.state.current.passkeys.some((c) => c.id === p.id));
     if (!mine.length || same) return json({ error: "The passkeys here already sign for you." }, 409);
-    doc = await nextDocument(own, { passkeys: mine, hosting: await hostingFor(env, url, own) });
+    // Whoever had the devices may have had the site too: it gets a new hosting key with them.
+    doc = await nextDocument(own, { passkeys: mine,
+      hosting: own.state.current.origin === url.origin ? await newHostingKey(env) : await hostingFor(env, url, own) });
   } else {
     return json({ error: "That didn't work. Try again." }, 400);
   }
@@ -504,7 +565,7 @@ export async function identitySummary(env) {
   const own = await ownIdentity(env.DB);
   if (!own) return null;
   const { current, pending, effectiveAt, pendingByRecovery } = own.state;
-  const siteKey = (await hostingKey(env)).publicKey;
+  const [siteKey, nextKey] = await heldHostingKeys(env);
   const ids = (d) => d.passkeys.map((p) => p.id);
   return {
     signing: ids(current),
@@ -513,8 +574,10 @@ export async function identitySummary(env) {
       removed: ids(current).filter((id) => !ids(pending).includes(id)),
       recovery: pending.recovery !== current.recovery,
       moving: pending.origin !== current.origin ? pending.origin : null,
-      // A new hosting key: this site's own put back ("back"), or one that isn't this site's ("other": a stolen passkey).
-      hosting: pending.origin !== current.origin || pending.hosting === current.hosting ? null : pending.hosting === siteKey ? "back" : "other",
+      // A new hosting key: one this site made for the owner ("new"), this site's own put back ("back"), or one that
+      // isn't this site's ("other": a stolen passkey).
+      hosting: pending.origin !== current.origin || pending.hosting === current.hosting ? null
+        : pending.hosting === nextKey ? "new" : pending.hosting === siteKey ? "back" : "other",
       byRecovery: pendingByRecovery,
       at: effectiveAt,
     },

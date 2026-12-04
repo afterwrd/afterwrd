@@ -2,7 +2,9 @@
 // and identity checks (src/identity.js), through the real code bundled by run.sh, with a software passkey standing in
 // for a phone: it makes real WebAuthn assertions (P-256), as a browser would hand to the site.
 import { pathToFileURL } from "node:url";
-const { signed, checkDelegation, checkPasskeyProof, forked, readIdentity, SLOW_SECONDS, checkCall, signCall, CLOCK_SECONDS, checkProfile, parseChain } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+const { signed, checkDelegation, checkPasskeyProof, forked, readIdentity, SLOW_SECONDS, checkCall, signCall, CLOCK_SECONDS, checkProfile, parseChain,
+  handleKeys, hostingKey, identitySummary, ownIdentity, local, ensureSchema } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+import { DatabaseSync } from "node:sqlite";
 const { b64url, checkAs, concat, encode, fingerprintOf, fromB64url, newKeyPair, newRecoveryCode, publicKeyText, recoveryKey, sha256,
   signAs, statementsChallenge, tidyRecoveryCode, utf8 } = signed;
 
@@ -287,6 +289,98 @@ check("oversized or malformed documents aren't identities", (await readIdentity(
   const byCodeFp = await fingerprintOf("identity", byCode);
   const closing = await readIdentity([first, { bytes: byCode, sig: { recovery: await signAs("identity", recovery.privateKey, byCode) } }], seen(new Map()), NOW, { owner: ann });
   check("its owner's recovery code can sign for it too (closing it, here, after 7 days)", closing?.pending?.closed === true && closing.pendingByRecovery);
+}
+
+// --- a new hosting key (keys.js; security review 2026-12 A1) ---------------------------------------------------------
+// Someone who could once read the site's storage has a copy of its hosting key. The owner gives the site a new one from
+// Your devices: a slow change their passkey signs. The old key signs until it takes effect here, then the new one does,
+// and the identity names only the new one, so the copy is no use to anyone reading it.
+{
+  const raw = new DatabaseSync(":memory:");
+  const total = () => raw.prepare("SELECT total_changes() AS t").get().t;
+  const storage = {
+    sql: { exec(text, ...params) {
+      const before = total();
+      const rows = raw.prepare(text).all(...params);
+      return { toArray: () => rows, one: () => rows[0], rowsRead: rows.length, rowsWritten: total() - before, columnNames: rows[0] ? Object.keys(rows[0]) : [] };
+    } },
+    transactionSync(fn) { raw.exec("BEGIN"); try { const r = fn(); raw.exec("COMMIT"); return r; } catch (e) { raw.exec("ROLLBACK"); throw e; } },
+  };
+  const env = { DB: local(storage) };
+  await ensureSchema(env);
+  const realNow = Date.now;
+  const later = (days) => { Date.now = () => realNow() + days * DAY * 1000; };
+  const url = new URL(`${A}/_admin`);
+  const owner = { id: 1 };
+  const phone = await softPasskey();
+  const code = newRecoveryCode();
+  const rec = await recoveryKey(code);
+  const copied = await hostingKey(env);
+  const copiedRow = raw.prepare("SELECT value FROM settings WHERE key = 'hosting_key'").get().value;
+  const d0 = encode({ v: 2, kind: "identity", seq: 0, prev: null, origin: A, passkeys: [phone.passkey], recovery: rec.publicKey, hosting: copied.publicKey });
+  const person = await fingerprintOf("identity", d0);
+  raw.prepare("INSERT INTO own_identity (id, person, chain, created_at) VALUES (1, ?, ?, ?)")
+    .run(person, JSON.stringify([{ bytes: b64url(d0), sig: { passkey: await phone.sign([person]) } }]), Math.floor(realNow() / 1000) - 30 * DAY);
+  raw.prepare("INSERT INTO identity_seen (fp, first_seen) VALUES (?, ?)").run(person, Math.floor(realNow() / 1000) - 30 * DAY);
+  /** A POST to /_admin/keys/…, with the challenge cookie from the last answer. */
+  let cookie = "";
+  const post = async (path, body) => {
+    const request = new Request(`${A}/_admin/keys/${path}`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(body) });
+    const response = await handleKeys(request, env, new URL(request.url), owner);
+    const set = response.headers.get("Set-Cookie");
+    if (set) cookie = set.split(";")[0];
+    return { status: response.status, data: await response.json().catch(() => ({})) };
+  };
+  const signedBy = async (start) => {
+    const fp = await fingerprintOf("identity", fromB64url(start.doc));
+    const proof = await phone.sign([fp], { n: start.nonce });
+    return { doc: start.doc, response: { id: proof.credential, response: proof.response } };
+  };
+  const hostingIn = (d) => JSON.parse(new TextDecoder().decode(fromB64url(d))).hosting;
+
+  // Started twice (a prompt given up on, then again): only the newest document can be finished.
+  const first = await post("change/start", { change: "hosting" });
+  const firstSigned = await signedBy(first.data);
+  const second = await post("change/start", { change: "hosting" });
+  const refused = await post("change/finish", firstSigned);
+  check("A1: a new site key for a change given up on can't be finished once another is started", first.status === 200 && refused.status === 400
+    && (await ownIdentity(env.DB)).chain.length === 1);
+  const fresh = hostingIn(second.data.doc);
+  const done = await post("change/finish", await signedBy(second.data));
+  let own = await ownIdentity(env.DB);
+  check("the owner's passkey signs a new site key: a slow change, waiting 7 days", done.status === 200 && own.state.pending?.hosting === fresh
+    && fresh !== copied.publicKey);
+  check("…which Your devices calls the site's new key, not someone else's", (await identitySummary(env)).pending?.hosting === "new");
+  check("…and meanwhile the old key still signs", (await hostingKey(env)).publicKey === copied.publicKey);
+  check("…with the new one kept beside it, where it never leaves the site",
+    raw.prepare("SELECT COUNT(*) AS n FROM settings WHERE key = 'hosting_key_next'").get().n === 1);
+  later(8);
+  const now = await hostingKey(env);
+  own = await ownIdentity(env.DB);
+  check("once it's in effect, the new key signs for the site, and the identity names only it", now.publicKey === fresh && own.state.current.hosting === fresh
+    && !own.state.pending);
+  check("…and the copy is gone from the site", raw.prepare("SELECT value FROM settings WHERE key = 'hosting_key'").get().value !== copiedRow
+    && raw.prepare("SELECT COUNT(*) AS n FROM settings WHERE key = 'hosting_key_next'").get().n === 0);
+  // A reader once the identity's own site says the change has taken effect: only the new key is the site's.
+  const chain = own.chain;
+  const reader = await readIdentity(chain, () => Math.floor(realNow() / 1000), Math.floor(Date.now() / 1000), { confirmed: () => Math.floor(Date.now() / 1000) });
+  check("a friend's site that has heard from the owner's checks calls with the new key, not the copy", reader.current.hosting === fresh && reader.current.hosting !== copied.publicKey);
+  // A document naming a hosting key the site doesn't hold is refused, however it's signed: the site couldn't sign with it.
+  const stray = encode({ v: 2, kind: "identity", seq: chain.length, prev: await fingerprintOf("identity", chain.at(-1).bytes), origin: A,
+    passkeys: [phone.passkey], recovery: rec.publicKey, hosting: await publicKeyText((await newKeyPair()).publicKey) });
+  const strayRes = await post("recover/finish", { doc: b64url(stray), signature: await signAs("identity", rec.privateKey, stray) });
+  check("a change naming a site key this site doesn't hold isn't added", strayRes.status === 400 && (await ownIdentity(env.DB)).chain.length === chain.length);
+  // Getting back in after losing every device, with the recovery code: the passkeys here sign, and the site gets a new key.
+  const tablet = await softPasskey();
+  raw.prepare("INSERT INTO users (id, name, created_at) VALUES (1, 'Ann Example', 0) ON CONFLICT DO NOTHING").run();
+  raw.prepare("INSERT INTO credentials (id, user_id, public_key, counter, transports, created_at) VALUES (?, 1, ?, 0, '[]', 0)").run(tablet.passkey.id, tablet.passkey.key);
+  const back = await post("recover/start", { change: "devices" });
+  const backDoc = fromB64url(back.data.doc);
+  const fin = await post("recover/finish", { doc: back.data.doc, signature: await signAs("identity", rec.privateKey, backDoc) });
+  own = await ownIdentity(env.DB);
+  check("using the recovery code to get back in also gives the site a new key", fin.status === 200 && own.state.pending?.hosting
+    && own.state.pending.hosting !== fresh && (await identitySummary(env)).pending?.hosting === "new", JSON.stringify(fin));
+  Date.now = realNow;
 }
 
 process.exit(failed ? 1 : 0);
