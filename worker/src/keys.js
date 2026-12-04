@@ -45,7 +45,7 @@
 import { checkDelegation, checkPasskeyProof, moveOf, parseIdentity, readIdentity } from "./identity.js";
 import { siteOrigin } from "./sites.js";
 import { readChain, seenTimes } from "./identities.js";
-import { makeStamp } from "./records.js";
+import { makeStamp, stampKept } from "./records.js";
 import { readChallenge, safeNext, spendChallenge, withChallenge } from "./auth.js";
 import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, newKeyPair, signAs } from "../public/static/signed.js";
 import { html, json, now, randomToken } from "./util.js";
@@ -620,7 +620,9 @@ async function keepProfile(env, owner, { bytes: text, key, signature }) {
   // Only a browser key that signs for the owner here now, and its own signature.
   const allowed = await env.DB.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(key, now()).first();
   if (!allowed || !(await checkAs("profile", key, bytes, String(signature ?? "")))) return json({ error: "That didn't work." }, 400);
+  // Stamped by this site as it keeps it: readers check the browser key at that time (security review 2026-12 A3).
   await env.DB.prepare("UPDATE own_identity SET profile = ? WHERE id = 1").bind(JSON.stringify({ bytes: text, key, signature,
-    delegation: { bytes: String(allowed.bytes), proof: JSON.parse(String(allowed.proof)) } })).run();
+    delegation: { bytes: String(allowed.bytes), proof: JSON.parse(String(allowed.proof)) },
+    stamp: await stampKept((await hostingKey(env)).privateKey, "profile", bytes, now()) })).run();
   return json({ ok: true });
 }

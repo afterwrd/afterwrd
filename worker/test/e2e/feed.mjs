@@ -352,6 +352,23 @@ const annSays = async (text) => {
   await Promise.all([settled(ann), ann.click("article.from-friend .say button")]);
   return sql(stateA, `SELECT fp FROM sent WHERE kind = 'comment' ORDER BY created_at DESC, rowid DESC LIMIT 1`)[0].fp;
 };
+// Back-stamping (security review 2026-12 4b-1): a comment Ann's site passed on before stamps (here: its stamp taken off,
+// at both ends) is stamped by her site afterwards, at when it sent it, and Bob's site puts the stamp on its entry.
+{
+  const fp = await annSays("Sent before stamps");
+  const unstamp = `SELECT json_group_array(CASE WHEN json_extract(j.value, '$.fp') = '${fp}' THEN json_remove(j.value, '$.sent.stamp') ELSE json(j.value) END)
+    FROM json_each(list_pages.entries) j`;
+  sql(stateB, `UPDATE list_pages SET entries = (${unstamp}) WHERE entries LIKE '%${fp}%'`);
+  sql(stateA, `UPDATE sent SET record = json_remove(record, '$.stamp') WHERE fp = '${fp}'`);
+  sql(stateA, "DELETE FROM settings WHERE key = 'backstamp'");
+  const stampOnB = () => sql(stateB, `SELECT json_extract(j.value, '$.sent.stamp.at') AS at FROM list_pages, json_each(list_pages.entries) j
+    WHERE json_extract(j.value, '$.fp') = '${fp}'`)[0]?.at ?? null;
+  check("(its stamp is gone, at both ends)", stampOnB() === null);
+  const sentAt = sql(stateA, `SELECT created_at FROM sent WHERE fp = '${fp}'`)[0].created_at;
+  check("Ann's site stamps a comment it sent before stamps, at when it sent it, and Bob's site puts the stamp on it",
+    await waitFor(async () => { await ann.goto(`${A}/`); return stampOnB() === sentAt; }, 30_000), String(stampOnB()));
+  check("…and keeps it with what it sent", sql(stateA, `SELECT json_extract(record, '$.stamp.at') AS at FROM sent WHERE fp = '${fp}'`)[0].at === sentAt);
+}
 // A round of checks: Ann opens Home once the schedule says they're due (her rows' next_at, on her site's clock).
 const roundUntil = async (test, ms = 40_000) => waitFor(async () => {
   await ann.goto(`${A}/`);

@@ -3,7 +3,7 @@
 // for a phone: it makes real WebAuthn assertions (P-256), as a browser would hand to the site.
 import { pathToFileURL } from "node:url";
 const { signed, checkDelegation, checkPasskeyProof, forked, readIdentity, SLOW_SECONDS, checkCall, signCall, CLOCK_SECONDS, checkProfile, parseChain,
-  handleKeys, hostingKey, identitySummary, ownIdentity, local, ensureSchema } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+  handleKeys, hostingKey, identitySummary, ownIdentity, local, ensureSchema, stampKept, testStampsFrom } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 import { DatabaseSync } from "node:sqlite";
 const { b64url, checkAs, concat, encode, fingerprintOf, fromB64url, newKeyPair, newRecoveryCode, publicKeyText, recoveryKey, sha256,
   signAs, statementsChallenge, tidyRecoveryCode, utf8 } = signed;
@@ -76,7 +76,8 @@ async function softPasskey(origin = A) {
 // --- identities ----------------------------------------------------------------------------------------------------
 
 const recovery = await recoveryKey(newRecoveryCode());
-const hosting = await publicKeyText((await newKeyPair()).publicKey);
+const hostingPair = await newKeyPair();
+const hosting = await publicKeyText(hostingPair.publicKey);
 const doc = (seq, prev, passkeys, extra = {}) => encode({ v: 2, kind: "identity", seq, prev, origin: A, passkeys, recovery: recovery.publicKey, hosting, ...extra });
 const seen = (map) => (fp) => map.get(fp) ?? NOW;
 
@@ -236,9 +237,18 @@ check("oversized or malformed documents aren't identities", (await readIdentity(
 
 {
   const profile = (fields) => encode({ v: 2, kind: "profile", person: gFp, name: "Ann Example", at: NOW, ...fields });
-  const envelope = async (bytes, key = browser) => ({ bytes: b64url(bytes), key: await publicKeyText(key.publicKey),
-    signature: await signAs("profile", key.privateKey, bytes), delegation: { bytes: b64url(delegation), proof: setupProof } });
-  check("a profile signed by a browser key the person allowed says their name", (await checkProfile(await envelope(profile()), s0, NOW))?.name === "Ann Example");
+  // Stamped by the person's site as it kept it (security review 2026-12 A3): `stampAt` (null: none).
+  const envelope = async (bytes, key = browser, { stampAt = NOW, by = hostingPair } = {}) => ({ bytes: b64url(bytes), key: await publicKeyText(key.publicKey),
+    signature: await signAs("profile", key.privateKey, bytes), delegation: { bytes: b64url(delegation), proof: setupProof },
+    ...(stampAt !== null && { stamp: await stampKept(by.privateKey, "profile", bytes, stampAt) }) });
+  check("a profile signed by a browser key the person allowed, and stamped by their site, says their name", (await checkProfile(await envelope(profile()), s0, NOW))?.name === "Ann Example");
+  check("…not without its stamp, once stamps are needed (STAMPS_REQUIRED)", (await checkProfile(await envelope(profile(), browser, { stampAt: null }), s0, NOW)) === null);
+  testStampsFrom(Number.MAX_SAFE_INTEGER);
+  check("…which before then is checked at the time it says, as before", (await checkProfile(await envelope(profile(), browser, { stampAt: null }), s0, NOW))?.name === "Ann Example");
+  testStampsFrom(Number.MAX_SAFE_INTEGER, 0);
+  check("…nor stamped by another site's key", (await checkProfile(await envelope(profile(), browser, { by: await newKeyPair() }), s0, NOW)) === null);
+  check("…nor stamped after its browser key ran out, whatever time it says", (await checkProfile(await envelope(profile(), browser, { stampAt: NOW + 31 * DAY }), s0, NOW + 31 * DAY)) === null);
+  check("…nor stamped long before it says it was signed", (await checkProfile(await envelope(profile(), browser, { stampAt: NOW - DAY }), s0, NOW)) === null);
   check("…not if signed by any other key", (await checkProfile(await envelope(profile(), await newKeyPair()), s0, NOW)) === null);
   check("…nor after that browser key ran out", (await checkProfile(await envelope(profile({ at: NOW + 31 * DAY })), s0, NOW + 31 * DAY)) === null);
   check("…nor dated ahead of the reader's clock (security review 2026-11 L6)", (await checkProfile(await envelope(profile({ at: NOW + DAY })), s0, NOW)) === null);

@@ -3,7 +3,7 @@
 // their browsers (real browser keys, allowed by software passkeys). Then bad writers try their luck with the host, and a
 // bad host tries its luck with readers.
 import { pathToFileURL } from "node:url";
-const { signed, readIdentity, makeRecord, checkRecord, recordTrouble, makeStamp, testStampsFrom, Rules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord, readList, local, MemberRules,
+const { signed, readIdentity, makeRecord, checkRecord, recordTrouble, makeStamp, testStampsFrom, stampKeys, answerStamps, Rules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord, readList, local, MemberRules,
   forgetPeople, learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed, trimCopies, copyAllowance, countCopies, friendCopies, groupCopies,
   signedMember, withWork, sharePosts, shareAlbum, sharePhoto, shareAlbums, writesCheck, ARCHIVE, chargedTo, LIMITS, testLimits, measure, measured }
   = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
@@ -429,7 +429,20 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   check("…nor one changed", (await recordTrouble({ ...said.sent, stamp: { ...honest.stamp, at: honest.stamp.at - 1 } }, { ...lookups, at: NOW + 6 * DAY })).why === "bad");
   check("a record from before stamps were needed, without one, is checked at the host's word, as before",
     (await checkRecord(said.sent, { ...lookups, at: NOW + 2 * DAY }))?.content.text === "From my laptop");
+  // Past the cut-over by the reader's clock (security review 2026-12 4b-1), every record needs its stamp, whenever its
+  // host says it took it: each site has stamped what it sent before stamps by then (backstamp.js).
+  testStampsFrom(Number.MAX_SAFE_INTEGER, 0);
+  check("past the cut-over, a record without a stamp doesn't check, however early its host says it took it",
+    (await recordTrouble(said.sent, { ...lookups, at: NOW + 2 * DAY })).why === "unstamped");
+  check("…nor the thief's, dated before the removal", (await recordTrouble(forged.sent, { ...lookups, at: NOW + 2 * DAY })).why === "unstamped");
+  check("…but one Dee's site stamped (then, or later for what it sent before stamps) checks",
+    (await checkRecord(honest, { ...lookups, at: NOW + 2 * DAY }))?.content.text === "From my laptop");
   testStampsFrom(Number.MAX_SAFE_INTEGER);
+  // A stamp made later is signed with the key the site has then, which may have been replaced since; never one
+  // replaced before the stamp's time.
+  const keyed = { current: { hosting: "K3" }, history: [{ doc: { hosting: "K1" }, from: 0 }, { doc: { hosting: "K2" }, from: 100 }, { doc: { hosting: "K3" }, from: 200 }] };
+  check("a stamp may be signed with the key of its time, or any since", [...stampKeys(keyed, 50)].sort().join() === "K1,K2,K3");
+  check("…but not one replaced before then", [...stampKeys(keyed, 150)].sort().join() === "K2,K3");
   // In a list, an unstamped record is left out (shown as failed), not held against the host: its writer's site may
   // be one that hadn't updated yet.
   const stamping = new Host(ann);
@@ -498,6 +511,32 @@ check("a comment slipped in after closing is spotted, though the host signed it"
     && !JSON.stringify(back.entries).includes(b64url(encode({ text: `hello from ${writer.origin}` }))), seen.problem);
   const since = await readList(db, itemRecord.fp, { host, after: 60 });
   check("a reader that has checked up to 60 reads only what's after", since.entries.length === 2 && since.entries[0].n === 61);
+
+  // Back-stamping (security review 2026-12 4b-1): a writer's site gives the host stamps for records it passed on before
+  // stamps, each at when it did; the host puts each on its entry, if it's theirs and checks with it.
+  const later = answers.find((a) => a.entry.n === 30).entry;
+  const laterBy = crowd[made.findIndex((m) => m.fp === later.fp)];
+  const stampFor = async (who, fp, at, key = who.hosting.privateKey) => ({ fp, list: itemRecord.fp, ...(await makeStamp(key, fp, at)) });
+  const entryOf = (fp) => raw.prepare("SELECT entries FROM list_pages WHERE list = ?").all(itemRecord.fp).flatMap((r) => JSON.parse(r.entries)).find((e) => e.fp === fp);
+  const theirs = await stampFor(laterBy, later.fp, NOW + 1);
+  check("a writer's site's stamp for its record here, sent before stamps, goes on its entry",
+    (await answerStamps({ DB: db }, laterBy.id, { stamps: [theirs] }, { lookups })).stamped.join() === later.fp && entryOf(later.fp).sent.stamp?.at === NOW + 1);
+  testStampsFrom(Number.MAX_SAFE_INTEGER, 0);
+  const afterCut = await readList(db, itemRecord.fp, { host });
+  const readAfter = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: itemRecord.fp, owner: ann.id, entries: afterCut.entries, signedHead: afterCut.signedHead, lookups });
+  check("…so past the cut-over it still shows, and the list still checks, while one nobody stamped doesn't show",
+    !readAfter.problem && readAfter.entries.find((e) => e.n === 30)?.state === "ok" && readAfter.entries.find((e) => e.n === 31)?.state === "failed", readAfter.problem);
+  testStampsFrom(Number.MAX_SAFE_INTEGER);
+  const other = answers.find((a) => a.entry.n === 31).entry;
+  const otherBy = crowd[made.findIndex((m) => m.fp === other.fp)];
+  check("a stamp for someone else's record isn't put on it", !(await answerStamps({ DB: db }, laterBy.id, { stamps: [await stampFor(laterBy, other.fp, NOW + 1)] }, { lookups })).stamped.length
+    && !entryOf(other.fp).sent.stamp);
+  check("…nor one signed by another site's key", !(await answerStamps({ DB: db }, otherBy.id, { stamps: [await stampFor(otherBy, other.fp, NOW + 1, laterBy.hosting.privateKey)] }, { lookups })).stamped.length);
+  check("…nor one from after the host took it", !(await answerStamps({ DB: db }, otherBy.id, { stamps: [await stampFor(otherBy, other.fp, NOW + 1000)] }, { lookups })).stamped.length
+    && !entryOf(other.fp).sent.stamp);
+  const stampedAlready = await answerStamps({ DB: db }, laterBy.id, { stamps: [await stampFor(laterBy, later.fp, NOW)] }, { lookups });
+  check("one that has a stamp keeps it", stampedAlready.stamped.join() === later.fp && entryOf(later.fp).sent.stamp.at === NOW + 1);
+  check("a host takes at most 200 at a time", (await answerStamps({ DB: db }, laterBy.id, { stamps: Array(201).fill(theirs) }, { lookups })).status === 413);
 
   // A long list: 520 entries, from 26 people writing 20 each, in turn.
   const longItem = await makeRecord({ kind: "item", author: ann.id, host: ann.id }, { text: "Long" }, ann.browser);

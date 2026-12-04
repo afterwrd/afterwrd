@@ -11,6 +11,7 @@
 import { b64url, checkAs, decode, encode, fromB64url } from "../public/static/signed.js";
 import { makeRecord } from "../public/static/records.js";
 import { checkDelegation } from "./identity.js";
+import { keptStamp, stampKept } from "./records.js";
 import { hostingKey } from "./keys.js";
 import { today } from "./calendar.js";
 import { json, now, pageData, Refusal } from "./util.js";
@@ -82,7 +83,9 @@ export async function keepBirthday(env, { bytes: text, key, signature }) {
   }
   const allowed = await db.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(key, now()).first();
   if (!allowed || !(await checkAs("birthday", key, bytes, String(signature ?? "")))) return { error: "That didn't work.", status: 400 };
-  await put(db, "birthday_signed", { bytes: text, key, signature, delegation: { bytes: String(allowed.bytes), proof: JSON.parse(String(allowed.proof)) } }).run();
+  // Stamped by this site as it keeps it: readers check the browser key at that time (security review 2026-12 A3).
+  await put(db, "birthday_signed", { bytes: text, key, signature, delegation: { bytes: String(allowed.bytes), proof: JSON.parse(String(allowed.proof)) },
+    stamp: await stampKept((await hostingKey(env)).privateKey, "birthday", bytes, now()) }).run();
   return { ok: true };
 }
 
@@ -99,10 +102,15 @@ export async function checkBirthday(envelope, state, clock = now()) {
   if (!said || said.v !== 2 || said.kind !== "birthday" || said.person !== state.id || typeof said.on !== "boolean"
     || !Number.isSafeInteger(said.at) || said.at > clock + AHEAD) return null;
   if (said.on && (!validDay(said.month, said.day) || typeof said.post !== "boolean")) return null;
+  // Its owner's site's stamp, when it kept it (security review 2026-12 A3), as for a signed name (identities.js
+  // checkProfile). `stamped` is kept with it, so what's kept without one can go once one is needed (backstamp.js).
+  const stamped = await keptStamp(envelope.stamp, "birthday", bytes, state, clock);
+  if (stamped === false || (stamped !== null && said.at > stamped + AHEAD)) return null;
   const delegation = typeof envelope.delegation?.bytes === "string" ? fromB64url(envelope.delegation.bytes) : null;
-  const key = delegation && (await checkDelegation(delegation, envelope.delegation.proof, state, said.at));
+  const key = delegation && (await checkDelegation(delegation, envelope.delegation.proof, state, stamped ?? said.at));
   if (!key || key !== envelope.key || !(await checkAs("birthday", key, bytes, envelope.signature))) return null;
-  return said.on ? { on: true, month: said.month, day: said.day, post: said.post, at: said.at } : { on: false, at: said.at };
+  const mark = stamped === null ? {} : { stamped: true };
+  return said.on ? { on: true, month: said.month, day: said.day, post: said.post, at: said.at, ...mark } : { on: false, at: said.at, ...mark };
 }
 
 /** Keeps a friend's checked birthday statement for connection `id`, unless the one kept is as new or newer. */

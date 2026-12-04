@@ -16,6 +16,7 @@
 //   GET  /_p/items/<id>/dates/<date>   one date's list of a repeating event (step 6d: its answers and calling off),
 //                            with what /_p/items/<id> sends with it
 //   POST /_p/records/check   what became of the member's records here (sentchecks.js answerCheck)
+//   POST /_p/records/stamp   stamps for their records here from before stamps (sentchecks.js answerStamps)
 //   POST /_p/report          {item, about, reason, note?, named}: a member telling the admins about a post or comment
 //                            here (reports.js); the owner and admins are sent a note (never whoever wrote it). What
 //                            became of it is asked unsigned (app.js)
@@ -44,7 +45,7 @@ import { hostingKey, ownIdentity } from "./keys.js";
 import { rateWindow } from "./limits.js";
 import { dateList, parseListId, signHead } from "./lists.js";
 import { says } from "./mentions.js";
-import { answerCheck, mineSince } from "./sentchecks.js";
+import { answerCheck, answerStamps, mineSince } from "./sentchecks.js";
 import { outbox } from "./outbox.js";
 import { DATE_RE, makeRecord, parseRecord, WITH_CONTENT } from "../public/static/records.js";
 import { decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
@@ -182,6 +183,11 @@ export async function handleGroupItems(request, env, url) {
   }
   if (request.method === "POST" && url.pathname === "/_p/records/check") {
     const answer = await answerCheck(env, String(member.identity), body, { host: self.person, rolesOf: (people) => roleProofs(env, self, people) });
+    return json(answer, answer.status ?? 200);
+  }
+  // Stamps for the member's records here from before stamps (sentchecks.js answerStamps): while closing, too.
+  if (request.method === "POST" && url.pathname === "/_p/records/stamp") {
+    const answer = await answerStamps(env, String(member.identity), body);
     return json(answer, answer.status ?? 200);
   }
   // Telling the admins (reports.js): about any member's post or comment here, apart from the teller's own. The owner and

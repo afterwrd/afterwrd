@@ -13,14 +13,17 @@
 //                            did it), gone (the post's been deleted, or the caller can't see it any more), or missing. A
 //                            group's `roles` prove its admins who removed something (their join and the owner's role).
 // and each `GET /_p/items?since` also gives `mine`: the caller's records taken there since (mineSince).
+//   POST /_p/records/stamp   {stamps: [{fp, list, at, sig}…]} -> {stamped: [fp…]}: their site's stamps for records of
+//                            theirs it passed on before stamps (backstamp.js; security review 2026-12 4b-1), each put
+//                            on its entry here (answerStamps). Until a later release takes back-stamping away.
 // (`/_p/check-*` and `/_p/checked` are the checks of a site's code: checks.js, friendchecks.js.)
 import { rateWindow } from "./limits.js";
 import { callFriend } from "./calls.js";
 import { delegationsFor, peopleFor } from "./friendhost.js";
 import { identityState, learnPeopleIn, signersIn } from "./identities.js";
-import { ID_RE, ownHost } from "./items.js";
+import { ID_RE, lookupsFor, ownHost } from "./items.js";
 import { listOf, PAGE, parseListId } from "./lists.js";
-import { checkRecord } from "./records.js";
+import { checkRecord, recordTrouble } from "./records.js";
 import { checkRoles } from "./groupcopies.js";
 import { contentOf, parseRecord } from "../public/static/records.js";
 import { checkAs, decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
@@ -137,6 +140,62 @@ export async function answerCheck(env, person, body, { host, mayRead = async (_i
   const roleKeys = Object.values(roles).flatMap((p) => [p.join, p.role]).map((x) => parseRecord(fromB64url(x.record))?.key);
   return { results, delegations: await delegationsFor(db, [...markers.map((r) => r.key), ...roleKeys].filter(Boolean)),
     people: await peopleFor(db, [...new Set(markers.map((r) => r.author).filter((a) => a !== host))]), roles };
+}
+
+const STAMPS_AT_ONCE = 200;
+
+/**
+ * POST /_p/records/stamp from `person`'s site: a stamp for each of their records here that was taken before stamps,
+ * made by their site now for when it passed the record on (backstamp.js). Each goes on its entry only if the record is
+ * theirs, here, on that list, without a stamp, and checks with it (records.js: their site's hosting key, no later than
+ * this site took it, and their browser key allowed at the stamp's time). Returns which have one now. What's on the
+ * list is otherwise unchanged: a stamp isn't part of the running head.
+ */
+export async function answerStamps(env, person, body, { lookups = lookupsFor(env) } = {}) {
+  const db = env.DB;
+  if (Array.isArray(body?.stamps) && body.stamps.length > STAMPS_AT_ONCE) return { error: `At most ${STAMPS_AT_ONCE} at a time.`, status: 413 };
+  const stamps = (Array.isArray(body?.stamps) ? body.stamps : []).filter((x) => ID_RE.test(x?.fp ?? "") && typeof x.list === "string"
+    && (ID_RE.test(x.list) || parseListId(x.list)) && Number.isSafeInteger(x.at) && x.at > 0 && typeof x.sig === "string" && x.sig.length <= 100);
+  if (!stamps.length) return { stamped: [] };
+  const { results } = await db.prepare("SELECT fp, author, list, n FROM authored WHERE fp IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify(stamps.map((x) => x.fp))).all();
+  const index = new Map(results.map((r) => [String(r.fp), r]));
+  /** @type {Map<string, { stamp: any, n: number }[]>} "list\npage" -> the stamps for entries on it */
+  const pages = new Map();
+  for (const x of stamps) {
+    const i = index.get(x.fp);
+    if (!i || i.author === null || String(i.author) !== person || String(i.list) !== x.list) continue;
+    const key = `${x.list}\n${Math.floor((Number(i.n) - 1) / PAGE)}`;
+    if (!pages.has(key)) pages.set(key, []);
+    pages.get(key)?.push({ stamp: x, n: Number(i.n) });
+  }
+  const stamped = [];
+  for (const [key, wanted] of pages) {
+    const [list, page] = key.split("\n");
+    // Written only if the page is as read: a record taken onto it meanwhile is kept, and this tried again.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const row = await db.prepare("SELECT entries FROM list_pages WHERE list = ? AND page = ?").bind(list, Number(page)).first();
+      if (!row) break;
+      const entries = JSON.parse(String(row.entries));
+      const done = [];
+      let changed = false;
+      for (const { stamp, n } of wanted) {
+        const e = entries.find((x) => x.n === n && x.fp === stamp.fp);
+        if (!e?.sent || e.by_host) continue;
+        if (e.sent.stamp) { done.push(stamp.fp); continue; }
+        const sent = { ...e.sent, stamp: { at: stamp.at, sig: stamp.sig } };
+        if (!(await recordTrouble(sent, { ...lookups, at: Number(e.taken) })).got) continue;
+        e.sent = sent;
+        changed = true;
+        done.push(stamp.fp);
+      }
+      if (!changed) { stamped.push(...done); break; }
+      const updated = await db.prepare("UPDATE list_pages SET entries = ? WHERE list = ? AND page = ? AND entries = ?")
+        .bind(JSON.stringify(entries), list, Number(page), String(row.entries)).run();
+      if (updated.meta.changes) { stamped.push(...done); break; }
+    }
+  }
+  return { stamped };
 }
 
 /** The caller's records taken here since `since` (this site's clock), for a pull's `mine` (T6). */

@@ -23,6 +23,7 @@ import { ownHost } from "./items.js";
 import { ownOrigin } from "./keys.js";
 import { signCall } from "./signedcalls.js";
 import { tellGroupsAfter } from "./membership.js";
+import { backStamp } from "./backstamp.js";
 
 const BATCH = 40;
 const TIMEOUT_MS = 5000;
@@ -267,6 +268,13 @@ export class Outbox extends DurableObject {
     await this.#wake(Date.now());
   }
 
+  /** Stamping what the owner signed before stamps is due (backstamp.js): a batch at each alarm until it's done. */
+  async backStampSoon(key) {
+    this.allowed(key);
+    this.#keep("backstamp", "1");
+    await this.#wake(Date.now());
+  }
+
   /** Queues a fat note about a signed post (notes.js): {origin, kind, item, fp?, audience? | recipients?}. */
   async sendNote(key, { origin, kind, item, fp = null, audience = null, recipients = null }) {
     this.allowed(key);
@@ -300,8 +308,16 @@ export class Outbox extends DurableObject {
       this.#keep("groups_after", more === null ? null : String(more));
       room -= told;
     }
+    if (this.#read("backstamp") !== null && room > 0) {
+      const { calls, more } = await backStamp(this.env, room).catch((error) => {
+        console.error("Stamping what was sent before stamps:", error.message);
+        return { calls: 0, more: false };
+      });
+      if (!more) this.#keep("backstamp", null);
+      room -= calls;
+    }
     room -= await this.sendNotes(room);
-    const next = Math.min(this.#read("groups_after") === null ? Infinity : Date.now(),
+    const next = Math.min(this.#read("groups_after") === null && this.#read("backstamp") === null ? Infinity : Date.now(),
       ...["fat_notes", "note_retries"].map((t) => this.sql.exec(`SELECT MIN(due) AS due FROM ${t} WHERE due < ?`, DONE).one().due ?? Infinity));
     if (next !== Infinity) await this.ctx.storage.setAlarm(Math.max(next, Date.now() + 1000));
   }
