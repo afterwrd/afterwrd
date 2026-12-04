@@ -274,6 +274,10 @@ ${skip ? `<p class="meta"><a href="${escape(skip)}">Not now</a>: you can turn ${
 </html>`;
 }
 
+/** OAuth's own error codes (RFC 6749, 4.1.2.1): the only words of Cloudflare's answer a page here shows, or the relay passes on. */
+export const OAUTH_ERRORS = ["invalid_request", "unauthorized_client", "access_denied", "unsupported_response_type", "invalid_scope",
+  "server_error", "temporarily_unavailable"];
+
 // Back from the relay: the code and state travel in the fragment (never sent to a server or kept in a log), and this
 // page posts them to /finish, which can read the cookie the fragment can't. With `carryOn` (a new site's setup), a
 // problem, or not allowing it, still leaves a way on: setup carries on without it.
@@ -296,6 +300,7 @@ ${BRAND}
     document.body.classList.remove("passing");
     if (${JSON.stringify(Boolean(carryOn))}) document.getElementById("carry-on").hidden = false;
   };
+  const OAUTH_ERRORS = ${JSON.stringify(OAUTH_ERRORS)};
   (async () => {
     const params = new URLSearchParams(location.hash.slice(1));
     const status = document.getElementById("status");
@@ -303,9 +308,12 @@ ${BRAND}
     history.replaceState(null, "", location.pathname); // the code is single-use, and not for the history
     if (params.get("error")) {
       status.textContent = "";
-      problem.textContent = params.get("error") === "access_denied"
+      // Fixed words only (the address is anyone's to make up: a link could otherwise put words of its own here, under
+      // this site's name), naming the error only if it's one of OAuth's own.
+      const code = params.get("error");
+      problem.textContent = code === "access_denied"
         ? "You didn't allow it, so nothing has changed. You can go back and try again."
-        : "Cloudflare couldn't connect: " + params.get("error");
+        : "Cloudflare couldn't connect" + (OAUTH_ERRORS.includes(code) ? " (" + code + ")" : "") + ". You can go back and try again.";
       carryOn();
       return;
     }

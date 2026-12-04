@@ -96,6 +96,9 @@ check("Cloudflare saying it wasn't allowed goes straight back, as there's nothin
   && backAt?.href === `${LOOKALIKE}/_cloudflare/checks-done#error=access_denied`, backAt?.href);
 await back(`${LOOKALIKE}/_cloudflare/done`);
 check("…and doesn't make the site known", await stayed() && await shown("#send"));
+await back(`${LOOKALIKE}/_cloudflare/checks-done`, { error: "Your site has been reported. Call 01234 567890" });
+check("an error that isn't one of OAuth's own is passed on as one, never its words (a link could say anything)", await handedOver()
+  && backAt?.href === `${LOOKALIKE}/_cloudflare/checks-done#error=server_error`, backAt?.href);
 
 // --- the way back, with a return address that isn't an afterwrd site's -------------------------------------------------
 const refused = async (name, state) => {

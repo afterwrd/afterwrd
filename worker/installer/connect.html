@@ -110,7 +110,12 @@
   if (params.has("code") || params.has("error")) {
     // --- on the way back -------------------------------------------------------------------------------------------
     const state = params.get("state") ?? "";
-    const answer = params.has("error") ? { error: params.get("error") ?? "" } : { code: params.get("code") ?? "", state };
+    // Only one of OAuth's own error codes is passed on, never other words (anyone can make this address up, and the
+    // site's page would show them under its own name).
+    const OAUTH_ERRORS = ["invalid_request", "unauthorized_client", "access_denied", "unsupported_response_type", "invalid_scope",
+      "server_error", "temporarily_unavailable"];
+    const error = params.get("error") ?? "";
+    const answer = params.has("error") ? { error: OAUTH_ERRORS.includes(error) ? error : "server_error" } : { code: params.get("code") ?? "", state };
     const split = state.split("~");
     if (split.length === 2 && ID_RE.test(split[0]) && /^[A-Za-z0-9_-]{1,400}$/.test(split[1])) {
       // A site that built Cloudflare's address itself: the state says where it is.

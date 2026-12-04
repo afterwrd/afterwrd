@@ -63,12 +63,19 @@ async function finish(request, env, url, body) {
   if (typeof body.code !== "string" || !CODE_RE.test(body.code)) return fail("Cloudflare didn't send a code.");
   const owner = await env.DB.prepare("SELECT id FROM users LIMIT 1").first();
   if (!owner) return fail("This site hasn't been set up yet: use the setup link from the installer.", 409);
-  // An update makes a version live too: one at a time, with automatic updates' lock, so neither undoes the other.
+  // The code swapped for a token first: anyone can start this, so nothing's written, and the update lock isn't taken,
+  // for a code Cloudflare doesn't take (security review 2026-12 S-1).
+  let token;
+  try {
+    token = (await exchangeCode(env, body.code, verifier, url.origin)).access_token;
+  } catch (error) {
+    return fail(`Couldn't finish: ${String(error.message).slice(0, 300)} Try again.`);
+  }
+  // Proving it makes a version live: one at a time, with automatic updates' lock, so neither undoes the other.
   const run = await takeLock(env.DB);
   if (!run) return fail("Your site is updating itself just now. Try again in a few minutes.", 409);
   let why;
   try {
-    const token = (await exchangeCode(env, body.code, verifier, url.origin)).access_token;
     why = await cantChangeThisSite(token, env, url.origin);
   } catch (error) {
     return fail(`Couldn't finish: ${String(error.message).slice(0, 300)} Try again.`);
@@ -142,11 +149,14 @@ export async function recovering(db) {
 
 /**
  * The statements that finish a recovery once its link has made a passkey (auth.js registerVerify, in its batch): the
- * other passkeys go (and with them anything still signed in), and Home says what happened, on that device.
+ * other passkeys go (and with them anything still signed in, and every browser key they let sign), and Home says what
+ * happened, on that device.
  */
 export const recoveryDone = (db, userId, credential) => [
   db.prepare("DELETE FROM credentials WHERE user_id = ? AND id != ?").bind(userId, credential),
   db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId),
+  // …and every browser's key that signed for the owner, as signing out everywhere does: a lost phone's keeps nothing.
+  db.prepare("DELETE FROM delegations"),
   db.prepare("DELETE FROM push_devices"),
   db.prepare("DELETE FROM diary_keys WHERE kind = 'passkey' AND credential != ?").bind(credential),
   db.prepare("DELETE FROM settings WHERE key = 'recovering'"),

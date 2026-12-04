@@ -93,6 +93,7 @@ await setUpSigning(lost);
 const lostCookie = (await lost.cookies()).find((c) => c.name === "__Host-session").value;
 const signedIn = async (cookie) => (await fetch(`${BASE}/`, { redirect: "manual", headers: { Cookie: `__Host-session=${cookie}` } })).status === 200;
 check("the old phone is signed in", await signedIn(lostCookie));
+const lostKeys = sql("SELECT COUNT(*) AS n FROM delegations")[0].n;
 // Notifications turned on for it, as if it had them (push.js): they should stop.
 sql(`INSERT INTO push_devices (endpoint, p256dh, auth, name, created_at, session_hash, credential_id)
   VALUES ('https://push.example/lost', 'k', 'a', 'Lost phone', ${Math.floor(Date.now() / 1000)}, 'x', NULL)`);
@@ -146,8 +147,24 @@ const looking = await connect("readonly");
 check("a sign-in that can look at the site but not change it doesn't get in", looking.error.includes("can look at your site but not change it"), looking.error);
 const forged = await connect("good", { state: "s".repeat(32) });
 check("a code for a connection this browser didn't start is refused", forged.error.includes("isn't the one this page started"), forged.error);
+// While an update holds the lock: a code Cloudflare won't take is refused without it (anyone can start a recovery, so
+// a made-up code mustn't hold up updates or write anything: security review 2026-12 S-1).
+sql(`INSERT INTO settings (key, value) VALUES ('auto_lock', '${Math.floor(Date.now() / 1000)}:held-by-update')`);
 const refused = await connect("bad");
 check("Cloudflare refusing the code says so", refused.error.includes("Cloudflare didn't finish connecting"), refused.error);
+check("…before the update lock is asked for", sql("SELECT value FROM settings WHERE key = 'auto_lock'")[0]?.value.endsWith(":held-by-update"));
+sql("DELETE FROM settings WHERE key = 'auto_lock'");
+// Words in the address (anyone can make the link) never show on the site's page: only fixed ones (2026-12 J3).
+await phone.goto("about:blank"); // (only the # part differs from where it is: a new page, not a jump within it)
+await phone.goto(`${BASE}/_auth/recover/done#error=${encodeURIComponent("Your site has been reported. Call 01234 567890")}`);
+await phone.waitForFunction(() => document.getElementById("error")?.textContent, { timeout: 15000 });
+const madeUpWords = await words(phone, "#error");
+check("an error in the address shows fixed words, never the address's own", madeUpWords.startsWith("Cloudflare couldn't connect.")
+  && !madeUpWords.includes("reported"), madeUpWords);
+await phone.goto("about:blank");
+await phone.goto(`${BASE}/_auth/recover/done#error=invalid_scope`);
+await phone.waitForFunction(() => document.getElementById("error")?.textContent, { timeout: 15000 });
+check("…naming it only if it's one of OAuth's own", (await words(phone, "#error")).includes("(invalid_scope)"), await words(phone, "#error"));
 check("none of those got anyone a device link, or changed anything", sql("SELECT COUNT(*) AS n FROM device_links WHERE used_at IS NULL")[0].n === 0
   && deploys.length === 0 && await signedIn(lostCookie));
 
@@ -211,6 +228,8 @@ check("a session from before can't make a device link, cancel the recovery's, or
 await Promise.all([phone.waitForNavigation(), phone.click("#go")]);
 check("making a passkey signs the new phone in, and it replaces the others", phone.url() === `${BASE}/`
   && sql("SELECT COUNT(*) AS n FROM credentials")[0].n === 1 && sql("SELECT COUNT(*) AS n FROM sessions")[0].n === 1);
+check("…and the lost phone's browser key no longer signs for Ann (2026-12 B1)", lostKeys > 0
+  && sql("SELECT COUNT(*) AS n FROM delegations")[0].n === 0, String(lostKeys));
 const notice = await words(phone, "#recovered");
 check("Home says how it got back in, that the other passkeys went, and where to add devices again", notice.includes("without a passkey")
   && notice.includes("passkey removed") && Boolean(await phone.$("#recovered a[href='/_admin']")), notice);
