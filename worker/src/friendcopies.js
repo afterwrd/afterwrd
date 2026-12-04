@@ -645,7 +645,10 @@ export async function friendThread(env, from, connection, id) {
   const db = env.DB;
   const person = await friendPerson(env, connection);
   if (!person) return { error: "Their site doesn't take signed comments yet." };
-  const copy = await db.prepare("SELECT author, checked_n, checked_head FROM copies WHERE id = ?").bind(id).first();
+  // This friend's copy of it, if it's theirs: what this site keeps of a thread (threads.js) is only ever read or written
+  // for the friend whose post it is, never for another friend's site asked about the same id (which could otherwise
+  // spoil it, and make the friend whose post it is look as if they'd changed it).
+  const copy = await db.prepare("SELECT author, checked_n, checked_head FROM copies WHERE id = ? AND connection_id = ?").bind(id, connection.id).first();
   // What this site checked before, kept (threads.js): then only what's after it is asked for, and checked from there.
   const kept = copy?.checked_n ? await keptThread(db, id, Number(copy.checked_n), String(copy.checked_head)) : null;
   const askedAt = now();
@@ -702,7 +705,7 @@ export async function friendThread(env, from, connection, id) {
   names.set(person, String(connection.name));
   const last = result.entries.at(-1);
   if (copy && !result.problem && !changed && last && last.n !== Number(copy.checked_n ?? 0)) {
-    await db.prepare("UPDATE copies SET checked_n = ?, checked_head = ? WHERE id = ?").bind(last.n, last.head, id).run();
+    await db.prepare("UPDATE copies SET checked_n = ?, checked_head = ? WHERE id = ? AND connection_id = ?").bind(last.n, last.head, id, connection.id).run();
   }
   // What the owner here sent to it, compared with what their site shows (sentchecks.js).
   if (me && !result.problem) await compareThread(env, { where: { connection }, host: person, list: id, entries: result.entries, me: me.person, names, askedAt }).catch(() => null);

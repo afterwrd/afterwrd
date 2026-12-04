@@ -22,6 +22,7 @@ export const MAX_JOINS = 10; // asks to join by one person that nobody has decid
 export class MemberRules extends Rules {
   constructor({ host, list, owner }) {
     super({ host, list, owner });
+    this.most = MAX_MEMBER_ENTRIES + MEMBER_ENDINGS;
     /** @type {Map<string, { person: string, state: "waiting" | "in" | "out", n: number, counted?: boolean }>} join fp -> what became of it (counted: towards asking too often) */
     this.joins = new Map();
     /** @type {Map<string, { join: string, role: "admin" | "member" }>} person -> their newest join, and role */

@@ -254,6 +254,36 @@ sneaked.push({ n: thread.entries.length + 1, fp: lateFp, taken: NOW, head: lateH
 const sneakRead = await read(thread, { entries: sneaked, signedHead: await signHead(ann.hosting.privateKey, { host: ann.id, list: thread.list, n: sneaked.length, head: lateHead }) });
 check("a comment slipped in after closing is spotted, though the host signed it", sneakRead.problem === "unexpected", sneakRead.problem);
 
+// A host sending thousands of entries with nothing in them (security review 2026-12 A2): each one emptied is looked up
+// by what names it once, not by going through every entry for every one; and more than a list could ever hold is
+// refused before any of it is checked.
+{
+  const list = "L".repeat(43);
+  const build = async (count) => {
+    const r = new Rules({ host: ann.id, list, owner: ann.id });
+    const entries = [];
+    for (let n = 1; n <= count; n++) {
+      const fp = b64url(crypto.getRandomValues(new Uint8Array(32)));
+      entries.push({ n, fp, taken: NOW, head: await r.add({ fp, taken: NOW, record: null }) });
+    }
+    return entries;
+  };
+  const checkAll = async (entries) => checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list, owner: ann.id, entries, lookups,
+    signedHead: await signHead(ann.hosting.privateKey, { host: ann.id, list, n: entries.length, head: entries.at(-1).head }) });
+  const full = await build(2010);
+  let started = Date.now();
+  const fullRead = await checkAll(full);
+  const fullMs = Date.now() - started;
+  check("A2: a list as long as one gets, every entry emptied with nothing saying why, is checked quickly (and not believed)",
+    fullRead.problem === "unexpected" && fullRead.entries.length === 2010 && fullMs < 1000, `${fullRead.problem}, ${fullMs} ms`);
+  const flood = await build(15_000);
+  started = Date.now();
+  const floodRead = await checkAll(flood);
+  const floodMs = Date.now() - started;
+  check("…and one longer than any list gets is refused before any of it is checked", floodRead.problem === "broken" && floodRead.entries.length === 0
+    && floodMs < 200, `${floodRead.problem}, ${floodMs} ms`);
+}
+
 // A host spoiling a delete, or withholding what lets it be checked, so the words it deleted come back: spotted.
 {
   const shed = new Host(ann);

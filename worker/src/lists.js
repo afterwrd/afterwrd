@@ -78,6 +78,8 @@ export class Rules {
     this.host = host;
     this.list = list;
     this.owner = owner;
+    /** The most entries a list these rules hold can have: a host that sends more is checked no further (checkList). */
+    this.most = MAX_ENTRIES + MAX_ENDINGS;
     // One date of a repeating event (dateList): `item` is the event, `date` the date; otherwise `item` is the list.
     const parsed = parseListId(list);
     this.item = parsed?.item ?? list;
@@ -313,6 +315,13 @@ export async function checkList({ host, hostingKey, list, owner = null, entries,
   const shown = [];
   const checked = [];
   let problem = null;
+  // More than the list could ever hold: refused before any of it is checked, as it would be at the entry past the
+  // most, so a host can't make this site spend seconds on a list no honest host has (and the site answers nobody
+  // meanwhile).
+  if (rules.n + entries.length > rules.most) {
+    problem = "broken";
+    entries = [];
+  }
   for (const e of entries) {
     if (!e || e.n !== rules.n + 1 || !ID_RE.test(e.fp ?? "") || !Number.isSafeInteger(e.taken)) { problem = "broken"; break; }
     // The record sent must be the one the list names, whether or not it checks: otherwise the host put another in.
@@ -344,16 +353,24 @@ export async function checkList({ host, hostingKey, list, owner = null, entries,
   // is always in what's read. One emptied with nothing that names it is the host's doing (it could bring back deleted
   // words, or undo an edit or a removal, by leaving the act out), unless the act is there but its writer can't be
   // judged here (`claimed`): then the words are gone either way.
+  // (Each act found by what it names, once: not by looking through every entry for every gone one.)
+  const acts = new Map();
+  const claimed = new Set();
+  for (const o of shown) {
+    if (o.record && (o.record.kind === "delete" || o.record.kind === "remove") && !acts.has(o.record.about)) acts.set(o.record.about, o);
+    if (o.claimed) claimed.add(o.claimed.about);
+  }
   for (const s of shown) {
     if (s.state !== "gone") continue;
-    const by = shown.find((o) => o.record && (o.record.kind === "delete" || o.record.kind === "remove") && o.record.about === s.fp);
-    if (!by && !shown.some((o) => o.claimed?.about === s.fp) && !problem) problem = "unexpected";
+    const by = acts.get(s.fp);
+    if (!by && !claimed.has(s.fp) && !problem) problem = "unexpected";
     s.state = by ? (by.record.kind === "delete" ? "deleted" : "removed") : "left-out";
     if (by?.record.kind === "remove") s.removedBy = by.record.author;
   }
   // An act on another record whose writer can't be judged here, while what it acts on is still shown with its words:
   // the host left out who that writer is (an admin removing a post, say), so the act wouldn't count.
-  if (!problem && shown.some((o) => ["delete", "remove"].includes(o.claimed?.kind) && shown.some((t) => t.fp === o.claimed.about && t.state === "ok"))) problem = "unexpected";
+  const showing = new Set(shown.filter((t) => t.state === "ok").map((t) => t.fp));
+  if (!problem && shown.some((o) => ["delete", "remove"].includes(o.claimed?.kind) && showing.has(o.claimed.about))) problem = "unexpected";
   for (const s of shown) delete s.claimed;
   return { entries: shown, upTo: end?.n ?? 0, head: end?.head ?? "", problem, rules };
 }
