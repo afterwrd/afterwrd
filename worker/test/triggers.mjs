@@ -34,6 +34,26 @@ check("groups and their members are kept without keys", !/their_key|key_hash/.te
   && !/their_key|key_hash/.test(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'group_members'").get().sql));
 check("…and no triggers count old groups' posts", db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'group%'").get().n === 0);
 
+// Who's in a group (migration 0081): the count the members kept in memory go by (groups.js groupObject) moves on with
+// every change to who's in, by the database itself, and not with a change nothing kept shows (a role).
+const changes = () => db.prepare("SELECT n FROM members_changed WHERE id = 1").get().n;
+const cols = db.prepare("PRAGMA table_info(group_members)").all();
+const filler = Object.fromEntries(cols.filter((c) => c.notnull && c.dflt_value === null && !c.pk).map((c) => [c.name, c.type === "INTEGER" ? 1 : "x"]));
+const at0 = changes();
+db.prepare(`INSERT INTO group_members (${Object.keys({ ...filler, origin: 0, name: 0 }).join(", ")}) VALUES (${Object.keys({ ...filler, origin: 0, name: 0 }).map(() => "?").join(", ")})`)
+  .run(...Object.values({ ...filler, origin: "https://sam.example", name: "Sam Taylor" }));
+const at1 = changes();
+db.prepare("UPDATE group_members SET approved_at = 5 WHERE origin = 'https://sam.example'").run();
+const at2 = changes();
+db.prepare("UPDATE group_members SET origin = 'https://sam2.example' WHERE origin = 'https://sam.example'").run();
+const at3 = changes();
+db.prepare("UPDATE group_members SET role = 'admin' WHERE origin = 'https://sam2.example'").run();
+const at4 = changes();
+db.prepare("DELETE FROM group_members WHERE origin = 'https://sam2.example'").run();
+check("who's in a group is counted as it changes: someone asking, let in, moving, gone", at1 === at0 + 1 && at2 === at1 + 1 && at3 === at2 + 1 && changes() === at4 + 1,
+  [at0, at1, at2, at3, at4, changes()].join());
+check("…but not a role, which nothing kept shows", at4 === at3);
+
 const failed = results.filter((ok) => !ok).length;
 console.log(failed ? `${failed} of ${results.length} failed` : `${results.length}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

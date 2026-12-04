@@ -964,6 +964,21 @@ check("…and Ann unblocks him", n(stateA, "blocks") === 0);
 await ann.goto(`${A}/groups/${annGroup}/posts/${annPost}`);
 check("…seeing his comment again", (await text(ann, "main")).includes("Ann won't see this"));
 
+// More posts and photos deleted than one answer says (groupposts.js GONE_PAGE): the newest, after a thousand older ones,
+// still reaches a member's site, which takes its copy away (security review 2026-12 F4).
+{
+  const base = Math.floor(Date.now() / 1000) - 3000;
+  sql(stateG, `WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 1001)
+    INSERT INTO lists (id, owner, n, head, created_at, deleted_at) SELECT 'gone' || printf('%039d', n), 'x', 1, 'x', ${base}, ${base} + n FROM i`);
+  const newest = `gone${String(1001).padStart(39, "0")}`;
+  sql(stateC, `INSERT INTO copies (id, group_id, author, record, content, comments, created_at, changed_at)
+    VALUES ('${newest}', ${catGroup}, 'x', '{}', '{"text":"","photos":[]}', 0, ${base}, ${base})`);
+  sql(stateC, `UPDATE groups SET items_checked_at = 0, items_since = ${base} WHERE id = ${catGroup}`);
+  await cat.goto(`${C}/`);
+  check("a member's site hears of the newest deletion even after a thousand older ones", await waitFor(() => n(stateC, `copies WHERE id = '${newest}'`) === 0, 30_000));
+  sql(stateG, "DELETE FROM lists WHERE id LIKE 'gone0%'");
+}
+
 // Leaving and removing.
 await ann.goto(`${A}/groups/${annGroup}/members`);
 await Promise.all([ann.waitForNavigation(), ann.click(`button[data-group-record="role"][data-role="member"][data-about="${bobJoin}"]`)]);

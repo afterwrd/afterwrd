@@ -56,6 +56,7 @@ import { markRemoved, takeReport } from "./reports.js";
 const SINCE_PAGE = 50;
 const PEOPLE_AT_ONCE = 200; // people, and delegations, asked for in one POST /_p/people
 const BEFORE_PAGE = 20;
+const GONE_PAGE = 1000; // posts and photos deleted, sent in one answer (about 46 bytes each)
 const PHOTO_FIELDS = ["hash", "thumb_hash", "width", "height", "size"];
 const PHOTO_TRIES = 5; // posts a day a member's photos may fail to copy for (photo_tries)
 const KINDS = new Set(["comment", "edit", "delete", "vote", "answer", "end", "change", "remove", "calloff"]);
@@ -230,9 +231,21 @@ export async function handleGroupItems(request, env, url) {
     const acting = [...new Set(items.flatMap((i) => i.records.map((x) => parseRecord(fromB64url(x.sent.record))))
       .filter((r) => r?.kind === "calloff" && r.author !== self.owner).map((r) => r.author))];
     const roles = acting.length ? await roleProofs(env, self, acting) : {};
-    const gone = before || only ? [] : (await db.prepare("SELECT id FROM lists WHERE deleted_at > ? AND instr(id, '/') = 0").bind(since).all()).results.map((g) => String(g.id));
+    // Deleted since, oldest first, GONE_PAGE at a time (the rest at the next ask: `until` stops before the last second
+    // sent, so none of that second is missed). None on a member's first ask, which has nothing to take away.
+    const deleted = before || only || !since ? [] : (await db.prepare(`SELECT id, deleted_at FROM lists WHERE deleted_at > ? AND instr(id, '/') = 0
+      ORDER BY deleted_at, id LIMIT ?`).bind(since, GONE_PAGE + 1).all()).results;
+    const gone = deleted.slice(0, GONE_PAGE).map((g) => String(g.id));
+    const goneCut = deleted.length > GONE_PAGE ? Number(deleted[GONE_PAGE - 1].deleted_at) : null;
     // As friendhost.js: never up to this very second, so a change later this second isn't missed.
-    const until = before || only ? null : more ? Number(rows.at(-1).changed_at) : Math.min(Number(rows.at(-1)?.changed_at ?? since), Math.max(since, now() - 1));
+    let until = before || only ? null : more ? Number(rows.at(-1).changed_at) : Math.min(Number(rows.at(-1)?.changed_at ?? since), Math.max(since, now() - 1));
+    // Cut short: up to just before the last second of them sent (with every post changed by then sent too: when they all
+    // were, that far). A second with more deletions than a page, if there ever were one, is moved past, not asked for again.
+    if (goneCut !== null && until !== null) {
+      const goneDone = goneCut - 1 > since ? goneCut - 1 : goneCut;
+      until = more ? Math.min(until, goneDone) : goneDone;
+    }
+    const andMore = more || goneCut !== null;
     const keys = [...items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]), ...Object.values(roles).flatMap((p) => [p.join, p.role])].map(keyOf);
     const authors = items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map((x) => parseRecord(fromB64url(x.record))?.author).filter(Boolean);
     const people = [...new Set([...authors, self.owner])];
@@ -240,7 +253,7 @@ export async function handleGroupItems(request, env, url) {
     // older asks for them (POST /_p/people). Otherwise, everyone in what's sent.
     const known = since && !before && !only ? await learntSince(db, keys, people, since)
       : { delegations: await delegationsFor(db, keys), people: await peopleFor(db, people) };
-    return json({ v: 2, items, gone, until, more, roles, context: await groupObject(db, url.origin, group, member),
+    return json({ v: 2, items, gone, until, more: andMore, roles, context: await groupObject(db, url.origin, group, member),
       delegations: known.delegations, people: known.people,
       ...(!before && !only && { mine: await mineSince(db, String(member.identity), since) }),
       // To its owner, on Cloudflare: how busy this group's site has been this week, for their busy-account warning

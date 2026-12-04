@@ -3760,8 +3760,9 @@ signed by its owner. The calls have the same paths as a person's site's (section
   - Removals and call-offs don't count towards the 20 records per person on a list.
 - **`GET /_p/items?since=<t>`** answers as a person's does (50 a page, `more`, `until`, `gone`, `delegations`,
   `mine`), plus `people`, and:
-  - `context`: the Group object (10.6), which a member's site uses to keep the group's name, its role and closing up to
-    date;
+  - `gone` (since 2.10.0): oldest first, at most 1,000; if there were more, `more` is true and `until` is just before
+    the second of the last one sent. None when `since` is 0: a member's first ask has nothing to take away;
+  - `context`: the Group object (10.6), which a member's site uses to keep the group's name and its role up to date;
   - `roles`: proof that the admins who called off events in these posts are admins (below);
   - `usage`: only to the owner, and only on Cloudflare: how busy the group's site has been this week, since it shares
     the owner's account. A member's site takes it only from a group whose Worker it made (since 2.10.0).

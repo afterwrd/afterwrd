@@ -49,6 +49,7 @@ const REPORT_NOTICES = 20; // a day from one group: things raised with its admin
 export const KEEP = 50; // a group's newest posts kept here (docs/signed-conversations.md section 3)
 const PULL_SECONDS = 3600;
 const PAGES = 3;
+const GONE_TAKEN = 1000; // posts and photos deleted, taken from one answer (groupposts.js GONE_PAGE sends as many)
 const PAGE_SIZE = 20;
 const SNIPPET = 200;
 
@@ -111,7 +112,7 @@ export async function pullGroup(env, from, group, { since: again = null } = {}) 
     // Cut short (a page past 60, or today's allowance used): asked again from where this stopped, as for a friend.
     const cut = items.length < sent.length;
     const last = Number(items.at(-1)?.changed_at);
-    for (const id of Array.isArray(data.gone) ? data.gone.slice(0, 500) : []) {
+    for (const id of Array.isArray(data.gone) ? data.gone.slice(0, GONE_TAKEN) : []) {
       if (ID_RE.test(id)) {
         statements.push(db.prepare("DELETE FROM copies WHERE id = ? AND group_id = ?").bind(id, group.id),
           db.prepare("UPDATE notices SET text = NULL WHERE item = ? AND group_id = ? AND text IS NOT NULL").bind(id, group.id)); // (security review 2026-11 L16)
