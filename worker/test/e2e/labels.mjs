@@ -111,6 +111,8 @@ await Promise.all([ann.waitForNavigation(), ann.click("#setup-go")]);
 await ann.waitForSelector("#diary-open:not([hidden])", { timeout: 15_000 });
 check("with hers, the diary's set up: a copy of its key locked with her code, and one with her passkey's own secret",
   n(stateA, "diary_keys WHERE kind = 'recovery'") === 1 && n(stateA, "diary_keys WHERE kind = 'passkey'") === 1);
+check("…and its key kept on this device where not even the page can copy it out (L2)",
+  (await ann.evaluate(async () => (await (await import("/static/diary.js")).diaryKey())?.extractable)) === false);
 /** Writes in the diary, with `labels`: the new entry's id. */
 async function write(words, labels = "") {
   await ann.goto(`${A}/diary`);

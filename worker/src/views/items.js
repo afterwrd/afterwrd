@@ -571,7 +571,9 @@ recovery code always can.</p>
     </div>
   </div>
   <div id="diary-open" hidden>
-    <p class="meta">Your diary is open on this device until you lock it or sign out.</p>
+    <p class="meta">Your diary is open on this device until you lock it or sign out. If you lose a device with your diary open
+    on it, sign it out in Your devices, so it can't fetch your entries any more. It still holds your diary's key, though, so
+    anyone who had that device and a copy of your entries (your site's data, or Download everything) could read them.</p>
     <div class="actions-row"><button class="chip" id="lock-go">Lock it on this device</button></div>
   </div>
   <p class="error" id="diary-error" role="alert"></p>
