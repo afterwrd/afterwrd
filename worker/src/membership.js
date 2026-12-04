@@ -19,7 +19,8 @@
 //   POST /_groups/<id>/point, …/records   the members list: approving, removing, roles, leaving and (its owner)
 //                                         closing it (groupjoin.js)
 //   Running a group (its admins): POST /_groups/<id>/link (JSON), /_groups/<id>/about (name, about), /_groups/<id>/here;
-//   its owner: /_groups/<id>/delete once it's closed and gone (groupsites.js), and /_groups/<id>/identity/(start|finish)
+//   its owner: /_groups/<id>/delete once it's closed and gone (groupsites.js), /_groups/<id>/identity/(start|finish)
+//   and /_groups/<id>/key/(start|finish)
 //   POST /_groups/<id>/forget             a group that isn't set up, or one that's closed and gone: off the list here
 // A group with no identity (one this site started whose setting up didn't finish) is never asked anything.
 import { MAX_GROUP_LABELS, readLabels } from "../public/static/labels.js";
@@ -385,7 +386,7 @@ export async function handleGroupActions(request, env, url) {
   if (!group) return problem("That group isn't here any more.", new URL("/groups", site), 404);
   const action = match[2];
   if (action === "/delete") return handleGroupSites(request, env, url, group);
-  if (action === "/identity/start" || action === "/identity/finish") return handleGroupIdentity(request, env, url, group, action);
+  if (["/identity/start", "/identity/finish", "/key/start", "/key/finish"].includes(action)) return handleGroupIdentity(request, env, url, group, action);
   // A group that isn't set up, or one closed and gone (its owner deletes theirs instead): off the list here.
   if (action === "/forget") {
     // In it: leave instead, so the group's list says so. But a group that says this site isn't in it (turned down, or

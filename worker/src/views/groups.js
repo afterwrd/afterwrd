@@ -595,6 +595,14 @@ ${g.identity && !gone && html`<section class="card" id="on-home">
     <input type="hidden" name="back" value="/groups/${g.id}/members#on-home">
     <div class="actions-row"><button class="chip">${g.off_home ? "Show its posts on Home" : "Keep its posts off Home"}</button></div></form>
 </section>`}
+${owner && !shut && g.identity && html`<details class="card" id="group-key"><summary><strong>The group's key</strong></summary>
+  <p class="meta">The group's site has a key of its own, which members' sites go by to know it's the group. If someone else
+  may have got into your Cloudflare account, give it a new key once it's put right: whoever got in may have kept a copy,
+  and could go on acting as the group with it. The new key takes over after 7 days.</p>
+  <p id="group-key-said" class="meta" role="status"></p>
+  <p id="group-key-error" role="alert"></p>
+  <div class="actions-row"><button class="chip" id="group-key-go">Give the group's site a new key</button></div>
+</details>`}
 ${owner && !shut ? html`<section class="card" id="close">
   <h2>Close the group</h2>
   <p class="meta">Everyone in it is told. For 30 days it stays as it is, to read, and for people to delete what they wrote,
@@ -632,6 +640,23 @@ ${owner && !shut ? html`<section class="card" id="close">
     await navigator.clipboard.writeText(linkUrl.value);
     e.target.textContent = "Copied";
     setTimeout(() => { e.target.textContent = "Copy link"; }, 1500);
+  });
+  // A new key for the group's site (groupidentity.js): one face, fingerprint or PIN signs it.
+  document.getElementById("group-key-go")?.addEventListener("click", async (e) => {
+    const problem = document.getElementById("group-key-error");
+    problem.textContent = "";
+    e.target.disabled = true;
+    try {
+      const [S, { passkeySigns }] = await Promise.all([import(${scriptJson(asset("/static/signed.js"))}), import(${scriptJson(asset("/static/passkey.js"))})]);
+      const start = await post("/_groups/${Number(g.id)}/key/start", {});
+      const response = await passkeySigns(start.nonce, [await S.fingerprintOf("identity", S.fromB64url(start.doc))], start.allow);
+      const done = await post("/_groups/${Number(g.id)}/key/finish", { doc: start.doc, response });
+      document.getElementById("group-key-said").textContent = "Done. The new key takes over on "
+        + new Date(done.effectiveAt * 1000).toUTCString().slice(0, 16) + ".";
+    } catch (err) {
+      problem.textContent = err.message;
+      e.target.disabled = false;
+    }
   });
   document.getElementById("delete-go")?.addEventListener("click", async (e) => {
     if (!(await askFirst("Delete the group's site? This can’t be undone.", { ok: "Delete" }))) return;

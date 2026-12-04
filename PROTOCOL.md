@@ -1158,11 +1158,28 @@ learns the owner's chain first, if it is a person's, and then the group's.
    own address and its own hosting key; and the owner's passkey signed it. Then the group's id is document 0's
    fingerprint, and its members list (section 10) takes that id.
 
-> Note: no code makes a later document for a group (no passkey change, move or close), so in practice a group's chain
-> is one document long.
+**A new hosting key** (since 2.11.0; security review 2026-12 A1). Anyone who could once read the group's storage may
+have kept a copy of its hosting key. As for a person's site (4.7, `hosting`):
+
+1. The owner's site sends `POST /_group/admin/key/start` (a member's signed call, section 2; the owner's only, 403
+   otherwise). The group's site makes a new key pair, keeps it beside the one in use, and answers `{doc}`: its next
+   document, the one in effect with `hosting` replaced by the new key. 409 if a change is already pending.
+2. The owner's site checks it is a document of this group's (its `owner`, its address) and one of the owner's passkeys
+   there signs it.
+3. The owner's site sends `POST /_group/admin/key/finish` with `{doc, passkey: <the proof>, owner: <owner's chain>}`.
+   The group's site learns the owner's chain (from the calling site), and appends the document only if it changes
+   nothing but `hosting`, names the key it made, and reads cleanly signed by the owner's passkey.
+
+It is a slow change (4.4): the old key signs until it takes effect at the group's site, then the new one does. Readers
+take it once the group's site says it has taken effect (4.6). Members' sites find a call signed with the new key fails
+once, and fetch the group's identity again (2.3). There is no cancel, and the recovery-code path that takes effect at
+once (4.4) is a person's only.
+
+> Note: no code makes any other later document for a group (no passkey change, move or close).
 
 Source: `src/identity.js` `readIdentity`, `ownerOf`; `src/identities.js` `readChain`, `learnIdentity`, `handleIdentity`;
-`src/groupidentity.js` `handleGroupIdentity`, `setGroupIdentity`; `src/groups.js` (`/_group/ping`).
+`src/groupidentity.js` `handleGroupIdentity`, `newGroupKey`, `groupNewKey`, `setGroupIdentity`; `src/groups.js`
+(`/_group/ping`, `/_group/admin/key/…`).
 
 ## 5. Records
 

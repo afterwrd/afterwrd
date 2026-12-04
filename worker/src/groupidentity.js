@@ -9,9 +9,21 @@
 //   POST /_groups/<id>/identity/finish   {doc, response}: sent on to the group's site, and kept here as the group's
 // The group's site, once, from its owner's site only (a signed call from the site that claimed it):
 //   POST /_group/identity                {chain, owner}: its first identity document, signed, and its owner's identity
+//
+// A new key for the group's site (security review 2026-12 A1): anyone who could once read the group's storage (someone
+// in its owner's Cloudflare account) may have kept a copy of its hosting key, and could act as the group with it. As
+// for a person's site (keys.js "hosting"), the group's site makes a new key, keeps it beside the one in use, and names
+// it in its next identity document, which the owner's passkey signs. It takes effect after 7 days.
+// The owner's site:
+//   POST /_groups/<id>/key/start         -> {nonce, doc, allow}: the group's next document, from the group's site
+//   POST /_groups/<id>/key/finish        {doc, response}: sent on to the group's site -> {effectiveAt}
+// The group's site, from its owner only (groups.js, a member's signed call):
+//   POST /_group/admin/key/start         -> {doc}
+//   POST /_group/admin/key/finish        {doc, passkey, owner}: the document, the owner's passkey's proof, and the
+//                                        owner's identity as their site has it now -> {effectiveAt}
 import { learnIdentity, parseChain } from "./identities.js";
 import { parseIdentity, readIdentity } from "./identity.js";
-import { hostingKey, ownIdentity, proofFrom } from "./keys.js";
+import { appendDocument, hostingKey, newHostingKey, ownIdentity, proofFrom } from "./keys.js";
 import { readChallenge, spendChallenge, withChallenge } from "./auth.js";
 import { callSite } from "./sites.js";
 import { bodyBytes, callFriend, siteCalling } from "./calls.js";
@@ -26,6 +38,7 @@ const stored = (chain) => chain.map(({ bytes, sig }) => ({ bytes: b64url(bytes),
 export async function handleGroupIdentity(request, env, url, group, action) {
   const body = await request.json().catch(() => ({}));
   if (group.role !== "owner") return json({ error: "Only the group's owner can do that." }, 403);
+  if (action === "/key/start" || action === "/key/finish") return newGroupKey(request, env, url, group, action, body);
   if (group.identity) return json({ error: "This group's identity is already set up." }, 409);
   const own = await ownIdentity(env.DB);
   if (!own) return json({ error: "Set up signing first, in Your devices." }, 409);
@@ -60,7 +73,71 @@ export async function handleGroupIdentity(request, env, url, group, action) {
   return json({ error: "Not found." }, 404);
 }
 
+/** POST /_groups/<id>/key/(start|finish), the owner's: a new key for the group's site, signed by their passkey here. */
+async function newGroupKey(request, env, url, group, action, body) {
+  const own = await ownIdentity(env.DB);
+  if (!own) return json({ error: "Set up signing first, in Your devices." }, 409);
+  if (!group.identity) return json({ error: "This group's identity isn't set up yet." }, 409);
+  const ask = (path, sent) => callFriend(env, url.origin, String(group.origin), path, { body: sent, timeout: 25_000 });
+  /** The group's document, if it's one its owner here would sign: theirs, at its address, a new key and nothing else. */
+  const fits = (bytes) => {
+    const doc = bytes && parseIdentity(bytes);
+    return doc && doc.owner === own.person && doc.origin === group.origin && doc.seq > 0 && !doc.closed && !doc.cancels ? doc : null;
+  };
+  if (action === "/key/start") {
+    let reply;
+    try { reply = await ask("/_group/admin/key/start", {}); } catch (error) { return json({ error: error.message }, 409); }
+    const bytes = typeof reply?.doc === "string" ? fromB64url(reply.doc) : null;
+    if (!fits(bytes)) return json({ error: "The group's site didn't answer as it should." }, 502);
+    const allow = own.state.current.passkeys.filter((p) => p.origin === url.origin).map((p) => p.id);
+    if (!allow.length) return json({ error: "No passkey here signs for you yet. Let one from Your devices." }, 409);
+    const nonce = randomToken();
+    return withChallenge(env, "group-key", nonce, json({ nonce, doc: b64url(bytes), allow }));
+  }
+  const nonce = await readChallenge(request, env, "group-key");
+  const bytes = typeof body.doc === "string" ? fromB64url(body.doc) : null;
+  if (!nonce || !fits(bytes)) return json({ error: "That didn't work. Try again." }, 400);
+  const passkey = proofFrom(body.response, nonce, [await fingerprintOf("identity", bytes)]);
+  if (!(await spendChallenge(env, nonce))) return json({ error: "That didn't work. Try again." }, 400);
+  try {
+    const done = await ask("/_group/admin/key/finish", { doc: b64url(bytes), passkey, owner: stored(own.chain) });
+    return json({ ok: true, effectiveAt: Number(done?.effectiveAt) || null });
+  } catch (error) { return json({ error: `The group's site didn't take it: ${error.message}` }, 400); }
+}
+
 // --- the group's site ---------------------------------------------------------------------------------------------------
+
+const day = (seconds) => new Date(seconds * 1000).toUTCString().slice(0, 16);
+
+/**
+ * POST /_group/admin/key/(start|finish), from the owner (`member`, its row in group_members; groups.js has checked the
+ * call is theirs and signed by their site). `finish`: whether it's the signed document coming back.
+ */
+export async function groupNewKey(env, member, body, finish) {
+  const own = await ownIdentity(env.DB);
+  if (!own) return json({ error: "This group's identity isn't set up yet." }, 409);
+  const { current, pending, effectiveAt } = own.state;
+  if (pending) return json({ error: `The group's site is already getting a new key, from ${day(Number(effectiveAt))}.` }, 409);
+  if (!finish) {
+    const doc = encode({ v: 2, kind: "identity", seq: own.chain.length, prev: await fingerprintOf("identity", own.chain.at(-1).bytes),
+      origin: current.origin, passkeys: [], hosting: await newHostingKey(env), owner: current.owner });
+    return json({ doc: b64url(doc) });
+  }
+  const bytes = typeof body?.doc === "string" ? fromB64url(body.doc) : null;
+  const doc = bytes && parseIdentity(bytes);
+  // Only a new key, never anything else: the group's site makes no other change.
+  if (!doc || doc.seq !== own.chain.length || doc.origin !== current.origin || doc.owner !== current.owner || doc.hosting === current.hosting
+    || doc.closed || doc.cancels || !body.passkey || typeof body.passkey !== "object") return json({ error: "That isn't the group's next key." }, 400);
+  // The owner's identity as their site has it now (a passkey added since this site last heard is one that signs).
+  const ownerChain = parseChain(body.owner);
+  const owner = ownerChain && (await learnIdentity(env, ownerChain, { from: String(member.origin) }));
+  if (!owner || owner.problem || owner.id !== current.owner || owner.id !== member.identity) return json({ error: "That isn't the owner's identity." }, 400);
+  // appendDocument: only a hosting key this site holds, and only if the owner's passkey signed it.
+  const state = await appendDocument(env, own, { bytes, sig: { passkey: body.passkey } }, { tell: false });
+  if (!state || state.pending?.hosting !== doc.hosting) return json({ error: "Your passkey's signature didn't check, or something changed meanwhile. Try again." }, 400);
+  return json({ ok: true, effectiveAt: state.effectiveAt });
+}
+
 
 /**
  * POST /_group/identity, from the owner's site: a call signed by the site that claimed this group (its owner's row in

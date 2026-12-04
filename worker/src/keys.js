@@ -106,10 +106,11 @@ export async function hostingKey(env) {
 }
 
 /**
- * A new hosting key for the owner's "hosting" change (or a recovery's "devices"), kept beside the one in use until the
- * change takes effect (hostingKey). Returns its public half. Starting again before signing makes another in its place.
+ * A new hosting key for the owner's "hosting" change (or a recovery's "devices", or a group's: groupidentity.js), kept
+ * beside the one in use until the change takes effect (hostingKey). Returns its public half. Starting again before
+ * signing makes another in its place.
  */
-async function newHostingKey(env) {
+export async function newHostingKey(env) {
   const pair = await newKeyPair(true);
   const pkcs8 = b64url(/** @type {ArrayBuffer} */ (await crypto.subtle.exportKey("pkcs8", pair.privateKey)));
   await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('hosting_key_next', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1")
@@ -324,10 +325,11 @@ async function nextDocument(own, fields) {
 }
 
 /**
- * Adds `entry` ({bytes, sig}) to the owner's identity if the chain still reads cleanly with it, and only if no one else
- * added one meanwhile. Returns the identity as it reads now, or null.
+ * Adds `entry` ({bytes, sig}) to the owner's identity (or, on a group's site, the group's) if the chain still reads
+ * cleanly with it, and only if no one else added one meanwhile. Returns the identity as it reads now, or null. `tell`:
+ * whether the owner's groups are told (not from a group's site: it's in none).
  */
-async function appendDocument(env, own, entry) {
+export async function appendDocument(env, own, entry, { tell = true } = {}) {
   // At this address, only a hosting key this site holds: one it couldn't sign with would cut it off from everyone.
   const doc = parseIdentity(entry.bytes);
   if (!doc || (doc.origin === own.state.current.origin && doc.hosting !== own.state.current.hosting
@@ -350,8 +352,10 @@ async function appendDocument(env, own, entry) {
   hosting = null; // a new hosting key waiting: when it takes effect (hostingKey)
   // Its groups are told, so each fetches it again now: a change of address starts its 7 days there when it starts for
   // friends (who learn at their next ask), rather than when the new site first calls (membership.js).
-  const telling = tellGroupsIdentity(env).catch(() => null);
-  if (!later(telling)) await telling;
+  if (tell) {
+    const telling = tellGroupsIdentity(env).catch(() => null);
+    if (!later(telling)) await telling;
+  }
   return state;
 }
 

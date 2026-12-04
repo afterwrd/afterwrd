@@ -28,6 +28,7 @@
 //   POST /_group/admin/link       a new invite link (the old one stops working)
 //   POST /_group/admin/about      {name, about}
 //   POST /_group/admin/here       {on}: whether any member may use @here (mentions.js), or only the owner and admins
+//   POST /_group/admin/key/(start|finish)  the owner's: a new key for the group's site (groupidentity.js)
 //   POST /_group/admin/pin        {item, on}: a post pinned to the top of the group's page, or unpinned (MAX_PINNED)
 //   GET  /_group/admin/reports    what members have raised with the admins (reports.js)
 //   POST /_group/admin/unremove   {person}: someone removed may ask to join again
@@ -50,7 +51,7 @@ import { removeUnusedFiles } from "./posts.js";
 import { html, json, now, randomToken, sha256, toBase64Url } from "./util.js";
 import { signedFile } from "./share.js";
 import { hostingKey } from "./keys.js";
-import { setGroupIdentity } from "./groupidentity.js";
+import { groupNewKey, setGroupIdentity } from "./groupidentity.js";
 import { callMember, groupSelf, identityAgain, signedMember, signedMembers, takeJoin, takeMemberRecord } from "./groupmembers.js";
 import { outbox } from "./outbox.js";
 import { leaveIt, raised } from "./reports.js";
@@ -511,6 +512,11 @@ export async function handleGroupApi(request, env, url) {
     return json({ ok: true });
   }
   if (shut) return json({ error: "This group has closed." }, 409);
+  // A new key for the group's site, signed by its owner's passkey (groupidentity.js).
+  if (route === "POST /_group/admin/key/start" || route === "POST /_group/admin/key/finish") {
+    if (member.role !== "owner") return json({ error: "Only the group's owner can do that." }, 403);
+    return groupNewKey(env, member, await request.json().catch(() => ({})), route.endsWith("/finish"));
+  }
   if (route === "POST /_group/admin/link") {
     const token = randomToken();
     await db.batch([

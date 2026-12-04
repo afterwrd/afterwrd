@@ -1035,6 +1035,25 @@ await cat.goto(`${C}/groups/${catAgain}`);
 await comment(cat, `gi-${bobPost}`, "Still here");
 check("…and is back in", Boolean(commentFp(bobPost, "Still here")));
 
+// A new key for the group's site (security review 2026-12 A1): Ann's passkey signs the group's next identity document,
+// naming a key the group's site made and keeps; it takes over after 7 days, and meanwhile the old one signs.
+check("only the owner can give the group's site a new key", (await call(G, "/_group/admin/key/start", catKey, {})).status === 403);
+const groupChain = () => JSON.parse(sql(stateG, "SELECT chain FROM own_identity")[0].chain).map((d) => JSON.parse(Buffer.from(d.bytes, "base64url").toString()));
+const keyBefore = (await (await call(G, "/_group/ping")).json()).hosting;
+await ann.goto(`${A}/groups/${annGroup}/members`);
+await ann.click("#group-key summary");
+await ann.click("#group-key-go");
+await ann.waitForFunction(() => document.getElementById("group-key-said").textContent || document.getElementById("group-key-error").textContent, { timeout: 30_000 });
+const keySaid = await ann.$eval("#group-key", (c) => c.textContent.replace(/\s+/g, " "));
+check("Ann gives the group's site a new key: signed by her passkey, waiting 7 days", keySaid.includes("The new key takes over on")
+  && groupChain().length === 2 && groupChain()[1].hosting !== keyBefore && groupChain()[1].owner === annPerson
+  && n(stateG, "settings WHERE key = 'hosting_key_next'") === 1, keySaid);
+check("…meanwhile the old key still signs for the group", (await (await call(G, "/_group/ping")).json()).hosting === keyBefore);
+const keyAgain = await post(ann, `/_groups/${annGroup}/key/start`, {});
+check("…and another can't be started until it's in effect", keyAgain.status === 409 && groupChain().length === 2, JSON.stringify(keyAgain));
+const groupPublished = await (await fetch(`${G}/.well-known/afterwrd`)).json().catch(() => ({}));
+check("…the group publishes it", groupPublished.chain?.length === 2);
+
 // Closing (step 6e): Ann's browser key signs `close` on the members list. Everyone's told; for 30 days (30 seconds
 // here) it's read-only, but for people deleting what they wrote; then it goes, and Ann deletes its site.
 check("Ann can't delete the group's site before closing it", (await post(ann, `/_groups/${annGroup}/delete`, {})).status === 400);
