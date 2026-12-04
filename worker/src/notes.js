@@ -264,7 +264,7 @@ async function receiveComment(env, url, work, { connection, person }, me, note) 
   const writer = typeof entry.sent?.record === "string" ? parseRecord(fromB64url(entry.sent.record))?.author : null;
   const info = writer && ID_RE.test(writer) ? note.people?.[writer] : null;
   const names = info ? await learnPeopleIn(env, { [writer]: info }, new Map([[writer, [{ sent: entry.sent, at: entry.taken }]]]),
-    { delegations: note.delegations, from: String(connection.origin) }) : new Map();
+    { delegations: note.delegations, by: person, kind: "friend" }) : new Map();
   const name = names.get(writer) ?? null;
   const got = await checkRecord(entry.sent, { identityOf: (p) => identityState(env, p), delegationOf: async (key) => note.delegations?.[key] ?? null, at: entry.taken });
   if (!got || got.fp !== entry.fp || got.record.kind !== note.kind || got.record.host !== person || got.record.item !== item) {

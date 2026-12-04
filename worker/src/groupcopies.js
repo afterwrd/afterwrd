@@ -59,7 +59,7 @@ const snippet = (text) => (typeof text === "string" ? text.replace(/\s+/g, " ").
  * Those a group sent (`people`: {person: {chain, profile}}) who signed something in what it sent (`sent`: the answer or
  * note), learnt and checked here, with their signed names (identities.js learnPeopleIn).
  */
-const learnPeople = (env, people, sent, group) => learnPeopleIn(env, people, signersIn(sent), { delegations: sent?.delegations, from: String(group.origin) });
+const learnPeople = (env, people, sent, group) => learnPeopleIn(env, people, signersIn(sent), { delegations: sent?.delegations, by: group.identity ? String(group.identity) : "", kind: "group" });
 
 /** What to say when a group's site refused a call: if it's had a lot from this one today (allowances.js), that. */
 const busyMessage = (group, error) => (busyUntil(error) ? `${group.name}'s site has had a lot of requests from you today. Try tomorrow.` : error.message);

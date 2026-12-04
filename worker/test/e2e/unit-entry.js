@@ -24,7 +24,7 @@ export { local } from "../../src/sqlite.js";
 // Names as the owner knows people (step 7b).
 export { fold } from "../../src/names.js";
 // What lists.mjs tests of learning people and keeping their keys (the review of the fixes: F1, F2).
-export { learnPeopleIn, signersIn } from "../../src/identities.js";
+export { forgetPeople, learnPeopleIn, signersIn } from "../../src/identities.js";
 export { keepSentKeys } from "../../src/groupcopies.js";
 // What lists.mjs tests of trimming copies (security review 2026-12 D3, E2).
 export { trimCopies, copyAllowance, countCopies, friendCopies, groupCopies } from "../../src/friendcopies.js";

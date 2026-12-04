@@ -821,8 +821,12 @@ beside lists, notes and group pages (sections 6, 8, 9, 10). A reader learns each
 its id is the one it was given under. Whoever passes an identity along is not trusted for anything: the chain checks
 or it does not. A reader learns only the people who signed a record in that same answer or note, and someone it
 doesn't know yet only once one of their records there checks against the chain given (read first, keeping nothing).
-It learns at most 1,100 new identities from one answer, and 3,000 a day (UTC) from one sending site. So a host can't
-fill a reader with identities nobody signed anything with.
+It learns at most 1,100 new identities from one answer, and from one friend or group (counted by its identity) 3,000
+a day (UTC) until it has brought 3,000 in all (a friend: 300), then 50 a day (a friend: 10). So a host can't fill a
+reader with identities nobody signed anything with, nor keep it learning people it makes up. A reader notes which
+friends and groups brought each person, and forgets someone it learnt only that way once none of those is a friend or
+group of its own any more, 30 days or more after it learnt them, unless it still needs them (a friend, a group, a
+group's member, a kept group's owner).
 
 **An address is only confirmed by fetching it.** An identity learnt any way but by fetching it from its own address
 (passed along, in a note, a group's owner beside its chain) says where it lives, but that is only its own claim: anyone

@@ -4,7 +4,7 @@
 // bad host tries its luck with readers.
 import { pathToFileURL } from "node:url";
 const { signed, readIdentity, makeRecord, checkRecord, recordTrouble, makeStamp, testStampsFrom, Rules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord, readList, local, MemberRules,
-  learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed, trimCopies, copyAllowance, countCopies, friendCopies, groupCopies,
+  forgetPeople, learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed, trimCopies, copyAllowance, countCopies, friendCopies, groupCopies,
   signedMember, withWork }
   = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 import { DatabaseSync } from "node:sqlite";
@@ -659,17 +659,30 @@ let siteSchema = [];
   const fake = (who, key = "k".repeat(43)) => ({ record: b64url(encode({ v: 2, kind: "comment", author: who.id, key })), sig: "x".repeat(86) });
   // Someone named as the writer of records that don't check, with their real identity beside them: not learnt.
   const note = { items: [{ sent: fake(bob), taken: real }] };
-  await learnPeopleIn(env, { [bob.id]: { chain: bob.chain } }, signersIn(note), { from: "https://group.example" });
+  const GROUP = "G".repeat(43);
+  await learnPeopleIn(env, { [bob.id]: { chain: bob.chain } }, signersIn(note), { by: GROUP, kind: "group" });
   check("a person named only as the writer of records that don't check isn't learnt", count("SELECT COUNT(*) AS n FROM identities") === 0);
   // With a record of theirs that checks, they are, and it's counted against the site that sent them.
   const real1 = await makeRecord({ kind: "comment", author: bob.id, host: ann.id, item: "i".repeat(43), seen: null, prev: null }, { text: "hi" }, bob.browser);
   await learnPeopleIn(env, { [bob.id]: { chain: bob.chain } }, signersIn({ items: [{ sent: real1.sent, taken: real }] }),
-    { delegations: { [bob.browser.publicKey]: delegations.get(bob.browser.publicKey) }, from: "https://group.example" });
-  check("…and one whose record checks is, counted against the site that sent them", count(`SELECT COUNT(*) AS n FROM identities WHERE person = '${bob.id}'`) === 1
-    && count("SELECT n FROM learning WHERE host = 'https://group.example'") === 1);
+    { delegations: { [bob.browser.publicKey]: delegations.get(bob.browser.publicKey) }, by: GROUP, kind: "group" });
+  check("…and one whose record checks is, counted against the group that sent them, today and in all", count(`SELECT COUNT(*) AS n FROM identities WHERE person = '${bob.id}'`) === 1
+    && count(`SELECT n FROM learning WHERE host = '${GROUP}'`) === 1 && count(`SELECT n FROM learnt_by WHERE host = '${GROUP}'`) === 1
+    && count(`SELECT COUNT(*) AS n FROM identity_hosts WHERE person = '${bob.id}' AND host = '${GROUP}'`) === 1
+    && count(`SELECT COUNT(*) AS n FROM identities WHERE person = '${bob.id}' AND brought_at IS NOT NULL`) === 1);
   const real2 = await makeRecord({ kind: "comment", author: cat.id, host: ann.id, item: "i".repeat(43), seen: null, prev: null }, { text: "hi" }, cat.browser);
-  await learnPeopleIn(env, { [cat.id]: { chain: cat.chain } }, signersIn({ items: [{ sent: real2.sent, taken: real }] }),
-    { delegations: { [cat.browser.publicKey]: delegations.get(cat.browser.publicKey) } });
+  // A friend that has brought its first 300 in all may bring 10 a day after (security review 2026-12 3m-2).
+  const FRIEND = "F".repeat(43);
+  const learnCat = () => learnPeopleIn(env, { [cat.id]: { chain: cat.chain } }, signersIn({ items: [{ sent: real2.sent, taken: real }] }),
+    { delegations: { [cat.browser.publicKey]: delegations.get(cat.browser.publicKey) }, by: FRIEND, kind: "friend" });
+  const today = Math.floor(real / 86400);
+  raw.prepare("INSERT INTO learnt_by (host, n) VALUES (?, 310)").run(FRIEND);
+  raw.prepare("INSERT INTO learning (host, day, n) VALUES (?, ?, 10)").run(FRIEND, today);
+  await learnCat();
+  check("3m-2: a friend past its first 300 in all, that has brought 10 today, brings nobody new", count(`SELECT COUNT(*) AS n FROM identities WHERE person = '${cat.id}'`) === 0);
+  raw.prepare("UPDATE learning SET n = 9 WHERE host = ?").run(FRIEND);
+  await learnCat();
+  check("…but with one of its 10 left today, does", count(`SELECT COUNT(*) AS n FROM identities WHERE person = '${cat.id}'`) === 1);
   // Cat (running a group) signs a delegation for Bob's browser key as hers, and names herself the writer of a record
   // "signed" with it, which doesn't check: Bob's key isn't kept as Cat's.
   const forBob = encode({ v: 2, kind: "delegation", person: cat.id, key: bob.browser.publicKey, origin: cat.origin, expires: NOW + 30 * DAY });
@@ -680,6 +693,26 @@ let siteSchema = [];
   await keepSentKeys(env, [{ key: bob.browser.publicKey, d: delegations.get(bob.browser.publicKey), records: [{ sent: real1.sent, taken: real }] }]);
   check("…while Bob's own, with a record of his that checks, is kept as his",
     raw.prepare(`SELECT person FROM known_delegations WHERE key = '${bob.browser.publicKey}'`).get()?.person === bob.id);
+
+  // Forgetting people only a friend or group that's gone brought (identities.js forgetPeople, security review 2026-12 3m-2).
+  raw.prepare("INSERT INTO groups (name, created_at, identity, joined_at) VALUES ('G', ?, ?, ?)").run(real, GROUP, real);
+  raw.prepare("UPDATE identities SET brought_at = ?").run(real - 31 * DAY);
+  const known = (who) => count(`SELECT COUNT(*) AS n FROM identities WHERE person = '${who.id}'`) === 1;
+  await forgetPeople(env);
+  check("people brought by a group this site is still in, or by a friend gone, more than 30 days ago: only the friend's are forgotten",
+    known(bob) && !known(cat) && count(`SELECT COUNT(*) AS n FROM identity_hosts WHERE host = '${FRIEND}'`) === 0);
+  raw.prepare("DELETE FROM groups WHERE identity = ?").run(GROUP);
+  await forgetPeople(env);
+  check("…at most once a day", known(bob));
+  raw.prepare("DELETE FROM settings WHERE key = 'people_forgotten_at'").run();
+  raw.prepare("INSERT INTO connections (name, origin, created_at, identity) VALUES ('Bob', ?, ?, ?)").run(bob.origin, real, bob.id);
+  await forgetPeople(env);
+  check("…and someone who has become a friend isn't, though the group that brought them has gone", known(bob));
+  raw.prepare("DELETE FROM connections WHERE identity = ?").run(bob.id);
+  raw.prepare("DELETE FROM settings WHERE key = 'people_forgotten_at'").run();
+  await forgetPeople(env);
+  check("…until they aren't: then their identity and browser keys go", !known(bob)
+    && count(`SELECT COUNT(*) AS n FROM known_delegations WHERE person = '${bob.id}'`) === 0);
 }
 
 

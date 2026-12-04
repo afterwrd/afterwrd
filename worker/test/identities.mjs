@@ -27,9 +27,11 @@ function d1() {
   const db = new DatabaseSync(":memory:");
   db.exec(`
     CREATE TABLE identities (person TEXT PRIMARY KEY, origin TEXT NOT NULL, chain TEXT NOT NULL, origin_checked_at INTEGER,
-      profile TEXT, updated_at INTEGER NOT NULL, moving_to TEXT, moving_at INTEGER, confirm_asked_at INTEGER);
+      profile TEXT, updated_at INTEGER NOT NULL, moving_to TEXT, moving_at INTEGER, confirm_asked_at INTEGER, brought_at INTEGER);
     CREATE TABLE identity_seen (fp TEXT PRIMARY KEY, first_seen INTEGER NOT NULL, confirmed_at INTEGER);
     CREATE TABLE learning (host TEXT, day INTEGER, n INTEGER, PRIMARY KEY (host, day));
+    CREATE TABLE learnt_by (host TEXT PRIMARY KEY, n INTEGER NOT NULL);
+    CREATE TABLE identity_hosts (person TEXT NOT NULL, host TEXT NOT NULL, PRIMARY KEY (person, host));
     CREATE TABLE refetches (id INTEGER PRIMARY KEY CHECK (id = 1), day INTEGER NOT NULL, n INTEGER NOT NULL);
     CREATE TABLE known_delegations (key TEXT, person TEXT, bytes TEXT, proof TEXT, expires_at INTEGER, learnt_at INTEGER, PRIMARY KEY (key, person));
   `);
@@ -108,7 +110,7 @@ const { sent } = await records.makeRecord({ kind: "comment", author: m.id, host:
   { text: "hi" }, { privateKey: bk.privateKey, publicKey: bkPub });
 const entries = [{ n: 2, taken: Math.floor(Date.now() / 1000), sent }];
 await identities.learnPeopleIn(env, { [m.id]: { chain: wire(m.chain) } }, identities.signersIn(entries),
-  { delegations: { [bkPub]: { bytes: b64url(delegation), proof: dProof } }, from: MAL });
+  { delegations: { [bkPub]: { bytes: b64url(delegation), proof: dProof } }, by: "M".repeat(43), kind: "friend" });
 const kept = await env.DB.prepare("SELECT origin, origin_checked_at FROM identities WHERE person = ?").bind(m.id).first();
 check("an identity learnt second-hand keeps its claimed address, unconfirmed", kept?.origin === BOB && kept.origin_checked_at === null, JSON.stringify(kept));
 

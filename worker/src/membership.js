@@ -496,7 +496,7 @@ async function removedForSure(env, group, body) {
     if (!owner || !Number.isSafeInteger(entry?.n) || !Number.isSafeInteger(entry.taken) || typeof entry.prev !== "string") return false;
     // Whoever decided, if this site doesn't know them yet (someone waiting has never pulled the group): learnt only once
     // what they signed here checks against them (identities.js learnPeopleIn).
-    await learnPeopleIn(env, body.people, signersIn({ sent: body.sent, roles: body.roles }), { delegations: body.delegations, from: String(group.origin) });
+    await learnPeopleIn(env, body.people, signersIn({ sent: body.sent, roles: body.roles }), { delegations: body.delegations, by: String(group.identity), kind: "group" });
     const got = await checkRecord(body.sent, { ...lookupsWith(env, body.delegations), at: entry.taken });
     if (!got || got.record.kind !== "remove" || got.record.host !== host || got.record.item !== host || got.fp !== entry.fp) return false;
     // About the newest join this site sent there: an older decision, replayed, says nothing about now.
