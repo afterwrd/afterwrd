@@ -19,6 +19,7 @@
 //   POST /_admin/checks/myself?back=       the owner checked their own site (afterwrd.app/check/): a form on Update
 // A friend's site saying its check passed (POST /_p/checked) is kept, so Update shows who checked this site last.
 import pkg from "../package.json";
+import { FIX_SETTLED_SECONDS } from "./auto.js";
 import { testingHere } from "./cloudflare.js";
 import { API } from "./deploy.js";
 import { siteOrigin } from "./sites.js";
@@ -218,7 +219,10 @@ export async function checkSite(token, site, env, here, { latest = {}, signed = 
       result.code = odd.length ? "different" : "matches";
       result.files = odd.slice(0, 20);
     }
-    if (latest.securityFix && newer(latest.securityFix, version)) {
+    // Older than a security fix only counts once automatic updates have had their chance to install it; till then
+    // it's just a newer release (a fix whose signing time isn't known has had it).
+    const fixedAt = latest.securityFix ? Number(signed?.releases?.get(latest.securityFix)?.signedAt ?? 0) : 0;
+    if (latest.securityFix && newer(latest.securityFix, version) && fixedAt <= now() - FIX_SETTLED_SECONDS) {
       problems.push(`It's older than afterwrd ${latest.securityFix}, which fixed a security problem: it needs updating.`);
     } else if (latest.version && newer(latest.version, version)) {
       result.newer = latest.version;

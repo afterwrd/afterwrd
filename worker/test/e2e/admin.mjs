@@ -296,7 +296,24 @@ await phone.waitForFunction(() => document.querySelector('.menu a[href="/_admin/
   .catch(() => {});
 check("an owner page gains the mark by itself, dot included", (await phone.$eval('.menu a[href="/_admin/update"]', (a) => a.textContent)).includes("Update available")
   && (await phone.$$("details.me summary .dot")).length === 1);
-sql("DELETE FROM settings WHERE key = 'latest_release'");
+
+// With automatic updates on there's nothing for the owner to do: no mark for an update, and no line on Home for a
+// security fix until they've had their chance to install it (two days after it was signed: auto.js FIX_SETTLED_SECONDS).
+sql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('auto_update', '{"on":true}')`);
+const securityFixSigned = (ago) => sql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('latest_release', '${JSON.stringify({ version: "99.0.1",
+  checked: nowSeconds, latest: { tag: "v99.0.1", version: "99.0.1", notes: "Made up.", page: "https://example.com/", securityFix: "99.0.0",
+    securityFixAt: nowSeconds - ago } })}')`);
+securityFixSigned(86400 + 3600);
+check("with automatic updates on, Home says nothing of a security fix they've still to install",
+  !(await alerts(phone)).some((t) => t.includes("99.0.0")), (await alerts(phone)).join(" | "));
+check("…and there's no mark for an update", (await phone.$$("details.me summary .dot")).length === 0
+  && !(await phone.$eval('.menu a[href="/_admin/update"]', (a) => a.textContent)).includes("Update available"));
+const liveAuto = await (await fetch(`${BASE}/_live?since=0`, { headers: { Cookie: `__Host-session=${ownerCookie}` } })).json();
+check("…nor from the live check", liveAuto.update === null, JSON.stringify(liveAuto));
+securityFixSigned(3 * 86400);
+check("…but once they've had two days and it still isn't installed, Home says so",
+  (await alerts(phone)).some((t) => t.includes("99.0.0 fixes a security problem")), (await alerts(phone)).join(" | "));
+sql("DELETE FROM settings WHERE key IN ('latest_release', 'auto_update')");
 
 await phone.goto(`${BASE}/_admin`);
 let keys = await passkeys(phone);

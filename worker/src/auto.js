@@ -45,6 +45,10 @@ export const AUTO_SCOPES = "offline_access workers-scripts.edit";
 const TOKEN_ENDPOINT = "https://dash.cloudflare.com/oauth2/token";
 const WAIT_SECONDS = 3 * 86400; // a release has been out this long before sites take it by themselves…
 const SECURITY_WAIT_SECONDS = 86400; // …or this long, if it fixes a security problem
+// A security fix signed this long ago has had its chance: its wait, then a day for each site's daily run (at its own
+// random time) to come round. Before then a site without it isn't behind, so nothing says so: not its own Home while
+// automatic updates are on, nor a friend's check (checks.js).
+export const FIX_SETTLED_SECONDS = SECURITY_WAIT_SECONDS + 86400 + 3600;
 const HEALTH_MS = 180_000; // how long a switch waits for the new version to answer healthily
 const HEALTH_EVERY_MS = 6000;
 const LOCK_SECONDS = 360; // one run at a time (a run takes at most about four minutes; one cut off frees itself after this)

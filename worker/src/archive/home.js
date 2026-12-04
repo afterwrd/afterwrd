@@ -100,7 +100,8 @@ export async function home(ctx, params) {
     onThisDay(ctx, 2),
     newDevices(db, ctx.user),
     newPushDevices(db),
-    securityFixWaiting(db),
+    // Not while automatic updates are on and still have time to install it themselves (update.js).
+    autoState(db).then((auto) => securityFixWaiting(db, auto)),
     autoState(db), // automatic updates (auto.js): anything that needs the owner
     lastFailure(db),
     friendCheckAlerts(db),

@@ -223,6 +223,13 @@ check("an account with more Workers than a check looks at says it couldn't make 
 // --- out of date ------------------------------------------------------------------------------------------------------
 const old = await checked("", { latest: { version: "10.0.0", securityFix: "10.0.0" } });
 check("a site older than a security fix needs updating", has(old, "older than afterwrd 10.0.0, which fixed a security problem"), old.problems);
+// …but not before automatic updates have had their chance to install it: two days from its signing (auto.js).
+const fixSigned = (ago) => ({ releases: new Map([["9.9.9", signedRight], ["10.0.0", { manifestSha256: sha("10"), signedAt: Math.floor(Date.now() / 1000) - ago }]]) });
+const fresh = await checked("", { latest: { version: "10.0.0", securityFix: "10.0.0" }, signed: fixSigned(86400 + 3600) });
+check("…but not while automatic updates still have time to install it, only that it's out", fresh.result.problems.length === 0
+  && fresh.result.newer === "10.0.0", fresh.problems);
+const settled = await checked("", { latest: { version: "10.0.0", securityFix: "10.0.0" }, signed: fixSigned(3 * 86400) });
+check("…and once they've had two days, it needs updating", has(settled, "older than afterwrd 10.0.0, which fixed a security problem"), settled.problems);
 const behind = await checked("", { latest: { version: "10.0.0" } });
 check("…while one only behind the latest says so, without a problem", behind.result.newer === "10.0.0" && behind.result.problems.length === 0);
 

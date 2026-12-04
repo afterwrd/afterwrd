@@ -25,7 +25,7 @@ import pkg from "../package.json";
 import { connectedToken, testingHere, tokenFor } from "./cloudflare.js";
 import { api, deployVersion, existingDatabase, FILES_AT_ONCE, findWorker, loadRelease, stageVersion, uploadAssets } from "./deploy.js";
 import { recovering } from "./recover.js";
-import { autoState, backgroundToken, chooseRelease, healthCheck, laterAuto, runningSince, saveState, setEarly, startRunNow, switchCarefully, turnOff } from "./auto.js";
+import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, healthCheck, laterAuto, runningSince, saveState, setEarly, startRunNow, switchCarefully, turnOff } from "./auto.js";
 import { checkNewer, PROBLEM_KEY } from "./migrate.js";
 import { releaseKey, signedList } from "./signing.js";
 import { GROUP_RELEASE, isGroupWorker } from "./groupsites.js";
@@ -303,7 +303,13 @@ async function latestRelease(env, origin) {
     if (unsigned) latest.unsigned = unsigned;
     // The newest release that fixed a security problem (package.json afterwrd.securityFix), so a site older than it
     // can say so on Home, even if later releases fixed nothing of the kind.
-    if (typeof fix === "string" && TAG_RE.test(`v${fix}`) && !newer(fix, version)) latest.securityFix = fix;
+    if (typeof fix === "string" && TAG_RE.test(`v${fix}`) && !newer(fix, version)) {
+      latest.securityFix = fix;
+      // When it was signed: automatic updates take it a while after (auto.js FIX_SETTLED_SECONDS), so till then a
+      // site with them on isn't behind.
+      const signedAt = list.releases.get(fix)?.signedAt;
+      if (Number.isSafeInteger(signedAt)) latest.securityFixAt = signedAt;
+    }
   } catch (error) {
     // Noted as checked, so a GitHub that's down or slow is asked again later, not on every page and poll.
     await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('latest_release', ?)")
@@ -345,18 +351,20 @@ const knownRelease = async (db) => {
  * available" behind it. Uses the copy of the latest version kept in settings, refreshed every 15 minutes or so. The
  * request that refreshes it waits a moment for GitHub's answer, so that page shows it too (before 0.35.1 only the
  * next page did); if GitHub is slow, it finishes after the page is sent. An open page gets the news within 30
- * seconds from live.js asking /_live.
+ * seconds from live.js asking /_live. With automatic updates on, null: they install it themselves, so there's nothing
+ * for the owner to do (the copy is still kept fresh, for Home's notice if a security fix isn't installed in time).
  */
 export async function waitingRelease(env, work, origin) {
-  const known = await knownRelease(env.DB);
+  const [known, auto] = await Promise.all([knownRelease(env.DB), autoState(env.DB)]);
   let { version } = known;
   if (!known.checked || now() - known.checked > CHECK_SECONDS) {
     const refresh = latestRelease(env, origin).catch(() => null);
     if (work?.waitUntil) work.waitUntil(refresh);
+    if (auto.on) return null;
     const answer = await Promise.race([refresh, new Promise((resolve) => setTimeout(resolve, REFRESH_WAIT_MS))]);
     if (typeof answer?.version === "string") version = answer.version;
   }
-  return version && TAG_RE.test(`v${version}`) && newer(version, VERSION) ? version : null;
+  return !auto.on && version && TAG_RE.test(`v${version}`) && newer(version, VERSION) ? version : null;
 }
 
 export const updateWaiting = async (env, work, origin) => Boolean(await waitingRelease(env, work, origin));
@@ -369,10 +377,19 @@ export async function knownLatest(db) {
 
 export { newer };
 
-/** The release that fixed a security problem, if this site is older than it, for a notice on Home; else null. */
-export async function securityFixWaiting(db) {
-  const fix = (await knownRelease(db)).latest?.securityFix;
-  return typeof fix === "string" && TAG_RE.test(`v${fix}`) && newer(fix, VERSION) ? fix : null;
+/**
+ * The release that fixed a security problem, if this site is older than it, for a notice on Home; else null. With
+ * automatic updates on, only once they've had their chance to install it (auto.js FIX_SETTLED_SECONDS) and haven't:
+ * before then there's nothing for the owner to do.
+ * @param {D1Database} db @param {{ on?: boolean }} [auto] automatic updates' state (auto.js autoState)
+ */
+export async function securityFixWaiting(db, auto = {}) {
+  const latest = (await knownRelease(db)).latest;
+  const fix = latest?.securityFix;
+  if (!(typeof fix === "string" && TAG_RE.test(`v${fix}`) && newer(fix, VERSION))) return null;
+  if (!auto.on) return fix;
+  const at = Number(latest.securityFixAt);
+  return Number.isSafeInteger(at) && at <= now() - FIX_SETTLED_SECONDS ? fix : null;
 }
 
 function newer(a, b) {
