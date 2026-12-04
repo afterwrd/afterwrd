@@ -187,16 +187,34 @@ export async function switchTo(token, account, script, id) {
   });
 }
 
-/** What Cloudflare is sent with the release's code (and the store classes it would add), for deploying or staging. */
-function releaseMetadata(release, { jwt, databaseId, settings, secrets = {} }) {
+/**
+ * The secrets a person's site updating itself carries into the new version, by value, from its own env: the ones
+ * afterwrd sets (the setup code, the key its objects' calls carry). With them, an update keeps no other secret, so one
+ * planted while someone had brief write access to the account (HOSTING=self, say) goes at the next update, as with a
+ * repair (security review 2026-12 I2). (UPDATE_TOKEN, a Cloudflare token sites before 0.20 kept, goes too.)
+ * @param {Record<string, any>} env @returns {Record<string, string>}
+ */
+export function ownSecrets(env) {
+  return Object.fromEntries(["SETUP_CODE", "OUTBOX_KEY"].filter((name) => typeof env[name] === "string" && env[name]).map((name) => [name, env[name]]));
+}
+
+/**
+ * What Cloudflare is sent with the release's code (and the store classes it would add), for deploying or staging.
+ * `own`: the site's own secrets (ownSecrets), when it updates itself: every other secret is dropped. Without it (the
+ * installer, groups), the Worker's secrets are all kept.
+ */
+/** @param {any} release @param {{ jwt: any, databaseId: any, settings: any, secrets?: Record<string, string>, own?: Record<string, string> | null }} options */
+function releaseMetadata(release, { jwt, databaseId, settings, secrets = {}, own = null }) {
   const { manifest } = release;
+  if (own) secrets = { ...own, ...secrets };
   // The key every call to the site's objects carries (sqlite.js objectNamed, outbox.js allowed): made at install, or
   // at the first update that finds the Worker without one, then kept with its other secrets.
-  if (!settings.bindings?.some((b) => b.type === "secret_text" && b.name === "OUTBOX_KEY")) {
+  if (!secrets.OUTBOX_KEY && !settings.bindings?.some((b) => b.type === "secret_text" && b.name === "OUTBOX_KEY")) {
     secrets = { ...secrets, OUTBOX_KEY: b64url(crypto.getRandomValues(new Uint8Array(32))) };
   }
   const hasStore = (name) => settings.bindings?.some((b) => b.type === "durable_object_namespace" && b.class_name === name);
   const newClasses = manifest.migrations.new_sqlite_classes.filter((name) => !hasStore(name));
+  /** @type {Record<string, any>} */
   const metadata = {
     main_module: manifest.main_module,
     compatibility_date: manifest.compatibility_date,
@@ -210,7 +228,7 @@ function releaseMetadata(release, { jwt, databaseId, settings, secrets = {} }) {
       { type: "version_metadata", name: "VERSION" },
       ...Object.entries(secrets).map(([name, text]) => ({ type: "secret_text", name, text })),
     ],
-    keep_bindings: ["secret_text"],
+    ...(!own && { keep_bindings: ["secret_text"] }),
     assets: { jwt, config: manifest.assets_config },
   };
   if (newClasses.length) metadata.migrations = { new_tag: manifest.migrations.new_tag, new_sqlite_classes: newClasses };

@@ -7,8 +7,22 @@
 // outside someone's own server can say what runs on it. So a self-hosted site can't be checked; and it can't check
 // others, as Cloudflare's answers only ever come back to a workers.dev address (installer/connect.html).
 
-/** Whether this site runs on its owner's own server rather than on Cloudflare. */
-export const selfHosted = (env) => env.HOSTING === "self";
+/**
+ * Whether this site runs on its owner's own server rather than on Cloudflare: HOSTING "self", which the server's own
+ * settings give it, and never at a workers.dev address. Someone with write access to the owner's Cloudflare account
+ * for a moment could add HOSTING=self as a secret, which would stop the site updating itself, being updated, being
+ * got back into through Cloudflare and being checked by friends, with the code still the signed release (security
+ * review 2026-12 I2): a site that has been asked for at its workers.dev address doesn't believe it.
+ */
+export const selfHosted = (env) => env.HOSTING === "self" && !onWorkersDev;
+let onWorkersDev = false;
+
+/** Notes the address the site was asked for at (each request, and the daily run's: auto.js's origin). */
+export function noteAddress(/** @type {string | URL | null | undefined} */ address) {
+  try {
+    if (address && new URL(address).hostname.endsWith(".workers.dev")) onWorkersDev = true;
+  } catch {}
+}
 
 /**
  * Whether the site at `origin` is on Cloudflare, so friends' sites can check it: by its address, which a tampered

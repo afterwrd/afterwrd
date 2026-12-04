@@ -37,7 +37,7 @@ import { handleLive } from "./live.js";
 import { handlePush } from "./push.js";
 import { autoState, handleAutoConnect, handleAutoStep, health, runAuto } from "./auto.js";
 import { handleChecksConnect, runFriendChecks } from "./friendchecks.js";
-import { selfHosted } from "./hosting.js";
+import { noteAddress, selfHosted } from "./hosting.js";
 import { measure, measured, showTiming, testDelays, timingHeader } from "./timing.js";
 
 export const HEADERS = {
@@ -72,6 +72,7 @@ const SIGNING_NOT_NEEDED = /^\/(_admin\/(keys|import\/move|export|update)|_cloud
  * Server-Timing header.
  */
 export const handle = (request, env, work) => measure(async () => {
+  noteAddress(request.url); // (hosting.js selfHosted)
   env = measured(env);
   testDelays(env);
   if (env.ALLOW_LOCAL_SITES && env.TEST_SLOW_SECONDS) testSlowSeconds(Number(env.TEST_SLOW_SECONDS));
@@ -110,7 +111,10 @@ export const handle = (request, env, work) => measure(async () => {
  * Then this site's checks of its friends' sites that are due (friendchecks.js).
  */
 export async function daily(env) {
-  if (env.GROUP_KEY || selfHosted(env)) return; // both jobs work through Cloudflare (hosting.js)
+  if (env.GROUP_KEY) return;
+  // A site with automatic updates on knows its workers.dev address (hosting.js selfHosted).
+  if (env.HOSTING === "self") noteAddress((await autoState(env.DB).catch(() => ({})))?.origin);
+  if (selfHosted(env)) return; // both jobs work through Cloudflare (hosting.js)
   await runAuto(env).then(async () => {
     const { on, origin } = await autoState(env.DB);
     // (On this computer a test can have every friend checked at once.)

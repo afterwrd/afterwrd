@@ -23,7 +23,7 @@
 // the release's manifest; as with installing, trust rests on that repository.
 import pkg from "../package.json";
 import { connectedToken, testingHere, tokenFor } from "./cloudflare.js";
-import { api, deployVersion, existingDatabase, FILES_AT_ONCE, findWorker, loadRelease, stageVersion, uploadAssets } from "./deploy.js";
+import { api, deployVersion, existingDatabase, FILES_AT_ONCE, findWorker, loadRelease, ownSecrets, stageVersion, uploadAssets } from "./deploy.js";
 import { recovering } from "./recover.js";
 import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, healthCheck, laterAuto, listForward, runningSince, setEarly, startRunNow, switchCarefully, turnOff } from "./auto.js";
 import { checkNewer, PROBLEM_KEY } from "./migrate.js";
@@ -113,10 +113,10 @@ export async function handleUpdate(request, env, url, owner) {
       // healthily (auto.js switchCarefully). A release that adds a new kind of store can't be staged: deployed directly.
       let versionId;
       try {
-        versionId = await stageVersion(token, body.account, script, loaded, { jwt: body.jwt, databaseId, settings });
+        versionId = await stageVersion(token, body.account, script, loaded, { jwt: body.jwt, databaseId, settings, own: ownSecrets(env) });
       } catch (error) {
         if (!error.needsHand) throw error;
-        await deployVersion(token, body.account, script, loaded, { jwt: body.jwt, databaseId, settings });
+        await deployVersion(token, body.account, script, loaded, { jwt: body.jwt, databaseId, settings, own: ownSecrets(env) });
         return json({ ok: true });
       }
       const switched = await switchCarefully(env, url.origin, token, body.account, script, versionId, healthCheck(env, url.origin), env.VERSION?.id,

@@ -2,7 +2,7 @@
 // for Cloudflare's runtime) into $OUT/bundle.mjs. (Friends' signed posts and comments are checked against their
 // signatures and lists: lists.mjs, and between real sites in feed.mjs.)
 import { pathToFileURL } from "node:url";
-const { linkify, photoDelete, callSite, icsFile, loadRelease, parseEvent, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, findOrCreateDatabase, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+const { linkify, photoDelete, callSite, icsFile, loadRelease, parseEvent, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, findOrCreateDatabase, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient, noteAddress, selfHosted, ownSecrets } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 const B = "https://bob.example";
 const A = "https://ann.example";
 const hash = "a".repeat(64);
@@ -162,4 +162,13 @@ check("a permission given through this release's sign-in app is renewed with it"
 check("one given through an earlier app is renewed with that app", EARLIER_CLIENTS.every((c) => grantClient(c) === c));
 check("one from before the app was noted is renewed with the first app afterwrd had", grantClient(null) === first && grantClient(undefined) === first);
 check("an app nobody knows is never used", grantClient("evil-client") === first);
+// A planted HOSTING=self (security review 2026-12 I2): believed on a server of one's own, never at a workers.dev address,
+// and a site updating itself carries only the secrets afterwrd sets.
+check("HOSTING=self is believed before the site is asked for at a workers.dev address", selfHosted({ HOSTING: "self" }));
+noteAddress("http://localhost:8787/");
+check("…and on a server's own address", selfHosted({ HOSTING: "self" }));
+noteAddress("https://afterwrd.ann.workers.dev/_admin");
+check("…but not once asked for at its workers.dev address", !selfHosted({ HOSTING: "self" }));
+check("a site updating itself carries only its own secrets", JSON.stringify(ownSecrets({ SETUP_CODE: "s", OUTBOX_KEY: "k", HOSTING: "self",
+  UPDATE_TOKEN: "t", ALLOW_LOCAL_SITES: "1" })) === JSON.stringify({ SETUP_CODE: "s", OUTBOX_KEY: "k" }));
 process.exit(failed ? 1 : 0);

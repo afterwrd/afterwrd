@@ -7,6 +7,8 @@ export { serveStatic } from "../../src/static.js";
 export { linkify } from "../../src/views/format.js";
 export { photoDelete } from "../../src/views/items.js";
 export { CLIENT_ID, EARLIER_CLIENTS, grantClient } from "../../src/cloudflare.js";
+export { noteAddress, selfHosted } from "../../src/hosting.js";
+export { ownSecrets } from "../../src/deploy.js";
 // What keys.mjs tests (afterwrd 2).
 export * as signed from "../../public/static/signed.js";
 export { checkDelegation, checkPasskeyProof, forked, readIdentity, SLOW_SECONDS } from "../../src/identity.js";

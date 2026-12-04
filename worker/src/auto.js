@@ -31,7 +31,7 @@
 import { objectNamed } from "./sqlite.js";
 import pkg from "../package.json";
 import { allowLink, allowPage, CLIENT_ID, exchangeCode, grantClient, oneRefresh, readCookie, testingHere, withCookie, CODE_RE, donePage } from "./cloudflare.js";
-import { existingDatabase, FILES_AT_ONCE, findWorker, liveVersion, loadRelease, stageVersion, switchTo, uploadAssets, useApiBase, api } from "./deploy.js";
+import { existingDatabase, FILES_AT_ONCE, findWorker, liveVersion, loadRelease, ownSecrets, stageVersion, switchTo, uploadAssets, useApiBase, api } from "./deploy.js";
 import { isGroupWorker } from "./groupsites.js";
 import { checkNewer, ensureSchema } from "./migrate.js";
 import { releaseKey, signedList } from "./signing.js";
@@ -581,7 +581,7 @@ export async function handleAutoStep(request, env, url) {
       const databaseId = existingDatabase(settings);
       if (!databaseId) throw new Error("This Worker doesn't look like afterwrd.");
       try {
-        return json({ versionId: await stageVersion(body.token, body.account, body.script, release, { jwt: body.jwt, databaseId, settings }) });
+        return json({ versionId: await stageVersion(body.token, body.account, body.script, release, { jwt: body.jwt, databaseId, settings, own: ownSecrets(env) }) });
       } catch (error) {
         if (error.needsHand) return json({ needsHand: true });
         throw error;
