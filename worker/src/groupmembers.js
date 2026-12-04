@@ -37,7 +37,11 @@ const REFETCH_SECONDS = 600;
  * an identity are looked at, so a stranger can't make this site fetch anything. A member calling from somewhere else
  * (the call's keyid names them) is followed there once their identity, as this site has it, is at that address: they
  * moved (4.13), and that's in effect here, 7 days after this site first saw it. If this site hasn't seen it, their
- * identity is fetched from there (at most every 10 minutes, after the answer has gone), so it starts counting.
+ * identity is fetched again from where this site knows them to be, never from where the call says it's from (at most
+ * every 10 minutes, after the answer has gone): a site they've moved from says where they've gone, so it starts
+ * counting. (From the call's address, anyone could have learnt who's in the group, by naming someone and seeing whether
+ * this site came asking: the call isn't checked yet. And by asking every 10 minutes they could have kept a member who
+ * really had moved from being looked up.)
  * @param {Request} request @param {Env} env @param {URL} url @returns {Promise<Row<"group_members"> | null>}
  */
 export async function signedMember(request, env, url) {
@@ -51,7 +55,7 @@ export async function signedMember(request, env, url) {
     if (!known) return null;
     const state = await identityState(env, person);
     if (!state || state.problem || state.current.origin !== from) {
-      await refetchLater(env, person, from);
+      await refetchLater(env, person, String(state?.current?.origin ?? known.origin));
       return null;
     }
     member = known;
@@ -73,12 +77,15 @@ export async function signedMember(request, env, url) {
 const moveRow = async (env, member, to) => Boolean((await env.DB.prepare(`UPDATE group_members SET origin = ?1 WHERE id = ?2
   AND NOT EXISTS (SELECT 1 FROM group_members WHERE origin = ?1)`).bind(to, member.id).run()).meta.changes);
 
-/** A member's identity fetched from `from` once the answer has gone, at most every 10 minutes (signedMember). */
-async function refetchLater(env, person, from) {
+/**
+ * A member's identity fetched again from `origin`, where this site knows them to be, once the answer has gone, at most
+ * every 10 minutes (signedMember).
+ */
+async function refetchLater(env, person, origin) {
   const row = await env.DB.prepare("SELECT updated_at FROM identities WHERE person = ?").bind(person).first();
   if (!row || Number(row.updated_at ?? 0) > now() - REFETCH_SECONDS) return;
   await env.DB.prepare("UPDATE identities SET updated_at = ? WHERE person = ?").bind(now(), person).run();
-  later(fetchIdentity(env, from).catch(() => null));
+  later(fetchIdentity(env, origin).catch(() => null));
 }
 
 /**

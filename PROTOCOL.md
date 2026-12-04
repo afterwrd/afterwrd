@@ -3572,8 +3572,10 @@ their chain now>}`. If that's more than the group knows, it fetches their identi
 a change of address starts its 7 days at the group when it starts for their friends. A call from another address whose
 keyid is a member's is answered as from them once their identity, as the group has it, is at that address (the move is
 in effect by the group's clock), and the signature checks with the hosting key that address serves; the group calls
-them there from then on. Before that it's the 401 above, and the group fetches their identity from that address (at
-most every 10 minutes per member, after answering), so a move it wasn't told of still starts counting. When the group
+them there from then on. Before that it's the 401 above, and the group fetches their identity again from where it
+knows them to be, which says where they're moving (at most every 10 minutes per member, after answering), so a move it
+wasn't told of still starts counting. Never from the address the call came from (since 2.10.0): the call isn't checked
+yet, so anyone could otherwise find out who's in a group, by naming someone and seeing whether the group came asking. When the group
 calls a member first, it follows a move in effect only once the new address itself gives their identity. Never if
 another member's row has that address already. The site they move to brings their groups (their part in each, which
 the group's own word replaces at the first read, but never where a group they made has its Worker) in Download

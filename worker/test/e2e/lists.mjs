@@ -4,7 +4,8 @@
 // bad host tries its luck with readers.
 import { pathToFileURL } from "node:url";
 const { signed, readIdentity, makeRecord, checkRecord, recordTrouble, makeStamp, testStampsFrom, Rules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord, readList, local, MemberRules,
-  learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed, trimCopies, copyAllowance, countCopies, friendCopies, groupCopies }
+  learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed, trimCopies, copyAllowance, countCopies, friendCopies, groupCopies,
+  signedMember, withWork }
   = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
@@ -735,6 +736,65 @@ let siteSchema = [];
     (await copyAllowance(db, friendCopies(7))) === 10 && (await copyAllowance(db, groupCopies(7))) === 595 && (await copyAllowance(db, groupCopies(8))) === 600);
   let refused = false; try { await trimCopies(db, "author", 1, 1, []); } catch { refused = true; }
   check("trimming takes only the two columns copies come by", refused);
+}
+
+// --- a call naming a member, from an address that isn't theirs (groupmembers.js signedMember; security review 2026-12 F2) --
+// A stranger who knows a group's address and someone's id sends it a call naming them, from the stranger's own address,
+// with no signature. The group mustn't go to that address because of who's named, or anyone could find out who's in
+// it by seeing whether it came; it looks the member up where it knows them to be, as a member who moved needs it to.
+{
+  const raw = new DatabaseSync(":memory:");
+  const storage = {
+    sql: { exec(text, ...params) {
+      const rows = raw.prepare(text).all(...params);
+      return { toArray: () => rows, one: () => rows[0], rowsRead: rows.length, rowsWritten: 0, columnNames: rows[0] ? Object.keys(rows[0]) : [] };
+    } },
+    transactionSync(fn) { raw.exec("BEGIN"); try { const r = fn(); raw.exec("COMMIT"); return r; } catch (e) { raw.exec("ROLLBACK"); throw e; } },
+  };
+  const env = { DB: local(storage) };
+  for (const { sql } of siteSchema) raw.exec(sql);
+  const real = Math.floor(Date.now() / 1000);
+  const PROBE = "https://probe.example";
+  const dee = await person("https://dee.example");
+  for (const p of [ann, bob, dee]) {
+    raw.prepare("INSERT INTO identities (person, origin, chain, origin_checked_at, updated_at) VALUES (?, ?, ?, ?, ?)")
+      .run(p.id, p.origin, JSON.stringify(p.chain), real - DAY, real - DAY);
+    raw.prepare("INSERT INTO identity_seen (fp, first_seen) VALUES (?, ?)").run(p.id, real - 30 * DAY);
+  }
+  // Ann is a member; Bob has asked to join; Dee isn't in it.
+  const member = raw.prepare(`INSERT INTO group_members (group_id, origin, name, role, created_at, approved_at, identity)
+    VALUES (1, ?, ?, 'member', ?, ?, ?)`);
+  member.run(ann.origin, "Ann Example", real - DAY, real - DAY, ann.id);
+  member.run(bob.origin, "Bob Example", real - DAY, null, bob.id);
+  const fetched = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u) => {
+    const url = new URL(u instanceof Request ? u.url : String(u));
+    fetched.push(url.origin);
+    const who = [ann, bob, dee].find((p) => p.origin === url.origin);
+    if (!who || url.pathname !== "/.well-known/afterwrd") return new Response("Not found", { status: 404 });
+    return new Response(JSON.stringify({ chain: who.chain }), { headers: { "Content-Type": "application/json" } });
+  };
+  const probe = async (id, from = PROBE) => {
+    fetched.length = 0;
+    const waits = [];
+    const request = new Request("https://walkers.example/_group/items?since=0", { headers: { "Afterwrd-From": from,
+      "Signature-Input": `sig1=("@method" "@target-uri" "afterwrd-from");created=${real};keyid="${id}";alg="ed25519";tag="afterwrd"` } });
+    const found = await withWork({ waitUntil: (p) => waits.push(p) }, () => signedMember(request, env, new URL(request.url)));
+    await Promise.all(waits);
+    return found;
+  };
+  const annFound = await probe(ann.id);
+  check("F2: a call naming a member from somewhere else, unsigned, isn't taken as theirs", annFound === null);
+  check("…and the group doesn't go to the address it came from", !fetched.includes(PROBE), fetched.join());
+  check("…but looks the member up where it knows them to be, which shows any move", fetched.join() === ann.origin, fetched.join());
+  const bobFound = await probe(bob.id);
+  check("…the same for someone waiting to be let in", bobFound === null && !fetched.includes(PROBE) && fetched.join() === bob.origin, fetched.join());
+  const deeFound = await probe(dee.id);
+  check("…and for someone not in it the group goes nowhere either", deeFound === null && fetched.length === 0, fetched.join());
+  await probe(ann.id);
+  check("…and within 10 minutes it doesn't look her up again", fetched.length === 0, fetched.join());
+  globalThis.fetch = realFetch;
 }
 
 process.exit(failed ? 1 : 0);

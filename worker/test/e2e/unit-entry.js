@@ -40,3 +40,6 @@ export { OFF_LIST, audienceOf } from "../../public/static/records.js";
 export { encode } from "../../public/static/signed.js";
 export { birthdayPostFits } from "../../src/birthdays.js";
 export { default as afterwrd1Gone } from "../../migrations/0075_afterwrd_1_gone.js";
+// What lists.mjs tests of a group finding a member who calls from somewhere else (security review 2026-12 F2).
+export { signedMember } from "../../src/groupmembers.js";
+export { withWork } from "../../src/later.js";
