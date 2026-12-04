@@ -495,9 +495,11 @@ export async function mayRefetch(env, person) {
  * The hosting key `person` signs calls from `from` with: from what's known, or by fetching their identity from there.
  * `verifies(key)`: whether the call checks with a key; what's fetched is learnt only if the call checks with it.
  * @param {Env} env @param {string} person @param {string} from
- * @param {{ again?: boolean, verifies?: ((key: string) => Promise<boolean>) | null }} [options]
+ * With `learnLater`, an identity not yet known from that address is fetched only after the answer has gone (null now):
+ * for calls whose refusal must take the same time whoever they name (connect.js ask, security review 2026-12 C1).
+ * @param {{ again?: boolean, verifies?: ((key: string) => Promise<boolean>) | null, learnLater?: boolean }} [options]
  */
-export async function hostingKeyFor(env, person, from, { again = false, verifies = null } = {}) {
+export async function hostingKeyFor(env, person, from, { again = false, verifies = null, learnLater = false } = {}) {
   const row = await env.DB.prepare("SELECT chain, updated_at, origin, origin_checked_at FROM identities WHERE person = ?").bind(person).first();
   const signed = verifies && (async (state) => state.id === person && (await verifies(state.current.hosting)));
   // Asked again (a signature that didn't check with the key known): fetched afresh, within mayRefetch's limits, so bad
@@ -517,6 +519,11 @@ export async function hostingKeyFor(env, person, from, { again = false, verifies
   const confirmed = row && row.origin_checked_at && row.origin === from;
   const known = confirmed ? await keyIfKnown(env.DB, row, from) : null;
   if (known) return known;
+  if (learnLater) {
+    // Learnt only if the call checks with it; the caller asks again a few seconds later (connect.js askToBeFriends).
+    if (!later(fetchIdentity(env, from, { signed }).catch(() => null))) await fetchIdentity(env, from, { signed }).catch(() => null);
+    return null;
+  }
   const fetched = await fetchIdentity(env, from, { signed });
   return fetched?.id === person ? fetched.current.hosting : null;
 }

@@ -148,9 +148,9 @@ export async function switchConnection(env, connection, to) {
  * @param {URL} url
  * @param {Uint8Array | null} body
  */
-export async function siteCalling(request, env, url, body) {
+export async function siteCalling(request, env, url, body, { learnLater = false } = {}) {
   const caller = await checkCall({ method: request.method, url: request.url, headers: request.headers, body },
-    { ownOrigin: url.origin, hostingKeyOf: (person, site, options) => hostingKeyFor(env, person, site, options) });
+    { ownOrigin: url.origin, hostingKeyOf: (person, site, options) => hostingKeyFor(env, person, site, { ...options, learnLater }) });
   if (caller) await admit(env, caller.person); // within their allowance here today, or refused (allowances.js)
   return caller;
 }

@@ -153,9 +153,11 @@ async function ask(request, env, url) {
   const notAllowed = () => json({ error: NOT_ALLOWED }, 403);
   const via = await reasonFor(env, origin, body.via);
   if (!via) return notAllowed();
-  // With a reason, the call has earned a check of its signature (which may fetch the asker's identity, from an address
-  // that has a reason to ask). Only then is it counted, so nobody can use up another site's asks by naming it.
-  const caller = await siteCalling(request, env, url, bytes);
+  // With a reason, the call has earned a check of its signature. An asker whose identity isn't known here yet is learnt
+  // from their address after this answer has gone, and asks again (askToBeFriends): fetching first would make this
+  // refusal take a round trip longer, telling a stranger the owner had a reason for that address (security review
+  // 2026-12 C1). Only then is it counted, so nobody can use up another site's asks by naming it.
+  const caller = await siteCalling(request, env, url, bytes, { learnLater: true });
   if (!caller || caller.from !== origin) return notAllowed();
   // Counted in the same statement, so ones sent all at once can't slip past.
   const at = now();
@@ -663,8 +665,9 @@ export async function askToBeFriends(env, here, { origin: asked, group: groupId,
     // claims someone else's address can't send this request to that someone else.
     const expect = typeof person === "string" ? person : null;
     let done = await handshake(env, url, origin, "/_connect/ask", { via }, expect);
-    // Their friend's site tells theirs after answering this one: once more, a few seconds later, if it hadn't yet.
-    if (done.error && done.error.startsWith("Without a friend link")) {
+    // Their friend's site tells theirs after answering this one, and theirs learns who's asking only after answering
+    // (C1): up to twice more, a few seconds apart, while they hadn't yet.
+    for (let again = 0; again < 2 && done.error?.startsWith("Without a friend link"); again++) {
       await new Promise((resolve) => setTimeout(resolve, 4000));
       done = await handshake(env, url, origin, "/_connect/ask", { via }, expect);
     }
@@ -687,9 +690,10 @@ export async function askToBeFriends(env, here, { origin: asked, group: groupId,
     name = made.name;
   }
   let done = await handshake(env, url, origin, "/_connect/ask", { via });
-  // Their site checks a group reason against the group's member list it keeps, asking the group for it again only after
-  // answering (reasonFor): once more, a few seconds later, in case that's what it was waiting for.
-  if (done.error && via.group && done.error.startsWith("Without a friend link")) {
+  // Their site learns who's asking (this site's identity) only after answering, and checks a group reason against the
+  // group's member list it keeps, asking the group for it again only after answering (reasonFor): once more, a few
+  // seconds later, in case that's what it was waiting for.
+  for (let again = 0; again < 2 && done.error?.startsWith("Without a friend link"); again++) {
     await new Promise((resolve) => setTimeout(resolve, 4000));
     done = await handshake(env, url, origin, "/_connect/ask", { via });
   }

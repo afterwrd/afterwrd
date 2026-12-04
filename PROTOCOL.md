@@ -2537,10 +2537,11 @@ so the asker learns nothing about B's friends, groups, introductions or refusals
    is still approved and whose site has answered B. With `group`, B's owner is a member of that group (by origin and
    id) and the group's member list includes A's origin as an approved member. B checks only the member list it keeps,
    never asking the group while the asker waits (so the time the answer takes says nothing about B's groups); a list
-   over an hour old is asked for again after answering, at most once an hour per group. A's site asks once more a few
-   seconds later if refused (since 2.3.2). No reason: 403.
+   over an hour old is asked for again after answering, at most once an hour per group. No reason: 403.
 3. The signed call checks, from the identity at `Afterwrd-From` (allowance counted): otherwise 403. Only a call with
-   a reason gets this far, so only then may B fetch the asker's identity.
+   a reason gets this far, so only then may B fetch the asker's identity, and B does that only after answering (the
+   same 403), so the time the refusal takes says nothing about whether B had a reason. A's site asks up to twice more,
+   about four seconds apart, while it gets this 403 (since 2.3.2 once, for groups; for every reason since 2.11.0).
 4. Rate: at most 30 proved asks per hour overall and 5 per asking origin, counted in the same statement that records
    the ask: 429 `Lots of people are asking to be friends just now. Try again later.`
 5. Already approved friends: 409 `You're already friends.` Already asking, declined before (8.4), or blocked:
