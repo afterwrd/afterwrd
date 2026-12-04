@@ -25,7 +25,7 @@ import pkg from "../package.json";
 import { connectedToken, testingHere, tokenFor } from "./cloudflare.js";
 import { api, deployVersion, existingDatabase, FILES_AT_ONCE, findWorker, loadRelease, stageVersion, uploadAssets } from "./deploy.js";
 import { recovering } from "./recover.js";
-import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, healthCheck, laterAuto, runningSince, saveState, setEarly, startRunNow, switchCarefully, turnOff } from "./auto.js";
+import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, healthCheck, laterAuto, listForward, runningSince, setEarly, startRunNow, switchCarefully, turnOff } from "./auto.js";
 import { checkNewer, PROBLEM_KEY } from "./migrate.js";
 import { releaseKey, signedList } from "./signing.js";
 import { GROUP_RELEASE, isGroupWorker } from "./groupsites.js";
@@ -168,10 +168,7 @@ export async function signedManifest(env, origin, version) {
  */
 async function currentList(env, origin) {
   const list = await signedList(env, origin);
-  const seen = (await autoState(env.DB)).listSeq ?? 0;
-  if (!list || list.seq < seen) return null;
-  if (list.seq > seen) await saveState(env.DB, { listSeq: list.seq });
-  return list;
+  return list && (await listForward(env.DB, list, await autoState(env.DB))) ? list : null;
 }
 
 /** What a self-hosted site's Update page shows: this version, the latest release, and this site's updates. */
@@ -221,7 +218,7 @@ async function autoData(env, url, latest) {
   const data = { ...state, signed: Boolean(releaseKey(env, url.origin)), running: await runningSince(env.DB), next: null };
   if (!state.on || !github || !newer(github, VERSION) || !data.signed) return data;
   const list = await signedList(env, url.origin);
-  if (!list || list.seq < (state.listSeq ?? 0)) return { ...data, next: { version: github, unsigned: true } };
+  if (!list || !(await listForward(env.DB, list, state))) return { ...data, next: { version: github, unsigned: true } };
   // The newest signed release (what "Install it now" installs), and when it'd install itself.
   const pick = (await chooseRelease(env, url.origin, list, [], fetch, { noWait: true, early: Boolean(state.early) })).ready;
   if (!pick) return { ...data, next: { version: github, unsigned: true } };

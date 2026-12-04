@@ -50,7 +50,7 @@ export function releaseKey(env, origin) {
 }
 
 /**
- * The signed list of releases, checked: {seq, releases: Map(version → {manifestSha256, signedAt, etag})}, or null if
+ * The signed list of releases, checked: {seq, hash, releases: Map(version → {manifestSha256, signedAt, etag})}, or null if
  * there's no key, no list, or it isn't genuine. Never throws for a bad list: that's an answer, "nothing".
  */
 export async function signedList(env, origin, fetcher = fetch) {
@@ -83,6 +83,9 @@ export async function signedList(env, origin, fetcher = fetch) {
   }
   return {
     seq: list.seq,
+    // Which list this is: the signatures are Ed25519, so the same list always has the same ones (auto.js listForward).
+    hash: [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${list.signature} ${list.signature2 ?? ""}`)))]
+      .map((b) => b.toString(16).padStart(2, "0")).join(""),
     releases: new Map(list.releases.map((r) => [r.version, { manifestSha256: r.manifest_sha256, signedAt: Math.floor(Date.parse(r.signed_at) / 1000),
       // Only when the second signature covers it.
       etag: second && r.etag ? r.etag : null }])),

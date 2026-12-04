@@ -81,6 +81,19 @@ export async function autoState(db) {
   return { on: false, failed: [], ...state };
 }
 
+/**
+ * Whether a signed list may be taken: never one older than the newest this site has seen, nor a different list with the
+ * same `seq` (security review 2026-12 I1: a list signed from an older checkout had the same `seq` as one already out,
+ * so it could undo a pull or drop a release). A newer one is noted. `state` is autoState's.
+ * @param {D1Database} db @param {{ seq: number, hash: string }} list @param {any} state
+ */
+export async function listForward(db, list, state) {
+  const seen = state.listSeq ?? 0;
+  if (list.seq < seen || (list.seq === seen && state.listHash && state.listHash !== list.hash)) return false;
+  if (list.seq > seen || state.listHash !== list.hash) await saveState(db, { listSeq: list.seq, listHash: list.hash });
+  return true;
+}
+
 // Merged in one statement (JSON merge patch: a null removes that field), so writes from a run, its steps and the
 // owner's page can't undo each other.
 export async function saveState(db, change) {
@@ -270,8 +283,7 @@ async function runOnce(env, state, ownerAsked = false) {
     return;
   }
   // A signed list never goes backwards: an older one, put back by someone with the repository, isn't believed.
-  if (list && list.seq < (state.listSeq ?? 0)) throw new Error("The list of signed releases went backwards, so nothing was installed.");
-  if (list && list.seq > (state.listSeq ?? 0)) await saveState(env.DB, { listSeq: list.seq });
+  if (list && !(await listForward(env.DB, list, state))) throw new Error("The list of signed releases went backwards, so nothing was installed.");
   // The owner pressing "Install it now" doesn't wait the days out, and may try a release that didn't take before.
   const choice = await chooseRelease(env, origin, list, ownerAsked ? [] : state.failed ?? [], fetch, { noWait: ownerAsked, early: Boolean(state.early) });
   const stillOn = async () => {
@@ -541,7 +553,7 @@ export async function handleAutoStep(request, env, url) {
       const state = await autoState(env.DB);
       if (!state.on) return json({ told: [] });
       const list = await signedList(env, url.origin);
-      if (list && list.seq < (state.listSeq ?? 0)) throw new Error("The list of signed releases went backwards.");
+      if (list && !(await listForward(env.DB, list, state))) throw new Error("The list of signed releases went backwards.");
       return json(await runGroups(env, url.origin, list, body.now === true ? GROUPS_NOW : GROUPS_PER_RUN));
     }
     if (typeof body.token !== "string" || !CODE_RE.test(body.token)) throw new Error("No token.");

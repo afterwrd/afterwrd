@@ -31,7 +31,7 @@ const iso = (secondsAgo) => new Date(Date.now() - secondsAgo * 1000).toISOString
 // signed afresh whenever it changes, with the next sequence number (as scripts/sign.mjs does).
 const releases = new Map();
 const files = new Map();
-const list = { seq: 0, forged: false, serveSeq: null, noSecond: false, forgedSecond: false };
+const list = { seq: 0, forged: false, serveSeq: null, noSecond: false, forgedSecond: false, without: null };
 const signedText = ({ seq, releases: rs }) => `afterwrd releases\n${seq}\n${rs.map((r) => `${r.version} ${r.manifest_sha256} ${r.signed_at}\n`).join("")}`;
 const signedText2 = ({ seq, releases: rs }) => `afterwrd releases 2\n${seq}\n${rs.map((r) => `${r.version} ${r.manifest_sha256} ${r.signed_at} ${r.etag ?? "-"}\n`).join("")}`;
 const drop = (version) => { releases.delete(version); list.seq++; };
@@ -100,7 +100,7 @@ const server = createServer(async (req, res) => {
     return send(200, { id: cf.live, ok: true });
   }
   if (url.pathname === "/signatures/index.json") {
-    const signed = { seq: list.serveSeq ?? list.seq, releases: [...releases.values()].map((r) => r.entry) };
+    const signed = { seq: list.serveSeq ?? list.seq, releases: [...releases.values()].filter((r) => r.entry.version !== list.without).map((r) => r.entry) };
     signed.signature = list.forged ? Buffer.alloc(64, 7).toString("base64") : sign(null, Buffer.from(signedText(signed)), TEST_KEY).toString("base64");
     // The second signature (with etags), from list TEST_SIGNATURE2_FROM (run.sh) on.
     if (!list.noSecond) signed.signature2 = list.forgedSecond ? Buffer.alloc(64, 7).toString("base64") : sign(null, Buffer.from(signedText2(signed)), TEST_KEY).toString("base64");
@@ -358,6 +358,12 @@ drop("99.0.9");
 release("99.0.5", { signedAgo: 2 * 86400 });
 s = await dailyRun();
 check("a release signed two days ago waits", cf.versions.length === 0 && s.waiting?.version === "99.0.5", JSON.stringify(s.waiting));
+// A genuine list with the same number as the one just taken, but without that release (as signing from an older
+// checkout could make: I1), isn't believed either.
+list.without = "99.0.5";
+s = await dailyRun();
+check("a different list with the same number isn't believed either", cf.versions.length === 0 && /went backwards/.test(s.problem ?? ""), s.problem);
+list.without = null;
 await owner.goto(`${BASE}/_admin/update`);
 check("…and the Update page says when it'll install itself, once", (await text()).match(/99\.0\.5 (is ready\. It'll|will) install itself after/g)?.length === 1, await text());
 // "Get updates first" (for people helping to test afterwrd): no waiting, chosen on the Update page, where it's folded away.

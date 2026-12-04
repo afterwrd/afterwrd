@@ -16,6 +16,8 @@
 //    (with your own key, as for a release); sites read it from the main branch. The three-day wait (one day for a
 //    security fix) starts from the time signed.
 //
+// It always builds on the list on origin/main (fetched first), never on the checkout's copy, which may be older.
+//
 //   node scripts/sign.mjs --pull 0.40.0     takes a release back: signs the list again without it.
 //   …--key-change                           only if this release deliberately changes the signing key or repository.
 import { createPrivateKey, createPublicKey, createHash, sign as edSign, verify as edVerify } from "node:crypto";
@@ -61,7 +63,7 @@ const signedText2 = ({ seq, releases }) =>
 const SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 const publicKeyOf = (raw) => createPublicKey({ key: Buffer.concat([SPKI_PREFIX, Buffer.from(raw ?? "", "base64")]), format: "der", type: "spki" });
 const SIGNATURE2_FROM = 9; // as src/signing.js: from this list on, the second signature must be there
-const checks = (list, raw) => {
+export const checks = (list, raw) => {
   try {
     const good = (text, signature) => edVerify(null, Buffer.from(text), publicKeyOf(raw), Buffer.from(signature ?? "", "base64"));
     if (list.seq >= SIGNATURE2_FROM && list.signature2 === undefined) return false;
@@ -152,10 +154,18 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const pkg = JSON.parse(readFileSync(join(worker, "package.json"), "utf8"));
   const git = (...a) => spawnSync("git", a, { cwd: root, encoding: "utf8" });
 
-  // The list as it stands: it must be genuine (signed with this key), or it isn't built on.
+  // The list as it stands: the one on main, which is what sites read (security review 2026-12 I1: signing usually runs
+  // in a worktree at the tag, whose copy can be older, and a list built on that would have the same seq as one already
+  // out and undo whatever was signed since). It must be genuine (signed with this key), or it isn't built on.
   const dir = join(root, "signatures");
   const indexFile = join(dir, "index.json");
-  const current = existsSync(indexFile) ? JSON.parse(readFileSync(indexFile, "utf8")) : [];
+  if (git("fetch", "--quiet", "origin", "main").status !== 0) { console.error("Couldn't fetch origin/main, so the signed list as sites see it isn't known. Try again."); process.exit(1); }
+  const onMain = git("show", "origin/main:signatures/index.json");
+  if (onMain.status !== 0) { console.error("There's no signatures/index.json on origin/main."); process.exit(1); }
+  const current = JSON.parse(onMain.stdout);
+  if (existsSync(indexFile) && readFileSync(indexFile, "utf8") !== onMain.stdout) {
+    console.log("(This checkout's signatures/index.json isn't the one on main: building on main's, which is what sites read.)");
+  }
   const fresh = Array.isArray(current) && current.length === 0;
   if (!fresh && !checks(current, pkg.afterwrd.releaseKey)) {
     console.error("signatures/index.json isn't signed with the key in package.json, so it won't be built on. Find out why first.");
@@ -253,6 +263,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(indexFile, `${JSON.stringify(list, null, 2)}\n`);
   const what = pulling ? `Pulled ${version}` : `Signed ${version}`;
   console.log(`${what} (list ${list.seq}). Now, on main (git switch main first if this checkout is detached at the tag):`);
+  console.log("(If main has moved on since, run this again rather than merging: two lists with the same number can't both go out.)");
   console.log(`  git add signatures && git commit -m "${pulling ? "Pull" : "Signature for"} afterwrd ${version}" && git push origin main`);
   if (!pulling) console.log("(Sites take it by themselves after three days, or one if it fixes a security problem.)");
 }

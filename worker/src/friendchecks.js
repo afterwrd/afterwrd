@@ -30,7 +30,7 @@
 import { objectNamed } from "./sqlite.js";
 import pkg from "../package.json";
 import { allowLink, allowPage, CLIENT_ID, CODE_RE, donePage, exchangeCode, grantClient, oneRefresh, readCookie, testingHere, withCookie } from "./cloudflare.js";
-import { autoState, SETUP_DONE, step } from "./auto.js";
+import { autoState, listForward, SETUP_DONE, step } from "./auto.js";
 import { checkSite, filesThroughCode, cloudflareReader, siteFiles, siteIn, storageElsewhere } from "./checks.js";
 import { callFriend } from "./calls.js";
 import { signedList } from "./signing.js";
@@ -385,7 +385,7 @@ export async function runFriendChecks(env, origin, { everyone = false } = {}) {
   // Without this site's own signed list (or with one older than it's seen), there's nothing to compare with: no
   // friend is asked, so none is wrongly said to have refused.
   const list = await signedList(env, origin);
-  if (!list || list.seq < (state.listSeq ?? 0)) return;
+  if (!list || !(await listForward(env.DB, list, state))) return;
   for (const friend of await whoToCheck(env, everyone)) {
     try {
       await checkFriend(env, origin, friend);
@@ -590,7 +590,7 @@ export async function friendCheckStep(env, origin, body) {
   const list = await signedList(env, origin);
   if (!list) throw new Error("The signed list of releases couldn't be read, so nothing could be compared with it.");
   // Never an older list than this site has seen (it could bring back a pulled release, or have no fingerprints).
-  if (list.seq < ((await autoState(env.DB)).listSeq ?? 0)) throw new Error("The signed list of releases went backwards.");
+  if (!(await listForward(env.DB, list, await autoState(env.DB)))) throw new Error("The signed list of releases went backwards.");
   const site = siteIn(body.site, env, origin);
   if (!site) throw new Error("That isn't an afterwrd site's address.");
   if (body.step === "fc-site") {
