@@ -60,6 +60,9 @@ export function devicesPage({ owner, passkeys, openLinks, sessions, notifying = 
   };
   const canLet = Boolean(identity && thisSigns && !pending);
   const notSigning = passkeys.filter((k) => !signs(k.id)).length;
+  // Passkeys that sign for the owner but are no longer on this site (removed from sign-in where the signed change
+  // couldn't be made: security review 2026-12 B2). They still sign until a signed change takes them out.
+  const elsewhere = (identity?.signing ?? []).filter((id) => !passkeys.some((k) => k.id === id) && !pending?.removed.includes(id));
   return html`<!doctype html>
 <html lang="en-GB">
 <head>
@@ -100,8 +103,13 @@ link here and open it on that device: it works once, for an hour, and gives owne
 </section>
 <ul class="devices">
   ${passkeys.map((k, i) => html`<li class="card" data-credential="${k.id}"><span><strong>Passkey ${i + 1}</strong>${k.id === thisCredential && " (this device)"}<span class="meta"> · added ${day(k.created_at)}${k.last_used_at ? `, last used ${day(k.last_used_at)}` : null}${status(k)}</span></span>
-    ${passkeys.length > 1 && html`<button class="chip danger" data-action="delete-passkey" data-credential="${k.id}">Remove</button>`}</li>`)}
+    ${passkeys.length > 1 && html`<button class="chip danger" data-action="delete-passkey" data-credential="${k.id}"${signs(k.id) && !pending?.removed.includes(k.id) && html` data-signs="1"`}>Remove</button>`}</li>`)}
 </ul>
+${elsewhere.length > 0 && html`<section class="card" id="elsewhere"><strong>${elsewhere.length === 1 ? "A passkey that isn't here still signs for you" : `${elsewhere.length} passkeys that aren't here still sign for you`}</strong>
+  <p class="meta">${elsewhere.length === 1 ? "It was" : "They were"} removed from signing in, but whoever has the device can still sign as you.
+  ${canLet ? "Stop it: it takes 7 days, and you're told on Home if anyone tries to cancel it." : "To stop it, open Your devices on a device that signs for you, or use your recovery code below."}</p>
+  ${canLet && html`<div class="row">${elsewhere.map((id, i) => html`<button class="chip danger" data-sign="remove" data-credential="${id}">Stop ${elsewhere.length > 1 ? `passkey ${i + 1}` : "it"} signing for you</button>`)}</div>`}
+</section>`}
 ${canLet && html`<div class="row" id="let-sign"${!notSigning && html` hidden`}><button class="chip primary" data-sign="allow">${notSigning > 1 ? "Let them sign for you" : "Let it sign for you"}</button></div>`}
 <div class="row">
   ${openLinks ? html`<button class="chip" data-action="cancel-links">Cancel ${openLinks} unused link${openLinks === 1 ? "" : "s"}</button>` : null}
@@ -176,7 +184,10 @@ ${notifying.length ? html`<ul class="devices" id="notifying">
   document.querySelector("main").addEventListener("click", async (e) => {
     const button = e.target.closest("button[data-action]");
     if (!button) return;
-    const ask = confirmations[button.dataset.action];
+    // A passkey that signs for the owner, where this device can't take it out of their identity now: said first.
+    const stillSigns = button.dataset.signs && !window.afterwrdSigning?.canChange;
+    const ask = stillSigns ? "This passkey also signs for you, and that can't be stopped from this device just now. Removing it stops it signing in here, but whoever has that device could still sign as you until you stop it from a device that signs for you, or with your recovery code. Remove it anyway?"
+      : confirmations[button.dataset.action];
     if (ask && !(await askFirst(ask, { ok: button.dataset.action === "sign-out" ? "Sign out" : "Remove" }))) return;
     try {
       // A passkey that signs for the owner stops signing too, after 7 days (a signed change: the module below).
@@ -218,6 +229,8 @@ ${identity && html`${mentionData("signing-data", { identity, thisSigns, passkeys
   }
   const cancelled = (e) => e?.name === "NotAllowedError";
   window.afterwrdSigning = {
+    /** Whether a passkey that signs can be taken out of the owner's identity from here now (removing). */
+    canChange: thisSigns && !identity.pending,
     /** After making a link: waits for the new device's passkey, then offers to let it sign for the owner. */
     watch() {
       const note = document.getElementById("link-note");
@@ -260,6 +273,8 @@ ${identity && html`${mentionData("signing-data", { identity, thisSigns, passkeys
         const recovery = (await S.recoveryKey(newCode)).publicKey;
         await change({ change: "recovery", recovery });
         if (diary) await relock(newCode, recovery);
+      } else if (button.dataset.sign === "remove") {
+        await change({ change: "remove", credential: button.dataset.credential });
       } else if (button.dataset.sign) {
         await change({ change: button.dataset.sign });
       } else {

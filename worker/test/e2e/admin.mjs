@@ -214,6 +214,12 @@ check("…and so does Home, on every device", (await alerts(laptop)).some((t) =>
 await phone.goto(`${BASE}/_admin`);
 await Promise.all([reloaded(phone), phone.click("button[data-sign=cancel]")]);
 check("a device that signs can cancel it", docs().length === 5 && docs()[4].cancels && !(await waitingCard(phone)) && (await alerts(phone)).every((t) => !t.startsWith("Your identity")));
+// Cancelled, the desk's passkey is off the site but still signs for the owner: Your devices says so, with a way to stop
+// it (security review 2026-12 B2). (Left as it is here: the recovery code below takes it out.)
+await phone.goto(`${BASE}/_admin`);
+const elsewhere = await phone.$eval("#elsewhere", (c) => c.textContent.replace(/\s+/g, " ")).catch(() => "");
+check("a passkey that's off the site but still signs is listed, with a way to stop it", elsewhere.includes("A passkey that isn't here still signs for you")
+  && Boolean(await phone.$(`#elsewhere button[data-sign=remove][data-credential="${deskKey}"]`)), elsewhere);
 // Lost every device that signs: the recovery code makes the passkeys here the ones that sign, after 7 days; only the
 // code can cancel that. (Here the desk's passkey, gone from the site, drops out.)
 const useCode = async (page, code, waitFor = () => reloaded(page)) => {
