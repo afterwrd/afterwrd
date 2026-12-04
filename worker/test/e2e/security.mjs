@@ -75,7 +75,7 @@ for (const [where, path, headers] of [["the sign-in page", "/_auth/login", {}], 
   const policy = res.headers.get("content-security-policy");
   const nonce = nonceOf(policy), body = await res.text(), scripts = inlineScripts(body);
   check(`${where}: scripts run only from the site's files or with the answer's nonce`, res.status === 200 && Boolean(nonce)
-    && !policy.includes("unsafe"), `${res.status} ${policy}`);
+    && !/script-src[^;]*unsafe/.test(policy), `${res.status} ${policy}`); // (styles may be inline: B3)
   check(`…every inline script on ${where} carries it`, scripts.length > 0 && scripts.every((a) => a.includes(` nonce="${nonce}"`)),
     scripts.filter((a) => !a.includes(` nonce="${nonce}"`)).join(" | "));
   check(`…and ${where} has no inline handlers (onclick and the like)`, handlers(body).length === 0, handlers(body).join(" | "));
