@@ -43,7 +43,7 @@ export async function queueReceipts(env, origin, record, fp) {
 
 /** The address of `person`'s site, as this site knows them (from the thread they're in); null if it doesn't. */
 export async function receiptOrigin(env, person) {
-  const row = await env.DB.prepare("SELECT origin FROM identities WHERE person = ? AND frozen_at IS NULL").bind(person).first();
+  const row = await env.DB.prepare("SELECT origin FROM identities WHERE person = ?").bind(person).first();
   return row ? String(row.origin) : null;
 }
 
@@ -109,7 +109,7 @@ export async function receiveReceipt(request, env, url, work) {
   const got = await checkRecord(note.sent, { identityOf: (p) => identityState(env, p),
     delegationOf: async (key) => (key === record.key && note.delegation ? note.delegation : null), at: now() });
   const hostState = got && (await identityState(env, host));
-  const took = hostState && !hostState.frozen && (await checkHead(note.receipt, { hostingKey: hostState.current.hosting, host, list: item }));
+  const took = hostState && (await checkHead(note.receipt, { hostingKey: hostState.current.hosting, host, list: item }));
   if (!took) return quiet();
   // Named as the owner here knows them: a friend, or as they sign themselves.
   const writer = await identityState(env, record.author);

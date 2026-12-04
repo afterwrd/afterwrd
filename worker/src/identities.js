@@ -5,8 +5,10 @@
 // Friends get the owner's signed profile (their name) with their posts (friendhost.js) and when making friends
 // (connect.js), never on its own.
 // Learning someone's identity checks every document (identity.js), notes when this site first saw each (the 7 days of
-// a slow change run from then), keeps the longest chain that reads cleanly, and freezes an identity seen in two
-// different versions: someone holding one of its keys is fighting the owner, so nothing it signs is trusted.
+// a slow change run from then) and keeps the longest chain that reads cleanly. Where two versions of it disagree (a
+// fork), the one its own site serves is kept, and one from anywhere else is dropped: a passkey that was ever in it can
+// sign another version of any document from its time, long after it was removed, so a fork proves nothing against the
+// owner (security review 2026-12 A4).
 import { forked, moveOf, ownerOf, parseIdentity, readIdentity } from "./identity.js";
 import { readBytesLimited, siteOrigin } from "./sites.js";
 import { b64url, checkAs, decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
@@ -84,11 +86,13 @@ async function cleanest(db, chain, firstSeen, at) {
 }
 
 /**
- * Learns an identity from `chain` (decoded). Returns how it reads now, with `frozen` if this site has seen two versions
- * of it; null if it isn't an identity at all. A group's comes with its owner's (`owner`, decoded), learnt first.
- * @param {Env} env @param {any[]} chain @param {{ owner?: any[] | null }} [options]
+ * Learns an identity from `chain` (decoded). Returns how it reads now; null if it isn't an identity at all. A group's
+ * comes with its owner's (`owner`, decoded), learnt first. `from`: the site `chain` was fetched from, if it was. A
+ * chain that disagrees with the one known here (a fork) replaces it only if `from` is the identity's own site, the
+ * address in effect in the one known here; from anywhere else it's dropped, and the one known is kept.
+ * @param {Env} env @param {any[]} chain @param {{ owner?: any[] | null, from?: string | null }} [options]
  */
-export async function learnIdentity(env, chain, { owner = null } = {}) {
+export async function learnIdentity(env, chain, { owner = null, from = null } = {}) {
   const db = env.DB;
   if (ownerOf(chain) && owner && !ownerOf(owner)) await learnIdentity(env, owner);
   const firstSeen = await seenTimes(db, chain);
@@ -97,13 +101,15 @@ export async function learnIdentity(env, chain, { owner = null } = {}) {
   if (!found) return null;
   await noteSeen(db, found.chain);
   const { state } = found;
-  const row = await db.prepare("SELECT chain, frozen_at, origin, moving_to, moving_at FROM identities WHERE person = ?").bind(state.id).first();
+  const row = await db.prepare("SELECT chain, origin, moving_to, moving_at FROM identities WHERE person = ?").bind(state.id).first();
   const known = row && parseChain(JSON.parse(String(row.chain)));
-  if (known && (await forked(known, found.chain))) {
-    await db.prepare("UPDATE identities SET frozen_at = COALESCE(frozen_at, ?) WHERE person = ?").bind(at, state.id).run();
-    return { ...state, frozen: true };
-  }
-  if (known && known.length >= found.chain.length) {
+  const fork = known && (await forked(known, found.chain));
+  if (fork) {
+    // Its own site decides: the address in effect in the chain known here, which nobody can change without that site
+    // (a slow change waits for it to confirm: confirmFrom). Anyone else's version is dropped.
+    const kept = await cleanest(db, known, await seenTimes(db, known), at);
+    if (!from || from !== (kept?.state.current.origin ?? row.origin)) return kept && kept.state;
+  } else if (known && known.length >= found.chain.length) {
     const kept = await cleanest(db, known, await seenTimes(db, known), at);
     // The same chain can read differently now: a change its own site has confirmed since (confirmFrom), a move among
     // them. A new address forgets the last check, as below.
@@ -112,7 +118,7 @@ export async function learnIdentity(env, chain, { owner = null } = {}) {
       await db.prepare(`UPDATE identities SET origin_checked_at = CASE WHEN origin = ?1 THEN origin_checked_at END, origin = ?1,
         moving_to = ?2, moving_at = ?3 WHERE person = ?4`).bind(kept.state.current.origin, move?.to ?? null, move?.at ?? null, state.id).run();
     }
-    return kept && { ...kept.state, frozen: Boolean(row.frozen_at) };
+    return kept && kept.state;
   }
   // A change of address (waiting or done) is kept beside it: friends' sites switch to the new address when it's in
   // effect here (calls.js), and Home says they're moving meanwhile.
@@ -124,7 +130,7 @@ export async function learnIdentity(env, chain, { owner = null } = {}) {
       origin = excluded.origin, chain = excluded.chain, updated_at = excluded.updated_at,
       moving_to = excluded.moving_to, moving_at = excluded.moving_at`)
     .bind(state.id, state.current.origin, storedChain(found.chain), at, move?.to ?? null, move?.at ?? null).run();
-  return { ...state, frozen: Boolean(row?.frozen_at) };
+  return state;
 }
 
 const MAX_NEW = 1100; // identities new to this site one answer can have it learn: a group's or a friend's thousand, and a few
@@ -234,8 +240,14 @@ export async function fetchServed(env, site) {
   return { origin: site, chain, owner: parseChain(data?.owner), settled };
 }
 
-/** Fetches the identity a site's address gives, learns it, and checks it names that address; null if not. */
-export async function fetchIdentity(env, origin) {
+/**
+ * Fetches the identity a site's address gives, learns it, and checks it names that address; null if not. For a caller's
+ * address (hostingKeyFor), `signed` says whether the call checks with the identity as that address gives it: nothing
+ * is learnt or kept unless it does, so a call nobody signed can't make this site take anything from an address of the
+ * caller's choosing (security review 2026-12 A4).
+ * @param {Env} env @param {string} origin @param {{ signed?: ((state: any) => Promise<boolean>) | null }} [options]
+ */
+export async function fetchIdentity(env, origin, { signed = null } = {}) {
   const site = siteOrigin(origin, env);
   if (!site) return null;
   const answer = await fetchServed(env, site);
@@ -243,11 +255,18 @@ export async function fetchIdentity(env, origin) {
   const { chain, owner } = answer;
   // Learnt only if it's that site's to give: an identity that has been at that address (now, before a move, or moving
   // there). Otherwise any site could hand this one someone else's chain, as if from them.
-  if (!(await givenBy(env.DB, chain, owner, site))) return null;
-  let state = await learnIdentity(env, chain, { owner });
+  const offered = await readOffered(env.DB, chain, owner);
+  if (!offered || ![...offered.history.map((h) => h.doc), offered.pending].some((d) => d?.origin === site)) return null;
+  if (signed) {
+    // As it would read here once learnt (with what its own site says of a change waiting), without keeping it.
+    let reads = await readOffered(env.DB, chain, owner, { confirmed: true });
+    if (reads?.pending && (await confirmFrom(env, chain, answer))) reads = await readOffered(env.DB, chain, owner, { confirmed: true });
+    if (!reads || reads.problem || reads.current.origin !== site || !(await signed(reads))) return null;
+  }
+  let state = await learnIdentity(env, chain, { owner, from: site });
   // Any change waiting here that its own site has decided: read again with what it said.
-  if (state && !state.frozen && (await confirmFrom(env, chain, answer))) state = await learnIdentity(env, chain, { owner });
-  if (!state || state.frozen || state.current.origin !== site) return null;
+  if (state && (await confirmFrom(env, chain, answer))) state = await learnIdentity(env, chain, { owner, from: site });
+  if (!state || state.current.origin !== site) return null;
   await env.DB.prepare("UPDATE identities SET origin_checked_at = ? WHERE person = ?").bind(now(), state.id).run();
   return state;
 }
@@ -309,27 +328,32 @@ export async function confirmLater(env, person) {
       .bind(now(), person, now() - CONFIRM_SECONDS).run();
     if (!meta?.changes) return;
     const state = await identityState(env, person, { confirming: false });
-    if (state?.pending && !state.frozen) await fetchIdentity(env, state.current.origin);
+    if (state?.pending) await fetchIdentity(env, state.current.origin);
   })().catch(() => null);
   if (!later(asking)) await asking;
 }
 
 /**
- * Whether `chain` (with a group's `owner` chain beside it) reads as an identity that has been at `site`: the address
- * of a document in effect, or of one waiting. Read here without keeping anything.
- * @param {D1Database} db @param {any[]} chain @param {any[] | null} owner @param {string} site
+ * How `chain` (with a group's `owner` chain beside it) reads here, keeping nothing: as its own site would read it, or,
+ * with `confirmed`, as a reader does (identityState), up to any problem.
+ * @param {D1Database} db @param {any[]} chain @param {any[] | null} owner @param {{ confirmed?: boolean }} [options]
  */
-async function givenBy(db, chain, owner, site) {
+async function readOffered(db, chain, owner, { confirmed = false } = {}) {
   const at = now();
   const ownerId = ownerOf(chain);
   let ownerState = null;
   if (ownerId) {
     ownerState = owner && !ownerOf(owner) ? await readIdentity(owner, await seenTimes(db, owner), at) : null;
     if (ownerState?.id !== ownerId) ownerState = await stateIn(db, ownerId);
-    if (!ownerState) return false;
+    if (!ownerState) return null;
   }
-  const state = await readIdentity(chain, await seenTimes(db, chain), at, { owner: ownerState });
-  return Boolean(state) && [...state.history.map((h) => h.doc), state.pending].some((d) => d?.origin === site);
+  const read = async (c) => {
+    const firstSeen = await seenTimes(db, c);
+    return readIdentity(c, firstSeen, at, { owner: ownerState, confirmed: confirmed ? firstSeen.confirmed : null });
+  };
+  const state = await read(chain);
+  if (!confirmed || !state?.problem) return state;
+  return state.clean ? read(chain.slice(0, state.clean)) : null;
 }
 
 /**
@@ -353,38 +377,42 @@ export async function answersAsAfterwrd(env, origin) {
 }
 
 /**
- * How `person`'s identity reads now, from what this site knows (null if it knows nothing of them), with `frozen`. A
- * change waiting past the 7 days this site gave it has its own site asked about it (confirmLater), unless `confirming`
- * is false.
+ * How `person`'s identity reads now, from what this site knows (null if it knows nothing of them). A change waiting
+ * past the 7 days this site gave it has its own site asked about it (confirmLater), unless `confirming` is false.
  * @param {Env} env @param {string} person @param {{ confirming?: boolean }} [options]
  */
 export async function identityState(env, person, { confirming = true } = {}) {
   const state = await stateIn(env.DB, person);
-  if (confirming && state?.pending && !state.frozen && now() >= state.effectiveAt) await confirmLater(env, person);
+  if (confirming && state?.pending && now() >= state.effectiveAt) await confirmLater(env, person);
   return state;
 }
 
 /** identityState, from the database alone. @param {D1Database} db @param {string} person */
 async function stateIn(db, person) {
-  const row = await db.prepare("SELECT chain, frozen_at FROM identities WHERE person = ?").bind(person).first();
+  const row = await db.prepare("SELECT chain FROM identities WHERE person = ?").bind(person).first();
   const chain = row && parseChain(JSON.parse(String(row.chain)));
   if (!chain) return null;
-  const state = await readChain(db, chain, await seenTimes(db, chain), now());
-  return state && { ...state, frozen: Boolean(row.frozen_at) };
+  return readChain(db, chain, await seenTimes(db, chain), now());
 }
 
 const REFETCH_SECONDS = 600;
 
-/** The hosting key `person` signs calls from `from` with: from what's known, or by fetching their identity from there. */
-export async function hostingKeyFor(env, person, from, { again = false } = {}) {
-  const row = await env.DB.prepare("SELECT chain, frozen_at, updated_at, origin, origin_checked_at FROM identities WHERE person = ?").bind(person).first();
+/**
+ * The hosting key `person` signs calls from `from` with: from what's known, or by fetching their identity from there.
+ * `verifies(key)`: whether the call checks with a key; what's fetched is learnt only if the call checks with it.
+ * @param {Env} env @param {string} person @param {string} from
+ * @param {{ again?: boolean, verifies?: ((key: string) => Promise<boolean>) | null }} [options]
+ */
+export async function hostingKeyFor(env, person, from, { again = false, verifies = null } = {}) {
+  const row = await env.DB.prepare("SELECT chain, updated_at, origin, origin_checked_at FROM identities WHERE person = ?").bind(person).first();
+  const signed = verifies && (async (state) => state.id === person && (await verifies(state.current.hosting)));
   // Asked again (a signature that didn't check with the key known): fetched afresh, but not more than every 10 minutes
   // for anyone, so bad signatures can't make this site fetch from them over and over.
   if (again) {
-    if (!row || row.frozen_at || Number(row.updated_at ?? 0) > now() - REFETCH_SECONDS) return null;
+    if (!row || Number(row.updated_at ?? 0) > now() - REFETCH_SECONDS) return null;
     const refresh = (async () => {
       await env.DB.prepare("UPDATE identities SET updated_at = ? WHERE person = ?").bind(now(), person).run();
-      return fetchIdentity(env, from);
+      return fetchIdentity(env, from, { signed });
     })().catch(() => null);
     // Fetched after the answer has gone, when there's a request to hand it to: how long a refused call takes then says
     // nothing about whether the caller named someone this site knows (a friend, a member). They're let in next time.
@@ -395,10 +423,10 @@ export async function hostingKeyFor(env, person, from, { again = false } = {}) {
   // Known without asking only once this site has fetched the identity from that very address: an identity's address
   // is otherwise just what it says of itself, and anyone can make one that names someone else's site (security review
   // 2026-11 H1). Otherwise it's fetched from there, which is what the real site at that address says.
-  const confirmed = row && !row.frozen_at && row.origin_checked_at && row.origin === from;
+  const confirmed = row && row.origin_checked_at && row.origin === from;
   const known = confirmed ? await keyIfKnown(env.DB, row, from) : null;
   if (known) return known;
-  const fetched = await fetchIdentity(env, from);
+  const fetched = await fetchIdentity(env, from, { signed });
   return fetched?.id === person ? fetched.current.hosting : null;
 }
 
@@ -408,8 +436,8 @@ export async function hostingKeyFor(env, person, from, { again = false } = {}) {
  * receipt carries the writer's own signed comment), never to say who a caller is (hostingKeyFor).
  */
 export async function knownHostingKey(env, person, from) {
-  const row = await env.DB.prepare("SELECT chain, frozen_at FROM identities WHERE person = ?").bind(person).first();
-  return row && !row.frozen_at ? keyIfKnown(env.DB, row, from) : null;
+  const row = await env.DB.prepare("SELECT chain FROM identities WHERE person = ?").bind(person).first();
+  return row ? keyIfKnown(env.DB, row, from) : null;
 }
 
 async function keyIfKnown(db, row, from) {

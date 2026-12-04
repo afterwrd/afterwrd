@@ -92,7 +92,7 @@ export async function friendCalling(request, env, url, body = null, { waiting = 
       WHERE i.moving_to = ? AND c.connected_at IS NOT NULL`).bind(from).first();
     if (moving) {
       const state = await identityState(env, String(moving.identity));
-      if (!state || state.frozen || state.problem || state.current.origin !== from) {
+      if (!state || state.problem || state.current.origin !== from) {
         return Response.json({ error: "Not moved here yet.", moving: true }, { status: 409 });
       }
       connection = moving;

@@ -3,7 +3,7 @@
 //
 // A record checks when:
 // - it's well-formed for its kind (parseRecord);
-// - its writer's identity is known and not frozen;
+// - its writer's identity is known and not closed;
 // - the key that signed it was one of their browser keys, allowed by a delegation their identity vouched for at the
 //   time, or, only for a host's own removals and closings, the host's hosting key. The time is when the writer's own
 //   site stamped it (`stamp`), or, for a record from before stamps, the host's "taken at" (`at`; now for a host
@@ -64,7 +64,7 @@ export async function checkRecord(sent, lookups) {
 
 /**
  * checkRecord, saying why a record doesn't check: {got}, or {why}:
- * - "author": its writer's identity isn't known here, or is frozen or closed: nothing they signed can be judged;
+ * - "author": its writer's identity isn't known here, or is closed: nothing they signed can be judged;
  * - "key": no delegation was found for the key that signed it;
  * - "unstamped": the host took it from STAMPS_FROM on, and it has no stamp from its writer's site. Every site stamps
  *   what it passes on by then, so a host has it from somewhere else, but this reader can't tell whether its writer's
@@ -80,7 +80,7 @@ export async function recordTrouble(sent, { identityOf, delegationOf, at }) {
     const record = bytes && parseRecord(bytes);
     if (!record || typeof sent.sig !== "string") return { why: "bad" };
     const state = await identityOf(record.author);
-    if (!state || state.frozen || state.problem === "closed") return { why: "author" };
+    if (!state || state.problem === "closed") return { why: "author" };
     const fp = await fingerprintOf("record", bytes);
     let byHost = false;
     // The hosting key now, or as it was then: a site that has moved since signed its removals with its old one.

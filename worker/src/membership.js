@@ -437,7 +437,7 @@ async function removedForSure(env, group, body) {
     const hostState = await identityState(env, host);
     const owner = hostState?.current.owner ? String(hostState.current.owner) : null;
     const entry = body?.entry;
-    if (!owner || hostState.frozen || !Number.isSafeInteger(entry?.n) || !Number.isSafeInteger(entry.taken) || typeof entry.prev !== "string") return false;
+    if (!owner || !Number.isSafeInteger(entry?.n) || !Number.isSafeInteger(entry.taken) || typeof entry.prev !== "string") return false;
     // Whoever decided, if this site doesn't know them yet (someone waiting has never pulled the group): learnt only once
     // what they signed here checks against them (identities.js learnPeopleIn).
     await learnPeopleIn(env, body.people, signersIn({ sent: body.sent, roles: body.roles }), { delegations: body.delegations, from: String(group.origin) });

@@ -102,7 +102,7 @@ async function ownProfile(db) {
  */
 async function signedName(env, person, profile, said) {
   const state = profile && (await identityState(env, person));
-  const checked = state && !state.frozen && (await checkProfile(profile, state));
+  const checked = state && (await checkProfile(profile, state));
   return cleanName(checked?.name ?? said);
 }
 
@@ -598,7 +598,7 @@ async function handshake(env, url, origin, path, extra = {}, expect = null) {
 /**
  * How the owner here stands with each of `people` (person ids whose identity this site knows), by their site: a Map of
  * person -> {origin, id (the connection, if any), state: "friends" | "asked" (by the owner, not answered yet) | "asking"
- * (they asked) | "invited" (they asked with an invite, decided on Friends) | "none"}. Not someone whose identity is frozen.
+ * (they asked) | "invited" (they asked with an invite, decided on Friends) | "none"}.
  * @param {D1Database} db @param {(string | null | undefined)[]} people
  * @returns {Promise<Map<string, { origin: string, id: number | null, state: string }>>}
  */
@@ -611,7 +611,7 @@ export async function friendshipsOf(db, people) {
   const { results } = await db.prepare(`SELECT i.person, i.origin, c.id, c.approved_at, c.reached_at, c.invited_as FROM identities i
     LEFT JOIN connections c ON c.connected_at IS NOT NULL
       AND (c.identity = i.person OR (c.identity IS NULL AND c.origin = i.origin AND i.origin_checked_at IS NOT NULL))
-    WHERE i.person IN (SELECT value FROM json_each(?)) AND i.frozen_at IS NULL`).bind(JSON.stringify(list)).all();
+    WHERE i.person IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(list)).all();
   return new Map(results.map((r) => [String(r.person), { origin: String(r.origin), id: r.id == null ? null : Number(r.id),
     state: r.id == null ? "none" : r.approved_at ? (r.reached_at ? "friends" : "asked") : r.invited_as ? "invited" : "asking" }]));
 }

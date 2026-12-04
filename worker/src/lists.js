@@ -320,7 +320,7 @@ export async function checkList({ host, hostingKey, list, owner = null, entries,
     if (e.sent && (!sentBytes || (await fingerprintOf("record", sentBytes)) !== e.fp)) { problem = "broken"; break; }
     const answer = e.sent ? await recordTrouble(e.sent, { ...lookups, at: e.taken }) : null;
     const got = answer?.got ?? null;
-    // Only a writer nobody here can judge (unknown, frozen or closed) leaves a record shown as failed. A record changed
+    // Only a writer nobody here can judge (unknown or closed) leaves a record shown as failed. A record changed
     // on the way, or sent without the delegation that lets it be checked (an honest host always has it: it keeps every
     // one it took a record with), is the host's doing: otherwise it could undo a delete by spoiling it, blank someone's
     // words, or quietly hide a comment, or a vote or an answer so an older one counts.

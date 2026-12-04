@@ -416,11 +416,11 @@ export function cleanTally(t) {
 async function followMove(env, connection, person) {
   let state = await identityState(env, person, { confirming: false });
   // Its 7 days are up here: it takes effect once their old site says it has there (identities.js confirmFrom).
-  if (state?.pending && !state.frozen && now() >= state.effectiveAt) {
+  if (state?.pending && now() >= state.effectiveAt) {
     await fetchIdentity(env, state.current.origin).catch(() => null);
     state = await identityState(env, person, { confirming: false });
   }
-  if (!state || state.frozen || state.problem || state.current.origin === connection.origin) return false;
+  if (!state || state.problem || state.current.origin === connection.origin) return false;
   return switchConnection(env, connection, state.current.origin);
 }
 

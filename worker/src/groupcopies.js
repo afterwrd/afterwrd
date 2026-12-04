@@ -143,7 +143,7 @@ async function fillGaps(env, from, group, data) {
   const [kept, knownPeople] = /** @type {D1Result<any>[]} */ (await db.batch([
     db.prepare("SELECT key, bytes, proof FROM known_delegations WHERE key IN (SELECT value FROM json_each(?))")
       .bind(JSON.stringify(keys.filter((k) => !sent[k]))),
-    db.prepare("SELECT person FROM identities WHERE person IN (SELECT value FROM json_each(?)) AND frozen_at IS NULL")
+    db.prepare("SELECT person FROM identities WHERE person IN (SELECT value FROM json_each(?))")
       .bind(JSON.stringify(authors.filter((p) => !data.people?.[p]))),
   ]));
   for (const r of kept.results) data.delegations[String(r.key)] ??= { bytes: String(r.bytes), proof: JSON.parse(String(r.proof)) };
@@ -436,7 +436,7 @@ export async function groupThread(env, from, group, id, people = []) {
     return { error: busyMessage(group, error), status: error.status };
   }
   const state = await identityState(env, String(group.identity));
-  if (!state || state.frozen || !state.current.owner) return { error: "The group's identity couldn't be checked." };
+  if (!state || !state.current.owner) return { error: "The group's identity couldn't be checked." };
   const owner = String(state.current.owner);
   const host = String(group.identity);
   const me = await ownHost(env);
@@ -850,7 +850,7 @@ export async function groupDate(env, from, group, id, date, admins = new Set()) 
   if (data?.empty === true) return { answers: {}, off: null, seen: null, mine, problem: null };
   await learnPeople(env, data.people, data, group);
   const state = await identityState(env, String(group.identity));
-  if (!state || state.frozen || !state.current.owner) return { error: "The group's identity couldn't be checked." };
+  if (!state || !state.current.owner) return { error: "The group's identity couldn't be checked." };
   const copy = await env.DB.prepare("SELECT author FROM copies WHERE id = ? AND group_id = ?").bind(id, group.id).first();
   const host = String(group.identity);
   const list = dateList(id, date);

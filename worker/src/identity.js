@@ -165,7 +165,7 @@ export async function readIdentity(chain, firstSeen, at, { owner = null, confirm
   const genesisFp = genesis && (await fingerprintOf("identity", chain[0].bytes));
   const group = Boolean(genesis?.owner);
   // A group's owner is a person (not another group) whose identity this reader can read.
-  if (group && (!owner || owner.id !== genesis.owner || owner.problem === "closed" || owner.frozen || owner.current.owner)) return null;
+  if (group && (!owner || owner.id !== genesis.owner || owner.problem === "closed" || owner.current.owner)) return null;
   // A group's documents are signed by a passkey of its owner's (as their identity had it when this reader first saw the
   // document, or has it now), or with their recovery key.
   const byOwnerPasskey = async (proof, fp) => {
@@ -235,9 +235,8 @@ export async function readIdentity(chain, firstSeen, at, { owner = null, confirm
 }
 
 /**
- * Whether two chains for the same person disagree: different documents at the same place. Then the identity is frozen
- * (someone holding one of its keys is fighting the owner) and friends are told; nothing signed with it is trusted until
- * the owner sorts it out.
+ * Whether two chains for the same person disagree: different documents at the same place. The one the identity's own
+ * site serves is kept (identities.js learnIdentity).
  * @param {SignedDoc[]} a @param {SignedDoc[]} b
  */
 export async function forked(a, b) {

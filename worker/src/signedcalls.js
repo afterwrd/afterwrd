@@ -55,9 +55,11 @@ export async function signCall({ method, url, body = null, person, from, private
 /**
  * Who signed a call, or null if it isn't properly signed. `ownOrigin` is the receiver's own address: the call must be to
  * it. `hostingKeyOf(person, from)` gives that person's current hosting key (base64url) if the receiver knows, or can
- * learn from `from`, who they are; null if not. `body` is the call's body as received (bytes), if any. Never throws.
+ * learn from `from`, who they are; null if not. It's handed `verifies(key)`, whether the call checks with a key, so it
+ * can learn nothing from `from` for a call that doesn't. `body` is the call's body as received (bytes), if any. Never
+ * throws.
  * @param {{ method: string, url: string, headers: Headers, body?: Uint8Array | null }} call
- * @param {{ ownOrigin: string, hostingKeyOf: (person: string, from: string, options?: { again?: boolean }) => Promise<string | null>, at?: number }} options
+ * @param {{ ownOrigin: string, hostingKeyOf: (person: string, from: string, options?: { again?: boolean, verifies?: (key: string) => Promise<boolean> }) => Promise<string | null>, at?: number }} options
  * @returns {Promise<{ person: string, from: string } | null>}
  */
 export async function checkCall({ method, url, headers, body = null }, { ownOrigin, hostingKeyOf, at = Math.floor(Date.now() / 1000) }) {
@@ -84,16 +86,18 @@ export async function checkCall({ method, url, headers, body = null }, { ownOrig
     }
     const signedBase = utf8(base({ method: method.toUpperCase(), target, from, digest, params }));
     const verifies = async (key) => {
-      const raw = key && fromB64url(key);
-      if (!raw || raw.length !== 32) return false;
-      const publicKey = await crypto.subtle.importKey("raw", raw, ED25519, false, ["verify"]);
-      return crypto.subtle.verify(ED25519, publicKey, fromStd64(sig[1]), signedBase);
+      try {
+        const raw = typeof key === "string" && fromB64url(key);
+        if (!raw || raw.length !== 32) return false;
+        const publicKey = await crypto.subtle.importKey("raw", raw, ED25519, false, ["verify"]);
+        return await crypto.subtle.verify(ED25519, publicKey, fromStd64(sig[1]), signedBase);
+      } catch { return false; }
     };
-    const key = await hostingKeyOf(person, from);
+    const key = await hostingKeyOf(person, from, { verifies });
     if (await verifies(key)) return { person, from };
     // Their hosting key may have changed since the receiver learnt it: asked again (the receiver limits how often),
     // and checked once more if it's another.
-    const again = key && (await hostingKeyOf(person, from, { again: true }));
+    const again = key && (await hostingKeyOf(person, from, { again: true, verifies }));
     return again && again !== key && (await verifies(again)) ? { person, from } : null;
   } catch { return null; }
 }

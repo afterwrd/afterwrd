@@ -50,7 +50,7 @@ export async function signedMember(request, env, url) {
     const known = person && (await env.DB.prepare("SELECT * FROM group_members WHERE identity = ?").bind(person).first());
     if (!known) return null;
     const state = await identityState(env, person);
-    if (!state || state.frozen || state.problem || state.current.origin !== from) {
+    if (!state || state.problem || state.current.origin !== from) {
       await refetchLater(env, person, from);
       return null;
     }
@@ -106,7 +106,7 @@ async function followMove(env, member) {
   const to = row?.moving_to ? String(row.moving_to) : null;
   if (!to || to === member.origin) return;
   const state = await identityState(env, String(member.identity));
-  if (!state || state.frozen || state.problem || state.current.origin !== to) return;
+  if (!state || state.problem || state.current.origin !== to) return;
   // Their identity's word for where they are isn't enough (anyone's could name any address): the site there must give it.
   if ((await fetchIdentity(env, to).catch(() => null))?.id !== member.identity) return;
   if (await moveRow(env, member, to)) member.origin = to;

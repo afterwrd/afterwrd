@@ -178,7 +178,7 @@ const stray = doc(2, "z".repeat(43), [phone.passkey, laptop.passkey]);
 const sb = await readIdentity([...c1, { bytes: stray, sig: { passkey: await phone.sign([await fingerprintOf("identity", stray)]) } }], seen(new Map()), NOW);
 check("a document that doesn't follow on from the last stops the chain there", sb.problem === "broken" && sb.current.seq === 1);
 
-// Two versions of the same identity: frozen.
+// Two versions of the same identity (identities.js keeps the one its own site serves).
 check("two different documents at the same place are spotted", (await forked(c2, cr)) && !(await forked(c1, c2)));
 
 // Closing is slow, and nothing follows it.

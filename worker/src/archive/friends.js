@@ -36,9 +36,6 @@ export async function fromFriend(ctx, id, load) {
   facebook.catch(() => {}); // waited for below, either way
   // A self-hosted friend's site can't be checked (hosting.js): their page says so.
   connection.selfHosted = !onCloudflare(connection.origin, ctx.env);
-  // Their identity seen in two versions (identities.js): said on their page (security review 2026-11 L7).
-  connection.frozen = Boolean(connection.identity
-    && (await first(ctx.db, "SELECT frozen_at FROM identities WHERE person = ? AND frozen_at IS NOT NULL", [String(connection.identity)])));
   try {
     const data = await load(connection);
     // Their signed name, if it's changed since the owner approved them (names.js): shown, with a way to use it.
@@ -63,8 +60,7 @@ export async function fromFriend(ctx, id, load) {
 export async function friendsIndex(ctx) {
   const { db } = ctx;
   const [connections, links, people, requests, invites, introductions] = await db.batch([
-    // (`frozen`: their identity seen in two versions, said on Friends: security review 2026-11 L7.)
-    db.prepare(`SELECT c.*, (SELECT 1 FROM identities i WHERE i.person = c.identity AND i.frozen_at IS NOT NULL) AS frozen FROM connections c
+    db.prepare(`SELECT c.* FROM connections c
       WHERE c.connected_at IS NOT NULL AND c.approved_at IS NOT NULL ORDER BY c.name COLLATE NOCASE`),
     db.prepare("SELECT * FROM friend_links"),
     db.prepare("SELECT id, name, friend_since FROM facebook_people WHERE is_me = 0 AND friend_since IS NOT NULL ORDER BY name COLLATE NOCASE"),

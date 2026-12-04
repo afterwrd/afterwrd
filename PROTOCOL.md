@@ -197,13 +197,13 @@ The result is `{person, from}`: who signed the call, and the address they signed
 
 **Finding the caller's hosting key** (`src/identities.js` `hostingKeyFor`). Given `person` and `from`:
 
-- If the receiver already holds that person's identity, it isn't frozen, it reads with no problem, and the address in
-  effect is `from`, the receiver uses the hosting key in effect (section 4) without fetching anything.
-- Otherwise it fetches `GET <from>/.well-known/afterwrd` (8 s timeout, no redirects) and learns the chain (section 4),
-  if it is `from`'s to give (4.6). It uses the hosting key only if the identity's id is `person`, it isn't frozen, and
-  the address in effect is exactly `from`. What it learns is kept (the `identities` table) and used for later calls.
-
-A frozen identity (one seen in two versions, section 4) can't make signed calls at all.
+- If the receiver already holds that person's identity, it reads with no problem, and the address in effect is `from`
+  (and confirmed, 4.6), the receiver uses the hosting key in effect (section 4) without fetching anything.
+- Otherwise it fetches `GET <from>/.well-known/afterwrd` (8 s timeout, no redirects) and reads the chain without
+  keeping anything, as it would once learnt (with what the identity's own site says of a change waiting, 4.6). It
+  learns the chain (section 4) only if it is `from`'s to give (4.6), its id is `person`, the address in effect is
+  exactly `from`, and the call's signature checks with the hosting key in effect: a call nobody signed teaches the
+  receiver nothing (since 2.10.0). What it learns is kept (the `identities` table) and used for later calls.
 
 If the signature doesn't check with the hosting key the receiver knows, it fetches the identity again from
 `Afterwrd-From`, at most once every 10 minutes for each identity. It does so after it has answered: the call is
@@ -814,8 +814,7 @@ redirects (a redirect is a failure), with an 8-second timeout, and refuses a rep
 (1–200 documents, each with base64url `bytes` and an object `sig`). The site first reads it without keeping anything,
 and learns it (below) only if some document in it, in effect or waiting, names that `origin`: a site can't hand out
 someone else's identity as if it were its own. A group's chain is read with the `owner` chain beside it. The site then
-accepts it as the identity at that address only if it reads, is not frozen, and its document in effect names exactly
-that `origin`. (An address someone has moved away from still gives their identity, so their friends can follow them.)
+accepts it as the identity at that address only if it reads and its document in effect names exactly that `origin`. (An address someone has moved away from still gives their identity, so their friends can follow them.)
 
 **Identities passed along.** Sites also hand each other identities they know: as `people: {<id>: {chain, profile?}}`
 beside lists, notes and group pages (sections 6, 8, 9, 10). A reader learns each one the same way, and uses it only if
@@ -845,13 +844,16 @@ dropping anything after the first problem. Then, against what it already knows f
 | Case | What the reader does |
 |---|---|
 | Nothing known | Keeps the clean chain. |
-| The known chain and the new one differ at some `seq` they both have | **Fork.** The identity is frozen here, for good. |
+| The known chain and the new one differ at some `seq` they both have | **Fork.** Keeps the new one only if it was fetched from the identity's own site: the address in effect in the known chain. A fork from anywhere else (another address, passed along) is dropped, and the known one kept. |
 | The known chain is as long or longer, and agrees | Keeps the known one. A shorter chain is never a rollback: it is simply older news. |
 | The new chain is longer, and agrees | Keeps the new one. |
 
-A frozen identity counts for nothing at that reader: records it signed are refused (section 5), it is not passed on in
-`people`, its profile is not shown, and fetching it gives nothing. Two different documents at the same place mean
-someone holding one of its keys is fighting the owner.
+A fork proves nothing against the owner: a passkey that was in a document can sign another version of the next one
+for ever, long after it was removed, and every `prev` it needs is public. So nobody but the identity's own site can
+change which version a reader keeps. The address in effect can't move without that site either (a move is a slow
+change, and takes effect at a reader only once the site it moves from confirms it). Until 2.10.0 a fork froze the
+identity at that reader for good, which let anyone who had ever held one of the owner's passkeys cut them off, one
+site at a time (security review 2026-12 A4); migration 0078 lifted every freeze.
 
 The reader also keeps, beside the identity, where it is moving or has moved (4.13).
 
@@ -1109,8 +1111,8 @@ signed by the owner's current recovery key. The rules for fast, slow, pending an
 the group's own documents.
 
 **Reading needs the owner.** A reader reads a group's chain with the owner's identity beside it, as that reader knows
-it. It refuses the group (no identity at all) if it does not know the owner, or the owner's identity is frozen, closed or
-itself a group's.
+it. It refuses the group (no identity at all) if it does not know the owner, or the owner's identity is closed or itself a
+group's.
 
 **`/.well-known/afterwrd` on a group's site** returns the group's chain and, as `owner`, its owner's chain. A reader
 learns the owner's chain first, if it is a person's, and then the group's.
@@ -1125,7 +1127,7 @@ learns the owner's chain first, if it is a person's, and then the group's.
    `{chain: [<document 0>], owner: <owner's chain>}`.
 4. The group's site accepts it only if: the call is signed by the site that claimed the group (its owner member,
    not yet tied to an identity: 403 otherwise, including a second attempt); it has no identity yet (409 otherwise); `chain` has exactly one document; the owner's
-   chain reads cleanly, is not frozen, and names the calling site's address; document 0 names that owner, the group's
+   chain reads cleanly and names the calling site's address; document 0 names that owner, the group's
    own address and its own hosting key; and the owner's passkey signed it. Then the group's id is document 0's
    fingerprint, and its members list (section 10) takes that id.
 
@@ -1224,7 +1226,7 @@ The same check runs at the host when a record arrives and at every reader for ev
 when all of these hold (`src/records.js` `checkRecord`, which never throws):
 
 1. Its bytes decode from base64url and pass `parseRecord` (5.2): shape, size and the per-kind fields.
-2. The author's identity is known (or can be fetched, section 4), and is neither frozen nor closed.
+2. The author's identity is known (or can be fetched, section 4), and isn't closed.
 3. Its `key` is either:
    - the author's hosting key, as it is now or as it was at time `at` (`documentAt`). Then the record must be a
      `remove` or `close`, and `author` must equal `host`: a host acting as itself, on its own lists only. Such a record
@@ -1396,7 +1398,7 @@ Source: `src/friendhost.js` (`POST /_p/records`); `src/groupposts.js` `memberRec
 
 A reader is shown a record only inside a list (6.9) or a note carrying one entry (section 9). For each record it runs
 `checkRecord` at the entry's taken time, then the same list rules the host used (6.10). A record that fails
-`checkRecord` because its writer can't be judged there (unknown, frozen or closed) is hidden and counted as "failed",
+`checkRecord` because its writer can't be judged there (unknown or closed) is hidden and counted as "failed",
 not trusted. Any other failure, or a record that checks but breaks a list rule, means the host took or passed on
 something no honest host would: the reader stops there and says so.
 
@@ -1640,7 +1642,7 @@ delegations. Starting at `from` (or at 0 with head ""), for each entry in order:
    different record.
 3. If `sent` passes `checkRecord` (5.3) at time `taken`, the list rules must accept it as the next entry (below).
    If they refuse, **unexpected**: an entry no honest host would have taken. If `sent` doesn't pass `checkRecord`
-   because its writer can't be judged here (unknown, frozen or closed, or stamped by a hosting key their identity
+   because its writer can't be judged here (unknown or closed, or stamped by a hosting key their identity
    is still changing to), or because it has no stamp and was taken from `STAMPS_FROM` on, the entry is shown as
    `failed` (hidden) and counted as an entry whose record is gone. Any other failure (a signature that doesn't check, words missing or
    changed, no delegation for its key: an honest host keeps every delegation it took a record with) is **unexpected**.
@@ -1674,7 +1676,7 @@ be a real point in the members list, and their role mustn't have changed after i
 admin by the `roles` the group sent: a `join` by that person on this group, and a `role` with content `{role:
 "admin"}` signed by the group's owner about that join.
 
-> Note: if a writer's identity is later frozen, their records stop passing `checkRecord` and show as `failed` to
+> Note: if a writer's identity is later closed, their records stop passing `checkRecord` and show as `failed` to
 > readers who read the list again.
 
 Source: `src/lists.js` `checkList`, `Rules`, `GroupRules`; `src/groupposts.js` `groupRules`; `src/groupcopies.js`
@@ -2474,7 +2476,7 @@ link has expired or has already been used. Ask your friend for a new one."}` if 
 
 The link is only checked, and A's identity only fetched, once the token is known to be good, so a stranger can't make
 B fetch anything. B then keeps a connection to A's origin, tied to the calling identity, connected but not approved.
-A's name is the name in `profile` if it checks against A's identity (and that identity is not frozen); otherwise the
+A's name is the name in `profile` if it checks against A's identity; otherwise the
 plain `name`, trimmed to 100 characters (`"A friend"` if empty).
 
 Answer, 200:
@@ -3180,7 +3182,7 @@ once the caller has used its day's allowance (section 2).
    they wrote in, say): nothing is fetched to check the call, so a stranger's call can't make the receiver reach out.
    Someone it doesn't know is told by the host's note instead. The author isn't blocked.
 5. The record checks (section 5) as at now, with `delegation` accepted only for the record's own key.
-6. The host's identity is known here and isn't frozen. `receipt` checks as the host's signed head for list `item`
+6. The host's identity is known here. `receipt` checks as the host's signed head for list `item`
    under the host's current hosting key.
 
 Then the receiver keeps a mention receipt (`fp`, `n`, `head`, writer, state `unchecked`). It keeps a "mention" notice,
@@ -3388,7 +3390,7 @@ The group's site checks:
 1. The caller's address is the owner's row, and that row has no identity yet; else 403.
 2. The group has no identity yet; else 409.
 3. `chain` is exactly one entry, and `owner` parses as a chain; else 400.
-4. The owner's chain reads with no problem, isn't frozen, and its current `origin` is the calling address; else 400.
+4. The owner's chain reads with no problem and its current `origin` is the calling address; else 400.
 5. The document's `owner` is the owner's person id, its `origin` is the group's own address, and its `hosting` is the
    group's own hosting key; else 400.
 6. The chain reads as a group's identity with the owner's beside it (section 4 `readIdentity`): signed by a passkey of
@@ -3654,8 +3656,7 @@ and the addresses of those in, which a person's site uses to say a friend reques
 With `?after=<n>`, `/_group/members/list` sends only the entries after `n`, still with a signed head on the end. Before
 the group has an identity, it's null.
 
-A member's site checks it like this. The group's identity must be known (or fetched from its address), match, and not be
-frozen. It learns each identity in `people` and checks each profile. If there are no entries, `owner` must be the group
+A member's site checks it like this. The group's identity must be known (or fetched from its address) and match. It learns each identity in `people` and checks each profile. If there are no entries, `owner` must be the group
 identity's `owner`. Otherwise it checks the list as section 6 `checkList` does, with the members-list rules, the
 group's current hosting key, and `owner` equal to the group identity's `owner`; any problem refuses the whole list. A
 site that has checked the list before asks only for what's after where it got to, and goes on from the rules as they
@@ -4249,8 +4250,8 @@ Source: `src/friendcalls.js` `handleFriendCalls`; `src/checks.js` `receiveChecke
   thread (section 9.4). A host's `mine` list lets a writer see records signed as them that their own site never sent.
 - **Slow identity changes.** Removing a passkey, changing the recovery key or moving takes effect 7 days after the
   identity's own site first sees it, and at every other site only once that site says so; the recovery key can cancel
-  a change made with a stolen passkey, everywhere (section 4.4). Two different documents at the same place freeze the
-  identity at that reader.
+  a change made with a stolen passkey, everywhere (section 4.4). Where two versions of an identity disagree, readers
+  keep the one its own site serves (4.6).
 - **A removed key signs nothing new.** Once a passkey is removed, or a browser signed out, the writer's site stamps
   nothing more from it, and records need a stamp (5.3). A host can't date a new record to before the removal.
 - **Signed calls are bound to their receiver and moment.** `@target-uri` must be the receiver's own address and

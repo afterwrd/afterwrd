@@ -26,7 +26,7 @@ class Stmt {
 function d1() {
   const db = new DatabaseSync(":memory:");
   db.exec(`
-    CREATE TABLE identities (person TEXT PRIMARY KEY, origin TEXT NOT NULL, chain TEXT NOT NULL, origin_checked_at INTEGER, frozen_at INTEGER,
+    CREATE TABLE identities (person TEXT PRIMARY KEY, origin TEXT NOT NULL, chain TEXT NOT NULL, origin_checked_at INTEGER,
       profile TEXT, updated_at INTEGER NOT NULL, moving_to TEXT, moving_at INTEGER, confirm_asked_at INTEGER);
     CREATE TABLE identity_seen (fp TEXT PRIMARY KEY, first_seen INTEGER NOT NULL, confirmed_at INTEGER);
     CREATE TABLE learning (host TEXT, day INTEGER, n INTEGER, PRIMARY KEY (host, day));
@@ -158,7 +158,7 @@ async function owner(origin) {
     const fp = await fingerprintOf("identity", bytes);
     return [...on, { bytes, sig: by === "recovery" ? { recovery: await signAs("identity", recovery.privateKey, bytes) } : { passkey: await by.sign([fp]) } }];
   };
-  return { origin, phone, laptop, recovery, content, chain, id, next, doc: (c, i) => JSON.parse(new TextDecoder().decode(c[i].bytes)) };
+  return { origin, phone, laptop, recovery, hosting, content, chain, id, next, doc: (c, i) => JSON.parse(new TextDecoder().decode(c[i].bytes)) };
 }
 const fpOf = (c, i) => fingerprintOf("identity", c[i].bytes);
 /** A reader that first saw `chain`'s documents `daysAgo` days ago (all of them read cleanly then). */
@@ -217,7 +217,7 @@ check("…and takes effect there once his site says it has", st && !st.pending &
 const late = await dave.next(removed, { ...dave.content, cancels: await fpOf(removed, 1) }, dave.laptop, dave.doc(removed, 0));
 await identities.learnIdentity(friend, late);
 st = await identities.identityState(friend, dave.id, { confirming: false });
-check("…after which a cancel signed with the removed passkey changes nothing", st && !st.pending && !hasLaptop(st, dave) && !st.frozen);
+check("…after which a cancel signed with the removed passkey changes nothing", st && !st.pending && !hasLaptop(st, dave));
 
 // A brand-new reader of a chain with an old slow change and more after it reads all of it at once, from Dave's own site
 // (before, it waited 7 days for each slow change in the chain, as if each were new).
@@ -255,6 +255,63 @@ gone.delete(ERIN);
 served.set(ERIN, { chain: moved, settled: 1 });
 st = await identities.fetchIdentity(reader(), ERIN2);
 check("…while the old site answers, the new one can't", st === null);
+
+// --- A fork proves nothing against the owner (security review 2026-12 A4) ------------------------------------------
+// Fran removed her phone long ago (her site has confirmed it) and added a tablet since. Whoever kept the phone can still
+// sign another document 1 with it (it was in document 0): here, a move to their own address, which only has to be
+// waiting. Before, one call naming Fran from that address, signed by nobody, froze her for good at any site it reached.
+const FRAN = "https://fran.example", THIEF = "https://thief.example", READER = "https://reader.example";
+const fran = await owner(FRAN);
+const franRemoved = await fran.next(fran.chain, { passkeys: [fran.laptop.passkey] }, fran.laptop);
+const franTablet = await softPasskey(FRAN);
+const franNow = await fran.next(franRemoved, { passkeys: [fran.laptop.passkey, franTablet.passkey] }, fran.laptop);
+served.set(FRAN, { chain: franNow, settled: 3 });
+const thiefKey = await newKeyPair(true);
+const franFork = await fran.next(fran.chain, { origin: THIEF, hosting: await publicKeyText(thiefKey.publicKey) }, fran.phone);
+served.set(THIEF, { chain: franFork, settled: 1 });
+const callAt = async (r, from, privateKey) => {
+  const body = JSON.stringify({ via: { introduction: true } });
+  const url = `${READER}/_connect/ask`;
+  const headers = new Headers(await signedcalls.signCall({ method: "POST", url, body, person: fran.id, from, privateKey }));
+  fetched = [];
+  return signedcalls.checkCall({ method: "POST", url, headers, body: new TextEncoder().encode(body) },
+    { ownOrigin: READER, hostingKeyOf: (p, s, o) => identities.hostingKeyFor(r, p, s, o) });
+};
+const keptChain = async (r) => JSON.parse(String((await r.DB.prepare("SELECT chain FROM identities WHERE person = ?").bind(fran.id).first())?.chain ?? "[]"));
+const sameAs = async (r, chain) => {
+  const kept = await keptChain(r);
+  return kept.length === chain.length && kept.every((d, i) => d.bytes === b64url(chain[i].bytes));
+};
+const forkFp = await fpOf(franFork, 1);
+const r4 = reader();
+await identities.fetchIdentity(r4, FRAN);
+caller = await callAt(r4, FRAN, fran.hosting.privateKey);
+check("A4: a reader that knows Fran takes her own calls", caller?.person === fran.id);
+caller = await callAt(r4, THIEF, (await newKeyPair(true)).privateKey);
+check("…a call naming her from the thief's address, signed by nobody, is refused and teaches the reader nothing",
+  caller === null && fetched.includes(THIEF) && (await sameAs(r4, franNow))
+  && !(await r4.DB.prepare("SELECT 1 FROM identity_seen WHERE fp = ?").bind(forkFp).first()), `fetched ${fetched}`);
+caller = await callAt(r4, THIEF, thiefKey.privateKey);
+check("…so is one signed with the key the thief's version names (it isn't in effect at that address)", caller === null && (await sameAs(r4, franNow)));
+caller = await callAt(r4, FRAN, fran.hosting.privateKey);
+check("…and Fran's own calls still check after both", caller?.person === fran.id);
+st = await identities.learnIdentity(r4, franFork);
+check("the thief's version passed on second-hand is dropped, and what was known kept",
+  st?.current.seq === 2 && st.current.passkeys.some((p) => p.id === franTablet.passkey.id) && (await sameAs(r4, franNow)));
+// A reader that met the thief's version first (second-hand) takes Fran's from her own site.
+const r5 = reader();
+await identities.learnIdentity(r5, franFork);
+st = await identities.fetchIdentity(r5, FRAN);
+check("a reader handed the thief's version first takes Fran's when it asks her site", st?.current.origin === FRAN && !st.pending
+  && st.current.passkeys.some((p) => p.id === franTablet.passkey.id) && (await sameAs(r5, franNow)));
+caller = await callAt(r5, FRAN, fran.hosting.privateKey);
+check("…and her calls check there", caller?.person === fran.id);
+// Her own site is the one that decides: if it serves another version (say, put back from a backup and changed again),
+// readers take it.
+const franAgain = await fran.next(franRemoved, { passkeys: [fran.laptop.passkey, (await softPasskey(FRAN)).passkey] }, fran.laptop);
+served.set(FRAN, { chain: franAgain, settled: 3 });
+st = await identities.fetchIdentity(r4, FRAN);
+check("a different version served by Fran's own site replaces the one a reader had", st?.current.seq === 2 && (await sameAs(r4, franAgain)));
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

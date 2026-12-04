@@ -79,8 +79,8 @@ export async function setGroupIdentity(request, env, url) {
   const ownerChain = parseChain(body.owner);
   if (!chain || chain.length !== 1 || !ownerChain) return json({ error: "That didn't work." }, 400);
   // The owner's identity, as their own site has it: it must be the site that owns this group.
-  const owner = await learnIdentity(env, ownerChain);
-  if (!owner || owner.frozen || owner.problem || owner.current.origin !== member.origin) return json({ error: "That isn't the owner's identity." }, 400);
+  const owner = await learnIdentity(env, ownerChain, { from: caller.from });
+  if (!owner || owner.problem || owner.current.origin !== member.origin) return json({ error: "That isn't the owner's identity." }, 400);
   const doc = parseIdentity(chain[0].bytes);
   if (!doc || doc.owner !== owner.id || doc.origin !== url.origin || doc.hosting !== (await hostingKey(env)).publicKey) {
     return json({ error: "That isn't this group's identity." }, 400);

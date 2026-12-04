@@ -62,7 +62,7 @@ export async function learntSince(db, keys, people, since) {
   const [own, known, identities, self] = /** @type {D1Result<any>[]} */ (await db.batch([
     db.prepare("SELECT key, bytes, proof FROM delegations WHERE created_at > ?").bind(from),
     db.prepare("SELECT key, bytes, proof FROM known_delegations WHERE learnt_at > ?").bind(from),
-    db.prepare("SELECT person, chain, profile FROM identities WHERE updated_at > ? AND frozen_at IS NULL").bind(from),
+    db.prepare("SELECT person, chain, profile FROM identities WHERE updated_at > ?").bind(from),
     db.prepare("SELECT person, chain, profile FROM own_identity WHERE id = 1"),
   ]));
   const delegations = Object.fromEntries([...known.results, ...own.results].filter((r) => wantKeys.has(String(r.key)))
@@ -80,7 +80,7 @@ export async function peopleFor(db, people) {
   const out = {};
   const own = await db.prepare("SELECT person, chain, profile FROM own_identity WHERE id = 1").first();
   const others = people.filter((p) => p !== own?.person);
-  const { results } = others.length ? await db.prepare("SELECT person, chain, profile FROM identities WHERE person IN (SELECT value FROM json_each(?)) AND frozen_at IS NULL")
+  const { results } = others.length ? await db.prepare("SELECT person, chain, profile FROM identities WHERE person IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify(others)).all() : { results: [] };
   for (const r of [...(own && people.includes(String(own.person)) ? [own] : []), ...results]) {
     out[String(r.person)] = { chain: JSON.parse(String(r.chain)), ...(r.profile ? { profile: JSON.parse(String(r.profile)) } : {}) };
