@@ -26,7 +26,7 @@
 import { MAX_GROUP_LABELS, readLabels } from "../public/static/labels.js";
 import { relayLike } from "./likes.js";
 import { groupId } from "../public/static/activity.js";
-import { safeNext } from "./auth.js";
+import { backTo } from "./auth.js";
 import { ALBUM_RE, cleanName, closedGroup, MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_PHOTOS, MAX_GROUP_RULES, MAX_PINNED } from "./groups.js";
 import { handleGroupSites } from "./groupsites.js";
 import { handleGroupIdentity } from "./groupidentity.js";
@@ -441,7 +441,7 @@ export async function handleGroupActions(request, env, url) {
 
   // Everything else is a form, landing back on Members & settings.
   const form = await request.formData().catch(() => new FormData());
-  const back = new URL(safeNext(String(form.get("back") ?? `/groups/${group.id}/members`), url), site);
+  const back = backTo(form, url, `/groups/${group.id}/members`);
   try {
     if (action === "/home") {
       // Whether its posts are on the owner's Home (views/home.js), or only on its own page: theirs alone to choose.

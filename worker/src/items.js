@@ -12,7 +12,7 @@ import { audienceOf, parseRecord, says, WITH_CONTENT, writtenAt } from "../publi
 import { decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { MAX_POST_TEXT } from "./edits.js";
 import { MAX_COMMENT } from "./archive/comments.js";
-import { safeNext } from "./auth.js";
+import { backTo } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { cleanText, html, ID_PATTERN, json, now, Refusal } from "./util.js";
 import { queueChangeNotes, queueCommentNote, queueItemNote } from "./notes.js";
@@ -178,7 +178,7 @@ export async function handleItems(request, env, url, owner) {
   const comments = ITEM_COMMENTS_RE.exec(url.pathname);
   if (comments) {
     const form = await request.formData().catch(() => new FormData());
-    const back = new URL(safeNext(String(form.get("back") ?? "/"), url), url.origin);
+    const back = backTo(form, url);
     const id = comments[1];
     if (!(await env.DB.prepare("SELECT 1 FROM items WHERE id = ? AND type = 'post'").bind(id).first())) {
       return html(messagePage("That post isn't here any more.", { href: back.pathname + back.search, label: "Go back" }), 404);
@@ -192,7 +192,7 @@ export async function handleItems(request, env, url, owner) {
   const on = ITEM_RECORDS_RE.exec(url.pathname);
   if (on) {
     const form = await request.formData().catch(() => new FormData());
-    const back = new URL(safeNext(String(form.get("back") ?? "/"), url), url.origin);
+    const back = backTo(form, url);
     const parse = (name) => { try { return JSON.parse(String(form.get(name) ?? "")); } catch { return null; } };
     const sent = parse("sent");
     const refused = (message) => html(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), 400);

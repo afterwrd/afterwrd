@@ -7,7 +7,7 @@
 // from the owner only (Remove is for the group).
 //   POST /_admin/blocks                    form: person, name, back: block someone
 //   POST /_admin/blocks/<person>/unblock   form: back
-import { safeNext } from "./auth.js";
+import { backPath } from "./auth.js";
 import { removeFriend } from "./connect.js";
 import { ID_PATTERN, isId, now } from "./util.js";
 import { ownPerson } from "./owner.js";
@@ -33,7 +33,7 @@ export const blockedList = async (db) => (await db.prepare("SELECT person, name,
 /** The owner's block and unblock. */
 export async function handleBlocks(request, env, url) {
   const form = await request.formData().catch(() => new FormData());
-  const back = safeNext(String(form.get("back") ?? "/friend"), url);
+  const back = backPath(form, url, "/friend");
   const unblock = UNBLOCK_RE.exec(url.pathname);
   if (unblock) {
     await env.DB.prepare("DELETE FROM blocks WHERE person = ?").bind(unblock[1]).run();

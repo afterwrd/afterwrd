@@ -37,7 +37,7 @@ import { actorName, friendsAmong, peopleShown } from "./names.js";
 import { compareMine, compareThread, keepSent as keepSentAs, TAKEN_SQL, willRetry } from "./sentchecks.js";
 import { checkRecord } from "./records.js";
 import { signedFile } from "./share.js";
-import { safeNext } from "./auth.js";
+import { backTo } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { DATE_RE, parseRecord } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
@@ -562,7 +562,7 @@ export async function postSigned(env, url, group, body) {
 /** POST /_groups/<id>/items/<item>/records: the owner's signed record on a group's post, passed on. */
 export async function relayToGroup(request, env, url, group, id) {
   const form = await request.formData().catch(() => new FormData());
-  const back = new URL(safeNext(String(form.get("back") ?? `/groups/${group.id}`), url), url.origin);
+  const back = backTo(form, url, `/groups/${group.id}`);
   const refused = (message, status = 400) => html(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), status);
   let sent = null;
   try { sent = JSON.parse(String(form.get("sent") ?? "")); } catch {}

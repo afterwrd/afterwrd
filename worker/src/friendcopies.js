@@ -27,7 +27,7 @@ import { mutedAmong } from "./mutes.js";
 import { friendsAmong, peopleShown } from "./names.js";
 import { eventShown, pollShown, pollTrouble } from "./itemkinds.js";
 import { ANSWERS, MAX_REPEAT_DAYS, cleanEvent, hasDate } from "./calendar.js";
-import { safeNext } from "./auth.js";
+import { backTo } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { html, idOrNull, isId, now } from "./util.js";
 import { chargedTo } from "./allowances.js";
@@ -748,7 +748,7 @@ export async function friendThread(env, from, connection, id) {
 /** POST /_admin/friend/<connection>/items/<id>/records: the owner's signed record, passed on to their friend's site. */
 export async function relayRecord(request, env, url, connectionId, id) {
   const form = await request.formData().catch(() => new FormData());
-  const back = new URL(safeNext(String(form.get("back") ?? "/"), url), url.origin);
+  const back = backTo(form, url);
   const refused = (message) => html(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), 400);
   let sent = null;
   try { sent = JSON.parse(String(form.get("sent") ?? "")); } catch {}

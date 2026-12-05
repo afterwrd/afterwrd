@@ -6,7 +6,7 @@
 // a list never shows them old posts: that would widen what the owner signed.
 import { queueChangeNotes } from "./notes.js";
 import { html, now, Refusal } from "./util.js";
-import { safeNext } from "./auth.js";
+import { backPath } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 
 const MAX_LISTS = 50;
@@ -112,7 +112,7 @@ export async function handleFriendLists(request, env, url) {
   if (request.method !== "POST") return new Response("Not found", { status: 404 });
   const db = env.DB;
   const form = await request.formData().catch(() => new FormData());
-  const back = safeNext(String(form.get("back") ?? "/friend/lists"), url);
+  const back = backPath(form, url, "/friend/lists");
   try {
     if (url.pathname === "/_admin/lists") {
       await makeList(db, form.get("name"), form.getAll("guest").map(String));

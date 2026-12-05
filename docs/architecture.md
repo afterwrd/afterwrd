@@ -133,7 +133,7 @@ function (exported only when another file calls it) that:
 - knows nothing about forms, redirects, pages or JSON.
 
 A thin **web wrapper** in each area reads the form or the JSON, calls the action, and turns the outcome into a
-response: usually a 303 redirect back (checked with `safeNext`), a message page, or `{error}` as JSON. Anything
+response: usually a 303 redirect back (the form's `back` field, read only by `backTo` or `backPath` in `auth.js`, which call `safeNext`), a message page, or `{error}` as JSON. Anything
 thrown that isn't a `Refusal` is a fault, and stays one.
 
 ```js
@@ -220,7 +220,7 @@ offline page. It never makes requests itself, so it can't get round the `Origin`
    only if another file calls it).
    Do limits and checks inside it. Where two requests at once could both get past a limit, check it in the same
    database statement that does the change.
-2. Call it from the area's web wrapper: read the form, call it, redirect back with `safeNext`, and turn a `Refusal`
+2. Call it from the area's web wrapper: read the form, call it, redirect back with `backTo(form, url, fallback)`, and turn a `Refusal`
    into the message.
 3. If it's something you do while reading, add `data-inplace` to the form and make sure the part of the page it
    changes has a `data-region` with an `id`.

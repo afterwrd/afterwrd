@@ -4,7 +4,7 @@
 // and anything addressed to you (mentions, invitations, replies) still comes. They aren't told.
 //   POST /_admin/mutes                    form: person, name, back: mute someone
 //   POST /_admin/mutes/<person>/unmute    form: back
-import { safeNext } from "./auth.js";
+import { backPath } from "./auth.js";
 import { ID_PATTERN, isId, now } from "./util.js";
 import { ownPerson } from "./owner.js";
 
@@ -30,7 +30,7 @@ export const mutedList = async (db) => (await db.prepare("SELECT person, name, c
 export async function handleMutes(request, env, url) {
   if (request.method !== "POST") return new Response("Not found", { status: 404 });
   const form = await request.formData().catch(() => new FormData());
-  const back = safeNext(String(form.get("back") ?? "/friend"), url);
+  const back = backPath(form, url, "/friend");
   const unmute = UNMUTE_RE.exec(url.pathname);
   if (unmute) {
     await env.DB.prepare("DELETE FROM mutes WHERE person = ?").bind(unmute[1]).run();

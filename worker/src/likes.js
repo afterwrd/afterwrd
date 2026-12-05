@@ -9,7 +9,7 @@ import { stampSent } from "./keys.js";
 import { checkRecord } from "./records.js";
 import { lookupsFor, namesFor, sentDelegationOf, withDelegation } from "./items.js";
 import { callFriend } from "./calls.js";
-import { safeNext } from "./auth.js";
+import { backTo } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
@@ -112,7 +112,7 @@ const rememberLiked = (db, item, liked) => (liked
 export async function relayLike(request, env, url, { id, connectionId = null, group = null }) {
   const db = env.DB;
   const form = await request.formData().catch(() => new FormData());
-  const back = new URL(safeNext(String(form.get("back") ?? "/"), url), url.origin);
+  const back = backTo(form, url);
   const refused = (message) => html(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), 400);
   let sent = null;
   try { sent = JSON.parse(String(form.get("sent") ?? "")); } catch {}

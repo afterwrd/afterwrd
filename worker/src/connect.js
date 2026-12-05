@@ -28,7 +28,7 @@
 import { isBlocked } from "./blocks.js";
 import { peopleShown } from "./names.js";
 import { friendGone } from "./events.js";
-import { safeNext } from "./auth.js";
+import { backPath, safeNext } from "./auth.js";
 import { loadMembers } from "./membership.js";
 import { connectLinkPage, messagePage } from "./views/pages.js";
 import { callSite, host, linkTarget, siteOrigin } from "./sites.js";
@@ -368,7 +368,7 @@ export async function handleConnections(request, env, url, owner) {
   // Asking someone to be friends without a link: someone in one of the owner's groups, or someone a friend introduced.
   if (request.method === "POST" && path === "/ask") {
     const form = await request.formData().catch(() => new FormData());
-    const back = safeNext(String(form.get("back") ?? "/friend"), url);
+    const back = backPath(form, url, "/friend");
     try {
       const asked = await askToBeFriends(env, url.origin, { origin: form.get("origin"), group: form.get("group"),
         through: form.get("through"), name: form.get("name"), person: form.get("person") });

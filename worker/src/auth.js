@@ -371,3 +371,13 @@ export function safeNext(next, url) {
   return target.pathname + target.search + target.hash;
 }
 
+/** Where a form's `back` field says to go back to, as a path on this site: `safeNext` is the only thing that reads it. */
+export function backPath(form, url, fallback = "/") {
+  return safeNext(String(form.get("back") ?? fallback), url);
+}
+
+/** The same, as a URL on this site (to set a hash on, or to send the person on to). */
+export function backTo(form, url, fallback = "/") {
+  return new URL(backPath(form, url, fallback), url.origin);
+}
+

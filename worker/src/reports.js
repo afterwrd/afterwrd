@@ -19,7 +19,7 @@
 //
 // On the reporter's own site: reports_sent, asked about hourly (checkSentReports), with a quiet notice when one's dealt
 // with, and, for "might be illegal" left a few days, where else to turn (Help: Staying safe).
-import { safeNext } from "./auth.js";
+import { backPath } from "./auth.js";
 import { callFriend } from "./calls.js";
 import { listEntries } from "./hosted.js";
 import { readLimited } from "./sites.js";
@@ -330,7 +330,7 @@ export async function checkSentReports(env, from) {
 export async function handleReportsAdmin(request, env, url) {
   if (request.method !== "POST") return new Response("Not found", { status: 404 });
   const form = await request.formData().catch(() => new FormData());
-  const back = safeNext(String(form.get("back") ?? "/"), url);
+  const back = backPath(form, url);
   const where = String(form.get("where") ?? "");
   const place = Number(form.get("place")) || 0;
   const said = (message, status = 400) => html(messagePage(message, { href: back, label: "Go back" }), status);

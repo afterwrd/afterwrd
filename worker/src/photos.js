@@ -10,7 +10,7 @@
 // posted without an album go) is neither renamed nor deleted. What's deleted from the Facebook download is remembered
 // (facebook_removed), so importing it again leaves it out (importer.js finish).
 import { birthdayToSign } from "./birthdays.js";
-import { safeNext } from "./auth.js";
+import { backTo } from "./auth.js";
 import { addPhotos, checkPhotos, removeUnusedFiles, roleAlbum, ROLE_ALBUMS } from "./posts.js";
 import { cleanText, html, json, now, pageData, Refusal } from "./util.js";
 import { recountShared } from "./share.js";
@@ -73,7 +73,7 @@ export async function handlePhotos(request, env, url, owner) {
   }
 
   const form = await request.formData().catch(() => new FormData());
-  const back = new URL(safeNext(String(form.get("back") ?? "/photos"), url), url.origin);
+  const back = backTo(form, url, "/photos");
   if (url.pathname === "/_admin/profile") {
     await choosePicture(env, { role: String(form.get("role")), hash: String(form.get("hash") ?? "") });
     return Response.redirect(back.href, 303);
