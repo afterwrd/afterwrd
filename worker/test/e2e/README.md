@@ -11,7 +11,7 @@ download for "Test Person", a friends list, and plain test photos.
 
 ```sh
 cd worker
-npm run test:e2e                      # everything (about 15 minutes)
+npm run test:e2e                      # everything (about 13 minutes)
 npm run test:e2e -- feed              # one or more suites: core fresh albums notifications update auto friendchecks feed move groups polls mentions safety limits events audiences older likes birthdays labels pinned groupphotos hostile upgrade hosts selfhosted recover central forged
 ```
 

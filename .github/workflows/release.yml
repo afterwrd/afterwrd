@@ -1,4 +1,4 @@
-# Builds and publishes a afterwrd release when a version tag is pushed:
+# Builds and publishes an afterwrd release when a version tag is pushed:
 #
 #   (bump "version" in worker/package.json and commit)
 #   git tag -a v0.2.0 -m "afterwrd 0.2.0" && git push origin v0.2.0

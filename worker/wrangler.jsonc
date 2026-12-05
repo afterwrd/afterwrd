@@ -15,8 +15,8 @@
 		"nodejs_compat",
 		"global_fetch_strictly_public"
 	],
-	// The site's own files: stylesheet, import page scripts. The archive itself lives in D1 (pages) and the
-	// MEDIA Durable Objects (photos and videos), so deploying code never touches it.
+	// The site's own files: stylesheet, import page scripts. The archive itself lives in the OUTBOX Durable Object
+	// (the site's database) and the MEDIA ones (photos and videos), so deploying code never touches it.
 	// run_worker_first sends every request through the login check, and the Worker picks exact files itself,
 	// so Cloudflare's own HTML and 404 handling is off.
 	"assets": {
@@ -34,10 +34,10 @@
 		"bindings": [{ "name": "MEDIA", "class_name": "MediaStore" }, { "name": "OUTBOX", "class_name": "Outbox" }]
 	},
 	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["MediaStore", "Outbox"] }],
-	// Found by name, or created on first deploy. (The installer creates its own, named after the Worker.)
 	// The ID of the deployed version, which the site says at /_version (a friend's check compares it with
 	// Cloudflare's; src/checks.js). The installer and Update page add the same binding (src/deploy.js).
 	"version_metadata": { "binding": "VERSION" },
+	// Found by name, or created on first deploy. (The installer creates its own, named after the Worker.)
 	"d1_databases": [
 		{
 			"binding": "DB",

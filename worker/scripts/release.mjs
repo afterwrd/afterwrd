@@ -1,4 +1,4 @@
-// Packages a afterwrd release for the installer:
+// Packages an afterwrd release for the installer:
 //
 //   npm run release -- --base https://github.com/<owner>/afterwrd/releases/download/v<version>
 //
