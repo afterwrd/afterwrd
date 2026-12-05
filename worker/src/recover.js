@@ -88,7 +88,10 @@ async function finish(request, env, url, body) {
   // Every device is signed out and its notifications turned off: whoever has a lost one shouldn't stay in, or keep
   // seeing events on its lock screen. Older device links go, and so does "Get updates first" (a session no one knew
   // about could have turned it on). Until this link is used or runs out, the older passkeys can't sign in, so someone
-  // with a lost device can't get back in and cancel it.
+  // with a lost device can't get back in and cancel it. The browser keys (`delegations`) stay until the new passkey is
+  // made (recoveryDone), and that is safe: a key only signs in the browser, and everything it signs reaches this site
+  // through a signed-in page (/_admin: likes, comments, posts, the profile, the birthday, groups), so with every session
+  // gone a lost phone's key has nothing to send it with. (Traced in the December 2026 review, 3h2-3.)
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(owner.id),
     env.DB.prepare("DELETE FROM push_devices"),
