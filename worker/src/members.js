@@ -13,11 +13,11 @@
 // accepts (lists.js).
 import { Rules } from "./lists.js";
 
-export const MAX_MEMBER_ENTRIES = 20_000;
+const MAX_MEMBER_ENTRIES = 20_000;
 const MEMBER_ENDINGS = 2_000; // leaves, removals and a close a full list still takes
 const MEMBER_KINDS = new Set(["join", "approve", "remove", "role", "leave", "close"]);
 const ROLES = new Set(["admin", "member"]);
-export const MAX_JOINS = 10; // asks to join by one person that nobody has decided on: each leave or removal needs a join before it
+const MAX_JOINS = 10; // asks to join by one person that nobody has decided on: each leave or removal needs a join before it
 
 export class MemberRules extends Rules {
   constructor({ host, list, owner }) {
@@ -39,16 +39,6 @@ export class MemberRules extends Rules {
     const p = this.people.get(person);
     const state = p && this.joins.get(p.join)?.state;
     return state === "in" ? p.role : state === "waiting" ? "waiting" : null;
-  }
-
-  /** Who's in (the owner apart) and who's waiting: [{person, join, role, state, n}]. */
-  members() {
-    const out = [];
-    for (const [person, p] of this.people) {
-      const j = this.joins.get(p.join);
-      if (j && j.state !== "out") out.push({ person, join: p.join, role: j.state === "in" ? p.role : "waiting", state: j.state, n: j.n });
-    }
-    return out;
   }
 
   /** @param {{ record: any, fp: string, byHost?: boolean, content?: any }} got @param {number} taken @param {{ checkpointed?: number }} [options] @returns {string | null} */

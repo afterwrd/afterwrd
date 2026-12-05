@@ -5,7 +5,7 @@
 // there before changing any, and move CHECKED on. (No police numbers or links: people know how to reach the police.)
 import { html } from "./html.js";
 
-export const CHECKED = "25 November 2026";
+const CHECKED = "25 November 2026";
 
 /** A phone number, to call with a tap on a phone. */
 const tel = (number) => html`<a class="tel" href="tel:${number.replace(/\s/g, "")}"><strong>${number}</strong></a>`;

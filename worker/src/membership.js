@@ -77,7 +77,7 @@ export function parseGroup(g, site, n, env) {
     owner: owner.name, ownerFrom: owner.from, members: count(g["afterwrd:members"]) ?? 1,
     role: ROLES.includes(g["afterwrd:role"]) ? g["afterwrd:role"] : "member",
     waiting: Number.isSafeInteger(waiting) && waiting >= 0 ? waiting : 0,
-    // Mentions (mentions.js): its members, to pick from, and whether the owner here may use @here, and anyone may.
+    // @mentions: its members, to pick from, and whether the owner here may use @here, and anyone may.
     people: (Array.isArray(g["afterwrd:people"]) ? g["afterwrd:people"].slice(0, MAX_LISTED) : [])
       .map((p) => ({ ...person(p, env), person: /^[A-Za-z0-9_-]{43}$/.test(p?.["afterwrd:person"] ?? "") ? p["afterwrd:person"] : null }))
       .filter((p) => p.name && p.from).map((p) => ({ name: p.name, origin: p.from, ...(p.person && { person: p.person }) })),
@@ -100,7 +100,7 @@ export function parseGroup(g, site, n, env) {
 }
 
 /** Who's in a group; for an admin, with requests to join and the numbers to act on everyone by. */
-export function parseGroupMembers(data, site, n, env) {
+function parseGroupMembers(data, site, n, env) {
   const items = Array.isArray(data?.items) ? data.items.slice(0, MAX_LISTED) : [];
   return {
     group: parseGroup(data?.context, site, n, env),
@@ -184,7 +184,7 @@ const MEMBERS_AGAIN_SECONDS = 86400;
  * kept, as its note would have been (groupcopies.js groupClosed). Returns what checkedMembers does, or null.
  * @param {Env} env @param {Row<"groups">} group
  */
-async function membersAgain(env, group) {
+export async function membersAgain(env, group) {
   const at = now();
   const claimed = await env.DB.prepare("UPDATE groups SET members_checked_at = ? WHERE id = ? AND COALESCE(members_checked_at, 0) <= ?")
     .bind(at, group.id, at - MEMBERS_AGAIN_SECONDS).run();
@@ -197,13 +197,6 @@ async function membersAgain(env, group) {
   }
   return checked;
 }
-
-/**
- * A group that says its owner has closed it, when this site hasn't had their signed close (its note didn't arrive):
- * looked for on its members list (at most once a day: membersAgain).
- * @param {Env} env @param {Row<"groups">} group
- */
-export const lookForClose = (env, group) => membersAgain(env, group);
 
 /**
  * The owner here's role in `group` as what's signed says, never on the group's word alone: "owner" if the group's
@@ -291,7 +284,7 @@ export async function claimGroup(env, url, id) {
  * One of the owner's groups by its id here (or, `unfinished`, one whose Worker this site made but didn't set up).
  * @returns {Promise<Row<"groups"> | null>}
  */
-export async function findGroup(db, id, { unfinished = false } = {}) {
+async function findGroup(db, id, { unfinished = false } = {}) {
   const also = unfinished ? "OR (joined_at IS NULL AND script != '')" : "";
   return db.prepare(`SELECT * FROM groups WHERE id = ? AND (joined_at IS NOT NULL ${also})`).bind(Number(id)).first();
 }
@@ -344,11 +337,11 @@ export const admin = (env, group, path, body = {}) => groupCall(env, group, `/_g
 const behind = (error) => error?.status === 404 && error.message === "Not found.";
 
 /** What's said when a group's site hasn't been updated to do what was asked (`so`: what that means). */
-export const groupBehind = (group, so = "it can't do that") => `${String(group.name ?? "This group")} hasn't been updated to the newest afterwrd yet, so ${so}. `
+const groupBehind = (group, so = "it can't do that") => `${String(group.name ?? "This group")} hasn't been updated to the newest afterwrd yet, so ${so}. `
   + `${group.host_name ? `${String(group.host_name)} can` : "Whoever runs it can"} update it from their site's Update page.`;
 
 /** A call to a group's site, its refusal (in its status or its answer) thrown as a Refusal. */
-export async function groupCall(env, group, path, body = {}) {
+async function groupCall(env, group, path, body = {}) {
   let reply;
   try {
     reply = await call(env, group, path, body);
@@ -458,7 +451,7 @@ export async function handleGroupActions(request, env, url) {
       // Whether its posts are on the owner's Home (views/home.js), or only on its own page: theirs alone to choose.
       await db.prepare("UPDATE groups SET off_home = ? WHERE id = ?").bind(form.get("on") === "1" ? 0 : 1, group.id).run();
     } else if (action === "/here") {
-      // Whether anyone in it may use @here, or only its owner and admins (mentions.js).
+      // Whether anyone in it may use @here, or only its owner and admins.
       await admin(env, group, "here", { on: form.get("anyone") === "1" });
     } else if (action === "/about") {
       await admin(env, group, "about", {
@@ -531,7 +524,7 @@ async function removedForSure(env, group, body) {
 export async function handleMember(request, env, url) {
   const route = `${request.method} ${url.pathname}`;
   const group = await signedGroup(request, env, url);
-  if (!group?.joined_at) return json({ error: "Not a member." }, 401);
+  if (!group) return json({ error: "Not a member." }, 401);
   if (route === "POST /_member/removed") {
     // A group this site made is only forgotten when its owner deletes it here, so its Worker is never lost track of.
     // Otherwise only on the signed removal itself, as the group took it: a group can't drop someone unseen (they'd

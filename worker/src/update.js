@@ -364,8 +364,6 @@ export async function waitingRelease(env, work, origin) {
   return !auto.on && version && TAG_RE.test(`v${version}`) && newer(version, VERSION) ? version : null;
 }
 
-export const updateWaiting = async (env, work, origin) => Boolean(await waitingRelease(env, work, origin));
-
 /** The latest release this site knows of, and the newest one that fixed a security problem (for checks.js). */
 export async function knownLatest(db) {
   const latest = (await knownRelease(db)).latest;

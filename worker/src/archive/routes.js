@@ -213,7 +213,7 @@ function page(body) {
  * Every friend's site, with their profile picture where the link their site gave is still good (else null). Pages use
  * it for faces, and to show a site address only beside someone who isn't a friend.
  */
-/** Friends as every page knows them: their pictures by site (faces), and who can be mentioned (people: mentions.js). */
+/** Friends as every page knows them: their pictures by site (faces), and who can be mentioned (people: ui/mentions.js). */
 async function friendFaces(db) {
   const rows = await all(db, `SELECT origin, name, identity, CASE WHEN avatar_exp > ? THEN avatar_url END AS avatar_url FROM connections
     WHERE approved_at IS NOT NULL ORDER BY name COLLATE NOCASE`, [now()]);

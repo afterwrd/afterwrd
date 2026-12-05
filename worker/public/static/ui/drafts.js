@@ -5,7 +5,7 @@
 // Whatever sends them calls afterwrdSent(box) once the site has them: compose.js, and "in place" below.
 const DRAFT = "afterwrd-draft:";
 const WEEK = 7 * 24 * 3600 * 1000;
-export const drafts = {
+const drafts = {
   get(key) { try { return JSON.parse(localStorage.getItem(DRAFT + key) || "null"); } catch { return null; } },
   keep(key, text) { try { localStorage.setItem(DRAFT + key, JSON.stringify({ text, at: Date.now() })); } catch {} },
   drop(key) { try { localStorage.removeItem(DRAFT + key); } catch {} },

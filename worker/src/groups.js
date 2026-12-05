@@ -27,7 +27,7 @@
 //   GET  /_group/admin/members    everyone, with requests to join
 //   POST /_group/admin/link       a new invite link (the old one stops working)
 //   POST /_group/admin/about      {name, about}
-//   POST /_group/admin/here       {on}: whether any member may use @here (mentions.js), or only the owner and admins
+//   POST /_group/admin/here       {on}: whether any member may use @here, or only the owner and admins
 //   POST /_group/admin/key/(start|finish)  the owner's: a new key for the group's site (groupidentity.js)
 //   POST /_group/admin/pin        {item, on}: a post pinned to the top of the group's page, or unpinned (MAX_PINNED)
 //   GET  /_group/admin/reports    what members have raised with the admins (reports.js)
@@ -82,7 +82,7 @@ export const POST_RATE = { count: 10, seconds: 600, daily: 50, photos: 100 };
 export const MAX_ALBUMS = 100;
 export const MAX_ALBUM_TITLE = 100;
 export const ALBUM_RE = /^[A-Za-z0-9_-]{16}$/;
-// @here (mentions.js): its owner and admins may use it, or anyone if they've said so (here_anyone); either way only a
+// @here: its owner and admins may use it, or anyone if they've said so (here_anyone); either way only a
 // few a day for each member, and for the group (groupposts.js).
 export const HERE_LIMITS = { member: 3, group: 10 };
 
@@ -148,7 +148,7 @@ export async function groupObject(db, site, group, member) {
     attributedTo: o ? { type: "Person", id: actorId(o.origin), name: o.name } : undefined,
     "afterwrd:members": members.results.length, "afterwrd:role": member.role,
     "afterwrd:waiting": waiting ? waiting.results[0].n : undefined,
-    // Mentions (mentions.js): who's in it, with who they are, to mention, and who may use @here.
+    // @mentions: who's in it, with who they are, to mention, and who may use @here.
     "afterwrd:people": members.results.map((m) => ({ type: "Person", id: actorId(m.origin), name: m.name, ...(m.identity && { "afterwrd:person": m.identity }) })),
     // The labels members may put on posts here (public/static/labels.js), as its admins set them.
     "afterwrd:labels": (() => { try { return JSON.parse(String(group.labels ?? "[]")); } catch { return []; } })(),
@@ -526,7 +526,7 @@ export async function handleGroupApi(request, env, url) {
     ]);
     return json({ link: `${site}/_join/${token}` });
   }
-  // Whether any member may use @here (mentions.js), or only the owner and admins.
+  // Whether any member may use @here, or only the owner and admins.
   if (route === "POST /_group/admin/here") {
     const body = await request.json().catch(() => ({}));
     await db.prepare("UPDATE groups SET here_anyone = ? WHERE id = ?").bind(body?.on === true ? 1 : 0, group.id).run();

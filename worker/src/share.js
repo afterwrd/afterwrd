@@ -137,7 +137,6 @@ export async function friendsSee(db) {
   const here = list(published);
   return list(chosen).filter((s) => (s === "posts" || s === "photos") && here.includes(s));
 }
-const chosen = friendsSee;
 
 /** A photo or video for a friend's site (`friend`: their connection's id), or with a `long` link for any of them. */
 async function media(env, site, m, { long = false, friend = null } = {}) {
@@ -180,7 +179,7 @@ async function notes(env, site, posts, peer) {
 /** Facebook's posts a friend (`peer`) may see, a page at a time, newest first: all, if the owner shares them; else none. */
 export async function sharePosts(env, site, page, name, peer) {
   const db = env.DB;
-  const shared = (await chosen(db)).includes("posts");
+  const shared = (await friendsSee(db)).includes("posts");
   const where = "WHERE p.source = 'facebook'";
   const total = !shared ? 0
     : (await keptCount(db, "posts")) ?? Number((await db.prepare(`SELECT COUNT(*) AS n FROM posts p ${where}`).first())?.n ?? 0);
@@ -204,7 +203,7 @@ export async function sharePost(env, site, key, name, peer) {
 
 /** The albums the friend may see: all of them if friends may see Photos, otherwise just those made on afterwrd. */
 async function setKeys(db) {
-  const imported = (await chosen(db)).includes("photos");
+  const imported = (await friendsSee(db)).includes("photos");
   const { results } = await db.prepare(`SELECT id FROM albums ${imported ? "" : "WHERE source = 'afterwrd'"}`).all();
   return [...results.map((a) => String(a.id)), ...(imported ? ["other", "videos"] : [])];
 }
@@ -265,7 +264,7 @@ export async function shareAlbum(env, site, key, page, peer) {
 
 /** Whether friends may see this post: one of Facebook's, if the owner has shared those. */
 async function postShared(db, post) {
-  return post.source !== "afterwrd" && (await chosen(db)).includes("posts");
+  return post.source !== "afterwrd" && (await friendsSee(db)).includes("posts");
 }
 
 /** The album (or Facebook set) a photo is shown in: share.js setKeys' key for it; null for none. */

@@ -4,7 +4,6 @@
 import { MAX_FILE } from "./schema.js";
 
 export const SECTIONS = ["overview", "timeline", "posts", "photos", "comments", "likes", "friends"];
-export const DEFAULT_SECTIONS = ["posts", "photos"];
 
 /**
  * `sizeOf(media)` gives a file's size in bytes, or null if it's missing. Map coordinates (from photos' EXIF

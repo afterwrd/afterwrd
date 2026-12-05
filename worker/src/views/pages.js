@@ -429,8 +429,8 @@ export function messagePage(message, link = { href: "/_auth/login", label: "Go t
 // Opened from a friend link (connect.js): someone wants to be friends. With a site already, they say where it is and
 // confirm there. Without one, "Set up your own afterwrd" takes them to the installer carrying this link after the #
 // (so neither the installer's server nor any other sees it); their new site then opens "Add … as a friend?" as soon
-// as they've made their passkey. `installer`: install.afterwrd.app, or a stand-in when testing.
-export function connectLinkPage(name, { invitedAs = null, installer = "https://install.afterwrd.app/" } = {}) {
+// as they've made their passkey.
+export function connectLinkPage(name, { invitedAs = null } = {}) {
   return page("Be friends", html`
 <style>main { max-width: 480px; } h2 { font: 900 1.15rem/1.3 var(--round); margin: 26px 0 6px; color: var(--text); }
   .meta { font-size: 0.9rem; } .secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }</style>
@@ -440,7 +440,7 @@ own Cloudflare account. Friends see each other's posts and photos, and nobody el
 <h2>New to afterwrd?</h2>
 <p>Set up your own site: it takes a few minutes, on a phone or a computer. Once it's ready, you'll be friends with
 ${name} in one step.</p>
-<a class="button" id="install" href="${installer}" data-name="${invitedAs ?? ""}">Set up your own afterwrd</a>
+<a class="button" id="install" href="https://install.afterwrd.app/" data-name="${invitedAs ?? ""}">Set up your own afterwrd</a>
 <h2>Already have an afterwrd site?</h2>
 <p>Copy this link, then open your own afterwrd site and paste it into <b>Add a friend</b>.</p>
 <button id="copy-link">Copy this link</button>

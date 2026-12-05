@@ -339,7 +339,6 @@ for (const [table, columns] of [["lists", "id, owner, n, head"], ["list_pages", 
 }
 check("Bob came over as Ann's friend", JSON.stringify(sql(stateC, "SELECT origin, identity, approved_at IS NOT NULL AS approved FROM connections"))
   === JSON.stringify(sql(stateA, "SELECT origin, identity, 1 AS approved FROM connections")));
-check("the new site remembers where it came from", sql(stateC, "SELECT value FROM settings WHERE key = 'moved_from'")[0]?.value === A);
 check("nothing is left half-way", sql(stateC, "SELECT name FROM sqlite_master WHERE name LIKE '%_move' OR name = 'move_checked'").length === 0);
 check("this browser can sign for Ann on C", count(stateC, "delegations") === 1);
 

@@ -4,7 +4,7 @@ import { asset, favicon, integrity, ownerHeader } from "./nav.js";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 /** "14 March". */
-export const birthdayWords = (b) => `${b.day} ${MONTHS[b.month - 1]}`;
+const birthdayWords = (b) => `${b.day} ${MONTHS[b.month - 1]}`;
 
 
 /** /_admin/birthday: the choices, and what's said now. `me`: the owner as the header shows them (photos.js headerMe). */

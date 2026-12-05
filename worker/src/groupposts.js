@@ -44,10 +44,9 @@ import { dateOver, ID_RE, itemGone, keepKnown, kindPlan, lookupsFor, photosOf, r
 import { hostingKey, ownIdentity } from "./keys.js";
 import { rateWindow } from "./limits.js";
 import { dateList, parseListId, signHead } from "./lists.js";
-import { says } from "./mentions.js";
 import { answerCheck, answerStamps, mineSince } from "./sentchecks.js";
 import { outbox } from "./outbox.js";
-import { DATE_RE, makeRecord, parseRecord, WITH_CONTENT } from "../public/static/records.js";
+import { DATE_RE, makeRecord, parseRecord, says, WITH_CONTENT } from "../public/static/records.js";
 import { decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { json, now } from "./util.js";
 import { selfHosted } from "./hosting.js";
@@ -383,7 +382,7 @@ async function wrongMentions(env, got, text) {
 }
 
 /**
- * @here on a new post (mentions.js, as before): its owner and admins may use it, or anyone if they've said so; within
+ * @here on a new post: its owner and admins may use it, or anyone if they've said so; within
  * the day's allowance for each member and the group, taken there and then. Returns {release} or {error, status}.
  */
 async function takeHere(env, group, member) {

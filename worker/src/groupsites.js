@@ -44,7 +44,7 @@ function scriptName(own, name, n) {
   return `${own}-${slug}`.slice(0, 63 - suffix.length).replace(/-+$/, "") + suffix;
 }
 
-export async function databaseNamed(token, account, name) {
+async function databaseNamed(token, account, name) {
   return (await api(token, `/accounts/${account}/d1/database?name=${encodeURIComponent(name)}`)).find((d) => d.name === name) ?? null;
 }
 
@@ -157,8 +157,7 @@ export const isGroupWorker = (settings, group) => Boolean(settings && group.data
  * database, never anything else that has its name. A group with no Worker here (self-hosted, or testing) is forgotten
  * here once it's emptied (a command removes it from the server).
  */
-async function remove(request, env, url, group, body) {
-  void body;
+async function remove(request, env, url, group) {
   if (group.role !== "owner") throw new Error("Only the group's owner can delete it.");
   if (group.joined_at && !groupGoneHere(group)) {
     throw new Error(group.identity ? "Close the group first: its site can be deleted 30 days after." : "This group isn't set up: finish setting it up first, then close it.");
@@ -199,7 +198,7 @@ async function askToEnd(env, url, group) {
 export async function handleGroupSites(request, env, url, group = null) {
   const body = await request.json().catch(() => ({}));
   try {
-    return group ? await remove(request, env, url, group, body) : await create(request, env, url, url.pathname.slice("/_groups/create".length), body);
+    return group ? await remove(request, env, url, group) : await create(request, env, url, url.pathname.slice("/_groups/create".length), body);
   } catch (error) {
     return json({ error: error.message }, 400);
   }

@@ -87,7 +87,7 @@ export async function publicKeyText(publicKey) {
 }
 
 /** @param {string} text @returns {Promise<CryptoKey | null>} */
-export async function importPublicKey(text) {
+async function importPublicKey(text) {
   const raw = fromB64url(text);
   if (!raw || raw.length !== 32) return null;
   try { return await crypto.subtle.importKey("raw", raw, ED25519, false, ["verify"]); } catch { return null; }

@@ -20,7 +20,7 @@ const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 // again by someone, and a newer one's clock is wrong.
 const FRESH_SECONDS = 3600;
 // Likes and unlikes one person may send a site in a day (rows written are what the free plan counts).
-export const LIKES_A_DAY = 200;
+const LIKES_A_DAY = 200;
 
 /**
  * A like or unlike from `person` (the caller, already recognised), as `body` ({sent, delegation}) carries it, on an item
@@ -98,7 +98,7 @@ export async function likedHere(db, items) {
 }
 
 /** Notes, after their host took it, that the owner here now likes (or doesn't) `item`. @param {D1Database} db */
-export const rememberLiked = (db, item, liked) => (liked
+const rememberLiked = (db, item, liked) => (liked
   ? db.prepare("INSERT INTO liked (item, at) VALUES (?, ?) ON CONFLICT (item) DO UPDATE SET at = excluded.at").bind(item, now())
   : db.prepare("DELETE FROM liked WHERE item = ?").bind(item)).run();
 

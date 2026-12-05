@@ -35,13 +35,13 @@ export async function listEntries(db, list, after = 0) {
 }
 
 /** The rules a list follows: a group's members list (its id is the group's own: members.js), or an item's. */
-export const rulesKind = (list, host) => (list === host ? MemberRules : Rules);
+const rulesKind = (list, host) => (list === host ? MemberRules : Rules);
 
 /**
  * The rules as they stand after a list's entries (this site's own, already checked: their records are only parsed).
  * `group`: on a group's site, a post's (lists.js GroupRules).
  */
-export async function rulesFor(db, list, owner, host, group = null) {
+async function rulesFor(db, list, owner, host, group = null) {
   const Kind = rulesKind(list, host);
   const rules = group && Kind !== MemberRules ? new GroupRules({ host, list, owner, group }) : new Kind({ host, list, owner });
   const entries = await listEntries(db, list);
@@ -72,7 +72,7 @@ export async function overDailyRecords(db, author, kind, members = "") {
   return Number(row?.n ?? 0) >= LIMITS.records;
 }
 export const DAILY_RECORDS_SAID = "That's a lot for one day here. Try again tomorrow.";
-export const COMMENTS_OFF_SAID = "Comments are turned off on this post.";
+const COMMENTS_OFF_SAID = "Comments are turned off on this post.";
 /**
  * Takes a record (`sent`: {record, sig, content?, salt?}) onto the list it belongs to, as host `host` ({person, privateKey}:
  * the site's identity and hosting key), at `taken` (now). `lookups` find writers' identities and browser keys
@@ -121,11 +121,11 @@ async function take(db, got, { sent, host, taken, list, group, dateOwner }) {
     const page = Math.floor((n - 1) / PAGE);
     const pageEntries = [...entries.filter((e) => Math.floor((e.n - 1) / PAGE) === page), entry];
     // Only if the list is still where it was read: the first statement says whether this one won.
-    const moved = (sqlCondition) => `(SELECT n FROM lists WHERE id = ?) = ${n} AND (SELECT head FROM lists WHERE id = ?) = ?${sqlCondition}`;
+    const moved = `(SELECT n FROM lists WHERE id = ?) = ${n} AND (SELECT head FROM lists WHERE id = ?) = ?`;
     const statements = [
       row ? db.prepare("UPDATE lists SET n = ?, head = ? WHERE id = ? AND n = ?").bind(n, head, list, Number(row.n))
         : db.prepare("INSERT OR IGNORE INTO lists (id, owner, n, head, created_at) VALUES (?, ?, ?, ?, ?)").bind(list, owner, n, head, taken),
-      db.prepare(`INSERT INTO list_pages (list, page, entries) SELECT ?, ?, ? WHERE ${moved("")}
+      db.prepare(`INSERT INTO list_pages (list, page, entries) SELECT ?, ?, ? WHERE ${moved}
         ON CONFLICT(list, page) DO UPDATE SET entries = excluded.entries`).bind(list, page, JSON.stringify(pageEntries), list, list, head),
     ];
     // Its owner deleting the whole item (or, in a group, an admin removing it): everything on it goes, for good; the
@@ -133,9 +133,9 @@ async function take(db, got, { sent, host, taken, list, group, dateOwner }) {
     if ((got.record.kind === "delete" || got.record.kind === "remove") && got.record.about === list) {
       const [won] = await db.batch([
         db.prepare("UPDATE lists SET n = ?, head = ?, deleted_at = ? WHERE id = ? AND n = ?").bind(n, head, taken, list, Number(row.n)),
-        db.prepare(`DELETE FROM list_pages WHERE list = ? AND ${moved("")}`).bind(list, list, list, head),
-        db.prepare(`DELETE FROM checkpoints WHERE list = ? AND ${moved("")}`).bind(list, list, list, head),
-        db.prepare(`DELETE FROM authored WHERE list = ? AND ${moved("")}`).bind(list, list, list, head),
+        db.prepare(`DELETE FROM list_pages WHERE list = ? AND ${moved}`).bind(list, list, list, head),
+        db.prepare(`DELETE FROM checkpoints WHERE list = ? AND ${moved}`).bind(list, list, list, head),
+        db.prepare(`DELETE FROM authored WHERE list = ? AND ${moved}`).bind(list, list, list, head),
       ]);
       if (won.meta.changes === 1) {
         // Its words, and any comments' on it, out of Notifications too (security review 2026-11 L16).
@@ -155,24 +155,24 @@ async function take(db, got, { sent, host, taken, list, group, dateOwner }) {
         // Keeping which entry emptied it (`by`, `by_n`), so its writer's site, asking what became of it, is shown the
         // signed delete or removal from the same row (sentchecks.js).
         const emptied = source.map((e) => (e.fp === target.fp ? { n: e.n, fp: e.fp, taken: e.taken, head: e.head, by: got.fp, by_n: n } : e));
-        if (targetPage === page) statements[1] = db.prepare(`INSERT INTO list_pages (list, page, entries) SELECT ?, ?, ? WHERE ${moved("")}
+        if (targetPage === page) statements[1] = db.prepare(`INSERT INTO list_pages (list, page, entries) SELECT ?, ?, ? WHERE ${moved}
           ON CONFLICT(list, page) DO UPDATE SET entries = excluded.entries`).bind(list, page, JSON.stringify(emptied), list, list, head);
-        else statements.push(db.prepare(`UPDATE list_pages SET entries = ? WHERE list = ? AND page = ? AND ${moved("")}`)
+        else statements.push(db.prepare(`UPDATE list_pages SET entries = ? WHERE list = ? AND page = ? AND ${moved}`)
           .bind(JSON.stringify(emptied), list, targetPage, list, list, head));
         // Nothing kept says whose it was (decision 7): only where it was, for its writer's check.
-        statements.push(db.prepare(`UPDATE authored SET author = NULL WHERE fp = ? AND ${moved("")}`).bind(target.fp, list, list, head));
+        statements.push(db.prepare(`UPDATE authored SET author = NULL WHERE fp = ? AND ${moved}`).bind(target.fp, list, list, head));
         // …and its words go from Notifications too, as from the conversation (security review 2026-11 L16).
         statements.push(db.prepare("UPDATE notices SET text = NULL WHERE fp = ? AND text IS NOT NULL").bind(target.fp));
       }
     }
     // Indexed by fingerprint and writer (sentchecks.js): not the owner's own records on their own site.
     if (got.record.author !== host.person) {
-      statements.push(db.prepare(`INSERT OR IGNORE INTO authored (fp, author, list, n, taken) SELECT ?, ?, ?, ?, ? WHERE ${moved("")}`)
+      statements.push(db.prepare(`INSERT OR IGNORE INTO authored (fp, author, list, n, taken) SELECT ?, ?, ?, ?, ? WHERE ${moved}`)
         .bind(got.fp, got.record.author, list, n, taken, list, list, head));
     }
     const receipt = await signHead(host.privateKey, { host: host.person, list, n, head });
     if (n % CHECKPOINT === 0) {
-      statements.push(db.prepare(`INSERT OR IGNORE INTO checkpoints (list, n, signed) SELECT ?, ?, ? WHERE ${moved("")}`)
+      statements.push(db.prepare(`INSERT OR IGNORE INTO checkpoints (list, n, signed) SELECT ?, ?, ? WHERE ${moved}`)
         .bind(list, n, JSON.stringify(receipt), list, list, head));
     }
     const [won] = await db.batch(statements);

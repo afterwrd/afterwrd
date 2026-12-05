@@ -322,7 +322,6 @@ async function finish(env, url, about) {
       ...statements.map((s) => db.prepare(s)),
       ...signed,
       ...dropping.map((s) => db.prepare(s)),
-      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('moved_from', ?)").bind(from),
       // A download from before friends' choice was its own (migrations/0059): friends see what was published, as there.
       db.prepare(`INSERT OR IGNORE INTO settings (key, value) SELECT 'friends_see', (SELECT json_group_array(j.value) FROM settings s,
         json_each(s.value) j WHERE s.key = 'sections' AND j.value IN ('posts', 'photos')) WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'sections')`),

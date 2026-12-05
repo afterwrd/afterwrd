@@ -284,10 +284,6 @@ const FOUND = {
   unread: "Twice running, Cloudflare didn't hand over another Worker in your Cloudflare account, so it couldn't make sure that Worker isn't connected to your site's database.",
 };
 
-/** What a check says when, twice running, it couldn't read another Worker in the account. */
-const UNREAD_AGAIN = (names) => `Twice running, Cloudflare didn't hand over another Worker in the account (${(names ?? []).join(", ")}), `
-  + "so it couldn't make sure that Worker isn't connected to the site's database.";
-
 /**
  * A friend's check of this site that found something (POST /_p/check-failed). Returns [body, status].
  * @returns {Promise<import("./util.js").Answer>}
@@ -527,27 +523,6 @@ export function verdictOf(r) {
     && !r.unreadAgain;
   return !fine ? "needs a look" : versions.more && !versions.upTo ? "needs a look"
     : versions.more || r.unread?.length ? "not finished" : "all good";
-}
-
-/** What a check found, in a few lines of words, for the site checked (and Home). */
-export function findings(r) {
-  const words = [];
-  if (r.problem === "missing") words.push("The Cloudflare account it was given a token for has no Worker for the site.");
-  else if (r.problem === "several") words.push("More than one Cloudflare account has a Worker for the site.");
-  else if (r.problem === "unreadable") words.push("Cloudflare wouldn't hand over the site's code.");
-  else if (r.code === "different") words.push(`The site's code isn't the published afterwrd ${r.version}.`);
-  else if (r.code && r.code !== "matches") words.push("The site's code couldn't be compared with a release.");
-  const unknown = (r.versions?.unknown ?? []).filter((u) => !u.files && !u.wired);
-  const exposed = (r.versions?.unknown ?? []).filter((u) => u.files);
-  const wired = (r.versions?.unknown ?? []).filter((u) => u.wired);
-  if (unknown.length) words.push(`${unknown.length === 1 ? "An upload" : `${unknown.length} uploads`} to the site's code since the last check ${unknown.length === 1 ? "wasn't" : "weren't"} a signed afterwrd release.`);
-  if (exposed.length) words.push(`${exposed.length === 1 ? "An upload" : `${exposed.length} uploads`} since the last check let Cloudflare send the site's files without its code checking them first. afterwrd never sets it up that way.`);
-  if (wired.length) words.push(`${wired.length === 1 ? "An upload" : `${wired.length} uploads`} since the last check wired the site's storage to another Worker, which would see everything it keeps. afterwrd never does that.`);
-  if (r.versions?.more) words.push(r.versions.upTo ? "There were more uploads since the last check than one check looks at: the next carries on from there."
-    : "There were too many uploads since the last check to look at them all.");
-  if (r.unreadAgain) words.push(UNREAD_AGAIN(r.unread));
-  words.push(...(r.problems ?? []));
-  return words.slice(0, 5);
 }
 
 async function keep(db, friend, verdict, result) {

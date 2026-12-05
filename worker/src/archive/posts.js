@@ -28,7 +28,7 @@ export async function friendItemPost(ctx, params, connectionId, id) {
     item = await friendItem(ctx.db, connection.id, id);
     if (!item) return null;
   }
-  const shown = await friendComments(ctx, connection, id, item.author);
+  const shown = await friendComments(ctx, connection, id);
   // A poll counted again from its checked list (polls are public: anyone who can see one can count it), and kept, so
   // Home shows what was counted here; if the host's totals were different, the page says so.
   if (item.poll && shown.counted) {
@@ -54,12 +54,12 @@ export async function forgetGoneWords(db, comments) {
 }
 
 /** The comments on a friend's signed post or photo (its own list, `id`), read from their site and checked. */
-export async function friendComments(ctx, connection, id, owner) {
+export async function friendComments(ctx, connection, id) {
   const t = await friendThread(ctx.env, ctx.url.origin, connection, id);
   if (t.error) return { thread: null, list: null, problem: t.error };
   const read = t.entries.map((e) => ({ n: e.n, fp: e.fp, taken: e.taken, failed: e.state === "failed",
     r: e.record ? { record: e.record, content: e.content } : null }));
-  const comments = itemComments(read, { owner, item: id });
+  const comments = itemComments(read, { item: id });
   const names = new Map(t.entries.filter((e) => e.by).map((e) => [e.by, e.name]));
   // How each is known here (names.js): "friend of Ann", "not your friend Bob", a friend's new name.
   const tags = new Map(t.entries.filter((e) => e.by).map((e) => [e.by, { label: e.label, warn: e.warn, renamed: e.renamed }]));
@@ -87,9 +87,9 @@ export async function friendItemPhoto(ctx, params, connectionId, id, index) {
   if (!item || !(at >= 1 && at <= item.photos.length) || !item.photos[at - 1]?.item) return null;
   const back = params.get("back") ? safeNext(params.get("back"), ctx.url) : `/#fi${connection.id}-${id}`;
   // A post with one photo: its photo's page is the post's, with the post's comments (as Facebook does).
-  const onPost = item.photos.length === 1 ? await friendComments(ctx, connection, id, item.author) : null;
+  const onPost = item.photos.length === 1 ? await friendComments(ctx, connection, id) : null;
   const photo = item.photos[at - 1].item;
-  return { item, index: at, back, ...(await friendComments(ctx, connection, photo, item.author)),
+  return { item, index: at, back, ...(await friendComments(ctx, connection, photo)),
     photoLiked: (await likedHere(ctx.db, [photo])).has(photo), // the heart on it, filled if the owner here likes it (likes.js)
     ...(onPost && { postThread: onPost.thread && { thread: onPost.thread, list: onPost.list }, postProblem: onPost.problem }) };
 }
@@ -100,7 +100,7 @@ export async function itemPost(ctx, params, id) {
   if (!item) return null;
   const list = await loadThread(ctx.env, id);
   if (!list) return null;
-  const comments = itemComments(list.entries, { owner: item.author, item: id });
+  const comments = itemComments(list.entries, { item: id });
   // Friends by the name the owner approved, and a friend's new name (names.js).
   const { names, tags } = await peopleShown(ctx.db, comments.flatMap((c) => [c.author, c.removedBy]), { me: item.author });
   for (const c of comments) { if (c.author) { c.name = names.get(c.author) ?? "Someone"; Object.assign(c, tags.get(c.author)); } if (c.removedBy) c.removedByName = names.get(c.removedBy) ?? null; }

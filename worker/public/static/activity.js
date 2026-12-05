@@ -25,7 +25,10 @@ function fingerprint(text) {
 export const facebookPostKey = (p) =>
   `post-${p.created_at}-${fingerprint([p.kind, p.title, p.text, p.link_url, p.group_name].map((v) => v ?? "").join("\0"))}`;
 
-/** A new afterwrd post's address: its time and 8 random hex digits, nothing to do with what it says or shows. */
+/**
+ * A new afterwrd post's address: its time and 8 random hex digits, nothing to do with what it says or shows. Only
+ * migration 0013 uses it.
+ */
 export function newPostKey(createdAt) {
   const bytes = crypto.getRandomValues(new Uint8Array(4));
   return `post-${createdAt}-${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
@@ -42,7 +45,7 @@ export const seconds = (text) => {
 export const actorId = (site) => `${site}/`;
 export const postId = (site, key) => `${site}/posts/${key}`;
 export const mediaId = (site, hash) => `${site}/photos/sha256/${hash}`;
-export const fileUrl = (site, hash) => `${site}/files/${hash}`;
+const fileUrl = (site, hash) => `${site}/files/${hash}`;
 export const groupId = (site, n) => `${site}/groups/${n}`;
 export const groupPostId = (site, n, m) => `${site}/groups/${n}/posts/${m}`;
 

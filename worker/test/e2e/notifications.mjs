@@ -238,7 +238,7 @@ check("…but only one that's on here", r.status === 404 && n(stateA, "push_devi
 r = await call(ann, "/_push/devices/renew", { old: `${PUSH}/push/flaky2`, endpoint: "https://evil.example/push", keys: device.keys });
 check("…and only to a push service", r.status === 400, r.text);
 
-// --- mentions (mentions.js) ---------------------------------------------------------------------------------------------------
+// --- mentions (ui/mentions.js) ---------------------------------------------------------------------------------------------------
 
 // A mention buzzes the phone, titled with the friend as Ann knows them, a few at most from one friend.
 /** Sam posts, mentioning Ann (picked from the @ list, so it's signed into the post). */

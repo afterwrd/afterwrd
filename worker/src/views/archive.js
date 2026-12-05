@@ -399,40 +399,10 @@ export function activityPage(ctx, { items, paging }) {
 <p class="meta">Comments on your posts and photos, on friends' posts and photos you've commented on too, and on
 posts in groups that you wrote or commented on; when someone mentions you; friends' invitations; and changes to events
 you're invited or going to.</p>
-${feed(items, (c) => (c.source === "friend" ? friendActivityItem(c) : c.source === "group" ? groupActivityItem(c)
-    : noticeItem(c)), "Nothing yet. Comments on your posts and photos will show here.")}
+${feed(items, (c) => (c.source === "group" ? groupActivityItem(c) : noticeItem(c)), "Nothing yet. Comments on your posts and photos will show here.")}
 ${(paging.page > 1 || paging.hasNext) && pager(ctx, paging)}`);
 }
 
-/**
- * A comment on a friend's post or photo that the owner commented on too, or an invitation to a friend's event or a
- * change to it, as the friend's site told us.
- */
-function friendActivityItem(c) {
-  if (c.kind === "mention") return friendMentionItem(c);
-  if (c.kind === "wrote") return friendWroteItem(c);
-  if (c.kind) return friendEventItem(c);
-  const isPhoto = c.target.startsWith("photo-");
-  // Their page of posts, not the post's own page: a friend's site from before events (0.46.0) has none.
-  const href = isPhoto ? `/friend/${c.connection_id}/photos/${c.target.slice(6)}` : `/friend/${c.connection_id}/posts#f${c.connection_id}-${c.target}`;
-  const thing = isPhoto ? "photo" : "post";
-  return html`<article class="card activity${c.isNew ? " new" : ""}">
-  <div class="body">
-    <header>
-      <span class="what"><strong>${c.name}</strong>
-        ${c.name === c.friend ? html`replied on <a href="${href}">their ${thing}</a>` : html`also commented on <a href="${href}">${c.friend}'s ${thing}</a>`}</span>
-      ${c.isNew && raw('<span class="badge badge-new">New</span>')}
-      <time title="${fmtDatetime(c.created_at)}">${fmtAgo(c.created_at)}</time>
-    </header>
-    ${c.text && html`<div class="text">${c.text}</div>`}
-  </div>
-</article>`;
-}
-
-/**
- * A comment or mention on a signed post (afterwrd 2: notes.js notices): on a friend's post the owner's in, or on their
- * own ("own"). `target` is the post, or <post>/photos/<n> for one of its photos.
- */
 /**
  * Something raised with whoever runs a space (reports.js): "report", to them (a group's admins); "reported", to whoever
  * raised it, saying what became of it, or, if nobody's looked, where else to turn.
@@ -451,9 +421,13 @@ function reportItem(c, href, label) {
 </article>`;
 }
 
+/**
+ * A comment or mention on a signed post (afterwrd 2: notes.js notices): on a friend's post the owner's in, or on their
+ * own ("own"). `target` is the post, or <post>/photos/<n> for one of its photos.
+ */
 function noticeItem(c) {
   if (c.kind === "reported") return reportItem(c, `/friend/${c.connection_id}/posts/${c.target}`, "The post");
-  // A friend's invitation to their event, or a change to it (as before: friendEventItem).
+  // A friend's invitation to their event, or a change to it.
   if (["invite", "changed", "cancelled"].includes(c.kind)) return friendEventItem(c);
   if (c.kind === "wrote") return friendWroteItem(c);
   if (c.kind === "removed" || c.kind === "missing") return sentItem(c, `/friend/${c.connection_id}/posts/${c.target}`);
@@ -494,24 +468,6 @@ function hiddenItem(c) {
       ${c.isNew && raw('<span class="badge badge-new">New</span>')}
       <time title="${fmtDatetime(c.created_at)}">${fmtAgo(c.created_at)}</time>
     </header>
-  </div>
-</article>`;
-}
-
-/** Someone mentioning the owner in a friend's post, or in a comment on it (mentions.js), as the friend's site told us. */
-function friendMentionItem(c) {
-  const isPhoto = c.target.startsWith("photo-");
-  const href = isPhoto ? `/friend/${c.connection_id}/photos/${c.target.slice(6)}` : `/friend/${c.connection_id}/posts/${c.target}`;
-  const thing = isPhoto ? "photo" : "post";
-  return html`<article class="card activity${c.isNew ? " new" : ""}">
-  <div class="body">
-    <header>
-      <span class="what"><strong>${c.name}</strong>
-        ${c.name === c.friend ? html`mentioned you on <a href="${href}">their ${thing}</a>` : html`mentioned you on <a href="${href}">${c.friend}'s ${thing}</a>`}</span>
-      ${c.isNew && raw('<span class="badge badge-new">New</span>')}
-      <time title="${fmtDatetime(c.created_at)}">${fmtAgo(c.created_at)}</time>
-    </header>
-    ${c.text && html`<div class="text">${c.text}</div>`}
   </div>
 </article>`;
 }

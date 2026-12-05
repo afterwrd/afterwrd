@@ -18,7 +18,7 @@ import { checkAs, encode, fingerprintOf, fromB64url, signAs } from "../public/st
 import { checkDelegation, documentAt } from "./identity.js";
 
 /** What a host may sign with its hosting key rather than a person's browser key. */
-export const HOST_KINDS = new Set(["remove", "close"]);
+const HOST_KINDS = new Set(["remove", "close"]);
 
 // Stamps (security review 2026-11 M2). Everything a person signs goes out through their own site, which passes on only
 // what a browser key that signs for them there now signed, and an honest host takes a record only from its writer's
@@ -48,7 +48,7 @@ export function testStampsFrom(at, required = at) {
   if (Number.isSafeInteger(required) && required >= 0) STAMPS_REQUIRED = required;
 }
 /** Whether a record a host took at `at` needs a stamp, read now. */
-export const stampNeeded = (at) => at >= STAMPS_FROM || Math.floor(Date.now() / 1000) >= STAMPS_REQUIRED;
+const stampNeeded = (at) => at >= STAMPS_FROM || Math.floor(Date.now() / 1000) >= STAMPS_REQUIRED;
 
 /**
  * The hosting keys a stamp at `at` may be signed with: the one `state` (the writer's identity) had then, and every one

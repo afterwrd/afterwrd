@@ -58,7 +58,7 @@ export const INTRODUCTIONS_SQL = `SELECT i.id, i.origin, i.name, i.note, c.name 
  * Home's posts, newest first: the owner's own, friends' and groups', HOME_PAGE of them across all three, made before `before` (null: the newest); and the `before` for the page after (null: there's none).
  * Cut at the HOME_PAGE-th one's time, keeping every post made in that same second, so nothing falls between pages.
  */
-export async function homeStream(ctx, before = null) {
+async function homeStream(ctx, before = null) {
   const { db } = ctx;
   const take = HOME_PAGE + 1;
   const [own, friendOwn, groupOwn] = await Promise.all([
@@ -75,7 +75,7 @@ export async function homeStream(ctx, before = null) {
 }
 
 /** Home's friends' and groups' posts whose photo links run out or soon will, asked for again: whether any were. */
-export async function renewLinks(ctx, stream) {
+async function renewLinks(ctx, stream) {
   const [friends, groups] = await Promise.all([refreshLinks(ctx.env, ctx.url.origin, stream.friendOwn, { work: ctx.work }),
     groups_.refreshHomeGroupLinks(ctx.env, ctx.url.origin, stream.groupOwn).catch(() => false)]);
   return friends || groups;

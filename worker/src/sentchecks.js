@@ -50,7 +50,7 @@ const dayOf = (env) => (env.ALLOW_LOCAL_SITES && Number(env.TEST_SENT_SECONDS) >
 const roundOf = (env) => Math.min(rateWindow(3600), dayOf(env));
 
 /** When to ask about a record sent at `created` again, asked at `at`: daily for a week, weekly to 3 months, then monthly. */
-export function nextAt(env, created, at) {
+function nextAt(env, created, at) {
   const day = dayOf(env);
   const age = at - created;
   return at + (age < 7 * day ? day : age < 90 * day ? 7 * day : 30 * day);
@@ -269,7 +269,7 @@ async function nameOf(env, person, learnt) {
  * What became of one of the owner's records, as found (by a check, or a thread opened): updates `sent` and tells the
  * owner if it was removed, or went with nothing signed saying why. `found`: {state, removedBy?}.
  */
-export async function settle(env, row, where, found, learnt = new Map()) {
+async function settle(env, row, where, found, learnt = new Map()) {
   const db = env.DB;
   const at = now();
   const fp = String(row.fp);

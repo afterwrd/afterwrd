@@ -46,7 +46,7 @@ const save = (db, value) => db.prepare("INSERT INTO settings (key, value) VALUES
  * The outbox's alarm does it (outbox.js backStamp). Not on a group's site: nothing there is by its owner.
  * @param {any} env
  */
-export async function backStampDue(env) {
+async function backStampDue(env) {
   if (env.GROUP_KEY || !(await env.DB.prepare("SELECT 1 FROM own_identity WHERE id = 1").first())) return false;
   const at = now();
   const p = await progress(env.DB);

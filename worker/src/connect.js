@@ -29,7 +29,6 @@ import { isBlocked } from "./blocks.js";
 import { peopleShown } from "./names.js";
 import { friendGone } from "./events.js";
 import { safeNext } from "./auth.js";
-import { testingHere } from "./cloudflare.js";
 import { loadMembers } from "./membership.js";
 import { connectLinkPage, messagePage } from "./views/pages.js";
 import { callSite, host, ownerName, siteOrigin } from "./sites.js";
@@ -45,7 +44,6 @@ import { pullItems } from "./friendcopies.js";
 // A friend link lasts 30 days, enough for someone new to set up their own site first (and wait for Facebook's
 // download, if they want it). It works once, and only asks: nothing is shared until its owner approves.
 const LINK_SECONDS = 30 * 24 * 3600;
-const INSTALLER = "https://install.afterwrd.app/";
 const LINK_RE = /^\/_connect\/([\w-]{40,100})$/;
 const ASKS_WAITING = 20; // requests waiting for the owner, at most
 const ASKS = { hour: 30, perSite: 5 }; // requests without a link (with a reason) in an hour, at most: overall, and from one site
@@ -82,8 +80,7 @@ export async function handleConnectLink(request, env, url) {
     return action ? json({ error: message }, 404) : html(messagePage(message, { href: "https://afterwrd.app/", label: "About afterwrd" }), 404);
   }
   if (request.method === "GET" && !action) {
-    return html(connectLinkPage(await ownerName(db), { invitedAs: link.person_name ?? null,
-      installer: (testingHere(env, url.origin) && env.INSTALLER_URL) || INSTALLER }));
+    return html(connectLinkPage(await ownerName(db), { invitedAs: link.person_name ?? null }));
   }
   if (request.method === "GET" && action === "/info") return json({ name: await ownerName(db) });
   if (request.method === "POST" && action === "/accept") return accept(request, env, url, token);
@@ -191,7 +188,7 @@ const LIVE_INTRODUCTION = `JOIN connections c ON c.id = i.connection_id AND c.ap
   WHERE i.origin = ? AND i.created_at > ? AND i.dismissed_at IS NULL`;
 
 /** The introduction to `origin` the owner here holds, as { id, name, by }, or null. */
-export const liveIntroduction = (db, origin) => db.prepare(`SELECT i.id, i.name, i.asked, c.name AS by FROM introductions i ${LIVE_INTRODUCTION}
+const liveIntroduction = (db, origin) => db.prepare(`SELECT i.id, i.name, i.asked, c.name AS by FROM introductions i ${LIVE_INTRODUCTION}
   ORDER BY i.created_at DESC LIMIT 1`).bind(origin, now() - INTRODUCTIONS.days * 86400).first();
 
 /**
@@ -453,7 +450,7 @@ async function introducing(request, env, id, me) {
 // --- actions (see util.js Refusal) -----------------------------------------------------------------------------------
 
 /** Adds a friend from their friend link: this site asks theirs, and is approved here at once. Returns { name }. */
-export async function addFriendByLink(env, origin, link) {
+async function addFriendByLink(env, origin, link) {
   const here = new URL(origin);
   const target = parseLink(link, here, env);
   if (target.error) throw new Refusal(target.error, 400);
@@ -463,7 +460,7 @@ export async function addFriendByLink(env, origin, link) {
 }
 
 /** A new friend link (it works once, for 30 days), and a message to send with it: { link, message }. */
-export async function makeFriendLink(env, origin) {
+async function makeFriendLink(env, origin) {
   const db = env.DB;
   const token = randomToken();
   await db.batch([
@@ -477,7 +474,7 @@ export async function makeFriendLink(env, origin) {
 }
 
 /** A friend link for someone in the Facebook download alone (replacing one made for them before): { name, link, message }. */
-export async function inviteFromFacebook(env, origin, name) {
+async function inviteFromFacebook(env, origin, name) {
   const db = env.DB;
   const person = await db.prepare("SELECT name FROM facebook_people WHERE is_me = 0 AND name = ? COLLATE NOCASE LIMIT 1")
     .bind(name.trim()).first();
@@ -500,7 +497,7 @@ export async function inviteFromFacebook(env, origin, name) {
  * Someone asked to be friends (`id`, still waiting): approve (share, and link them to who the invite was for) or
  * decline (forget them; if they asked without a link, they can't again that way). Nothing if there's no such request.
  */
-export async function decideRequest(env, origin, id, approving) {
+async function decideRequest(env, origin, id, approving) {
   const db = env.DB;
   const connection = await db.prepare("SELECT * FROM connections WHERE id = ? AND connected_at IS NOT NULL AND approved_at IS NULL")
     .bind(id).first();
@@ -517,7 +514,7 @@ export async function decideRequest(env, origin, id, approving) {
 }
 
 /** Puts an introduction away: off Home and Friends, and not taken again for its 60 days, from anyone (receiveIntroduction). */
-export async function dismissIntroduction(env, id) {
+async function dismissIntroduction(env, id) {
   await env.DB.prepare("UPDATE introductions SET dismissed_at = ? WHERE id = ?").bind(now(), id).run();
 }
 
@@ -525,7 +522,7 @@ export async function dismissIntroduction(env, id) {
  * Which person in the Facebook download friend `id` is: `name` (someone in the download), `none` (the suggestion
  * wasn't them), or `unlink`. Nothing changes if they aren't a friend, or the name isn't in the download.
  */
-export async function linkToFacebook(env, id, { unlink, none, name }) {
+async function linkToFacebook(env, id, { unlink, none, name }) {
   const db = env.DB;
   if (!(await db.prepare("SELECT 1 FROM connections WHERE id = ? AND connected_at IS NOT NULL AND approved_at IS NOT NULL").bind(id).first())) return;
   if (unlink) {
@@ -712,7 +709,7 @@ const NOT_INTRODUCIBLE = "You can introduce friends once you've seen their posts
  * Introduces friend `id` to another friend (`to`), with a note: both their sites are told. Returns { friend, other,
  * trouble } (the two, and what went wrong telling either; both going wrong is a failure too, shown as such).
  */
-export async function introduceFriend(env, origin, id, { to, note }) {
+async function introduceFriend(env, origin, id, { to, note }) {
   // Friends both ways: their sites have answered this one, so they've approved the owner here too.
   const friends = await introducible(env.DB);
   const friend = friends.find((c) => c.id === id);
@@ -740,7 +737,7 @@ const TOGETHER_MAX = 10; // people introduced to each other at once (each site t
  * {to, others, note} tells one of them (to) about each of the rest; the page calls it once for each person chosen, so
  * a call never needs more than TOGETHER_MAX - 1 of the 50 calls to other sites a request gets.
  */
-export async function introduceTogether(env, origin, body) {
+async function introduceTogether(env, origin, body) {
   const friends = await introducible(env.DB);
   const byId = new Map(friends.map((c) => [c.id, c]));
   const friend = byId.get(Number(body.to));

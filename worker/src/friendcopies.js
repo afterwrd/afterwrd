@@ -35,7 +35,7 @@ export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/si
 const UNMOVED_SECONDS = 86400; // how often a friend's site with no identity yet is asked (its owner hasn't set up signing)
 // A friend's site that hasn't answered for a day (or says this site isn't connected) stops being mentioned on Home,
 // and Friends says so instead, with a way to remove them (views/friends.js). It's still asked, once an hour.
-export const QUIET_SECONDS = 86_400;
+const QUIET_SECONDS = 86_400;
 const PAGES = 3;
 // What one friend's site can make this one keep (security review 2026-11 H3, M6): so many items from a page, so many
 // copies a day (pulls and new-post notes together), and their newest KEEP posts (with their events still to come, and
@@ -421,7 +421,7 @@ async function signedNow(env, got, item, delegations, { host, rules, site }) {
  * An event's details as a host sends them, without what cleanEvent doesn't take (when it was called off, and by whom,
  * and a repeating one's dates called off).
  */
-export const stripCancelled = (e) => (e && typeof e === "object" ? Object.fromEntries(Object.entries(e).filter(([k]) => !["cancelled_at", "called_off_by", "skipped"].includes(k))) : null);
+const stripCancelled = (e) => (e && typeof e === "object" ? Object.fromEntries(Object.entries(e).filter(([k]) => !["cancelled_at", "called_off_by", "skipped"].includes(k))) : null);
 
 const MAX_TALLY = 2000; // people in one poll's or event's totals
 /**
@@ -432,9 +432,9 @@ const MAX_TALLY = 2000; // people in one poll's or event's totals
  * How many comments a post's site says are showing: its word, only a hint (opening them reads and checks the thread),
  * so kept as a whole number, capped.
  */
-export const commentCount = (n) => (Number.isSafeInteger(n) && n > 0 ? Math.min(n, 9999) : 0);
+const commentCount = (n) => (Number.isSafeInteger(n) && n > 0 ? Math.min(n, 9999) : 0);
 
-export function cleanTally(t) {
+function cleanTally(t) {
   if (!t || typeof t !== "object") return null;
   const entries = (o) => (o && typeof o === "object" ? Object.entries(o).slice(0, MAX_TALLY).filter(([p]) => ID_RE.test(p)) : []);
   if (t.votes) {
@@ -496,7 +496,7 @@ const LINKS_MARGIN = 6 * 3600;
 export const LINKS_AGAIN = 15 * 60;
 
 /** When the first of a copy's photo links stops working (their own `exp`: friends.js signedLink), or null. */
-export function linksUntil(photos) {
+function linksUntil(photos) {
   const exps = (Array.isArray(photos) ? photos : []).flatMap((p) => [p?.src, p?.thumbSrc])
     .map((link) => Number(/[?&]exp=(\d+)/.exec(typeof link === "string" ? link : "")?.[1])).filter((exp) => Number.isSafeInteger(exp) && exp > 0);
   return exps.length ? Math.min(...exps) : null;

@@ -44,7 +44,10 @@ const signedDelete = (action, confirm, sign, { back, inplace }) => html`<form me
 const signedRemove = (action, confirm, sign, { back, inplace, group }) => html`<form method="post" action="${action}" data-confirm="${confirm}" data-confirm-ok="Remove"${raw(inplace === "remove" ? ' data-inplace="remove"' : " data-inplace")}${signing("remove", sign)}${group && html` data-sign-group="${group}"`}>
     <input type="hidden" name="back" value="${back}"><button class="delete">Remove</button></form>`;
 
-/** An edit box, as parts.js editBox, signed. */
+/**
+ * A way to change words that can still be changed (src/edits.js), signed: the words, ready to edit. Hidden until the
+ * menu's Edit makes it the page's #target; Cancel goes back to `home`, the post or comment itself.
+ */
 const signedEdit = (id, home, action, text, back, max, sign, { required = true } = {}) => html`<div class="edit" id="${id}">
   <form method="post" action="${action}" data-inplace${signing("edit", sign)}>
     <input type="hidden" name="back" value="${back}">
@@ -88,7 +91,7 @@ export function photoComments(ctx, { post, photo, thread, list, postThread, acti
  * What opens a post's comments: a speech bubble and how many there are (just the bubble when there are none). Screen
  * readers hear "Comment" or "3 comments".
  */
-export function commentsButton(count) {
+function commentsButton(count) {
   const n = Number(count) || 0;
   return html`<summary class="comments-button" aria-label="${n > 0 ? `${n} comment${n === 1 ? "" : "s"}` : "Comment"}">${icon("comments")}${n > 0 && html`<span class="n">${n}</span>`}</summary>`;
 }
@@ -123,7 +126,7 @@ function commenterName(c, name, list, back) {
   return html`<details class="more who"><summary title="${name}"><strong>${name}</strong></summary><div class="menu">${what}</div></details>`;
 }
 
-export function itemThread(ctx, item, comments, list, { region = false, action = `/_admin/items/${item.id}/records`, owner = null, moderate = null, say = true, report = null } = {}) {
+function itemThread(ctx, item, comments, list, { region = false, action = `/_admin/items/${item.id}/records`, owner = null, moderate = null, say = true, report = null } = {}) {
   const back = ctx.url.pathname + ctx.url.search;
   // Telling whoever runs it about a comment (reports.js): a group's admins, or the friend whose post it is (not about
   // their own comments).
@@ -175,7 +178,7 @@ const sealedText = (sealed) => html`<div class="text sealed locked" data-sealed=
 <script type="module" src="${asset("/static/diary.js")}" integrity="${integrity("/static/diary.js")}"></script>`;
 
 /** What one of the owner's posts was for, if not every friend: "Only you", "Family · 6 friends", or "6 friends". */
-export function audienceLabel(a) {
+function audienceLabel(a) {
   if (!a) return "";
   if (a.label === "Only you" || (!a.size && !a.label)) return "Only you";
   if (a.label?.startsWith("To ")) return a.label; // written to one friend, from their page
@@ -403,7 +406,7 @@ const EDIT_SECONDS = 15 * 60;
  * Whom the owner here may remove things of in group `g` (its membership here, with its role), given its owner's identity
  * (`ownerPerson`): running it, anyone's but their own; as an admin, not the owner's.
  */
-export const mayModerate = (g, ownerPerson, me) => (person) => ROLE_RUNS.has(g.role) && person !== me && (g.role === "owner" || person !== ownerPerson);
+const mayModerate = (g, ownerPerson, me) => (person) => ROLE_RUNS.has(g.role) && person !== me && (g.role === "owner" || person !== ownerPerson);
 
 /**
  * A post in a signed group (groupcopies.js), as its page and the group's pages show it: as a friend's signed post is

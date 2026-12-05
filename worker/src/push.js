@@ -1,6 +1,6 @@
 // Notifications on the owner's own phones and computers, for events and mentions and nothing else: when a friend
 // invites them to one, when an event they haven't said no to changes or is called off (a friend's, events.js; or a
-// group's, notify.js), and when someone mentions them in a post or comment, or uses @here in a group (mentions.js), on
+// group's, notify.js), and when someone mentions them in a post or comment, or uses @here in a group, on
 // each device that hasn't turned mentions off. The test for anything that buzzes a phone: addressed to you, by a person.
 // Never other posts, comments, friend requests or updates: afterwrd doesn't chase attention, and those wait on the
 // Notifications page for whenever the owner looks. A device says yes from Events (public/static/notifications.js);

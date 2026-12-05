@@ -27,7 +27,7 @@ import { ID_RE, keepKnown, namesFor, ownHost } from "./items.js";
 import { checkHead, checkList, dateList, headOf } from "./lists.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./threads.js";
 import { CLOSE_SECONDS, MAX_GROUP_PHOTOS } from "./groups.js";
-import { groupGoneHere, isAdmin, lookForClose, parseGroup, refresh, signedRole } from "./membership.js";
+import { groupGoneHere, isAdmin, membersAgain, parseGroup, refresh, signedRole } from "./membership.js";
 import { keepNotice, tellMention } from "./notes.js";
 import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "./notify.js";
 import { checkPhotos, removeUnusedFiles } from "./posts.js";
@@ -46,7 +46,7 @@ import { chargedTo, keepGroupUsage } from "./allowances.js";
 
 const REPORT_NOTICES = 20; // a day from one group: things raised with its admins (reports.js)
 
-export const KEEP = 50; // a group's newest posts kept here (docs/signed-conversations.md section 3)
+const KEEP = 50; // a group's newest posts kept here (docs/signed-conversations.md section 3)
 const PULL_SECONDS = 3600;
 const PAGES = 3;
 const GONE_TAKEN = 1000; // posts and photos deleted, taken from one answer (groupposts.js GONE_PAGE sends as many)
@@ -139,7 +139,7 @@ async function pullFromGroup(env, from, group, { since: again = null } = {}) {
   await checkGroupReceipts(env, from, group).catch(() => null);
   if (info) await refresh(db, group, info);
   // It says its owner closed it, and their signed close hasn't reached this site: looked for (at most once a day).
-  if (info?.closedBy && !group.closed_by) await lookForClose(env, group).catch(() => null);
+  if (info?.closedBy && !group.closed_by) await membersAgain(env, group).catch(() => null);
   return info;
 }
 
@@ -241,7 +241,7 @@ export async function pullGroups(env, from) {
  * Copies as a group's pages show them: each with its writer named (as the owner here knows them, or as they sign
  * themselves), whether it's the owner's own, and where its list is up to for the signed forms on it.
  */
-export async function groupCopiesShown(env, group, rows, people = []) {
+async function groupCopiesShown(env, group, rows, people = []) {
   const db = env.DB;
   const me = await ownHost(env);
   const names = memberNames(people);
@@ -896,7 +896,7 @@ export async function fetchGroupItem(env, from, group, id, people = []) {
 }
 
 /** The posts a group last said are pinned (membership.js refresh), as kept in its row here. */
-export function pinnedHere(group) {
+function pinnedHere(group) {
   try {
     const ids = JSON.parse(String(group.pinned ?? "[]"));
     return Array.isArray(ids) ? ids.filter((id) => ID_RE.test(id ?? "")) : [];

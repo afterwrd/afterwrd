@@ -27,7 +27,7 @@ export async function friendListEdit(ctx, params, id) {
 }
 
 /** Only the owner reads friends' sites from here. `load` gets the connection and returns the page's data. */
-export async function fromFriend(ctx, id, load) {
+async function fromFriend(ctx, id, load) {
   /** @type {(Row<"connections"> & Record<string, any>) | null} the row, and what the page adds to it (facebook, avatar…) */
   const connection = await connectionById(ctx.db, id);
   if (!connection) return null;
@@ -94,13 +94,13 @@ export async function friendsIndex(ctx) {
 }
 
 /** Who a friend on afterwrd is in the owner's Facebook download, if the owner has linked them. */
-export async function facebookSelf(db, connection) {
+async function facebookSelf(db, connection) {
   return first(db, `SELECT p.id, p.name FROM friend_links l JOIN facebook_people p ON p.name = l.person_name COLLATE NOCASE AND p.is_me = 0
     WHERE l.connection_id = ? LIMIT 1`, [connection.id]);
 }
 
 /** The form for telling someone about something (reports.js): what, from the link that opened it. */
-export function reportAsk(ctx, params, base) {
+function reportAsk(ctx, params, base) {
   const [item, about, post] = ["item", "about", "post"].map((k) => String(params.get(k) ?? ""));
   if (![item, about, post].every((x) => /^[A-Za-z0-9_-]{43}$/.test(x))) return null;
   return { ...base, item, about, post, back: safeNext(params.get("back") ?? "/", ctx.url) };
@@ -110,7 +110,7 @@ export function reportAsk(ctx, params, base) {
  * What's being reported, as read and checked from where it is (a thread just read): its writer's name and words, or
  * null if it isn't there, so the form only ever asks about something the owner can see.
  */
-export function reportedIn(t, about) {
+function reportedIn(t, about) {
   const e = Array.isArray(t?.entries) ? t.entries.find((x) => x.fp === about && x.state === "ok" && x.record) : null;
   return e ? { name: String(e.name ?? "Someone"), text: String(e.content?.text ?? "").slice(0, 2000), post: e.record.kind === "item",
     photos: Array.isArray(e.content?.photos) ? e.content.photos.length : 0 } : null;

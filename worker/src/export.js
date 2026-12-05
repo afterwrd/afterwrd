@@ -14,7 +14,7 @@ import { exportPage } from "./views/export.js";
 
 const PAGE = 1000;
 /** A post's own columns, as Download everything gives them and a move takes them in. */
-export const POST_COLUMNS = "id, key, source, created_at, kind, title, text, target_id, group_name, link_url, place_name, "
+const POST_COLUMNS = "id, key, source, created_at, kind, title, text, target_id, group_name, link_url, place_name, "
   + "place_address, latitude, longitude, fbid, edited_at, audience, mentions";
 
 export const TABLES = {

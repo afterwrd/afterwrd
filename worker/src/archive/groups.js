@@ -30,13 +30,13 @@ export async function groupsIndex(ctx) {
   return { groups: list.map(withoutKeys), unfinished, connected: ctx.connected };
 }
 
-export const LIST_SECONDS = 366 * 86400; // the List view: from now, up to a year ahead
+const LIST_SECONDS = 366 * 86400; // the List view: from now, up to a year ahead
 
 /**
  * Which view of a calendar a page asks for (?view=month, week or list; month by default), and the moments it covers:
  * { view, month, day, week, from, to }. `month` and `day` for the month's grid, `week` (its Monday) for a week.
  */
-export function calendarView(params, zone) {
+function calendarView(params, zone) {
   const view = ["week", "list"].includes(params.get("view")) ? params.get("view") : "month";
   const month = readMonth(params.get("month"), zone);
   const week = readWeek(params.get("week"), zone);
@@ -46,10 +46,10 @@ export function calendarView(params, zone) {
 }
 
 /** What a calendar page needs to know about the view it's showing (calendarView), as plain data. */
-export const calendarShown = ({ view, month, day, week, from, to }) => ({ view, month, day, week, from, to });
+const calendarShown = ({ view, month, day, week, from, to }) => ({ view, month, day, week, from, to });
 
 /** An event as the calendar shows it: when, where, whose, where it's answered, and the owner's answer. */
-export const calendarItem = (e, more) => ({ title: e.title, starts_at: e.starts_at, ends_at: e.ends_at ?? null, all_day: e.all_day ? 1 : 0,
+const calendarItem = (e, more) => ({ title: e.title, starts_at: e.starts_at, ends_at: e.ends_at ?? null, all_day: e.all_day ? 1 : 0,
   time_zone: e.time_zone, place: e.place ?? null, cancelled_at: e.cancelled_at ?? null, ...more });
 
 /**
@@ -217,17 +217,17 @@ export async function groupItemPost(ctx, params, id, itemId, photo = null) {
       const at = Number(photo);
       if (!(at >= 1 && at <= item.photos.length) || !item.photos[at - 1]?.item) throw new Error("That photo isn't there any more.");
       const back = params.get("back") ? safeNext(params.get("back"), ctx.url) : `/groups/${g.id}#gi-${itemId}`;
-      const { admins: _, ...photoComments } = await groupComments(ctx, g, item.photos[at - 1].item, item.author, info?.people);
+      const { admins: _, ...photoComments } = await groupComments(ctx, g, item.photos[at - 1].item, info?.people);
       void _;
       // A post with one photo: its photo's page is the post's, with the post's comments (as Facebook does).
-      const onPost = item.photos.length === 1 ? await groupComments(ctx, g, itemId, item.author, info?.people) : null;
+      const onPost = item.photos.length === 1 ? await groupComments(ctx, g, itemId, info?.people) : null;
       const photoId = item.photos[at - 1].item;
       // Its heart (likes.js): filled if the owner here likes it; on the owner's own, who likes it, as the group told them alone.
       const photoLiked = (await likedHere(ctx.db, [photoId])).has(photoId);
       return { group: info, item, index: at, back, ...photoComments, photoLiked,
         ...(onPost && { postThread: onPost.thread && { thread: onPost.thread, list: onPost.list }, postProblem: onPost.problem }) };
     }
-    const shown = await groupComments(ctx, g, itemId, item.author, info?.people);
+    const shown = await groupComments(ctx, g, itemId, info?.people);
     // A poll counted again from its checked list, as a friend's is (friendItemPost).
     if (item.poll && shown.counted) {
       const worked = workOut(shown.counted, { id: itemId, author: item.author });
@@ -266,12 +266,12 @@ export async function groupItemPost(ctx, params, id, itemId, photo = null) {
 }
 
 /** The comments on a signed group's post or photo (its own list, `id`), read from the group and checked. */
-export async function groupComments(ctx, g, id, owner, people = []) {
+async function groupComments(ctx, g, id, people = []) {
   const t = await groups_.groupThread(ctx.env, ctx.url.origin, g, id, people);
   if (t.error) return { thread: null, list: null, problem: t.error };
   const read = t.entries.map((e) => ({ n: e.n, fp: e.fp, taken: e.taken, failed: e.state === "failed",
     r: e.record ? { record: e.record, content: e.content } : null }));
-  const comments = itemComments(read, { owner, item: id });
+  const comments = itemComments(read, { item: id });
   const name = (p) => t.names.get(p) ?? "Someone";
   const photoLikes = t.likes ? { count: t.likes.count, names: t.likes.people.map(name) } : null;
   const blocked = await blockedAmong(ctx.db, comments.map((c) => c.author));
@@ -358,7 +358,7 @@ export async function groupMembers(ctx, params, id) {
  * A group's members, each marked as the owner here knows them (names.js): "your friend", a friend's new name, or "not
  * your friend Bob" for a look-alike of a friend, the group's owner or an admin.
  */
-export async function taggedMembers(ctx, data) {
+async function taggedMembers(ctx, data) {
   const members = Array.isArray(data.members) ? data.members : [];
   const owner = members.find((m) => m.role === "owner" && m.person)?.person ?? "";
   const names = new Map(members.filter((m) => m.person).map((m) => [m.person, m.name]));

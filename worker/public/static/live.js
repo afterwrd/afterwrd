@@ -58,9 +58,6 @@
     if (summary && !summary.querySelector(".dot")) summary.append(dot());
   }
 
-  // No number on the home-screen app's icon (afterwrd doesn't nag): one left from the messages it once had goes.
-  navigator.clearAppBadge?.().catch(() => {});
-
   const plural = (n, word) => `${n} new ${word}${n === 1 ? "" : "s"}`;
 
   async function check() {

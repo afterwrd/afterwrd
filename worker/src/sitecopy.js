@@ -15,7 +15,7 @@ const CHUNK = 1000; // rows read at a time
 // More than this many rows to write, and the Facebook archive isn't copied: the free plan writes 100,000 rows a day,
 // shared with photos and any groups, and an index's entries count too. The owner imports it again, which Home asks
 // them to (settings archive_dropped).
-export const MOST_ROWS = 40_000;
+const MOST_ROWS = 40_000;
 /** The row the move leaves in the old database's list of migrations (see above). */
 export const MOVED = "moved_to_the_site_object";
 // Counters carry on this far past the old database's, so anything an older version wrote there in its last seconds

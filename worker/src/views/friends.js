@@ -14,10 +14,10 @@ import { guestPicker } from "./events.js";
 
 // --- a friend's shared Facebook archive and albums, read from their site (friends.js) ----------------------------
 
-export const friendBase = (c) => `/friend/${c.id}`;
+const friendBase = (c) => `/friend/${c.id}`;
 
 /** A photo or video from a friend's site: its signed link loads straight from there. */
-export function remoteMedia(m, { full = false } = {}) {
+function remoteMedia(m, { full = false } = {}) {
   if (m.kind === "video") {
     return full ? html`<video src="${m.src}" controls autoplay playsinline preload="metadata"></video>`
       : html`<video src="${m.src}#t=0.5" preload="metadata" muted playsinline></video><span class="play" aria-hidden="true"></span>`;
@@ -38,14 +38,6 @@ export function personFace(ctx, person, name, n) {
 
 /** A friend's profile picture, or the first letter of their name. */
 export const friendFace = (ctx, c) => faceFor(ctx, c.origin, c.name, c.id, c.avatar?.thumbSrc);
-
-/**
- * The site of someone who isn't a friend, beside their name on a post or comment, so a look-alike of a friend's name
- * stands out. Friends' addresses are left off (they're on their page) to keep things uncluttered.
- */
-export function notFriend(ctx, origin, cls = "from") {
-  return origin && !Object.hasOwn(ctx.friendFaces ?? {}, origin) ? html`<span class="${cls}">${host(origin)}</span>` : "";
-}
 
 /** Someone from another site: the picture their site gave (just now, or remembered), or their initial. */
 export function faceFor(ctx, origin, name, n, fresh = null) {

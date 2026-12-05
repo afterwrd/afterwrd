@@ -25,7 +25,7 @@ export function ownerPhrase(ctx, ownerId, ownerName, authorId = null) {
   return "a";
 }
 
-export function mediaImg(m) {
+function mediaImg(m) {
   if (m.kind === "video") {
     return html`<video src="${mediaUrl(m)}#t=0.5" preload="metadata" muted playsinline></video><span class="play" aria-hidden="true"></span>`;
   }
@@ -72,9 +72,9 @@ export function edited(item) {
 
 /**
  * The small V on something you wrote: Edit (while it can still be changed) and Delete, folded away until wanted, so a
- * page of posts isn't a page of Delete buttons. It's a <details>, and Edit is a link to the edit box (editBox), which
- * shows while it's the page's #target, so both work without scripts; ui/menus.js closes the menu on a tap elsewhere.
- * `items` are menuEdit / menuDelete entries (false ones left out); nothing at all if there are none.
+ * page of posts isn't a page of Delete buttons. It's a <details>, and Edit is a link to the edit box (views/items.js
+ * signedEdit), which shows while it's the page's #target, so both work without scripts; ui/menus.js closes the menu on a
+ * tap elsewhere. `items` are menuEdit entries and small forms (false ones left out); nothing at all if there are none.
  */
 export function moreMenu(items, label = "Edit or delete") {
   const shown = items.filter(Boolean);
@@ -83,32 +83,6 @@ export function moreMenu(items, label = "Edit or delete") {
   <div class="menu">${shown}</div></details>`;
 }
 export const menuEdit = (id) => html`<a href="#${id}">Edit</a>`;
-/**
- * A Delete in the menu: asks first (ui/confirm.js). `fields` are extra hidden fields, `back` where to go afterwards. `inplace`:
- * done without a new page (ui/inplace.js), "refresh" (what it's in is drawn again: a comment's post) or "remove" (a post).
- */
-export function menuDelete(action, confirm, { back = null, label = "Delete", fields = {}, inplace = null } = {}) {
-  return html`<form method="post" action="${action}" data-confirm="${confirm}" data-confirm-ok="Delete"${inplace && raw(inplace === "remove" ? ' data-inplace="remove"' : " data-inplace")}>
-    ${back !== null && html`<input type="hidden" name="back" value="${back}">`}
-    ${Object.entries(fields).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}">`)}
-    <button class="delete">${label}</button></form>`;
-}
-
-/**
- * A way to change words that can still be changed (src/edits.js): the words, ready to edit. Hidden until the menu's
- * Edit makes it the page's #target; Cancel goes back to `home`, the post or comment itself.
- */
-export function editBox(id, home, action, text, back, max, { required = true, post = null } = {}) {
-  return html`<div class="edit" id="${id}">
-  <form method="post" action="${action}" data-inplace>
-    <input type="hidden" name="back" value="${back}">
-    ${post !== null && html`<input type="hidden" name="post" value="${post}">`}
-    <textarea name="text" data-draft="${action}" rows="3" maxlength="${max}" ${required && "required"} aria-label="New words">${text ?? ""}</textarea>
-    <div class="edit-buttons"><button class="chip primary">Save</button><a class="chip" href="#${home}">Cancel</a></div>
-    <span class="meta">Anyone who can see it can see what it said before.</span>
-  </form>
-</div>`;
-}
 
 /** The owner's picture, or their initial: for posts written here. */
 export function ownerFace(ctx) {
@@ -257,8 +231,8 @@ export const feed = (items, render, empty) =>
  */
 export function composer({ action = null, max = null, placeholder = "Write something, or add photos", host = null, audience = null, to = null,
   knownLabels = null, groupLabels = [], diary = false, album = null } = {}) {
-  // The owner's own composer signs its posts (afterwrd 2: compose.js), so its @ list is of people with an identity; so
-  // does a signed group's (step 6c: `host`, the group's identity, with `action` where it goes). The owner's own can be
+  // Every composer signs its posts (compose.js), so its @ list is of people with an identity. A group's is the one with
+  // a `host` (the group's identity), and `action` where it goes; the rest post to the owner's own site. The owner's own can be
   // for every friend, the owner alone, one of their lists, or friends picked (`audience`: friendlists.js
   // audienceChoices): always every friend to start with, so a choice made once is never left on by mistake.
   const own = audience && !action && !host && !to;
@@ -267,7 +241,7 @@ export function composer({ action = null, max = null, placeholder = "Write somet
   // Written to one friend, from their page (`to`: {id, person, name}): a post on the owner's own site for them alone,
   // which says who it's to (compose.js; PROTOCOL.md 7.7).
   // Written in the diary (`diary`): for nobody but the owner, locked before it's signed (compose.js, static/diary.js).
-  return html`<form class="card composer${to ? " to-friend" : ""}${diary ? " diary" : ""}" id="composer" ${action ? html`data-action="${action}" data-max="${max}"` : raw(" data-signs")}${host ? html` data-host="${host}" data-signs` : ""}${to
+  return html`<form class="card composer${to ? " to-friend" : ""}${diary ? " diary" : ""}" id="composer" data-signs${host && html` data-host="${host}" data-action="${action}" data-max="${max}"`}${to
     && html` data-to-id="${to.id}" data-to-person="${to.person}" data-mention-only="${JSON.stringify([to.person])}"`}${diary && html` data-diary data-mention-only="[]"`}${album && html` data-album="${album}"`}>
   <textarea name="text"${!diary && html` data-draft="post:${action ?? "here"}${album ? `:${album}` : ""}"`} rows="2" maxlength="5000" placeholder="${placeholder}" aria-label="New post"></textarea>
   ${labelling && html`<div class="labels-box" hidden>

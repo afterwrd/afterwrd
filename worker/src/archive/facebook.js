@@ -162,7 +162,7 @@ export function mediaSet(key) {
   return null;
 }
 
-export const setStats = (db, where, params) => first(db,
+const setStats = (db, where, params) => first(db,
   `SELECT COUNT(*) AS count, MIN(created_at) AS first_ts, MAX(created_at) AS last_ts FROM media WHERE ${where}`, params);
 
 export async function photos(ctx) {
@@ -335,7 +335,7 @@ export async function onThisDay(ctx, limit) {
 /** A photo's permanent address (public/static/activity.js) leads to its page: afterwrd's, if it's there too. */
 export async function photoByHash(ctx, params, hash) {
   const m = await first(ctx.db, "SELECT id FROM media WHERE hash = ? ORDER BY source = 'afterwrd' DESC, id LIMIT 1", [hash]);
-  return m ? Response.redirect(`${ctx.url.origin}/photos/${m.id}${ctx.url.hash}`, 302) : null;
+  return m ? Response.redirect(`${ctx.url.origin}/photos/${m.id}`, 302) : null;
 }
 
 // --- a friend's shared Facebook archive and albums, read from their site (friends.js) ---------------------------------

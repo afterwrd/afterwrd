@@ -20,12 +20,12 @@ const REACTIONS = {
   LIKE: "Like", LOVE: "Love", HAHA: "Haha", WOW: "Wow", SORRY: "Sad", SAD: "Sad", ANGER: "Angry", ANGRY: "Angry",
   SUPPORT: "Care", CARE: "Care",
 };
-export const VIDEO_SUFFIXES = new Set([".mp4", ".mov", ".m4v", ".webm"]);
+const VIDEO_SUFFIXES = new Set([".mp4", ".mov", ".m4v", ".webm"]);
 const POSTS = "your_facebook_activity/posts";
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
 
 /** Undo Facebook's mojibake: UTF-8 bytes are written out as Latin-1 code points. */
-export function fixText(value) {
+function fixText(value) {
   if (typeof value === "string") {
     if (/[^\x00-\xff]/.test(value)) return value;
     try {
@@ -99,17 +99,13 @@ function normalise(path) {
   return parts.join("/");
 }
 
-/**
- * @param {any} source
- * @param {{ log?: (line: string) => void }} [options]
- */
-export async function ingest(source, { log = () => {} } = {}) {
+/** @param {any} source */
+export async function ingest(source) {
   const tables = Object.fromEntries(Object.keys(ARCHIVE).map((t) => [t, []]));
   const people = new Map();
   const mediaByPath = new Map();
   const tagsSeen = new Set();
   const postsByKey = new Map();
-  const unparsed = new Map();
 
   function insert(table, fields) {
     const row = { ...emptyRow(table), ...fields };
@@ -125,10 +121,7 @@ export async function ingest(source, { log = () => {} } = {}) {
   }
 
   async function load(rel) {
-    if (!source.has(rel)) {
-      log(`(missing ${rel}, skipping)`);
-      return null;
-    }
+    if (!source.has(rel)) return null;
     return fixText(JSON.parse(await source.text(rel)));
   }
 
@@ -169,10 +162,7 @@ export async function ingest(source, { log = () => {} } = {}) {
 
   function parseAction(title, actorFallback) {
     const m = ACTION_RE.exec(title);
-    if (!m) {
-      unparsed.set(title, (unparsed.get(title) ?? 0) + 1);
-      return [actorFallback, null, null, null, null];
-    }
+    if (!m) return [actorFallback, null, null, null, null];
     const g = m.groups;
     return [g.actor, g.verb, (g.own ? g.actor : g.owner) ?? null, g.kind, g.group ?? null];
   }
@@ -426,5 +416,5 @@ export async function ingest(source, { log = () => {} } = {}) {
   }
   if (Object.keys(latest).length) person(me, latest);
 
-  return { tables, me, unparsed };
+  return { tables, me };
 }

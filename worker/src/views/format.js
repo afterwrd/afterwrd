@@ -63,7 +63,7 @@ export function dateRange(start, end) {
 
 /**
  * Words as a page shows them: escaped, with web addresses as links, and @names highlighted where `mentions` (the post's
- * or comment's own list: src/mentions.js) has them. Words typed as "@Someone" that aren't in the list stay plain.
+ * or comment's own list, from records.js `pickedMentions`) has them. Words typed as "@Someone" that aren't in the list stay plain.
  * @param {string | null | undefined} text
  * @param {{ name: string }[]} [mentions]
  */

@@ -53,7 +53,7 @@ import { later } from "./later.js";
 import { tellGroupsIdentity } from "./membership.js";
 import { joinPage, keysPage, moveOutPage } from "./views/pages.js";
 
-export const DELEGATION_SECONDS = 30 * 86400; // as long as a session
+const DELEGATION_SECONDS = 30 * 86400; // as long as a session
 const KEY_RE = /^[A-Za-z0-9_-]{43}$/;
 const PKCS8_PREFIX = "MC4CAQAwBQYDK2VwBCIEI"; // base64url of an Ed25519 PKCS #8 key's fixed first bytes, for a sanity check
 
@@ -370,11 +370,6 @@ export async function stampSent(env, sent) {
   return { ...sent, stamp: await makeStamp(privateKey, await fingerprintOf("record", fromB64url(sent.record)), now()) };
 }
 
-/** The owner's passkeys on this site, as an identity document lists them. */
-async function sitePasskeys(env, url, owner) {
-  return passkeysOf(env, url, owner);
-}
-
 const waiting = (own) => own.state.pending
   ? json({ error: `Your identity is already changing, until ${new Date(own.state.effectiveAt * 1000).toUTCString().slice(0, 16)}. Cancel that first, or wait.` }, 409)
   : null;
@@ -392,7 +387,7 @@ async function changeStart(env, url, owner, { change, credential, recovery, requ
     const busy = waiting(own);
     if (busy) return busy;
     if (change === "allow") {
-      const mine = await sitePasskeys(env, url, owner);
+      const mine = await passkeysOf(env, url, owner);
       const added = mine.filter((p) => !current.passkeys.some((c) => c.id === p.id));
       if (!added.length) return json({ error: "Every passkey here already signs for you." }, 409);
       doc = await nextDocument(own, { passkeys: [...current.passkeys, ...added], hosting: await hostingFor(env, url, own) });
@@ -453,7 +448,7 @@ async function recoverStart(env, url, owner, { change }) {
   } else if (change === "devices") {
     const busy = waiting(own);
     if (busy) return busy;
-    const mine = await sitePasskeys(env, url, owner);
+    const mine = await passkeysOf(env, url, owner);
     const same = mine.length === own.state.current.passkeys.length && mine.every((p) => own.state.current.passkeys.some((c) => c.id === p.id));
     if (!mine.length || same) return json({ error: "The passkeys here already sign for you." }, 409);
     // Whoever had the devices may have had the site too: it gets a new hosting key with them.

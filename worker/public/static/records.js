@@ -43,19 +43,21 @@ export const WITH_CONTENT = new Set(["item", "change", "comment", "edit", "vote"
 /** Kinds that act on another record (about). */
 export const ABOUT = new Set(["edit", "delete", "remove", "approve", "role", "calloff"]);
 /** Kinds that answer a version of the item. */
-export const VERSIONED = new Set(["vote", "answer"]);
+const VERSIONED = new Set(["vote", "answer"]);
 /** Kinds that could be brought over from afterwrd 1, with when they were first written (`before`: until 2.7). */
-export const BROUGHT = new Set(["item", "comment"]);
+const BROUGHT = new Set(["item", "comment"]);
 /** Kinds that may be about one date of a repeating event. */
-export const DATED = new Set(["answer", "calloff"]);
+const DATED = new Set(["answer", "calloff"]);
 export const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-export const SALT_BYTES = 16;
-export const MAX_RECORD = 4096;
+const SALT_BYTES = 16;
+const MAX_RECORD = 4096;
 export const MAX_CONTENT = 16 * 1024;
+/** The most people a post or comment may mention: every site checks this, so it changes only with the protocol. */
+const MAX_MENTIONS = 10;
 const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 
 /** The salted fingerprint of `content` (bytes) with `salt` (bytes). */
-export const bodyOf = async (salt, content) => fingerprint(concat(salt, content));
+const bodyOf = async (salt, content) => fingerprint(concat(salt, content));
 
 /**
  * A new record, made and signed in the browser. `fields` are the record's own (kind, author, host, item, seen, prev,
@@ -104,7 +106,7 @@ export function parseRecord(bytes) {
   if (VERSIONED.has(r.kind) !== ID_RE.test(r.version ?? "")) return null;
   if (r.role_at !== undefined && (!r.role_at || !point(r.role_at))) return null;
   if (r.date !== undefined && (!DATED.has(r.kind) || typeof r.date !== "string" || !DATE_RE.test(r.date))) return null;
-  if (r.mentions !== undefined && (!Array.isArray(r.mentions) || r.mentions.length > 10 || r.mentions.some((m) => !ID_RE.test(m)))) return null;
+  if (r.mentions !== undefined && (!Array.isArray(r.mentions) || r.mentions.length > MAX_MENTIONS || r.mentions.some((m) => !ID_RE.test(m)))) return null;
   if (r.audience !== undefined && (!["item", "change"].includes(r.kind) || r.audience?.kind !== "invited" || !ID_RE.test(r.audience.fp ?? ""))) return null;
   if (r.before !== undefined && (!BROUGHT.has(r.kind) || !Number.isSafeInteger(r.before) || r.before <= 0 || r.before >= r.at)) return null;
   // A group post brought over from afterwrd 1 (until 2.7) named its number there, so comments made on it before could be
@@ -142,7 +144,7 @@ export function pickedMentions(text, picked) {
     if (typeof m?.name !== "string" || !ID_RE.test(m?.person ?? "") || shown.some((s) => s.person === m.person)) continue;
     if (!says(text, m.name)) continue;
     shown.push({ name: m.name, person: m.person });
-    if (shown.length >= 10) break;
+    if (shown.length >= MAX_MENTIONS) break;
   }
   return { mentions: shown.map((m) => m.person), shown };
 }
@@ -151,7 +153,7 @@ const WORD = /[A-Za-z0-9_]/;
 /**
  * Whether `text` says @`name`, as a whole name (not the start of a longer one, nor part of an address like a@b). A plain
  * search, not a pattern built per name: a friend's site could send many names and long words, and this runs on each.
- * Shared by the browser and the site (src/mentions.js).
+ * Shared by the browser and the site.
  */
 export function says(text, name) {
   const wanted = `@${name}`;

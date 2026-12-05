@@ -31,15 +31,15 @@ const MAX_LIST = 256_000;
 const SIGNATURE2_FROM = 9; // the first list signed with etags
 
 /** The exact text the list's signature covers. scripts/sign.mjs makes the same. */
-export const signedText = ({ seq, releases }) =>
+const signedText = ({ seq, releases }) =>
   `afterwrd releases\n${seq}\n${releases.map((r) => `${r.version} ${r.manifest_sha256} ${r.signed_at}\n`).join("")}`;
 
 /** The text `signature2` covers: the same, with each release's etag ("-" for one signed before etags). */
-export const signedText2 = ({ seq, releases }) =>
+const signedText2 = ({ seq, releases }) =>
   `afterwrd releases 2\n${seq}\n${releases.map((r) => `${r.version} ${r.manifest_sha256} ${r.signed_at} ${r.etag ?? "-"}\n`).join("")}`;
 
 /** Where the list comes from: the repository's main branch (or a stand-in when testing on this computer). */
-export function signaturesBase(env, origin) {
+function signaturesBase(env, origin) {
   return testingHere(env, origin) && env.SIGNATURES_URL ? env.SIGNATURES_URL : `https://raw.githubusercontent.com/${REPO}/main/signatures`;
 }
 
@@ -53,12 +53,12 @@ export function releaseKey(env, origin) {
  * The signed list of releases, checked: {seq, hash, releases: Map(version → {manifestSha256, signedAt, etag})}, or null if
  * there's no key, no list, or it isn't genuine. Never throws for a bad list: that's an answer, "nothing".
  */
-export async function signedList(env, origin, fetcher = fetch) {
+export async function signedList(env, origin) {
   const key = releaseKey(env, origin);
   if (!key) return null;
   // A test on this computer never reads the real list: it gives its own, or has none.
   if (testingHere(env, origin) && !env.SIGNATURES_URL) return null;
-  const response = await fetcher(`${signaturesBase(env, origin)}/index.json`, { headers: { "User-Agent": "afterwrd" } }).catch(() => null);
+  const response = await fetch(`${signaturesBase(env, origin)}/index.json`, { headers: { "User-Agent": "afterwrd" } }).catch(() => null);
   if (!response?.ok) return null;
   const text = await response.text().catch(() => "");
   if (text.length > MAX_LIST) return null;

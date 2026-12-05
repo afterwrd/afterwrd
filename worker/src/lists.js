@@ -25,7 +25,7 @@ const MAX_ENDINGS = 10; // past a full list: deleting, removing or closing its i
 export const PER_AUTHOR = 20;
 export const EDIT_SECONDS = 15 * 60;
 /** Kinds only a group's members list holds (members.js). */
-export const MEMBERS_ONLY = new Set(["join", "approve", "leave", "role"]);
+const MEMBERS_ONLY = new Set(["join", "approve", "leave", "role"]);
 const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 
 /**
@@ -174,19 +174,17 @@ export class Rules {
     return null;
   }
 
-  /** Whether a record isn't held to the per-person cap (besides deletes, and the owner's changes). @param {any} record @returns {boolean} */
-  uncapped(record) {
-    void record;
+  /** Whether a record isn't held to the per-person cap (besides deletes, and the owner's changes). @param {any} _record @returns {boolean} */
+  uncapped(_record) {
     return false;
   }
 
   /**
    * Why `record` (a remove or a calloff) may not act on `target` (its entry here, if known); null if it may. On a
    * friend's item: its owner, or its host, removes; nobody calls off (that's in groups).
-   * @param {any} record @param {any} target @param {boolean} byHost @returns {string | null}
+   * @param {any} record @param {any} _target @param {boolean} byHost @returns {string | null}
    */
-  actTrouble(record, target, byHost) {
-    void target;
+  actTrouble(record, _target, byHost) {
     if (record.kind === "calloff") return "Only a group's admins call things off.";
     return byHost || record.author === this.owner || record.author === this.host ? null : "Only its owner or host can remove that.";
   }

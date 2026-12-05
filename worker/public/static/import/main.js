@@ -104,7 +104,7 @@ async function run() {
 
   step("Reading your export");
   const source = chosen.zips ? await zipSource(chosen.zips) : folderSource(chosen.folder);
-  const { tables, me } = await ingest(source, { log: () => {} });
+  const { tables, me } = await ingest(source);
   progress(1, 1, `${me}: ${tables.posts.length.toLocaleString("en-GB")} posts, ${tables.media.length.toLocaleString("en-GB")} photos and videos`);
 
   const locations = $("locations").checked;

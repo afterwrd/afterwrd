@@ -9,21 +9,19 @@ import { hostingKey, ownIdentity, ownMove } from "./keys.js";
 import { identityState } from "./identities.js";
 import { checkDelegation } from "./identity.js";
 import { listEntries, readList, takeRecord, tombstone } from "./hosted.js";
-import { parseRecord, WITH_CONTENT } from "../public/static/records.js";
+import { audienceOf, parseRecord, says, WITH_CONTENT, writtenAt } from "../public/static/records.js";
 import { decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { MAX_POST_TEXT } from "./edits.js";
 import { MAX_COMMENT } from "./archive/comments.js";
 import { safeNext } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { html, json, now, Refusal } from "./util.js";
-import { says } from "./mentions.js";
 import { queueChangeNotes, queueCommentNote, queueItemNote } from "./notes.js";
 import { CHANGE_SECONDS, dateTally, eventShown, eventTrouble, pollShown, pollTrouble, workOut } from "./itemkinds.js";
 import { dateList } from "./lists.js";
 import { ANSWERS, cleanEvent, eventChanged, finishedAt, hasDate, onDate, ruleDates } from "./calendar.js";
 import { choicesMask } from "./polls.js";
 import { markRemoved } from "./reports.js";
-import { audienceOf, writtenAt } from "../public/static/records.js";
 import { canMakeList, makeList } from "./friendlists.js";
 import { likesShown } from "./likes.js";
 import { labelsOk } from "../public/static/labels.js";
@@ -643,7 +641,6 @@ export function itemFromList(id, row, entries, guests) {
     : JSON.parse(String(row.content));
   const earlier = [];
   let editedAt = null;
-  let comments = 0;
   let others = 0;
   let authorLast = id;
   for (const { e, r } of read.slice(1)) {
@@ -667,7 +664,7 @@ export function itemFromList(id, row, entries, guests) {
     // The owner's change to what isn't words: which photos a post has (one deleted from it).
     if (r.record.kind === "change" && r.record.author === author && Array.isArray(r.content?.photos)) content = { ...content, photos: r.content.photos };
   }
-  comments = thread(read.map(({ e, r }) => ({ ...e, r })), { owner: author, item: id }).filter((c) => c.state === "ok").length;
+  const comments = thread(read.map(({ e, r }) => ({ ...e, r })), { item: id }).filter((c) => c.state === "ok").length;
   if (content.type === "event") content = { ...content, event: worked.content.event };
   return { content: JSON.stringify(content), earlier: earlier.length ? JSON.stringify(earlier) : null, edited_at: editedAt, comments,
     others, author_last: authorLast, version: worked.version ?? null, tally: tally ? JSON.stringify(tally) : null };
@@ -678,7 +675,7 @@ export function itemFromList(id, row, entries, guests) {
  * with its words now (and what they were), or a marker: "deleted" (by whoever wrote it), "removed" (by the post's
  * owner or this site). Edits and deletes aren't comments: they change one.
  */
-export function thread(entries, { owner, item }) {
+export function thread(entries, { item }) {
   const comments = [];
   const byFp = new Map();
   for (const e of entries) {
@@ -719,7 +716,6 @@ export function thread(entries, { owner, item }) {
     const later = entries.some((e) => e.n > c.n && e.r && e.r.record.author !== c.author);
     c.editable = now() - c.taken < EDIT_SECONDS && !later;
   }
-  void owner;
   return comments;
 }
 
@@ -838,7 +834,7 @@ export async function photoItem(env, mediaId) {
   const neighbour = (position) => db.prepare(`SELECT m.* FROM item_photos ip JOIN media m ON m.item_id = ip.photo WHERE ip.post = ? AND ip.position = ?`)
     .bind(String(row.post), position).first();
   const [prev, next] = await Promise.all([neighbour(Number(row.position) - 1), neighbour(Number(row.position) + 1)]);
-  const comments = thread(list.entries, { owner: photo.author, item: photo.id });
+  const comments = thread(list.entries, { item: photo.id });
   const names = await namesFor(db, comments.flatMap((c) => [c.author, c.removedBy]));
   for (const c of comments) { if (c.author) c.name = names.get(c.author) ?? "Someone"; if (c.removedBy) c.removedByName = names.get(c.removedBy) ?? null; }
   return {

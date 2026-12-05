@@ -43,13 +43,13 @@ export async function queueReceipts(env, origin, record, fp) {
 }
 
 /** The address of `person`'s site, as this site knows them (from the thread they're in); null if it doesn't. */
-export async function receiptOrigin(env, person) {
+async function receiptOrigin(env, person) {
   const row = await env.DB.prepare("SELECT origin FROM identities WHERE person = ?").bind(person).first();
   return row ? String(row.origin) : null;
 }
 
 /** The receipt note about the owner's comment `fp`, or null if there's nothing to send (deleted since, or never taken). */
-export async function receiptFor(env, fp) {
+async function receiptFor(env, fp) {
   const db = env.DB;
   const row = await db.prepare("SELECT host, item, record, receipt FROM sent WHERE fp = ?").bind(fp).first();
   if (!row?.receipt) return null;

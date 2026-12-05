@@ -16,13 +16,13 @@ async function keysApi(path, body) {
 }
 
 /** Whether this browser has a key that signs for the owner now. */
-export async function canSign() {
+async function canSign() {
   const key = await savedKey();
   return Boolean(key?.person && key.expires > Date.now() / 1000);
 }
 
 /** Makes this browser a key and has one of the owner's passkeys let it sign for them (one prompt). */
-export async function letThisBrowserSign() {
+async function letThisBrowserSign() {
   const key = await newBrowserKey();
   const start = await keysApi("/browser/start", { browserKey: key.publicKey });
   const delegation = fromB64url(start.delegation);

@@ -13,6 +13,9 @@ import { page } from "./layout.js";
 
 const ANSWER_LABELS = [["going", "Going"], ["maybe", "Maybe"], ["no", "Can't go"]];
 
+/** Who answered, by name, with the owner here as "you" (`me`), and answers given before it last changed marked. */
+const names = (list) => list.map((x, i) => (x.me ? (i ? "you" : "You") : x.name) + (x.earlier ? " (said before it changed)" : "")).join(", ");
+
 function dateTile(e) {
   const d = eventDay(e);
   return html`<span class="date-tile" aria-hidden="true"><span>${d.month}</span><strong>${d.day}</strong></span>`;
@@ -22,14 +25,11 @@ function dateTile(e) {
  * An event (in a group's post, a friend's, or the owner's own): when and where, who's coming, and the owner's answer.
  * `href`: its own page. `full` (on that page): who's coming by name, adding it to a calendar (`ics`), changing it
  * (`edit`) and calling it off (`cancel`: the form's action), as allowed. `answer`: where an answer goes ({ action,
- * hidden }), or null for the host, who has none. `note`: who can see it, under the title.
+ * sign }), or null for the host, who has none. `note`: who can see it, under the title.
  */
 export function eventBlock(ctx, e, { href, full = false, answer = null, ics = null, edit = null, cancel = null, cancelNote = "", note = "", cancelSign = /** @type {import("./html.js").Attrs} */ ("") }) {
   const over = finishedAt(e) < Date.now() / 1000;
   const back = ctx.url.pathname + ctx.url.search;
-  // Signed events (views/items.js) name the owner here with `me`, and mark answers given before it last changed.
-  const names = (list) => list.map((x, i) => (x.me || x.from === ctx.url.origin ? (i ? "you" : "You") : x.name)
-    + (x.earlier ? " (said before it changed)" : "")).join(", ");
   const counts = [e.going.length && `${e.going.length} going${youKnow(e.going)}`, e.maybe.length && `${e.maybe.length} maybe${youKnow(e.maybe)}`,
     e.invited && `${e.invited} invited`].filter(Boolean).join(" · ");
   const lists = [["Going", e.going], ["Maybe", e.maybe], ["Can't go", e.cantGo ?? []], ["Not answered yet", e.waiting ?? []]];
@@ -46,7 +46,6 @@ export function eventBlock(ctx, e, { href, full = false, answer = null, ics = nu
   </div>
   ${answer && !e.cancelled_at && !over && html`<form method="post" action="${answer.action}" class="answers" aria-label="Are you going?" data-inplace${answer.sign}>
     <input type="hidden" name="back" value="${back}">
-    ${Object.entries(answer.hidden ?? {}).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}">`)}
     ${ANSWER_LABELS.map(([value, label]) => html`<button class="chip${e.answer === value ? " primary" : ""}" name="answer" value="${value}"
       aria-pressed="${e.answer === value ? "true" : "false"}">${label}</button>`)}
   </form>`}
@@ -107,7 +106,6 @@ export function repeatingSigned(ctx, e, { base, relay, full = false, sign, edit 
   if (!dates.length) dates.push(...datesOf(e).slice(-1).map((d) => ({ ...d, over: true })));
   const next = dates.find((d) => d.date === asked) ?? dates.find((d) => !d.over && !d.cancelled_at) ?? dates.at(-1);
   const over = dates.every((d) => d.over);
-  const names = (list) => list.map((x, i) => (x.me ? (i ? "you" : "You") : x.name) + (x.earlier ? " (said before it changed)" : "")).join(", ");
   const counts = (d) => [d.going.length && `${d.going.length} going${youKnow(d.going)}`, d.maybe.length && `${d.maybe.length} maybe${youKnow(d.maybe)}`]
     .filter(Boolean).join(" · ");
   const answers = (d, label) => html`<form method="post" action="${relay}" class="answers" aria-label="${label}" data-inplace${sign("answer", d)}>

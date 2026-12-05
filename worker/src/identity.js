@@ -46,7 +46,7 @@ const FP_RE = /^[A-Za-z0-9_-]{43}$/;
 const KEY_RE = /^[A-Za-z0-9_-]{43}$/; // an Ed25519 public key, 32 bytes
 const B64URL_RE = /^[A-Za-z0-9_-]+$/;
 const MAX_PASSKEYS = 20;
-export const MAX_DOCUMENT = 4096;
+const MAX_DOCUMENT = 4096;
 
 /** @typedef {{ id: string, key: string, origin: string }} Passkey */
 /** @typedef {{ v: 2, kind: "identity", seq: number, prev: string | null, origin: string, passkeys: Passkey[], recovery?: string, hosting: string, owner?: string, closed?: true, cancels?: string }} IdentityDoc */

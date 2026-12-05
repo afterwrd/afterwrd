@@ -9,7 +9,7 @@ import { html, now, Refusal } from "./util.js";
 import { safeNext } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 
-export const MAX_LISTS = 50;
+const MAX_LISTS = 50;
 export const MAX_LIST_NAME = 60;
 // As many friends as an event or a post may be for (items.js MAX_GUESTS; not imported, as items.js uses this file).
 const MAX_ON_LIST = 100;

@@ -26,18 +26,15 @@ export async function ownerName(db) {
  * answered (0: no answer).
  * @param {string} origin
  * @param {string} path
- * @param {{ key?: string, body?: object, timeout?: number }} [options]
+ * @param {{ timeout?: number }} [options]
  * @returns {Promise<Record<string, any>>}
  */
-export async function callSite(origin, path, { key, body, timeout = TIMEOUT_MS } = {}) {
+export async function callSite(origin, path, { timeout = TIMEOUT_MS } = {}) {
   let response;
   try {
     response = await fetch(origin + path, {
-      method: body ? "POST" : "GET",
       redirect: "manual",
       signal: AbortSignal.timeout(timeout),
-      headers: { ...(key && { Authorization: `Bearer ${key}` }), ...(body && { "Content-Type": "application/json" }) },
-      body: body && JSON.stringify(body),
     });
   } catch {
     throw Object.assign(new Error(`Couldn't reach ${host(origin)}.`), { status: 0 }); // status: what their site answered

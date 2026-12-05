@@ -115,7 +115,7 @@ what you imported before (never what you've posted on afterwrd); the old version
 const day = (at) => new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 /** The identity half of the page, by where the move is up to (movein.js moveIn). */
-function identityPart(site, moving, own) {
+function identityPart(moving, own) {
   if (own && !moving) {
     return html`<p class="meta">This site has an identity of its own, so it can only take a download from a site that never set up
 signing. To move a site with its identity, start from a new site.</p>`;
@@ -186,7 +186,7 @@ ${ownerHeader("import", me)}
 <p>Bring yourself over from your old site to this one (${new URL(site).host}): who you are, so your friends'
 sites know it's you; your friends; your posts, photos and videos, albums, comments (yours and friends'), polls and
 events; and your Facebook archive.</p>
-<section id="identity">${identityPart(site, moving, own)}</section>
+<section id="identity">${identityPart(moving, own)}</section>
 <p id="error" role="alert"></p>
 ${ready && html`<section id="everything">
 <h2>${moving && "2. "}Bring everything over</h2>

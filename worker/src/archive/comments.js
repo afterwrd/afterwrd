@@ -3,14 +3,13 @@
 
 export const MAX_COMMENT = 2000;
 
-export const photoKey = (m) => (m.hash ? `photo-${m.hash}` : null);
 
 // Notifications: notices about signed posts, friends' and groups'. One list, newest first. For a friend or group, `connection_id` is the friend or group, `friend` their
 // name, `target` the post. `kind` is 'comment', 'invite' (a friend's), 'changed' or 'cancelled' for an event, 'mention'
-// (mentions.js: someone mentioned the owner, or used @here in a group), 'closed' (a group), or 'removed' or 'missing':
+// (someone mentioned the owner, or used @here in a group), 'closed' (a group), or 'removed' or 'missing':
 // one of the owner's own comments, posts, votes or answers there, removed or left out (sentchecks.js; `about` says which). `own_post`: whether the
 // owner wrote it (groups). `date`: which date of a repeating group event, when it's about one date. `mentions`: who a
-// comment mentions (mentions.js).
+// comment mentions.
 // Signed posts (afterwrd 2: notes.js): comments and mentions on friends' posts the owner's in, and on their own
 // ('own' rows), friends' invitations to their events and changes to them, and posts written to the owner, from friends
 // still here. (A friend's new

@@ -589,7 +589,7 @@ export function readRepeat(choice, untilText, event) {
 }
 
 /** The repeat choice and end a form shows for a rule (the reverse of readRepeat). */
-export function repeatFormValues(rrule) {
+function repeatFormValues(rrule) {
   const r = parseRule(rrule);
   if (!r) return { repeat: "", repeat_until: "" };
   const choice = r.weeks ? (r.weeks === 2 ? "fortnightly" : "weekly") : r.monthDay ? "monthly-date" : r.nth === -1 ? "monthly-last" : "monthly-day";

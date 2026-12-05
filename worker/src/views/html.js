@@ -2,7 +2,7 @@
 // result or raw()), arrays are joined, and null/undefined/false render as nothing.
 import { escape } from "../util.js";
 
-export class Html {
+class Html {
   constructor(text) {
     this.text = text;
   }

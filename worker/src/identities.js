@@ -9,10 +9,9 @@
 // fork), the one its own site serves is kept, and one from anywhere else is dropped: a passkey that was ever in it can
 // sign another version of any document from its time, long after it was removed, so a fork proves nothing against the
 // owner (security review 2026-12 A4).
-import { forked, moveOf, ownerOf, parseIdentity, readIdentity } from "./identity.js";
+import { checkDelegation, forked, moveOf, ownerOf, parseIdentity, readIdentity } from "./identity.js";
 import { readBytesLimited, siteOrigin } from "./sites.js";
 import { b64url, checkAs, decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
-import { checkDelegation } from "./identity.js";
 import { json, now } from "./util.js";
 import { later } from "./later.js";
 import { dayOf } from "./limits.js";
@@ -390,7 +389,7 @@ const askedHere = new Map();
  * (confirmFrom), not more than hourly for anyone, after the answer has gone when there's a request to hand it to.
  * @param {Env} env @param {string} person
  */
-export async function confirmLater(env, person) {
+async function confirmLater(env, person) {
   // (A thread with fifty comments by them asks the database once, not fifty times.)
   if ((askedHere.get(person) ?? 0) > now() - 60) return;
   if (askedHere.size >= 1000) askedHere.clear();

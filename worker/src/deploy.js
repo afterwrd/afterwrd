@@ -53,9 +53,6 @@ export async function workerSettings(token, account, script) {
   }
 }
 
-/** The accounts a token can see; the installer warns before remembering a token that spans more than one. */
-export const accountIds = async (token) => (await api(token, "/accounts")).map((a) => a.id);
-
 /**
  * The account (of those the token can see) whose Worker serves `hostname` (<script>.<name>.workers.dev), and that
  * Worker's settings: the account whose workers.dev name is <name>, with a Worker called <script>. The name of the

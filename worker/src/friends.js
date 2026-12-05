@@ -34,7 +34,7 @@ export function parseMedia(m, site) {
 }
 
 /** One of their Facebook posts, as their site sent it; null if it isn't one. */
-export function parseNote(note, site) {
+function parseNote(note, site) {
   const key = own(site, note?.id, "/posts/");
   const created = seconds(note?.published);
   if (note?.type !== "Note" || !POST_KEY_RE.test(key ?? "") || created === null) return null;
