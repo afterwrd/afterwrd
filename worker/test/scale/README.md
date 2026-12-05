@@ -1,5 +1,12 @@
 # Scale test
 
+> **Parked (December 2026).** Nothing runs this: it was last run on 22 November 2026,
+> and it will drift from the code as the code changes. It is kept so a new run is possible if Cloudflare's storage
+> pickup or a bigger network needs one, and so the four hooks it needs in `src/` (`TEST_SCALE`, `TEST_SQUEEZE`,
+> `TEST_DAY_SECONDS`, `TEST_NET`) have a reader. Expect to mend it before it runs. If the hooks start to cost more than
+> they save, move this directory out of the repository and take them out of `src/` too. `out/` (results, snapshots and
+> logs) is not tracked.
+
 How afterwrd 2 behaves at section 8's sizes (`docs/signed-conversations.md`, "Scale at 1,000", and build step 9b): a
 person with 1,000 friends, a group of 1,000 members, and a day of everyone's activity, measured against the free plan's
 daily limits. Everything runs in the self-hosted image, on this computer or rented servers, and nothing goes to
