@@ -316,8 +316,8 @@ await Promise.all([settled(ann), ann.$$eval(".guest-list li", (lis) => lis.find(
 check("Ann takes back Cat's invitation", n(stateA, `item_guests WHERE connection_id = ${catId}`) === 0 && answerOf(key, stateC) === null);
 check("Cat's site forgets it, and its notification, quietly", await waitFor(() => n(stateC, `copies WHERE id = '${key}'`) === 0 && n(stateC, "notices WHERE kind = 'invite'") === 0));
 check("…and Cat can't read it any more", (await asCat(`/_p/items/${key}`)).status === 404);
-check("…and is told, when next her site asks, that she may no longer see it", (await asCat("/_p/items?since=0")).data.gone.includes(key)
-  && !(await asBob("/_p/items?since=0")).data.gone.includes(key));
+check("…and is told, when next her site asks, that she may no longer see it", (await asCat("/_p/items?since=1")).data.gone.includes(key)
+  && !(await asBob("/_p/items?since=1")).data.gone.includes(key));
 
 // --- a group's events on the calendar too (signed: docs/signed-conversations.md, step 6) -------------------------------------------
 

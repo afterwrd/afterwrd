@@ -77,7 +77,7 @@ const asBob = (path, body) => asSite(stateB, B, A, path, body);
 const asCat = (path, body) => asSite(stateC, C, A, path, body);
 /** Whether a friend's site (`as`) can see post `id` on Ann's: in her feed for them, and by its id. */
 const sees = async (as, id) => {
-  const feed = await as("/_p/items?since=0");
+  const feed = await as("/_p/items?since=1"); // (not 0: a first ask is sent no deletions, friendhost.js)
   const one = await as(`/_p/items/${id}`);
   return { inFeed: JSON.stringify(feed.data.items ?? []).includes(id), byId: one.status, gone: (feed.data.gone ?? []).includes(id) };
 };

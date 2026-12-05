@@ -823,6 +823,23 @@ askAgain();
 await homeUntil(ann, A, (cards) => !cards.some((c) => c.text === "Back from the coast"));
 check("…and goes from Ann's copy", sql(stateA, `SELECT COUNT(*) AS n FROM copies WHERE id = '${goneId}'`)[0].n === 0);
 
+// Many deletions between two asks (a post with photos is one entry for each): sent 500 at a time, oldest first, with `more`
+// and `until` saying where to go on; and none on a first ask, which has nothing to take away (friendhost.js).
+{
+  const base = Math.floor(Date.now() / 1000) - 100_000;
+  sql(stateB, `WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 520)
+    INSERT INTO lists (id, owner, n, head, created_at, deleted_at) SELECT 'many-gone-' || i, 'x', 1, 'x', ${base}, ${base} + i FROM c`);
+  const first = await ask(base);
+  check("520 deletions since: the first 500 are sent, oldest first, and there's more", first.gone?.length === 500 && first.gone[0] === "many-gone-1"
+    && first.gone[499] === "many-gone-500" && first.more === true && first.until < base + 500, JSON.stringify({ n: first.gone?.length, more: first.more, until: first.until }));
+  const rest = await ask(first.until);
+  check("…and asked again from there, the rest, with none missed", rest.gone?.includes("many-gone-501") && rest.gone.includes("many-gone-520")
+    && !rest.gone.includes("many-gone-499") && rest.more === false, JSON.stringify({ n: rest.gone?.length, more: rest.more }));
+  const nothingToTake = await ask(0);
+  check("a first ask is sent no deletions at all", nothingToTake.gone?.length === 0, String(nothingToTake.gone?.length));
+  sql(stateB, "DELETE FROM lists WHERE id LIKE 'many-gone-%'");
+}
+
 // afterwrd 2 (identities.js): Ann's identity is public, with keys only; her name (her profile, signed in the
 // background by her browser) goes only to a friend's site, in a call signed with that site's hosting key.
 {

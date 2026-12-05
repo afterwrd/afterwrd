@@ -35,6 +35,7 @@ import { notifyLater } from "./push.js";
 
 const PAGE = 50;
 const OLDER = 20; // older posts a page (?before)
+const GONE_PAGE = 500; // deletions sent in one answer: a friend's site keeps only this many of them (friendcopies.js)
 const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 
 /** The delegations behind records signed with `keys` (browser keys): the owner's own, or ones friends' sites sent. */
@@ -158,20 +159,31 @@ export async function handleFriendItems(request, env, url, work) {
       WHERE i.type = 'post' AND i.changed_at > ?2 AND ${SEES()} ORDER BY i.changed_at LIMIT ?3`).bind(caller.connection.id, since, PAGE + 1).all();
     const more = results.length > PAGE;
     const rows = results.slice(0, PAGE);
-    // Deleted since (an event only to those it was for), and events this friend's invitation to was taken back from, or
-    // that were deleted while they were invited: nobody else learns they existed.
-    const { results: gone } = await db.prepare(`SELECT id FROM lists WHERE deleted_at > ?2 AND invited = 0
-      UNION SELECT item FROM item_uninvited WHERE connection_id = ?1 AND at > ?2`).bind(caller.connection.id, since).all();
+    // Deleted since, oldest first, GONE_PAGE at a time, and none on a first ask (which has nothing to take away). The rest
+    // comes at the next ask: `until` stops before the last second sent, so none of that second is missed. (An event
+    // only to those it was for, and events this friend's invitation to was taken back from, or that were deleted while
+    // they were invited: nobody else learns they existed.)
+    const deleted = since ? (await db.prepare(`SELECT id, at FROM (SELECT id, deleted_at AS at FROM lists WHERE deleted_at > ?2 AND invited = 0
+      UNION SELECT item, at FROM item_uninvited WHERE connection_id = ?1 AND at > ?2) ORDER BY at, id LIMIT ?3`)
+      .bind(caller.connection.id, since, GONE_PAGE + 1).all()).results : [];
+    const gone = deleted.slice(0, GONE_PAGE).map((g) => String(g.id));
+    const goneCut = deleted.length > GONE_PAGE ? Number(deleted[GONE_PAGE - 1].at) : null;
     const items = await Promise.all(rows.map((r) => itemForFriend(env, url.origin, r, caller.connection.id)));
     // Up to the last change sent, but never this second: something changing later this second would otherwise be
     // missed (times are to the second), so the next ask covers this second again (taking a copy twice is harmless).
-    const until = more ? Number(rows.at(-1).changed_at) : Math.min(Number(rows.at(-1)?.changed_at ?? since), Math.max(since, now() - 1));
+    let until = more ? Number(rows.at(-1).changed_at) : Math.min(Number(rows.at(-1)?.changed_at ?? since), Math.max(since, now() - 1));
+    // Cut short: up to just before the last second of deletions sent, with every post changed by then sent too. A second
+    // with more deletions than a page, if there ever were one, is moved past, not asked for again.
+    if (goneCut !== null) {
+      const goneDone = goneCut - 1 > since ? goneCut - 1 : goneCut;
+      until = more ? Math.min(until, goneDone) : goneDone;
+    }
     // identity: how many documents the owner's identity has, so a friend's site whose copy is shorter (a new device, a
     // move under way) reads it again (friendcopies.js pullItems).
     const own = await db.prepare("SELECT json_array_length(chain) AS n, profile FROM own_identity WHERE id = 1").first();
     const birthday = await birthdaySigned(db);
     // mine: the caller's owner's records taken here since, for their site to compare with what it sent (sentchecks.js).
-    return json({ v: 2, items, gone: gone.map((g) => String(g.id)), until, more, identity: Number(own?.n ?? 0),
+    return json({ v: 2, items, gone, until, more: more || goneCut !== null, identity: Number(own?.n ?? 0),
       delegations: await delegationsFor(db, items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map(keyOf)), mine: await mineSince(db, caller.person, since),
       // The owner's signed name now, so a friend's site can show a rename (names.js).
       ...(own?.profile && { profile: JSON.parse(String(own.profile)) }),

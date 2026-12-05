@@ -2756,9 +2756,9 @@ Answer, 200:
 | Field | Meaning |
 |---|---|
 | `items` | each post as section 7 describes: its first record as signed (`sent`, `taken`), its words now, photos with per-friend links (8.12), its list's count and head, `records` (its writer's signed edits and changes, each `{n, fp, taken, sent}`), and for polls and events a `tally` and `version` |
-| `gone` | ids of lists deleted after `t` (an event only to those invited to it when it went), and of events the caller was uninvited from after `t` |
+| `gone` | ids of lists deleted after `t` (an event only to those invited to it when it went), and of events the caller was uninvited from after `t`, oldest first, at most 500 (a post's photos are lists too). Empty when `t` is 0: a first ask has nothing to take away. Past 500, `more` is set and `until` stops just before the last second sent, so the reader asks again and gets the rest |
 | `until` | the `since` to send next time. With `more`, the last change sent. Otherwise the last change sent, but never later than one second before now and never earlier than `t`, so a change later in the same second isn't missed; the reader may receive the same post twice |
-| `more` | there are more than 50; ask again with `until` |
+| `more` | there are more than 50 posts, or more than 500 in `gone`; ask again with `until` |
 | `identity` | how many documents the owner's identity chain has; a reader whose copy is shorter fetches `/.well-known/afterwrd` again |
 | `delegations` | for each browser key that signed a record in `items` (first records and `records`), its delegation `{bytes, proof}` |
 | `mine` | the caller's owner's records this site took from 600 seconds before `t` on, at most 200: see 8.11 |
