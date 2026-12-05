@@ -15,6 +15,7 @@ import { actorId, iso, mediaObject, postId } from "../public/static/activity.js"
 import { mediaSet } from "./archive/facebook.js";
 import { profilePictures } from "./photos.js";
 import { fromBase64Url, now, randomToken, toBase64Url } from "./util.js";
+import { getSetting, getSettingStatement, SETTING, setSettingIfNone } from "./settings.js";
 
 const POSTS_PAGE = 30;
 const PHOTOS_PAGE = 150;
@@ -44,8 +45,8 @@ const keptCount = async (db, key) => {
 let mediaKey = null;
 async function key(env) {
   if (!mediaKey) {
-    await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('media_key', ?)").bind(randomToken()).run();
-    const { value } = await env.DB.prepare("SELECT value FROM settings WHERE key = 'media_key'").first();
+    await setSettingIfNone(env.DB, SETTING.mediaKey, randomToken()).run();
+    const value = await getSetting(env.DB, SETTING.mediaKey);
     mediaKey = await crypto.subtle.importKey("raw", fromBase64Url(value), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
   }
   return mediaKey;
@@ -130,8 +131,8 @@ export async function ownerActor(env, site, name) {
  */
 export async function friendsSee(db) {
   const [published, chosen] = await db.batch([
-    db.prepare("SELECT value FROM settings WHERE key = 'sections'"),
-    db.prepare("SELECT value FROM settings WHERE key = 'friends_see'"),
+    getSettingStatement(db, SETTING.sections),
+    getSettingStatement(db, SETTING.friendsSee),
   ]);
   const list = (rows) => { try { const v = JSON.parse(String(rows.results[0]?.value ?? "[]")); return Array.isArray(v) ? v : []; } catch { return []; } };
   const here = list(published);

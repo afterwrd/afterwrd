@@ -52,6 +52,7 @@ import { html, json, now, randomToken } from "./util.js";
 import { later } from "./later.js";
 import { tellGroupsIdentity } from "./membership.js";
 import { joinPage, keysPage, moveOutPage } from "./views/pages.js";
+import { getSetting, SETTING, setSetting, setSettingIfNone } from "./settings.js";
 
 const DELEGATION_SECONDS = 30 * 86400; // as long as a session
 const KEY_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -79,29 +80,29 @@ export async function hostingKey(env) {
   if (hosting && (hosting.until === null || now() < hosting.until)) return hosting;
   hosting = null;
   const db = env.DB;
-  let row = await db.prepare("SELECT value FROM settings WHERE key = 'hosting_key'").first();
-  if (!row) {
+  let stored = await getSetting(db, SETTING.hostingKey);
+  if (stored === null) {
     const pair = await newKeyPair(true);
     const pkcs8 = b64url(/** @type {ArrayBuffer} */ (await crypto.subtle.exportKey("pkcs8", pair.privateKey)));
-    await db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('hosting_key', ?)").bind(pkcs8).run();
-    row = await db.prepare("SELECT value FROM settings WHERE key = 'hosting_key'").first(); // whichever won a race
+    await setSettingIfNone(db, SETTING.hostingKey, pkcs8).run();
+    stored = await getSetting(db, SETTING.hostingKey); // whichever won a race
   }
-  const next = await db.prepare("SELECT value FROM settings WHERE key = 'hosting_key_next'").first();
+  const next = await getSetting(db, SETTING.hostingKeyNext);
   let until = null;
   if (next) {
-    const pair = await readHostingKey(next.value);
+    const pair = await readHostingKey(next);
     const { state } = (await ownIdentity(db)) ?? {};
     if (state?.current.hosting === pair.publicKey) {
       await db.batch([
-        db.prepare("UPDATE settings SET value = ? WHERE key = 'hosting_key'").bind(next.value),
-        db.prepare("DELETE FROM settings WHERE key = 'hosting_key_next' AND value = ?").bind(next.value),
+        db.prepare("UPDATE settings SET value = ? WHERE key = ?").bind(next, SETTING.hostingKey),
+        db.prepare("DELETE FROM settings WHERE key = ? AND value = ?").bind(SETTING.hostingKeyNext, next),
       ]);
       hosting = { ...pair, until: null };
       return hosting;
     }
     if (state?.pending?.hosting === pair.publicKey) until = state.effectiveAt;
   }
-  hosting = { ...(await readHostingKey(row.value)), until };
+  hosting = { ...(await readHostingKey(String(stored))), until };
   return hosting;
 }
 
@@ -113,16 +114,15 @@ export async function hostingKey(env) {
 export async function newHostingKey(env) {
   const pair = await newKeyPair(true);
   const pkcs8 = b64url(/** @type {ArrayBuffer} */ (await crypto.subtle.exportKey("pkcs8", pair.privateKey)));
-  await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('hosting_key_next', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1")
-    .bind(pkcs8).run();
+  await setSetting(env.DB, SETTING.hostingKeyNext, pkcs8).run();
   hosting = null;
   return (await readHostingKey(pkcs8)).publicKey;
 }
 
 /** The public halves of the hosting keys this site holds: the one in use and any new one waiting. */
 async function heldHostingKeys(env) {
-  const next = await env.DB.prepare("SELECT value FROM settings WHERE key = 'hosting_key_next'").first();
-  return [(await hostingKey(env)).publicKey, ...(next ? [(await readHostingKey(next.value)).publicKey] : [])];
+  const next = await getSetting(env.DB, SETTING.hostingKeyNext);
+  return [(await hostingKey(env)).publicKey, ...(next ? [(await readHostingKey(next)).publicKey] : [])];
 }
 
 

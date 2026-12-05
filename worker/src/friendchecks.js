@@ -37,11 +37,12 @@ import { signedList } from "./signing.js";
 import { onCloudflare } from "./hosting.js";
 import { knownLatest } from "./update.js";
 import { json, now, html } from "./util.js";
+import { getSetting, getSettingStatement, removeSetting, SETTING, setSetting, setSettingIfNone } from "./settings.js";
 
 export const CHECK_SCOPES = "offline_access workers-scripts.content_read";
 const TOKEN_ENDPOINT = "https://dash.cloudflare.com/oauth2/token";
-const GRANT_KEY = "check_grant"; // settings: {on, since, problem}
-const CHECKING_KEY = "friend_checking"; // settings: {off}
+const GRANT_KEY = SETTING.checkGrant; // settings: {on, since, problem}
+const CHECKING_KEY = SETTING.friendChecking; // settings: {off}
 const START_COOKIE = "cf_checks";
 const START_SECONDS = 600;
 const TOKEN_LEFT = 2400; // a token handed out still has at least this long to run (a check takes a few minutes)
@@ -57,8 +58,8 @@ const KEEP = 5; // results kept for each friend
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 
 const setting = async (db, key) => {
-  const row = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first().catch(() => null);
-  return row ? JSON.parse(row.value) : {};
+  const raw = await getSetting(db, key).catch(() => null);
+  return raw ? JSON.parse(raw) : {};
 };
 // Merged in one statement (JSON merge patch: null removes a field), as auto.js does.
 const saveSetting = (db, key, change) => db.prepare(`INSERT INTO settings (key, value) VALUES (?1, json_patch('{}', ?2))
@@ -119,20 +120,20 @@ async function letOn(env, data) {
   await box.keepSecret("check_client", CLIENT_ID); // renewed with the app it was given to (cloudflare.js grantClient)
   await box.keepSecret("check_access", null);
   await saveSetting(env.DB, GRANT_KEY, { on: true, since: now(), problem: null });
-  await env.DB.prepare("DELETE FROM settings WHERE key = ?").bind(ATTEMPTS_KEY).run();
+  await removeSetting(env.DB, ATTEMPTS_KEY).run();
 }
 
 // Friends' sites that asked to check this one while it didn't let them: settings check_attempts, {<connection id>: when},
 // kept so the owner can see their friends are trying (the Update page, and Home's one reminder). At most one write a
 // day for each friend, so a site asking over and over can't wear out this one's database.
-const ATTEMPTS_KEY = "check_attempts";
+const ATTEMPTS_KEY = SETTING.checkAttempts;
 const ATTEMPTS_DAYS = 14;
 
 async function noteTurnedDown(db, connectionId) {
   const at = now();
   const path = `$."${Number(connectionId)}"`;
   await db.batch([
-    db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, '{}')").bind(ATTEMPTS_KEY),
+    setSettingIfNone(db, ATTEMPTS_KEY, "{}"),
     db.prepare("UPDATE settings SET value = json_set(value, ?1, ?2) WHERE key = ?4 AND COALESCE(json_extract(value, ?1), 0) < ?3")
       .bind(path, at, at - 86400, ATTEMPTS_KEY),
   ]);
@@ -168,7 +169,7 @@ export async function lookAfterReminder(db, auto, grant, facts = null) {
  */
 export async function lookAfterFacts(db) {
   const [seen, first] = await db.batch([
-    db.prepare("SELECT 1 FROM settings WHERE key = 'look_after_reminded'"),
+    getSettingStatement(db, SETTING.lookAfterReminded),
     db.prepare("SELECT MIN(created_at) AS at FROM credentials"),
   ]);
   const since = /** @type {{ at: number | null } | undefined} */ (first.results?.[0])?.at ?? null;
@@ -177,7 +178,7 @@ export async function lookAfterFacts(db) {
 
 /** "Not now" on Home's reminder: it isn't shown again. */
 export async function lookAfterLater(db) {
-  await db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('look_after_reminded', ?)").bind(String(now())).run();
+  await setSettingIfNone(db, SETTING.lookAfterReminded, String(now())).run();
 }
 
 /** "Not now" on Home's offer (the Update page still has it). */
@@ -352,8 +353,7 @@ export async function lastFailure(db) {
 export async function failureAway(db, id) {
   const last = await lastFailure(db);
   if (!last || last.id !== id || !(last.stale || (last.lasting && last.passed))) return false;
-  await db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
-    .bind(last.lasting ? "check_upload_away" : "check_failure_away", String(id)).run();
+  await setSetting(db, last.lasting ? SETTING.checkUploadAway : SETTING.checkFailureAway, String(id)).run();
   return true;
 }
 

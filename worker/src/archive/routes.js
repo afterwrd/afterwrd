@@ -26,6 +26,7 @@ import { friendAlbum, friendHome, friendListEdit, friendPhoto, friendPhotos, fri
 import { eventsIndex, groupAlbum, groupCalendar, groupHome, groupItemEventEdit, groupItemEventFile, groupItemPost, groupJoin, groupMembers, groupNew, groupPhotos, groupsIndex } from "./groups.js";
 import { activity, helpData, home } from "./home.js";
 import { diary, friendItemEventFile, friendItemPhoto, friendItemPost, itemEventEdit, itemEventFile, itemPost } from "./posts.js";
+import { getSettingStatement, SETTING } from "../settings.js";
 
 // The signed-in pages' views, by area (each file in views/ draws one area). Built here, where it's used, and not in a
 // file the loaders share: they import each other, and a list built as one of them loads could be made before the views
@@ -112,7 +113,7 @@ export async function renderArchive(request, env, url, user, work) {
     fromElsewhere: ["cross-site", "same-site"].includes(request.headers.get("Sec-Fetch-Site") ?? ""),
   };
   const framing = db.batch([
-    db.prepare("SELECT value FROM settings WHERE key = 'sections'"),
+    getSettingStatement(db, SETTING.sections),
     db.prepare(`SELECT p.*, pm.hash AS profile_hash, cm.hash AS cover_hash FROM facebook_people p
       LEFT JOIN media pm ON pm.id = p.profile_media_id
       LEFT JOIN media cm ON cm.id = p.cover_media_id

@@ -4,6 +4,7 @@
 // secret), for the owner's browsers to unlock it with.
 import { ownIdentity } from "./keys.js";
 import { json, now } from "./util.js";
+import { getSetting, SETTING, setSetting } from "./settings.js";
 
 const B64URL_RE = /^[A-Za-z0-9_-]+$/;
 /** A locked copy of the diary key, as the site keeps it: base64url of 12 bytes of IV, 32 of key and 16 of tag. */
@@ -54,11 +55,11 @@ export async function handleDiaryKeys(request, env) {
   const credential = String(body.credential ?? "");
   if (!wrapped || !check) return json({ error: "That didn't work." }, 400);
   const [kept, entries, recovery] = await Promise.all([
-    db.prepare("SELECT value FROM settings WHERE key = 'diary_check'").first(),
+    getSetting(db, SETTING.diaryCheck),
     db.prepare("SELECT 1 FROM items WHERE json_extract(content, '$.sealed') IS NOT NULL LIMIT 1").first(),
     db.prepare("SELECT credential FROM diary_keys WHERE kind = 'recovery'").first(),
   ]);
-  const same = kept?.value === check;
+  const same = kept === check;
   const already = json({ error: "Your diary's already set up: unlock it instead." }, 409);
   if (body.kind === "recovery") {
     const own = await ownIdentity(db);
@@ -68,7 +69,7 @@ export async function handleDiaryKeys(request, env) {
     await db.batch([
       // A new diary (nothing in it yet): any copies of an earlier key go.
       ...(same ? [] : [db.prepare("DELETE FROM diary_keys"),
-        db.prepare("INSERT INTO settings (key, value) VALUES ('diary_check', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1").bind(check)]),
+        setSetting(db, SETTING.diaryCheck, check)]),
       db.prepare("DELETE FROM diary_keys WHERE kind = 'recovery'"),
       db.prepare("INSERT INTO diary_keys (kind, credential, wrapped, created_at) VALUES ('recovery', ?, ?, ?)").bind(credential, wrapped, now()),
     ]);

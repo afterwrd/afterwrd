@@ -22,6 +22,7 @@ import { allowLink, allowPage, CODE_RE, donePage, exchangeCode, readCookie, test
 import { switchTo, useApiBase } from "./deploy.js";
 import { html, json, now, sha256 } from "./util.js";
 import { recoverPage } from "./views/pages.js";
+import { getSetting, removeSetting, SETTING, setSetting } from "./settings.js";
 
 const COOKIE = "__Host-recover";
 const COOKIE_SECONDS = 600;
@@ -97,8 +98,7 @@ async function finish(request, env, url, body) {
     env.DB.prepare("DELETE FROM push_devices"),
     env.DB.prepare("DELETE FROM device_links WHERE user_id = ? AND used_at IS NULL AND token_hash != ?").bind(owner.id, hash),
     env.DB.prepare("UPDATE settings SET value = json_remove(value, '$.early') WHERE key = 'auto_update'"),
-    env.DB.prepare(`INSERT INTO settings (key, value) VALUES ('recovering', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1`)
-      .bind(JSON.stringify({ link: hash, at: now(), until: now() + DEVICE_LINK_SECONDS })),
+    setSetting(env.DB, SETTING.recovering, JSON.stringify({ link: hash, at: now(), until: now() + DEVICE_LINK_SECONDS })),
   ]);
   return withCookie(json({ back: new URL(link).pathname }), CLEAR);
 }
@@ -145,8 +145,8 @@ export async function cantChangeThisSite(token, env, origin, fetcher = fetch) {
  * can't sign in meanwhile (auth.js loginVerify). Null when there isn't one.
  */
 export async function recovering(db) {
-  const row = await db.prepare("SELECT value FROM settings WHERE key = 'recovering'").first();
-  const pending = row ? JSON.parse(row.value) : null;
+  const raw = await getSetting(db, SETTING.recovering);
+  const pending = raw ? JSON.parse(raw) : null;
   return pending && pending.until > now() ? pending : null;
 }
 
@@ -162,20 +162,19 @@ export const recoveryDone = (db, userId, credential) => [
   db.prepare("DELETE FROM delegations"),
   db.prepare("DELETE FROM push_devices"),
   db.prepare("DELETE FROM diary_keys WHERE kind = 'passkey' AND credential != ?").bind(credential),
-  db.prepare("DELETE FROM settings WHERE key = 'recovering'"),
-  db.prepare(`INSERT INTO settings (key, value) VALUES ('recovered', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1`)
-    .bind(JSON.stringify({ at: now(), credential })),
+  removeSetting(db, SETTING.recovering),
+  setSetting(db, SETTING.recovered, JSON.stringify({ at: now(), credential })),
 ];
 
 /** For Home: when the owner got back in this way, on the device that did it. Null otherwise. */
 export async function recoveredHere(db, user) {
-  const row = await db.prepare("SELECT value FROM settings WHERE key = 'recovered'").first();
-  const done = row ? JSON.parse(row.value) : null;
+  const raw = await getSetting(db, SETTING.recovered);
+  const done = raw ? JSON.parse(raw) : null;
   if (!done?.at || now() - done.at > 14 * 86400 || !user.session_credential || done.credential !== user.session_credential) return null;
   return done.at;
 }
 
 /** "Done" on Home's notice (only shown on the device that got back in). */
 export async function recoveredSeen(env, user) {
-  if (await recoveredHere(env.DB, user)) await env.DB.prepare("DELETE FROM settings WHERE key = 'recovered'").run();
+  if (await recoveredHere(env.DB, user)) await removeSetting(env.DB, SETTING.recovered).run();
 }

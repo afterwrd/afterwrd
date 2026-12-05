@@ -14,6 +14,7 @@ import { handleRecover, recovering, recoveryDone } from "./recover.js";
 import { deviceLinkPage, loginPage, messagePage, setupPage, signOutPage } from "./views/pages.js";
 import { fromBase64Url, html, json, now, randomToken, sha256, toBase64Url } from "./util.js";
 import { b64url, fingerprintOf, statementsChallenge } from "../public/static/signed.js";
+import { getSetting, SETTING, setSettingIfNone } from "./settings.js";
 
 // __Host- cookies can only be set by this exact site, over HTTPS, for the whole site.
 const SESSION_COOKIE = "__Host-session";
@@ -296,8 +297,8 @@ let signingKey = null;
 // One random key per site, made on first use and kept in the settings table.
 async function key(env) {
   if (!signingKey) {
-    await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('challenge_key', ?)").bind(randomToken()).run();
-    const { value } = await env.DB.prepare("SELECT value FROM settings WHERE key = 'challenge_key'").first();
+    await setSettingIfNone(env.DB, SETTING.challengeKey, randomToken()).run();
+    const value = String(await getSetting(env.DB, SETTING.challengeKey));
     signingKey = await crypto.subtle.importKey("raw", fromBase64Url(value), { name: "HMAC", hash: "SHA-256" }, false,
       ["sign", "verify"]);
   }

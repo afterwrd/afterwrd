@@ -56,6 +56,7 @@ import { callMember, groupSelf, identityAgain, signedMember, signedMembers, take
 import { outbox } from "./objects.js";
 import { leaveIt, raised } from "./reports.js";
 import { bodyBytes, siteCalling } from "./calls.js";
+import { hasSetting, SETTING, setSetting } from "./settings.js";
 
 export const MAX_MEMBERS = 1000; // besides its owner (docs/signed-conversations.md: up to 1,000 members)
 /** The member cap: MAX_MEMBERS, or in a scale test (self-hosted, with TEST_SCALE) whatever TEST_MAX_MEMBERS says. */
@@ -347,7 +348,7 @@ async function closed(env, origin, group, entry) {
  */
 async function empty(env) {
   const db = env.DB;
-  if (await db.prepare("SELECT 1 FROM settings WHERE key = 'group_closed'").first()) return;
+  if (await hasSetting(db, SETTING.groupClosed)) return;
   const { results: photos } = await db.prepare("SELECT hash, thumb_hash FROM media WHERE item_id IS NOT NULL").all();
   await db.batch([
     ...["group_links", "group_members", "groups",
@@ -356,7 +357,7 @@ async function empty(env) {
       // all of it goes with the group (reports.js).
       "reports", "report_caps", "group_removed"].map((table) => db.prepare(`DELETE FROM ${table}`)),
     db.prepare("DELETE FROM media WHERE item_id IS NOT NULL"),
-    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('group_closed', '1')"),
+    setSetting(db, SETTING.groupClosed, "1"),
   ]);
   await removeUnusedFiles(env, photos.flatMap((f) => [f.hash, f.thumb_hash]));
 }
@@ -367,7 +368,7 @@ async function empty(env) {
  */
 export async function groupGone(env) {
   const db = env.DB;
-  if (await db.prepare("SELECT 1 FROM settings WHERE key = 'group_closed'").first()) return true;
+  if (await hasSetting(db, SETTING.groupClosed)) return true;
   const group = await theGroup(db);
   const shut = closedGroup(group);
   if (!shut || shut.goes > now()) return false;
@@ -382,7 +383,7 @@ async function claim(request, env, url) {
   let body = {};
   try { body = JSON.parse(new TextDecoder().decode(bytes ?? new Uint8Array())); } catch {}
   if (typeof body.setup !== "string" || (await sha256(body.setup)) !== (await sha256(env.GROUP_KEY))) return json({ error: "Not this group's key." }, 403);
-  if (await theGroup(db) || await db.prepare("SELECT 1 FROM settings WHERE key = 'group_closed'").first()) {
+  if (await theGroup(db) || await hasSetting(db, SETTING.groupClosed)) {
     return json({ error: "This group is already set up." }, 409);
   }
   const caller = await siteCalling(request, env, url, bytes);

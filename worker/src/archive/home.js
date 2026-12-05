@@ -20,8 +20,9 @@ import { startBackStamp } from "../backstamp.js";
 import { checkSentRound, sentTrouble } from "../sentchecks.js";
 import { forgetPeople } from "../identities.js";
 import { busyAccount } from "../allowances.js";
-import { HOME_PAGE, PAGE_SIZE, all, first, pageNumber } from "./data.js";
+import { HOME_PAGE, PAGE_SIZE, all, pageNumber } from "./data.js";
 import { onThisDay } from "./facebook.js";
+import { getSetting, hasSetting, SETTING } from "../settings.js";
 
 /** Help's details to copy (errors.js): what went wrong lately, where the site runs, and which upload of it this is. */
 export async function helpData(ctx) {
@@ -116,7 +117,7 @@ export async function home(ctx, params) {
     recoveredHere(db, ctx.user), // got back in through Cloudflare, on this device (recover.js)
     selfHosted(ctx.env) ? null : lookAfterFacts(db),
     // The Facebook archive was too big to move into the site's own object (sitecopy.js): import it again.
-    first(db, "SELECT 1 AS dropped FROM settings WHERE key = 'archive_dropped'").then((row) => Boolean(row)),
+    hasSetting(db, SETTING.archiveDropped),
     // A change to the owner's identity waiting to take effect (keys.js): shown until it does, or is cancelled.
     identitySummary(ctx.env),
     // The owner has moved away (keys.js ownMove): this site only says where now.
@@ -136,7 +137,7 @@ export async function home(ctx, params) {
   const identityChange = identity?.pending ?? null;
   const moved = gone?.done ? gone : null;
   // Home's line about friends' sites (views/home.js friendsStatus), if the owner put it away as it is now.
-  const statusAway = String((await first(db, "SELECT value FROM settings WHERE key = 'friends_status_away'"))?.value ?? "");
+  const statusAway = (await getSetting(db, SETTING.friendsStatusAway)) ?? "";
   const friendsMoving = movingRows.map((r) => ({ name: String(r.name), moving_to: String(r.moving_to), moving_at: Number(r.moving_at),
     waiting: Number(r.moving_at) > now() }));
   // Friends' signed posts, asked for again after the page has gone (once an hour at most for each: friendcopies.js).

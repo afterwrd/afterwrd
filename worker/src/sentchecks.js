@@ -30,6 +30,7 @@ import { checkAs, decode, fingerprintOf, fromB64url } from "../public/static/sig
 import { checkDelegation } from "./identity.js";
 import { ownIdentity, stampSent } from "./keys.js";
 import { now } from "./util.js";
+import { getSetting, SETTING, setSetting } from "./settings.js";
 
 const MAX_POINTS = 200; // in one check (section 9)
 const SITES_A_ROUND = 10;
@@ -357,9 +358,9 @@ export async function checkSentRound(env, from) {
   const db = env.DB;
   const at = now();
   const every = roundOf(env);
-  const last = await db.prepare("SELECT value FROM settings WHERE key = 'sent_round_at'").first();
-  if (last && at - Number(last.value) < every) return;
-  await db.prepare("INSERT INTO settings (key, value) VALUES ('sent_round_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(at)).run();
+  const last = await getSetting(db, SETTING.sentRoundAt);
+  if (last !== null && at - Number(last) < every) return;
+  await setSetting(db, SETTING.sentRoundAt, String(at)).run();
   const me = await ownHost(env);
   if (!me) return;
   const { results } = await db.prepare("SELECT * FROM sent WHERE next_at <= ? ORDER BY next_at LIMIT 2000").bind(at).all();

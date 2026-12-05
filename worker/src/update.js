@@ -35,6 +35,7 @@ import { selfHostedUpdatePage, updatePage } from "./views/update.js";
 import { selfHosted } from "./hosting.js";
 import { lastChecked } from "./checks.js";
 import { checkAttempts, checkGrant, checkingFriends, friendCheckResults, lastFailure } from "./friendchecks.js";
+import { getSetting, SETTING, setSetting } from "./settings.js";
 
 const VERSION = pkg.version;
 const REPO = pkg.afterwrd.releases;
@@ -227,8 +228,8 @@ async function autoData(env, url, latest) {
 
 /** A newer version's failed database update, kept by migrate.js: {version, migration, error, at}, or null. */
 async function updateProblem(db) {
-  const row = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(PROBLEM_KEY).first();
-  const problem = row ? JSON.parse(row.value) : null;
+  const raw = await getSetting(db, PROBLEM_KEY);
+  const problem = raw ? JSON.parse(raw) : null;
   return problem && TAG_RE.test(`v${problem.version}`) && newer(problem.version, VERSION) ? problem : null;
 }
 
@@ -306,12 +307,10 @@ async function latestRelease(env, origin) {
     }
   } catch (error) {
     // Noted as checked, so a GitHub that's down or slow is asked again later, not on every page and poll.
-    await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('latest_release', ?)")
-      .bind(JSON.stringify({ ...known, checked: now() })).run().catch(() => {});
+    await setSetting(db, SETTING.latestRelease, JSON.stringify({ ...known, checked: now() })).run().catch(() => {});
     return known.latest ?? { error: error.message };
   }
-  await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('latest_release', ?)")
-    .bind(JSON.stringify({ version: latest.version, checked: now(), latest })).run();
+  await setSetting(db, SETTING.latestRelease, JSON.stringify({ version: latest.version, checked: now(), latest })).run();
   return latest;
 }
 
@@ -336,8 +335,8 @@ async function signedRelease(list, version, base) {
 }
 
 const knownRelease = async (db) => {
-  const row = await db.prepare("SELECT value FROM settings WHERE key = 'latest_release'").first();
-  return row ? JSON.parse(row.value) : {};
+  const raw = await getSetting(db, SETTING.latestRelease);
+  return raw ? JSON.parse(raw) : {};
 };
 
 /**

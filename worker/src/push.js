@@ -19,9 +19,10 @@ import { testingHere } from "./cloudflare.js";
 import { fromBase64Url, html, json, now, Refusal } from "./util.js";
 import { messagePage } from "./views/pages.js";
 import { makeVapidKeys, pushEndpoint, sendPush } from "./webpush.js";
+import { getSetting, SETTING, setSettingIfNone } from "./settings.js";
 
 // The site's signing key pair. In settings, which Download everything leaves out (export.js names what it takes).
-const KEY = "push_vapid";
+const KEY = SETTING.pushVapid;
 const MAX_DEVICES = 10;
 const PREVIEW = 200; // characters of what it's about on the lock screen
 const NEW_DEVICE_SECONDS = 14 * 86400; // how long Home mentions a device newly turned on
@@ -36,13 +37,13 @@ export async function pushKey(env) {
 
 async function vapidKeys(env) {
   const read = async () => {
-    const row = await env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(KEY).first();
-    return row ? JSON.parse(row.value) : null;
+    const raw = await getSetting(env.DB, KEY);
+    return raw ? JSON.parse(raw) : null;
   };
   const found = await read();
   if (found) return found;
   // The first one saved wins, so two pages opened at once can't end up with different keys.
-  await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)").bind(KEY, JSON.stringify(await makeVapidKeys())).run();
+  await setSettingIfNone(env.DB, KEY, JSON.stringify(await makeVapidKeys())).run();
   return read();
 }
 

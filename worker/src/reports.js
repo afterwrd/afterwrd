@@ -28,6 +28,7 @@ import { html, json, now, randomToken, sha256 } from "./util.js";
 import { messagePage } from "./views/pages.js";
 import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
+import { getSetting, SETTING } from "./settings.js";
 
 export const REASONS = /** @type {const} */ ({
   unkind: "Unkind or bullying",
@@ -66,7 +67,7 @@ async function overCap(db, reporter, about) {
       WHERE substr(settings.value, 1, instr(settings.value, ':') - 1) != ?2`).bind(fresh, String(day)),
     db.prepare("DELETE FROM report_caps WHERE day < ?").bind(day),
   ]);
-  const salt = String((await db.prepare("SELECT value FROM settings WHERE key = 'report_salt'").first())?.value ?? fresh);
+  const salt = (await getSetting(db, SETTING.reportSalt)) ?? fresh;
   const [person, pair] = await Promise.all([sha256(`${salt} ${reporter}`), sha256(`${salt} ${reporter} ${about}`)]);
   if (!(await db.prepare("INSERT INTO report_caps (key, n, day) VALUES (?, 1, ?) ON CONFLICT(key) DO NOTHING RETURNING n").bind(pair, day).first())) {
     return { error: "You've told them about this already.", status: 409 };

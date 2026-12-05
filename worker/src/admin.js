@@ -25,6 +25,7 @@ import { recoveredSeen, recovering } from "./recover.js";
 import { html, json, now, pageData, randomToken, Refusal, sha256 } from "./util.js";
 import { devicesPage } from "./views/devices.js";
 import { setupDonePage } from "./views/pages.js";
+import { SETTING, setSetting } from "./settings.js";
 
 // A device link grants owner access to whoever opens it, so it's short-lived.
 export const DEVICE_LINK_SECONDS = 3600;
@@ -73,8 +74,7 @@ export async function handleAdmin(request, env, url, owner) {
   if (url.pathname === "/_admin/notices/friends-away") {
     const fp = String((await request.formData().catch(() => null))?.get("fp") ?? "");
     if (/^[mu]\d{1,12}(,[mu]\d{1,12}){0,999}$/.test(fp)) {
-      await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('friends_status_away', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
-        .bind(fp).run();
+      await setSetting(env.DB, SETTING.friendsStatusAway, fp).run();
     }
     return Response.redirect(`${url.origin}/`, 303);
   }
@@ -82,7 +82,7 @@ export async function handleAdmin(request, env, url, owner) {
   if (request.method === "POST" && url.pathname === "/_admin/friends-see") {
     const form = await request.formData().catch(() => new FormData());
     const chosen = ["posts", "photos"].filter((s) => form.getAll("friends").includes(s));
-    await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('friends_see', ?)").bind(JSON.stringify(chosen)).run();
+    await setSetting(env.DB, SETTING.friendsSee, JSON.stringify(chosen)).run();
     return Response.redirect(`${url.origin}/memories`, 303);
   }
   // What the owner sent elsewhere (sentchecks.js): stop sending a delete again; clear "signed as you".
@@ -144,8 +144,8 @@ export async function devicesSeen(env, owner) {
     .bind(owner.id).first();
   if (seen?.at) {
     await env.DB.batch([
-      env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('devices_seen', ?)").bind(String(seen.at)),
-      env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('devices_seen_row', ?)").bind(String(seen.row)),
+      setSetting(env.DB, SETTING.devicesSeen, String(seen.at)),
+      setSetting(env.DB, SETTING.devicesSeenRow, String(seen.row)),
     ]);
   }
 }

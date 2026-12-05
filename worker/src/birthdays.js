@@ -16,6 +16,7 @@ import { hostingKey } from "./keys.js";
 import { today } from "./calendar.js";
 import { json, now, pageData, Refusal } from "./util.js";
 import { messagePage } from "./views/pages.js";
+import { getSetting, SETTING, setSetting } from "./settings.js";
 
 const AHEAD = 300; // a statement's time may be this far ahead of the clock reading it
 // How far from the day a birthday post's site may have put it up: a day either side of anywhere's date.
@@ -25,14 +26,13 @@ const daysIn = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
 /** A day and month that exist in some year (29 February included). */
 const validDay = (month, day) => Number.isSafeInteger(month) && month >= 1 && month <= 12 && Number.isSafeInteger(day) && day >= 1 && day <= daysIn(2024, month);
 const get = async (db, key) => {
-  const row = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first();
-  try { return row ? JSON.parse(String(row.value)) : null; } catch { return null; }
+  const raw = await getSetting(db, key);
+  try { return raw ? JSON.parse(raw) : null; } catch { return null; }
 };
-const put = (db, key, value) => db.prepare("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2")
-  .bind(key, JSON.stringify(value));
+const put = (db, key, value) => setSetting(db, key, JSON.stringify(value));
 
 /** The owner's choice: {month, day, share, post, zone}, or null if they've never said. @param {D1Database} db */
-export const birthdayChoice = (db) => get(db, "birthday");
+export const birthdayChoice = (db) => get(db, SETTING.birthday);
 
 /** What the owner's signed say-so should say now: {on, month?, day?, post?}, or null if there's nothing to say. */
 async function wanted(db) {
@@ -51,7 +51,7 @@ export async function birthdayToSign(db, { renew = false } = {}) {
   const want = await wanted(db);
   const own = await db.prepare("SELECT person FROM own_identity WHERE id = 1").first();
   if (!want || !own) return null;
-  const kept = await get(db, "birthday_signed");
+  const kept = await get(db, SETTING.birthdaySigned);
   let same = false;
   try {
     const said = kept && decode(fromB64url(kept.bytes));
@@ -84,13 +84,13 @@ export async function keepBirthday(env, { bytes: text, key, signature }) {
   const allowed = await db.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(key, now()).first();
   if (!allowed || !(await checkAs("birthday", key, bytes, String(signature ?? "")))) return { error: "That didn't work.", status: 400 };
   // Stamped by this site as it keeps it: readers check the browser key at that time (security review 2026-12 A3).
-  await put(db, "birthday_signed", { bytes: text, key, signature, delegation: { bytes: String(allowed.bytes), proof: JSON.parse(String(allowed.proof)) },
+  await put(db, SETTING.birthdaySigned, { bytes: text, key, signature, delegation: { bytes: String(allowed.bytes), proof: JSON.parse(String(allowed.proof)) },
     stamp: await stampKept((await hostingKey(env)).privateKey, "birthday", bytes, now()) }).run();
   return { ok: true };
 }
 
 /** The owner's signed say-so, as friends' sites are sent it (friendhost.js ?since), or null. @param {D1Database} db */
-export const birthdaySigned = (db) => get(db, "birthday_signed");
+export const birthdaySigned = (db) => get(db, SETTING.birthdaySigned);
 
 /**
  * A friend's birthday statement as their site sent it (`envelope`: {bytes, key, signature, delegation}), checked against
@@ -185,7 +185,7 @@ export async function saveBirthday(db, form, zone) {
   const share = form.get("share") === "1";
   if (share && !validDay(month, day)) throw new Refusal("Choose the day and month of your birthday.");
   const was = await birthdayChoice(db);
-  await put(db, "birthday", { month: share ? month : was?.month ?? null, day: share ? day : was?.day ?? null, share, post: share && form.get("post") === "1",
+  await put(db, SETTING.birthday, { month: share ? month : was?.month ?? null, day: share ? day : was?.day ?? null, share, post: share && form.get("post") === "1",
     zone: typeof zone === "string" && /^[\w+\-/]{1,64}$/.test(zone) ? zone : was?.zone ?? "Europe/London" }).run();
 }
 

@@ -16,6 +16,7 @@ import { addPhotos, checkPhotos, removeUnusedFiles, roleAlbum, ROLE_ALBUMS } fro
 import { html, json, now, pageData, Refusal } from "./util.js";
 import { recountShared } from "./share.js";
 import { addPage } from "./views/photos.js";
+import { setSetting } from "./settings.js";
 
 const MAX_BATCH = 50;
 const ROLES = ["profile", "cover"];
@@ -109,7 +110,7 @@ export async function handlePhotos(request, env, url, owner) {
 export async function choosePicture(env, { role, hash }) {
   const db = env.DB;
   if (ROLES.includes(role) && (await db.prepare("SELECT 1 FROM media WHERE hash = ?").bind(hash).first())) {
-    await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").bind(`${role}_hash`, hash).run();
+    await setSetting(db, `${role}_hash`, hash).run();
   }
 }
 
@@ -235,7 +236,7 @@ export async function addToAlbum(env, origin, body) {
   await db.batch([
     ...(role ? [roleAlbum(db, role)] : []),
     ...addPhotos(db, photos, { albumId, role }),
-    ...(role ? [db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").bind(`${role}_hash`, photos[0].hash)] : []),
+    ...(role ? [setSetting(db, `${role}_hash`, photos[0].hash)] : []),
   ]);
   albumId ??= (await db.prepare("SELECT id FROM albums WHERE role = ?").bind(role).first()).id;
   return { album: albumId, role };

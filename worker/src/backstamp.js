@@ -22,6 +22,7 @@ import { parseRecord } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
 import { now } from "./util.js";
 import { outbox } from "./objects.js";
+import { getSetting, SETTING, setSetting } from "./settings.js";
 
 const OWN_AT_ONCE = 500; // authored rows a batch
 const SENT_AT_ONCE = 1000; // sent rows a batch
@@ -33,12 +34,11 @@ const DAY = 86400;
 
 /** @param {D1Database} db @returns {Promise<Progress | null>} */
 async function progress(db) {
-  const row = await db.prepare("SELECT value FROM settings WHERE key = 'backstamp'").first();
-  try { return row ? JSON.parse(String(row.value)) : null; } catch { return null; }
+  const raw = await getSetting(db, SETTING.backstamp);
+  try { return raw ? JSON.parse(raw) : null; } catch { return null; }
 }
 /** @param {D1Database} db @param {Progress} value */
-const save = (db, value) => db.prepare("INSERT INTO settings (key, value) VALUES ('backstamp', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1")
-  .bind(JSON.stringify(value)).run();
+const save = (db, value) => setSetting(db, SETTING.backstamp, JSON.stringify(value)).run();
 
 /**
  * Whether there's stamping to do now (daily, and when the owner looks at Home): the first time after updating; again a
@@ -194,10 +194,10 @@ async function stampKeptOnes(env) {
   const db = env.DB;
   const { privateKey } = await hostingKey(env);
   const own = await db.prepare("SELECT profile FROM own_identity WHERE id = 1").first();
-  const birthday = await db.prepare("SELECT value FROM settings WHERE key = 'birthday_signed'").first();
+  const birthday = await getSetting(db, SETTING.birthdaySigned);
   for (const [kind, text, write] of /** @type {const} */ ([
     ["profile", own?.profile, (v) => db.prepare("UPDATE own_identity SET profile = ? WHERE id = 1 AND profile = ?").bind(v, String(own?.profile))],
-    ["birthday", birthday?.value, (v) => db.prepare("UPDATE settings SET value = ? WHERE key = 'birthday_signed' AND value = ?").bind(v, String(birthday?.value))],
+    ["birthday", birthday, (v) => db.prepare("UPDATE settings SET value = ? WHERE key = 'birthday_signed' AND value = ?").bind(v, String(birthday))],
   ])) {
     if (!text) continue;
     let envelope = null;

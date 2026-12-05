@@ -38,6 +38,7 @@ import { releaseKey, signedList } from "./signing.js";
 import { askFriendsToCheckSoon, checkGrant, friendCheckStep } from "./friendchecks.js";
 import { groupsBehind } from "./update.js";
 import { json, now, html } from "./util.js";
+import { getSetting, SETTING } from "./settings.js";
 
 const VERSION = pkg.version;
 const REPO = pkg.afterwrd.releases;
@@ -70,15 +71,15 @@ async function uploadAll(ask) {
 
 /** Where a new site's setup ends, after its permissions, allowed or not (views/pages.js setupDonePage). */
 export const SETUP_DONE = "/_admin/setup/done";
-const SETTINGS_KEY = "auto_update";
+const SETTINGS_KEY = SETTING.autoUpdate;
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
 // --- what's kept --------------------------------------------------------------------------------------------------
 
 /** What the Update page and Home show, and what the run needs: {on, origin, cron, since, last, waiting, failed}. */
 export async function autoState(db) {
-  const row = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(SETTINGS_KEY).first().catch(() => null);
-  const state = row ? JSON.parse(row.value) : {};
+  const raw = await getSetting(db, SETTINGS_KEY).catch(() => null);
+  const state = raw ? JSON.parse(raw) : {};
   return { on: false, failed: [], ...state };
 }
 
@@ -205,8 +206,8 @@ export const laterAuto = (env) => saveState(env.DB, { later: now() });
 
 /** When a run that's still going started (seconds), or null: for "already running" on the Update page. */
 export async function runningSince(db) {
-  const row = await db.prepare("SELECT value FROM settings WHERE key = 'auto_lock'").first().catch(() => null);
-  const since = Number.parseInt(row?.value, 10); // the lock is "<time>:<run>"
+  const raw = await getSetting(db, SETTING.autoLock).catch(() => null);
+  const since = Number.parseInt(String(raw), 10); // the lock is "<time>:<run>"
   return Number.isFinite(since) && since > now() - LOCK_SECONDS ? since : null;
 }
 

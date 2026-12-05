@@ -101,6 +101,7 @@ import m0085 from "../migrations/0085_introductions_dismissed.sql";
 import m0086 from "../migrations/0086_share_counts.sql";
 import m0087 from "../migrations/0087_allowance_writes.sql";
 import pkg from "../package.json";
+import { getSetting, removeSetting, SETTING, setSetting } from "./settings.js";
 
 // Every file in migrations/, in order. A new migration needs adding here too.
 const MIGRATIONS = [
@@ -196,7 +197,7 @@ const VERSION = pkg.version;
 /** The database this code makes: its newest migration. Two sites have the same tables exactly when this matches. */
 export const DATABASE = MIGRATIONS.at(-1)[0];
 // A migration that failed, kept so the version left running can say so (the Update page): {version, migration, error, at}.
-export const PROBLEM_KEY = "update_problem";
+export const PROBLEM_KEY = SETTING.updateProblem;
 
 const KNOWN = new Set(MIGRATIONS.map(([name]) => name));
 const RECHECK_MS = 30_000; // how often a version looks again (and every time, once it's found one newer)
@@ -250,7 +251,7 @@ async function migrate(env) {
       const done = await db.prepare("SELECT 1 FROM d1_migrations WHERE name = ?").bind(name).first();
       if (!done) {
         // Nothing of it happened (one transaction), so the database can still note why, for whoever looks after afterwrd.
-        await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").bind(PROBLEM_KEY, JSON.stringify({
+        await setSetting(db, PROBLEM_KEY, JSON.stringify({
           version: VERSION, migration: name, error: String(error?.message ?? error).slice(0, 500), at: Math.floor(Date.now() / 1000),
         })).run().catch(() => {});
         throw error;
@@ -263,9 +264,9 @@ async function migrate(env) {
       SELECT ?1, (SELECT version FROM updates ORDER BY id DESC LIMIT 1), ?2
       WHERE COALESCE((SELECT version FROM updates ORDER BY id DESC LIMIT 1), '') != ?1`).bind(VERSION, Math.floor(Date.now() / 1000)),
   ]);
-  const problem = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(PROBLEM_KEY).first();
-  if (problem && !laterVersion(JSON.parse(problem.value).version, VERSION)) {
-    await db.prepare("DELETE FROM settings WHERE key = ?").bind(PROBLEM_KEY).run();
+  const problem = await getSetting(db, PROBLEM_KEY);
+  if (problem && !laterVersion(JSON.parse(problem).version, VERSION)) {
+    await removeSetting(db, PROBLEM_KEY).run();
   }
 }
 
