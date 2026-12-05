@@ -23,7 +23,7 @@ import { squeezeFrom } from "./limits.js";
 
 /**
  * @typedef {{ n: number, ms: number, active: number, since: number, rounds: number }} Clock
- * @typedef {{ start: number, db: Clock, sites: Clock, objects: number, show: boolean, delays: { db: number, sites: number },
+ * @typedef {{ start: number, db: Clock, sites: Clock, objects: number, show: boolean,
  *   sql: { ms: number, rows: number, written: number }, scale?: Scale, caller?: string }} Timing
  * @typedef {{ object: any, refused: number, cursors: any[], texts: string[], writes: number, pending: Promise<unknown>[] }} Scale
  */
@@ -53,8 +53,6 @@ async function timed(which, count, work) {
     c.rounds++;
   }
   try {
-    const delay = timing.delays[which];
-    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
     return await work();
   } finally {
     if (--c.active === 0) c.ms += Date.now() - c.since;
@@ -78,7 +76,7 @@ globalThis.fetch = (...args) => {
   return no ? Promise.reject(no) : timed("sites", 1, () => original(...args));
 };
 
-const fresh = () => ({ start: Date.now(), db: clock(), sites: clock(), objects: 0, show: false, delays: { db: 0, sites: 0 },
+const fresh = () => ({ start: Date.now(), db: clock(), sites: clock(), objects: 0, show: false,
   sql: { ms: 0, rows: 0, written: 0 } });
 
 /**
@@ -250,17 +248,6 @@ function logRun(object, method, path, timing, end, failed, status) {
   console.log(`AFTERWRD_STATS ${JSON.stringify({ site: object.env.TEST_SCALE, obj: object.scaleName, m: method, path: shown,
     t0: timing.start, ms: end - timing.start, calls: timing.sites.n, objects: timing.objects, refused: scale.refused, rr: read, rw: written,
     q: scale.cursors.length, st: status, failed, heavy, hw: heavyWrites })}`);
-}
-
-/**
- * Test sites only (ALLOW_LOCAL_SITES): each query waits TEST_DB_DELAY ms first, and each call to another site
- * TEST_SITE_DELAY ms, so a site on this computer is as slow as one on Cloudflare, where a query takes 10–15 ms and a
- * friend's site 0.5–0.7 s (measured 17 Nov 2026). Then chains of queries that wait on each other show up in tests.
- */
-export function testDelays(env) {
-  const timing = current.getStore();
-  if (!timing || !env.ALLOW_LOCAL_SITES) return;
-  timing.delays = { db: Number(env.TEST_DB_DELAY) || 0, sites: Number(env.TEST_SITE_DELAY) || 0 };
 }
 
 /** This request's reply should carry the timing header: the owner is signed in (index.js). */

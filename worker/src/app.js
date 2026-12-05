@@ -40,7 +40,7 @@ import { handlePush } from "./push.js";
 import { autoState, handleAutoConnect, handleAutoStep, health, runAuto } from "./auto.js";
 import { handleChecksConnect, runFriendChecks } from "./friendchecks.js";
 import { noteAddress, selfHosted } from "./hosting.js";
-import { measure, measured, showTiming, testDelays, timingHeader } from "./timing.js";
+import { measure, measured, showTiming, timingHeader } from "./timing.js";
 
 export const HEADERS = {
   // Scripts only from this site's files, plus (set per answer in handle) the page's own, which carry its nonce
@@ -76,7 +76,6 @@ const SIGNING_NOT_NEEDED = /^\/(_admin\/(keys|import\/move|export|update)|_cloud
 export const handle = (request, env, work) => measure(async () => {
   noteAddress(request.url); // (hosting.js selfHosted)
   env = measured(env);
-  testDelays(env);
   if (env.ALLOW_LOCAL_SITES && env.TEST_SLOW_SECONDS) testSlowSeconds(Number(env.TEST_SLOW_SECONDS));
   if (env.ALLOW_LOCAL_SITES && env.TEST_STAMPS_FROM !== undefined) testStampsFrom(Number(env.TEST_STAMPS_FROM));
   if (env.ALLOW_LOCAL_SITES && env.TEST_CLOSE_SECONDS) testCloseSeconds(Number(env.TEST_CLOSE_SECONDS));

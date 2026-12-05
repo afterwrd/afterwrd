@@ -74,7 +74,7 @@ trap restore EXIT
 # Every page's data is checked as it's made (src/util.js pageData): plain, and never carrying a key.
 # Every record needs its writer's site's stamp from the start, here (records.js STAMPS_FROM), so a way of sending one
 # that doesn't stamp it shows up.
-CHECKS="--var CHECK_PAGE_DATA:1 --var TEST_STAMPS_FROM:0 ${TEST_VARS:-}" # TEST_VARS: settings for every test site, e.g. "--var TEST_DB_DELAY:15"
+CHECKS="--var CHECK_PAGE_DATA:1 --var TEST_STAMPS_FROM:0 ${TEST_VARS:-}" # TEST_VARS: settings for every test site, e.g. "--var TEST_DAY_SECONDS:60"
 wait_for() { for _ in $(seq 1 450); do curl -s -o /dev/null "http://localhost:$1/_auth/login" && return 0; sleep 0.2; done; echo "Site on $1 didn't start" >&2; return 1; }
 start() { # [code dir] [extra wrangler args…] — one fresh site on 8787
   local dir="$WORKER"
@@ -124,7 +124,7 @@ three_sites() { # $1: the suite, run against three sites, each with its own data
     mode="$mode ${!extra:-}" # anything one site needs besides (EXTRA_A…, see run_selfhosted)
     rm -rf "$OUT/state$name"
     (cd "$WORKER" && "$WRANGLER" dev --name "afterwrd-$port" --port "$port" --ip 127.0.0.1 --inspector-port $((port + 500)) \
-      --persist-to "$OUT/state$name" $mode $CHECKS --var ALLOW_LOCAL_SITES:1 --var TEST_VERSION_AT:2026-01-01T00:00:00Z > "$OUT/dev$port.log" 2>&1 &)
+      --persist-to "$OUT/state$name" $mode $CHECKS --var ALLOW_LOCAL_SITES:1 > "$OUT/dev$port.log" 2>&1 &)
   done
   wait_for 8787 && wait_for 8788 && wait_for 8789 && { [ "${2:-}" != group ] || wait_for 8790; }
   suite "$1" "$OUT/fake-export.zip" "$PHOTOS" "$OUT/stateA" "$OUT/stateB" "$OUT/stateC" "$OUT/stateG"
@@ -191,7 +191,7 @@ run_hostile() {
     if [ "$name" = G ]; then mode="--var GROUP_KEY:local-test-group-key"; fi
     rm -rf "$OUT/state$name"
     (cd "$WORKER" && "$WRANGLER" dev --name "afterwrd-$port" --port "$port" --ip 127.0.0.1 --inspector-port $((port + 500)) \
-      --persist-to "$OUT/state$name" $mode $CHECKS --var ALLOW_LOCAL_SITES:1 --var TEST_VERSION_AT:2026-01-01T00:00:00Z > "$OUT/dev$port.log" 2>&1 &)
+      --persist-to "$OUT/state$name" $mode $CHECKS --var ALLOW_LOCAL_SITES:1 > "$OUT/dev$port.log" 2>&1 &)
   done
   wait_for 8787 && wait_for 8798 && wait_for 8800
   suite hostile.mjs "$PHOTOS" "$OUT/stateA" "$OUT/stateB" "$OUT/stateG"
@@ -221,7 +221,7 @@ upgrade_sites() { # $1: the code's folder
     local port="${site%%:*}" name="${site##*:}" mode="--var SETUP_CODE:local-test-setup-code"
     if [ "$name" = G ]; then mode="--var GROUP_KEY:local-test-group-key"; fi
     (cd "$1" && "$WRANGLER" dev --name "afterwrd-$port" --port "$port" --ip 127.0.0.1 --inspector-port $((port + 500)) \
-      --persist-to "$OUT/state$name" $mode $CHECKS --var ALLOW_LOCAL_SITES:1 --var TEST_VERSION_AT:2026-01-01T00:00:00Z > "$OUT/dev$port.log" 2>&1 &)
+      --persist-to "$OUT/state$name" $mode $CHECKS --var ALLOW_LOCAL_SITES:1 > "$OUT/dev$port.log" 2>&1 &)
   done
   wait_for 8787 && wait_for 8788 && wait_for 8790
 }
@@ -253,7 +253,7 @@ run_auto() { # automatic updates: one site, the daily run started by /__schedule
 run_friendchecks() { # friends' automatic checks (src/friendchecks.js): Ann's site (A, 8787) lets friends check it, Sam's
   # (B, 8788) checks it in its daily run (/__scheduled); stand-ins on 8799 for Cloudflare, GitHub and the signatures
   stop
-  local common="--var ALLOW_LOCAL_SITES:1 --var TEST_VERSION_AT:2026-01-01T00:00:00Z --var OAUTH_TOKEN_URL:http://127.0.0.1:8799/token
+  local common="--var ALLOW_LOCAL_SITES:1 --var OAUTH_TOKEN_URL:http://127.0.0.1:8799/token
     --var CLOUDFLARE_API_URL:http://127.0.0.1:8799/client/v4 --var RELEASES_URL:http://127.0.0.1:8799/releases
     --var SIGNATURES_URL:http://127.0.0.1:8799/signatures --var TEST_RELEASE_KEY:H1DwXVvwn1lXX22JrLZPLTs+Gh5c1QcWFyqbVDWXbe0=
     --var TEST_SIGNATURE2_FROM:1 --var TEST_SUBDOMAIN:ann"
