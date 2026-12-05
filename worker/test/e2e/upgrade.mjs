@@ -69,9 +69,12 @@ if (stage === "before") {
     return res.status;
   });
   check("Ann writes in her diary", diaryEntry === 200, String(diaryEntry));
-  // afterwrd 1's leftovers, as a site that came over from it still has them.
-  sql(stateA, "INSERT INTO posts (key, source, created_at, text) VALUES ('post-1700000000-0ldf1e5d', 'afterwrd', 1700000000, 'Written on afterwrd 1')");
-  sql(stateA, "INSERT INTO comments (target, author_name, text, created_at) VALUES ('post-1700000000-0ldf1e5d', 'Bob Example', 'Old comment', 1700000100)");
+  // afterwrd 1's leftovers, as a site that came over from it still has them (only in a release before 2.7.0: later ones
+  // had already taken them away, so there is nothing for this update to do, and the table isn't there).
+  if (sql(stateA, "SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'comments'")[0].n) {
+    sql(stateA, "INSERT INTO posts (key, source, created_at, text) VALUES ('post-1700000000-0ldf1e5d', 'afterwrd', 1700000000, 'Written on afterwrd 1')");
+    sql(stateA, "INSERT INTO comments (target, author_name, text, created_at) VALUES ('post-1700000000-0ldf1e5d', 'Bob Example', 'Old comment', 1700000100)");
+  }
   sql(stateA, "INSERT INTO posts (key, source, created_at, text) VALUES ('post-1600000000-fb0057ed', 'facebook', 1600000000, 'From Facebook')");
   // Their passkeys, for the browser after the update; and what's here, to compare.
   const passkeys = async (page) => (await page.authenticator.cdp.send("WebAuthn.getCredentials", { authenticatorId: page.authenticator.authenticatorId })).credentials;
