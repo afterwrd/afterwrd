@@ -48,7 +48,7 @@ import { answerCheck, answerStamps, mineSince } from "./sentchecks.js";
 import { outbox } from "./objects.js";
 import { DATE_RE, makeRecord, parseRecord, says, WITH_CONTENT } from "../public/static/records.js";
 import { decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
-import { json, now } from "./util.js";
+import { cleanText, json, now } from "./util.js";
 import { selfHosted } from "./hosting.js";
 import { ownUsage } from "./allowances.js";
 import { markRemoved, takeReport } from "./reports.js";
@@ -411,7 +411,7 @@ function postTrouble(self, member, post, photos, files, group = null) {
     if (!labelsOk(post.content.labels) || post.content.labels.some((l) => !allowed.includes(l))) return "Use the group's own labels.";
   }
   const text = typeof post.content.text === "string" ? post.content.text : "";
-  if (text !== text.replace(/\r\n?/g, "\n").trim()) return "That post's words aren't as written.";
+  if (text !== cleanText(text)) return "That post's words aren't as written.";
   if (text.length > MAX_GROUP_TEXT) return `Posts can be up to ${MAX_GROUP_TEXT} characters.`;
   const listed = Array.isArray(post.content.photos) ? post.content.photos : [];
   if (type === "event") {

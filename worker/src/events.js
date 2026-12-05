@@ -2,7 +2,7 @@
 // form, after this site has read it exactly as it will check it (POST /_admin/events/read, below). Friends' events reach
 // this site as signed posts too (friendcopies.js). Also here: forgetting a removed friend (friendGone).
 import { finishedAt, readEventForm } from "./calendar.js";
-import { now, Refusal } from "./util.js";
+import { cleanText, now, Refusal } from "./util.js";
 import { MAX_POST_TEXT } from "./edits.js";
 import { MAX_GUESTS } from "./items.js";
 
@@ -49,7 +49,7 @@ async function readForSigning(env, form, zone) {
   const plain = ({ title, starts_at, ends_at, all_day, time_zone, place, rrule }) => ({ title, starts_at, ends_at, all_day, time_zone, place,
     ...(group && rrule ? { rrule } : {}) });
   const words = (value) => {
-    const text = typeof value === "string" ? value.replace(/\r\n?/g, "\n").trim() : "";
+    const text = cleanText(value);
     return text.length > MAX_POST_TEXT ? null : text;
   };
   // Friends with an identity, as invitations name them; anyone without one can't be invited to a signed event yet.

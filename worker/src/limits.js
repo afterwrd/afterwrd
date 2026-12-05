@@ -1,5 +1,6 @@
 // Rate limits' windows. (Answers from other sites were once limited here, in answer_log; signed answers are held to
 // each list's caps instead: lists.js, and per-key allowances are step 8 of docs/signed-conversations.md.)
+import { DAY, now } from "./util.js";
 
 // A scale test (test/scale: self-hosted, with TEST_SCALE) squeezes a day into an hour or a few, so its rate limits' short
 // windows (ten minutes, an hour) shrink by the same factor (TEST_SQUEEZE), or they'd bite that many times sooner than
@@ -14,7 +15,7 @@ export function squeezeFrom(env) {
   const factor = env?.TEST_SCALE && env.HOSTING === "self" ? Number(env.TEST_SQUEEZE) : 1;
   squeeze = factor > 1 ? factor : 1;
   // The daily limits' day too, so a squeezed day's limits are a day's, and the days before it (setting up) don't count.
-  if (squeeze > 1) daySeconds = Math.round(86400 / squeeze);
+  if (squeeze > 1) daySeconds = Math.round(DAY / squeeze);
 }
 /** A rate limit's window (seconds), as long as it is, or shorter in a squeezed scale test (see above). */
 export const rateWindow = (seconds) => Math.max(1, Math.round(seconds / squeeze));
@@ -30,7 +31,7 @@ export const rateWindow = (seconds) => Math.max(1, Math.round(seconds / squeeze)
 export const LIMITS = { calls: 2000, rows: 50_000, written: 10_000, records: 200, notices: 20, pushes: 5 };
 // The free plan's daily limits for a whole Cloudflare account, which the busy-account warning measures against.
 export const ACCOUNT = { requests: 100_000, read: 5_000_000, written: 100_000 };
-let daySeconds = 86400;
+let daySeconds = DAY;
 
 /**
  * Local test sites only (app.js, with ALLOW_LOCAL_SITES): smaller limits (TEST_LIMITS, as "calls=40,records=3") and a
@@ -48,9 +49,9 @@ export function testLimits(env) {
 }
 
 /** The day `at` (seconds) is in: UTC days, as Cloudflare's limits are. */
-export const dayOf = (at = Math.floor(Date.now() / 1000)) => Math.floor(at / daySeconds);
+export const dayOf = (at = now()) => Math.floor(at / daySeconds);
 /** When the day after `at`'s starts. */
-export const nextDayAt = (at = Math.floor(Date.now() / 1000)) => (dayOf(at) + 1) * daySeconds;
+export const nextDayAt = (at = now()) => (dayOf(at) + 1) * daySeconds;
 /** Seconds in a day (shorter on a test site). */
 export const daySecondsNow = () => daySeconds;
 
@@ -58,7 +59,7 @@ export const daySecondsNow = () => daySeconds;
 // written by SQLite (sqlite.js). `saved`: how much of it is in the `usage` table already (allowances.js keepCounts);
 // `earlier`: a previous day's not yet saved, when the day turned over before it was.
 export const usage = { day: -1, requests: 0, read: 0, written: 0, saved: { requests: 0, read: 0, written: 0 }, earlier: /** @type {any[]} */ ([]) };
-function today() {
+function usageToday() {
   const day = dayOf();
   if (usage.day !== day) {
     const { requests, read, written, saved } = usage;
@@ -70,10 +71,10 @@ function today() {
   return usage;
 }
 /** A request answered by this object. */
-export function countRequest() { today().requests++; }
+export function countRequest() { usageToday().requests++; }
 /** Rows SQLite read and wrote for one statement (sqlite.js runStatements). */
 export function countRows(read, written) {
-  const u = today();
+  const u = usageToday();
   u.read += Number(read) || 0;
   u.written += Number(written) || 0;
 }

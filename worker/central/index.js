@@ -16,10 +16,12 @@
 // in Cloudflare doesn't end a token already given, so the hour is the real limit: "Check your install"
 // (afterwrd.app/check/) and a friend's check (src/checks.js) are the second key.
 import pkg from "../package.json";
-import { CLIENT_ID, CODE_RE, exchangeCode, pkce, readCookie, SCOPES, testingHere } from "../src/cloudflare.js";
+import { CLIENT_ID, CODE_RE, exchangeCode, pkce, SCOPES, testingHere } from "../src/cloudflare.js";
 import { api, databaseInUse, deployVersion, existingDatabase, FILES_AT_ONCE, findOrCreateDatabase, loadRelease, uploadAssets, useApiBase,
   workerSettings } from "../src/deploy.js";
 import { signedList } from "../src/signing.js";
+import { randomHex, readCookie, withCookie } from "../src/util.js";
+import { isLaterVersion, VERSION_RE } from "../src/version.js";
 import { forSite, sitePage } from "./site.js";
 
 const REPO = pkg.afterwrd.releases;
@@ -43,7 +45,6 @@ const SITE_SECRETS = new Set(["SETUP_CODE", "UPDATE_TOKEN", "OUTBOX_KEY"]);
 const GROUP_SECRETS = new Set([...SITE_SECRETS, "GROUP_KEY"]);
 // Planted secrets a repair removes in one request (each is a call to Cloudflare; a request may make 50).
 const SECRETS_AT_ONCE = 20;
-const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
 export default {
   async fetch(request, env) {
@@ -241,7 +242,7 @@ const STEPS = {
     if (await workerSettings(token, account, site)) throw new Error(`There's already a Worker called "${site}" in this Cloudflare account.`);
     if (typeof jwt !== "string" || !jwt) throw new Error("The site files weren't uploaded. Try again.");
     const database = await findOrCreateDatabase(token, account, site);
-    const setupCode = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const setupCode = randomHex(24);
     await deployVersion(token, account, site, await release(here, version), { jwt, databaseId: database.uuid, settings: {}, secrets: { SETUP_CODE: setupCode } });
     // A Worker made through the API isn't on its workers.dev address until it's switched on.
     await api(token, `/accounts/${account}/workers/scripts/${site}/subdomain`, { method: "POST", body: JSON.stringify({ enabled: true, previews_enabled: false }) });
@@ -316,7 +317,7 @@ const STEPS = {
       await api(token, `/accounts/${account}/workers/scripts/${script}/secrets/${encodeURIComponent(secret)}`, { method: "DELETE" });
     }
     if (planted.length > now_.length) return { ok: false, more: true, removed: now_ };
-    const fresh = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const fresh = randomHex();
     await deployVersion(token, account, script, await release(here, version), { jwt, databaseId: existingDatabase(settings),
       settings: { ...settings, bindings: settings.bindings.filter((b) => !planted.includes(b.name)) }, secrets: { OUTBOX_KEY: fresh } });
     return { ok: true, removed: now_ };
@@ -345,7 +346,7 @@ async function newestSigned(here) {
   const list = await signedList(here.env, here.url.origin);
   if (!list) throw new Error("Couldn't read the list of afterwrd's signed releases. Try again in a minute.");
   let best = null;
-  for (const [version, entry] of list.releases) if (VERSION_RE.test(version) && (!best || newer(version, best.version))) best = { version, ...entry };
+  for (const [version, entry] of list.releases) if (VERSION_RE.test(version) && (!best || isLaterVersion(version, best.version))) best = { version, ...entry };
   if (!best) throw new Error("There's no signed afterwrd release to install yet.");
   return best;
 }
@@ -356,20 +357,9 @@ async function release(here, version) {
   return loadRelease(`${releases(here)}/download/v${version}`, newest.manifestSha256);
 }
 
-function newer(a, b) {
-  const [x, y] = [a, b].map((v) => v.split(".").map(Number));
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
-  return false;
-}
-
 // The new site's address; when testing, a stand-in on this computer.
 const siteAddress = ({ testing, env }, name, domain) => (testing && env.TEST_SITE_URL) || `https://${name}.${domain}.workers.dev`;
 
-const withCookie = (response, cookie) => {
-  const out = new Response(response.body, response);
-  out.headers.append("Set-Cookie", cookie);
-  return out;
-};
 const clear = (name, sameSite) => `${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=${sameSite}`;
 
 // --- the page ------------------------------------------------------------------------------------------------------

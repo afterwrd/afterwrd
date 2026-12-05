@@ -6,7 +6,7 @@
 // and site file with its SHA-256, and each file is published under its hash. Every file is checked against
 // its hash before it's used, so a release can't be swapped piecemeal; the manifest itself is checked against the hash
 // signed with afterwrd's own key (signing.js), by every caller: updates, groups and install.afterwrd.app.
-import { b64url } from "../public/static/signed.js";
+import { randomToken, sha256Hex, toBase64 } from "./util.js";
 
 export const API = "https://api.cloudflare.com/client/v4";
 
@@ -84,7 +84,7 @@ export async function loadRelease(base, manifestSha256 = null) {
   const tries = { spare: SPARE_TRIES };
   const download = (url) => downloadWithRetries(url, tries);
   const bytes = await download(`${base}/manifest.json`);
-  if (manifestSha256 && (await sha256(bytes)) !== manifestSha256) {
+  if (manifestSha256 && (await sha256Hex(bytes)) !== manifestSha256) {
     throw new Error("The release doesn't match the fingerprint it should have, so nothing was installed.");
   }
   const manifest = JSON.parse(new TextDecoder().decode(bytes));
@@ -92,7 +92,7 @@ export async function loadRelease(base, manifestSha256 = null) {
     manifest,
     async file(hash) {
       const contents = await download(`${base}/${hash}`);
-      if ((await sha256(contents)) !== hash) throw new Error("A release file doesn't match its fingerprint, so nothing was installed.");
+      if ((await sha256Hex(contents)) !== hash) throw new Error("A release file doesn't match its fingerprint, so nothing was installed.");
       return contents;
     },
   };
@@ -123,7 +123,7 @@ export async function uploadAssets(token, account, script, release, { most = Inf
     const form = new FormData();
     for (const hash of bucket) {
       const asset = byHash.get(hash);
-      form.append(hash, new File([base64(await release.file(asset.sha256))], hash, { type: asset.type }));
+      form.append(hash, new File([toBase64(await release.file(asset.sha256))], hash, { type: asset.type }));
     }
     const uploaded = await api(session.jwt, `/accounts/${account}/workers/assets/upload?base64=true`, { method: "POST", body: form });
     jwt = uploaded?.jwt ?? jwt;
@@ -223,7 +223,7 @@ function releaseMetadata(release, { jwt, databaseId, settings, secrets = {}, own
   // The key every call to the site's objects carries (objects.js): made at install, or
   // at the first update that finds the Worker without one, then kept with its other secrets.
   if (!secrets.OUTBOX_KEY && !settings.bindings?.some((b) => b.type === "secret_text" && b.name === "OUTBOX_KEY")) {
-    secrets = { ...secrets, OUTBOX_KEY: b64url(crypto.getRandomValues(new Uint8Array(32))) };
+    secrets = { ...secrets, OUTBOX_KEY: randomToken() };
   }
   const hasStore = (name) => settings.bindings?.some((b) => b.type === "durable_object_namespace" && b.class_name === name);
   const newClasses = manifest.migrations.new_sqlite_classes.filter((name) => !hasStore(name));
@@ -281,15 +281,4 @@ async function downloadWithRetries(url, tries) {
     tries.spare--;
     await new Promise((resolve) => setTimeout(resolve, TRY_AGAIN_MS[attempt]));
   }
-}
-
-export async function sha256(bytes) {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function base64(bytes) {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
 }

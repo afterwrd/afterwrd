@@ -42,7 +42,7 @@ import { identityState, learnPeopleIn, signersIn } from "./identities.js";
 import { checkRecord } from "./records.js";
 import { checkHead, headOf } from "./lists.js";
 import { messagePage } from "./views/pages.js";
-import { callSite, siteOrigin } from "./sites.js";
+import { callSite, linkTarget, siteOrigin } from "./sites.js";
 import { html, json, now, Refusal } from "./util.js";
 import { ownHost, ownOrigin, ownerName } from "./owner.js";
 
@@ -229,17 +229,11 @@ export async function loadMembers(env, group) {
 // --- joining ---------------------------------------------------------------------------------------------------------
 
 function parseLink(link, url, env) {
-  let parsed;
-  try {
-    parsed = new URL(link.trim());
-  } catch {
-    throw new Error("That isn't a group invite link. It should look like https://…/_join/…");
+  const target = linkTarget(link, url, env, LINK_RE);
+  if ("problem" in target) {
+    throw new Error(target.problem === "own" ? "That link is to this site, not a group." : "That isn't a group invite link. It should look like https://…/_join/…");
   }
-  const origin = siteOrigin(parsed.origin, env);
-  const match = LINK_RE.exec(parsed.pathname);
-  if (!origin || !match) throw new Error("That isn't a group invite link. It should look like https://…/_join/…");
-  if (origin === url.origin) throw new Error("That link is to this site, not a group.");
-  return { origin, token: match[1] };
+  return target;
 }
 
 /** What the group an invite link is for says about itself, to show before joining, and to sign a join by. */

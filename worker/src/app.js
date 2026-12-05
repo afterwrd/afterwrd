@@ -32,7 +32,7 @@ import { messagePage } from "./views/pages.js";
 import { keepError, placeOf } from "./errors.js";
 import { signedFor } from "./share.js";
 import { PUBLIC_APP, PUBLIC_FONT, PUBLIC_SIGNING, serveStatic } from "./static.js";
-import { html, json } from "./util.js";
+import { html, json, readCookie } from "./util.js";
 import { bodyBytes } from "./calls.js";
 import { countRequest, testLimits } from "./limits.js";
 import { OverAllowance, settle } from "./allowances.js";
@@ -289,10 +289,8 @@ const ONWARD_COOKIE = "afterwrd_onward";
 /** Where a tab switch is going, if this request is for the page it's passing through, or null. */
 function onwardTab(request, url) {
   if (request.headers.get("Sec-Fetch-Dest") !== "document" || request.headers.get("Sec-Purpose")) return null;
-  const header = request.headers.get("Cookie") ?? "";
-  const value = header.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${ONWARD_COOKIE}=`))?.slice(ONWARD_COOKIE.length + 1);
   let asked = null;
-  try { asked = JSON.parse(decodeURIComponent(value ?? "")); } catch {}
+  try { asked = JSON.parse(decodeURIComponent(readCookie(request, ONWARD_COOKIE) ?? "")); } catch {}
   return asked?.from === url.pathname + url.search && TABS.includes(asked.to) ? asked.to : null;
 }
 function onwardPage(path) {

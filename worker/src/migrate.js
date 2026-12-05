@@ -102,6 +102,8 @@ import m0086 from "../migrations/0086_share_counts.sql";
 import m0087 from "../migrations/0087_allowance_writes.sql";
 import pkg from "../package.json";
 import { getSetting, removeSetting, SETTING, setSetting } from "./settings.js";
+import { now } from "./util.js";
+import { isLaterVersion } from "./version.js";
 
 // Every file in migrations/, in order. A new migration needs adding here too.
 const MIGRATIONS = [
@@ -252,7 +254,7 @@ async function migrate(env) {
       if (!done) {
         // Nothing of it happened (one transaction), so the database can still note why, for whoever looks after afterwrd.
         await setSetting(db, PROBLEM_KEY, JSON.stringify({
-          version: VERSION, migration: name, error: String(error?.message ?? error).slice(0, 500), at: Math.floor(Date.now() / 1000),
+          version: VERSION, migration: name, error: String(error?.message ?? error).slice(0, 500), at: now(),
         })).run().catch(() => {});
         throw error;
       }
@@ -262,19 +264,12 @@ async function migrate(env) {
   await db.batch([
     db.prepare(`INSERT INTO updates (version, from_version, at)
       SELECT ?1, (SELECT version FROM updates ORDER BY id DESC LIMIT 1), ?2
-      WHERE COALESCE((SELECT version FROM updates ORDER BY id DESC LIMIT 1), '') != ?1`).bind(VERSION, Math.floor(Date.now() / 1000)),
+      WHERE COALESCE((SELECT version FROM updates ORDER BY id DESC LIMIT 1), '') != ?1`).bind(VERSION, now()),
   ]);
   const problem = await getSetting(db, PROBLEM_KEY);
-  if (problem && !laterVersion(JSON.parse(problem).version, VERSION)) {
+  if (problem && !isLaterVersion(JSON.parse(problem).version, VERSION)) {
     await removeSetting(db, PROBLEM_KEY).run();
   }
-}
-
-/** Whether version a is newer than b (both x.y.z). */
-function laterVersion(a, b) {
-  const [x, y] = [a, b].map((v) => String(v).split(".").map(Number));
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
-  return false;
 }
 
 // Migration files hold plain DDL: no semicolons inside strings, so splitting on them is safe once comments

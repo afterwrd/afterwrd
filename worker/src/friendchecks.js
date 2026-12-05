@@ -29,14 +29,14 @@
 //   POST /_admin/checks/found/<id>/seen   puts a finding away on Home
 import { vault } from "./objects.js";
 import pkg from "../package.json";
-import { allowLink, allowPage, CLIENT_ID, CODE_RE, donePage, exchangeCode, grantClient, oneRefresh, readCookie, testingHere, withCookie } from "./cloudflare.js";
+import { allowLink, allowPage, CLIENT_ID, CODE_RE, donePage, exchangeCode, grantClient, oneRefresh, testingHere } from "./cloudflare.js";
 import { autoState, listForward, SETUP_DONE, step } from "./auto.js";
 import { checkSite, filesThroughCode, cloudflareReader, siteFiles, siteIn, storageElsewhere } from "./checks.js";
 import { callFriend } from "./calls.js";
 import { signedList } from "./signing.js";
 import { onCloudflare } from "./hosting.js";
 import { knownLatest } from "./update.js";
-import { json, now, html } from "./util.js";
+import { DAY, html, json, now, readCookie, sha256Hex, withCookie } from "./util.js";
 import { getSetting, getSettingStatement, removeSetting, SETTING, setSetting, setSettingIfNone } from "./settings.js";
 
 export const CHECK_SCOPES = "offline_access workers-scripts.content_read";
@@ -135,14 +135,14 @@ async function noteTurnedDown(db, connectionId) {
   await db.batch([
     setSettingIfNone(db, ATTEMPTS_KEY, "{}"),
     db.prepare("UPDATE settings SET value = json_set(value, ?1, ?2) WHERE key = ?4 AND COALESCE(json_extract(value, ?1), 0) < ?3")
-      .bind(path, at, at - 86400, ATTEMPTS_KEY),
+      .bind(path, at, at - DAY, ATTEMPTS_KEY),
   ]);
 }
 
 /** Friends whose sites tried to check this one lately, while it didn't let them: [{name, at}], newest first. */
 export async function checkAttempts(db) {
   const tried = await setting(db, ATTEMPTS_KEY);
-  const since = now() - ATTEMPTS_DAYS * 86400;
+  const since = now() - ATTEMPTS_DAYS * DAY;
   const ids = Object.entries(tried).filter(([, at]) => Number(at) > since).map(([id]) => Number(id)).filter(Number.isSafeInteger);
   if (!ids.length) return [];
   const { results } = await db.prepare(`SELECT id, name FROM connections WHERE id IN (SELECT value FROM json_each(?))
@@ -158,7 +158,7 @@ const REMIND_AFTER_DAYS = 3;
 export async function lookAfterReminder(db, auto, grant, facts = null) {
   if ((auto.on || auto.problem) && (grant.on || grant.problem)) return null;
   const { seen, since } = facts ?? await lookAfterFacts(db);
-  if (seen || !since || since > now() - REMIND_AFTER_DAYS * 86400) return null;
+  if (seen || !since || since > now() - REMIND_AFTER_DAYS * DAY) return null;
   return { auto: !auto.on && !auto.problem, checks: !grant.on && !grant.problem, attempts: grant.on ? [] : await checkAttempts(db) };
 }
 
@@ -204,9 +204,9 @@ export async function giveCheckToken(env, url, peer, body) {
   const at = now();
   // Counted in the same statement as the insert, so requests sent all at once can't slip past.
   const row = await env.DB.prepare(`INSERT INTO check_tokens (connection_id, at) SELECT ?1, ?2
-    WHERE (SELECT COUNT(*) FROM check_tokens WHERE connection_id = ?1 AND at > ?2 - 86400) < ?3
-      AND (SELECT COUNT(*) FROM check_tokens WHERE at > ?2 - 86400) < ?4 RETURNING at`).bind(peer.id, at, PER_FRIEND_DAY, ALL_DAY).first();
-  await env.DB.prepare("DELETE FROM check_tokens WHERE at < ?").bind(at - 2 * 86400).run();
+    WHERE (SELECT COUNT(*) FROM check_tokens WHERE connection_id = ?1 AND at > ?2 - ${DAY}) < ?3
+      AND (SELECT COUNT(*) FROM check_tokens WHERE at > ?2 - ${DAY}) < ?4 RETURNING at`).bind(peer.id, at, PER_FRIEND_DAY, ALL_DAY).first();
+  await env.DB.prepare("DELETE FROM check_tokens WHERE at < ?").bind(at - 2 * DAY).run();
   if (!row) return [{ error: "That's enough checks for today. Try again tomorrow." }, 429];
   const access = await checkAccess(env, url.origin);
   if (!access) return [{ error: "This site's owner needs to let friends' sites check it again.", off: true }, 409];
@@ -405,8 +405,8 @@ async function whoToCheck(env, everyone) {
       (SELECT at FROM check_soon s WHERE s.connection_id = c.id) AS soon
     FROM connections c WHERE c.connected_at IS NOT NULL AND c.approved_at IS NOT NULL`).all();
   const friends = found.filter((f) => onCloudflare(f.origin, env));
-  const rested = (f) => !f.last || f.last < at - 86400; // never the same friend twice in a day
-  const picked = friends.filter((f) => f.soon && f.soon > at - SOON_DAYS * 86400 && f.soon > (f.last ?? 0) && rested(f))
+  const rested = (f) => !f.last || f.last < at - DAY; // never the same friend twice in a day
+  const picked = friends.filter((f) => f.soon && f.soon > at - SOON_DAYS * DAY && f.soon > (f.last ?? 0) && rested(f))
     .sort((a, b) => a.soon - b.soon).slice(0, SOON);
   if (everyone) picked.push(...friends.filter((f) => rested(f) && !picked.includes(f)));
   else if (Math.random() < CHECKS_PER_WEEK / 7) {
@@ -415,7 +415,7 @@ async function whoToCheck(env, everyone) {
       .map((f) => ({ f, r: Math.random() })).sort((a, b) => (a.f.last ?? 0) - (b.f.last ?? 0) || a.r - b.r);
     if (due[0]) picked.push(due[0].f);
   }
-  await db.prepare("DELETE FROM check_soon WHERE at < ?").bind(at - SOON_DAYS * 86400).run();
+  await db.prepare("DELETE FROM check_soon WHERE at < ?").bind(at - SOON_DAYS * DAY).run();
   for (const f of picked) await db.prepare("DELETE FROM check_soon WHERE connection_id = ?").bind(f.id).run();
   return picked;
 }
@@ -600,7 +600,7 @@ export async function friendCheckStep(env, origin, body) {
     const releases = (testingHere(env, origin) && env.RELEASES_URL) || `https://github.com/${pkg.afterwrd.releases}/releases/download`;
     const response = await fetch(`${releases}/v${body.version}/manifest.json`, { headers: { "User-Agent": "afterwrd" } });
     const bytes = response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
-    if (!bytes || bytes.length > 2_000_000 || (await sha256hex(bytes)) !== signed.manifestSha256) return { problems: ["Couldn't download the release to check its site files against."] };
+    if (!bytes || bytes.length > 2_000_000 || (await sha256Hex(bytes)) !== signed.manifestSha256) return { problems: ["Couldn't download the release to check its site files against."] };
     // Every one: this step's own request has room (the manifest's download, and one call a file, of the 50).
     return { problems: await siteFiles(site, JSON.parse(new TextDecoder().decode(bytes)), fetch, FILES_AT_MOST) };
   }
@@ -655,6 +655,3 @@ async function uploadsSince(token, env, origin, list, account, script, since) {
   return { checked: Math.min(look.size, VERSIONS_MAX), unknown, more, from, ...(upTo && { upTo }) };
 }
 
-async function sha256hex(bytes) {
-  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
-}

@@ -22,7 +22,7 @@ import { handleBirthday } from "./birthdays.js";
 import { handleDiaryKeys } from "./diary.js";
 import { handleUpdate } from "./update.js";
 import { recoveredSeen, recovering } from "./recover.js";
-import { html, json, now, pageData, randomToken, Refusal, sha256 } from "./util.js";
+import { html, json, now, pageData, randomToken, Refusal, sha256Hex } from "./util.js";
 import { devicesPage } from "./views/devices.js";
 import { setupDonePage } from "./views/pages.js";
 import { SETTING, setSetting } from "./settings.js";
@@ -222,7 +222,7 @@ export async function newDevices(db, owner) {
 export async function createDeviceLink(env, url, userId, seconds = DEVICE_LINK_SECONDS) {
   const token = randomToken();
   await env.DB.prepare("INSERT INTO device_links (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
-    .bind(await sha256(token), userId, now() + seconds).run();
+    .bind(await sha256Hex(token), userId, now() + seconds).run();
   return `${url.origin}/_auth/device/${token}`;
 }
 

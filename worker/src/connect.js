@@ -31,8 +31,8 @@ import { friendGone } from "./events.js";
 import { safeNext } from "./auth.js";
 import { loadMembers } from "./membership.js";
 import { connectLinkPage, messagePage } from "./views/pages.js";
-import { callSite, host, siteOrigin } from "./sites.js";
-import { html, json, now, pageData, randomToken, Refusal, sha256 } from "./util.js";
+import { callSite, host, linkTarget, siteOrigin } from "./sites.js";
+import { cleanText, html, json, now, pageData, randomToken, Refusal, sha256Hex } from "./util.js";
 import { headerMe } from "./photos.js";
 import { confirmPage, connectionsMessage, connectionsPage, introducedPage, introducePage, togetherPage } from "./views/connections.js";
 import { rateWindow } from "./limits.js";
@@ -62,7 +62,7 @@ const cleanName = (name) => (typeof name === "string" && name.trim() ? name.trim
 
 async function openLink(db, token) {
   return db.prepare("SELECT * FROM connect_links WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?")
-    .bind(await sha256(token), now()).first();
+    .bind(await sha256Hex(token), now()).first();
 }
 
 // --- the link, opened by a friend (no session) ---------------------------------------------------------------
@@ -121,7 +121,7 @@ async function accept(request, env, url, token) {
   if (existing) return json({ error: "Your sites are already connected." }, 409);
   const link = await openLink(db, token);
   const spent = await db.prepare("UPDATE connect_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL")
-    .bind(now(), await sha256(token)).run();
+    .bind(now(), await sha256Hex(token)).run();
   if (!link || !spent.meta.changes) return json({ error: "This friend link has already been used." }, 404);
   const asked = bodyJson(bytes);
   // Someone the owner's blocked (blocks.js): as if the link had gone, and nothing kept.
@@ -241,7 +241,7 @@ export async function receiveIntroduction(env, url, peer, body) {
   const db = env.DB;
   const origin = siteOrigin(body?.origin, env);
   if (!origin || origin === url.origin || origin === peer.origin) return [{ error: "That isn't someone to be introduced to." }, 400];
-  const note = typeof body.content === "string" ? body.content.replace(/\r\n?/g, "\n").trim().slice(0, MAX_NOTE) : "";
+  const note = cleanText(body.content).slice(0, MAX_NOTE);
   // Only from a friend who has approved the owner here too (not just someone the owner asked): their site has
   // answered this one. If it never has, it's asked once now.
   if (!peer.reached_at && (await pullItems(env, url.origin, peer)) === null) {
@@ -466,7 +466,7 @@ async function makeFriendLink(env, origin) {
   const token = randomToken();
   await db.batch([
     db.prepare("DELETE FROM connect_links WHERE expires_at < ?").bind(now()),
-    db.prepare("INSERT INTO connect_links (token_hash, expires_at, created_at) VALUES (?, ?, ?)").bind(await sha256(token), now() + LINK_SECONDS, now()),
+    db.prepare("INSERT INTO connect_links (token_hash, expires_at, created_at) VALUES (?, ?, ?)").bind(await sha256Hex(token), now() + LINK_SECONDS, now()),
   ]);
   const link = `${origin}/_connect/${token}`;
   return { link, message: `I'm on afterwrd, a small private social network where each of us has our own site, `
@@ -484,7 +484,7 @@ async function inviteFromFacebook(env, origin, name) {
   await db.batch([
     db.prepare("DELETE FROM connect_links WHERE (person_name = ? AND used_at IS NULL) OR expires_at < ?").bind(person.name, now()),
     db.prepare("INSERT INTO connect_links (token_hash, expires_at, person_name, created_at) VALUES (?, ?, ?, ?)")
-      .bind(await sha256(token), now() + LINK_SECONDS, person.name, now()),
+      .bind(await sha256Hex(token), now() + LINK_SECONDS, person.name, now()),
   ]);
   const link = `${origin}/_connect/${token}`;
   const first = person.name.split(" ")[0];
@@ -555,17 +555,12 @@ export async function removeFriend(env, origin, id) {
 }
 
 function parseLink(link, url, env) {
-  let parsed;
-  try {
-    parsed = new URL(link.trim());
-  } catch {
-    return { error: "That isn't a friend link. It should look like https://…/_connect/…" };
+  const target = linkTarget(link, url, env, LINK_RE);
+  if ("problem" in target) {
+    return { error: target.problem === "own" ? "That's a link to your own site. Send it to a friend instead."
+      : "That isn't a friend link. It should look like https://…/_connect/…" };
   }
-  const origin = siteOrigin(parsed.origin, env);
-  const match = LINK_RE.exec(parsed.pathname);
-  if (!origin || !match) return { error: "That isn't a friend link. It should look like https://…/_connect/…" };
-  if (origin === url.origin) return { error: "That's a link to your own site. Send it to a friend instead." };
-  return { origin, token: match[1] };
+  return { origin: target.origin, token: target.token };
 }
 
 /**
@@ -718,7 +713,7 @@ async function introduceFriend(env, origin, id, { to, note }) {
   const others = friends.filter((c) => c.id !== id);
   const other = others.find((c) => c.id === to);
   if (!other) throw new Refusal("Choose who to introduce them to.", 400);
-  note = note.replace(/\r\n?/g, "\n").trim().slice(0, MAX_NOTE);
+  note = cleanText(note).slice(0, MAX_NOTE);
   const tell = (whom, about) => callFriend(env, origin, whom.origin, "/_p/introduce",
     { body: { type: "Introduce", origin: about.origin, name: about.name, ...(note && { content: note }) } });
   const told = await Promise.allSettled([tell(friend, other), tell(other, friend)]);
@@ -746,7 +741,7 @@ async function introduceTogether(env, origin, body) {
   const others = ids.map((id) => byId.get(id)).filter(Boolean);
   if (!friend || !others.length || others.length !== ids.length) throw new Refusal("Choose friends who've approved you too.", 400);
   if (others.length > TOGETHER_MAX - 1) throw new Refusal(`Up to ${TOGETHER_MAX} people at a time.`, 400);
-  const note = String(body.note ?? "").replace(/\r\n?/g, "\n").trim().slice(0, MAX_NOTE);
+  const note = cleanText(String(body.note ?? "")).slice(0, MAX_NOTE);
   const told = await Promise.allSettled(others.map((about) => callFriend(env, origin, friend.origin, "/_p/introduce",
     { body: { type: "Introduce", origin: about.origin, name: about.name, ...(note && { content: note }) } })));
   const failed = told.find((t) => t.status === "rejected")?.reason;

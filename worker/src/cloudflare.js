@@ -20,7 +20,7 @@
 // A site in group mode serves none of this (index.js); only the owner reaches it on their own site.
 import { nonce } from "./nonce.js";
 import pkg from "../package.json";
-import { escape, html, json } from "./util.js";
+import { escape, fromBase64Url, html, json, randomToken, readCookie, sha256, toBase64Url, withCookie } from "./util.js";
 
 // The sign-in app ("OAuth client") afterwrd asks Cloudflare through. Earlier ones (package.json cloudflareClientsBefore,
 // oldest first) keep working for what they were given: a lasting permission is renewed with the app that was allowed
@@ -80,7 +80,7 @@ async function start(request, url) {
   const { verifier, state, link } = await allowLink(`${url.origin}/_cloudflare/done`, SCOPES);
   // Lax, so the cookie comes along when the relay page sends the browser back here.
   return withCookie(html(allowPage("connect", link, url.host)),
-    `${START_COOKIE}=${state}.${verifier}.${base64url(new TextEncoder().encode(back))}; Path=/; Max-Age=${START_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
+    `${START_COOKIE}=${state}.${verifier}.${toBase64Url(new TextEncoder().encode(back))}; Path=/; Max-Age=${START_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
 }
 
 async function finish(request, env, body) {
@@ -90,7 +90,7 @@ async function finish(request, env, body) {
   if (!state || !verifier || !backEncoded) return withCookie(json({ error: "This connection has expired. Start again from your site." }, 400), clear);
   if (typeof body.state !== "string" || body.state !== state) return withCookie(json({ error: "That isn't the connection this site started. Start again." }, 400), clear);
   if (typeof body.code !== "string" || !CODE_RE.test(body.code)) return withCookie(json({ error: "Cloudflare didn't send a code." }, 400), clear);
-  const back = new TextDecoder().decode(fromBase64url(backEncoded));
+  const back = new TextDecoder().decode(fromBase64Url(backEncoded));
   let data;
   try {
     data = await exchangeCode(env, body.code, verifier, new URL(request.url).origin);
@@ -126,7 +126,7 @@ export function testingHere(env, origin) {
  */
 export async function allowLink(to, scope) {
   const { verifier, challenge } = await pkce();
-  const state = `${random(24)}~${base64url(new TextEncoder().encode(to))}`;
+  const state = `${randomToken(24)}~${toBase64Url(new TextEncoder().encode(to))}`;
   const link = new URL(AUTHORIZE);
   link.searchParams.set("response_type", "code");
   link.searchParams.set("client_id", CLIENT_ID); // the app this site swaps the code with (exchangeCode)
@@ -140,9 +140,9 @@ export async function allowLink(to, scope) {
 
 /** A fresh PKCE secret, its challenge (what Cloudflare is shown) and a state to match the return against. */
 export async function pkce() {
-  const verifier = random(48);
-  const state = random(24);
-  const challenge = base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+  const verifier = randomToken(48);
+  const state = randomToken(24);
+  const challenge = toBase64Url(await sha256(verifier));
   return { verifier, state, challenge };
 }
 
@@ -362,17 +362,3 @@ ${BRAND}
 </html>`;
 }
 
-export function withCookie(response, cookie) {
-  const out = new Response(response.body, response);
-  out.headers.append("Set-Cookie", cookie);
-  return out;
-}
-
-export function readCookie(request, name) {
-  const found = (request.headers.get("Cookie") ?? "").split(";").map((c) => c.trim()).find((c) => c.startsWith(`${name}=`));
-  return found ? found.slice(name.length + 1) : null;
-}
-
-export const random = (bytes) => base64url(crypto.getRandomValues(new Uint8Array(bytes)));
-const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const fromBase64url = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));

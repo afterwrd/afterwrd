@@ -12,7 +12,7 @@ import { createDeviceLink, DEVICE_LINK_SECONDS } from "./admin.js";
 import { holdsKey, keepDelegation, loginDelegation, sentDelegation } from "./keys.js";
 import { handleRecover, recovering, recoveryDone } from "./recover.js";
 import { deviceLinkPage, loginPage, messagePage, setupPage, signOutPage } from "./views/pages.js";
-import { fromBase64Url, html, json, now, randomToken, sha256, toBase64Url } from "./util.js";
+import { fromBase64Url, html, json, now, randomToken, readCookie, sameSecret, sha256Hex, toBase64Url } from "./util.js";
 import { b64url, fingerprintOf, statementsChallenge } from "../public/static/signed.js";
 import { getSetting, SETTING, setSettingIfNone } from "./settings.js";
 import { hasIdentity } from "./owner.js";
@@ -31,7 +31,7 @@ export async function currentUser(request, env) {
     // session_hash: which session this is, so a device turned on for notifications here goes when it signs out (push.js).
     `SELECT u.*, s.credential_id AS session_credential, s.token_hash AS session_hash FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`,
-  ).bind(await sha256(token), now()).first();
+  ).bind(await sha256Hex(token), now()).first();
 }
 
 export async function handleAuth(request, env, url) {
@@ -91,7 +91,7 @@ export async function handleAuth(request, env, url) {
 // later. Once any passkey exists it does nothing.
 async function setup(request, env, url, body) {
   const code = request.method === "POST" ? String(body.code ?? "") : url.searchParams.get("code") ?? "";
-  if (!env.SETUP_CODE || (await sha256(code)) !== (await sha256(env.SETUP_CODE))) {
+  if (!env.SETUP_CODE || !(await sameSecret(code, env.SETUP_CODE))) {
     return html(messagePage("This setup link isn't valid."), 403);
   }
   if (await env.DB.prepare("SELECT 1 FROM credentials LIMIT 1").first()) {
@@ -244,7 +244,7 @@ async function logout(request, env) {
   const token = readCookie(request, SESSION_COOKIE);
   if (token) {
     // And a device that turned notifications on while signed in here stops getting them (push.js).
-    const hash = await sha256(token);
+    const hash = await sha256Hex(token);
     await env.DB.batch([
       env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(hash),
       env.DB.prepare("DELETE FROM push_devices WHERE session_hash = ?").bind(hash),
@@ -326,7 +326,7 @@ async function findDeviceLink(env, token) {
   return env.DB.prepare(
     `SELECT l.token_hash, u.id AS user_id, u.name FROM device_links l JOIN users u ON u.id = l.user_id
      WHERE l.token_hash = ? AND l.used_at IS NULL AND l.expires_at > ?`,
-  ).bind(await sha256(String(token)), now()).first();
+  ).bind(await sha256Hex(String(token)), now()).first();
 }
 
 /**
@@ -343,12 +343,12 @@ async function startSession(env, userId, response, credentialId, then) {
     env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at, credential_id) SELECT ?1, ?2, ?3, ?4
       WHERE NOT EXISTS (SELECT 1 FROM settings s JOIN credentials c ON c.id = ?4 WHERE s.key = 'recovering'
         AND json_extract(s.value, '$.until') > ?5 AND c.created_at <= json_extract(s.value, '$.at'))`)
-      .bind(await sha256(token), userId, now() + SESSION_SECONDS, credentialId, now()),
+      .bind(await sha256Hex(token), userId, now() + SESSION_SECONDS, credentialId, now()),
   ]);
   if (!made.meta.changes) {
     return json({ error: "Someone is getting back into your site without a passkey, so the passkeys from before can't sign in for the next hour." }, 403);
   }
-  if (then) response = await then(await sha256(token));
+  if (then) response = await then(await sha256Hex(token));
   response.headers.append("Set-Cookie",
     `${SESSION_COOKIE}=${token}; Path=/; Max-Age=${SESSION_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
   return response;
@@ -371,11 +371,3 @@ export function safeNext(next, url) {
   return target.pathname + target.search + target.hash;
 }
 
-function readCookie(request, name) {
-  const header = request.headers.get("Cookie") ?? "";
-  for (const part of header.split(";")) {
-    const [cookieName, ...value] = part.trim().split("=");
-    if (cookieName === name) return value.join("=");
-  }
-  return null;
-}

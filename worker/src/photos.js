@@ -12,7 +12,7 @@
 import { birthdayToSign } from "./birthdays.js";
 import { safeNext } from "./auth.js";
 import { addPhotos, checkPhotos, removeUnusedFiles, roleAlbum, ROLE_ALBUMS } from "./posts.js";
-import { html, json, now, pageData, Refusal } from "./util.js";
+import { cleanText, html, json, now, pageData, Refusal } from "./util.js";
 import { recountShared } from "./share.js";
 import { addPage } from "./views/photos.js";
 import { setSetting } from "./settings.js";
@@ -22,7 +22,7 @@ const MAX_BATCH = 50;
 const ROLES = ["profile", "cover"];
 // An album of the owner's own that they can change, add to and delete.
 const OWN_ALBUM = "SELECT * FROM albums WHERE id = ? AND source = 'afterwrd' AND role IS NOT 'posts'";
-const clean = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
+const clean = (v, max) => cleanText(v).slice(0, max);
 
 /**
  * The owner's profile picture and cover: the ones chosen here (settings), if those photos are still here, or else

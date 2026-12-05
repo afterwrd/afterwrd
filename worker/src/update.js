@@ -29,7 +29,8 @@ import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, healthC
 import { checkNewer, PROBLEM_KEY } from "./migrate.js";
 import { releaseKey, signedList } from "./signing.js";
 import { GROUP_RELEASE, isGroupWorker } from "./groupsites.js";
-import { html, json, now, pageData } from "./util.js";
+import { html, json, now, pageData, sha256Hex } from "./util.js";
+import { isLaterVersion, TAG_RE } from "./version.js";
 import { headerMe } from "./photos.js";
 import { selfHostedUpdatePage, updatePage } from "./views/update.js";
 import { selfHosted } from "./hosting.js";
@@ -39,7 +40,6 @@ import { getSetting, SETTING, setSetting } from "./settings.js";
 
 const VERSION = pkg.version;
 const REPO = pkg.afterwrd.releases;
-const TAG_RE = /^v\d+\.\d+\.\d+$/;
 const CHECK_SECONDS = 900; // how often the dot on the picture (and "Update available") looks for a new release
 const REFRESH_WAIT_MS = 1500; // how long a page waits for GitHub's answer when it's the one asking
 const FRESH_SECONDS = 300; // how long the Update page trusts its last answer from GitHub
@@ -91,7 +91,7 @@ export async function handleUpdate(request, env, url, owner) {
   try {
     if (!TAG_RE.test(body.tag ?? "")) throw new Error("Unknown release.");
     // Only ever forward: an older release could bring back problems since fixed.
-    if (!newer(body.tag.slice(1), VERSION)) throw new Error("That isn't newer than this site's version.");
+    if (!isLaterVersion(body.tag.slice(1), VERSION)) throw new Error("That isn't newer than this site's version.");
     // Only a release signed with afterwrd's own key, exactly as signed, however the site is updated: GitHub alone
     // can't put code on a site (signing.js).
     const pinned = await signedManifest(env, url.origin, body.tag.slice(1));
@@ -174,8 +174,8 @@ async function selfHostedData(env, origin) {
   const latest = await latestRelease(env, origin);
   return {
     version: VERSION, latest,
-    available: Boolean(latest.version && newer(latest.version, VERSION)),
-    securityFix: latest.securityFix && newer(latest.securityFix, VERSION) ? latest.securityFix : null,
+    available: Boolean(latest.version && isLaterVersion(latest.version, VERSION)),
+    securityFix: latest.securityFix && isLaterVersion(latest.securityFix, VERSION) ? latest.securityFix : null,
     history: (await env.DB.prepare("SELECT version, from_version, at FROM updates ORDER BY id DESC LIMIT 5").all()).results,
     problem: await updateProblem(env.DB),
   };
@@ -186,9 +186,9 @@ async function updateData(request, env, url, owner) {
   const latest = await latestRelease(env, url.origin);
   return {
     owner: owner.name, version: VERSION, latest,
-    available: Boolean(latest.version && newer(latest.version, VERSION)),
+    available: Boolean(latest.version && isLaterVersion(latest.version, VERSION)),
     // The newest release that fixed a security problem, if this site is older than it.
-    securityFix: latest.securityFix && newer(latest.securityFix, VERSION) ? latest.securityFix : null,
+    securityFix: latest.securityFix && isLaterVersion(latest.securityFix, VERSION) ? latest.securityFix : null,
     connected: Boolean(connectedToken(request)), groups: await groupsBehind(env.DB),
     go: url.searchParams.get("go"), checked: await lastChecked(env.DB),
     auto: await autoData(env, url, latest),
@@ -214,7 +214,7 @@ async function autoData(env, url, latest) {
   const state = await autoState(env.DB);
   const github = latest.unsigned ?? latest.version; // GitHub's newest, signed or not
   const data = { ...state, signed: Boolean(releaseKey(env, url.origin)), running: await runningSince(env.DB), next: null };
-  if (!state.on || !github || !newer(github, VERSION) || !data.signed) return data;
+  if (!state.on || !github || !isLaterVersion(github, VERSION) || !data.signed) return data;
   const list = await signedList(env, url.origin);
   if (!list || !(await listForward(env.DB, list, state))) return { ...data, next: { version: github, unsigned: true } };
   // The newest signed release (what "Install it now" installs), and when it'd install itself.
@@ -230,7 +230,7 @@ async function autoData(env, url, latest) {
 async function updateProblem(db) {
   const raw = await getSetting(db, PROBLEM_KEY);
   const problem = raw ? JSON.parse(raw) : null;
-  return problem && TAG_RE.test(`v${problem.version}`) && newer(problem.version, VERSION) ? problem : null;
+  return problem && TAG_RE.test(`v${problem.version}`) && isLaterVersion(problem.version, VERSION) ? problem : null;
 }
 
 /** The groups this site made, with the version each is running (null if it couldn't be reached). */
@@ -245,7 +245,7 @@ async function madeGroups(db) {
 }
 
 /** Those of them running an older version than this site. */
-export const groupsBehind = async (db) => (await madeGroups(db)).filter((g) => g.version && newer(VERSION, g.version));
+export const groupsBehind = async (db) => (await madeGroups(db)).filter((g) => g.version && isLaterVersion(VERSION, g.version));
 
 /** Brings a group this site made up to this site's version: its files, then its code (keeping its database and secrets). */
 async function updateGroup(request, env, path, body) {
@@ -285,20 +285,20 @@ async function latestRelease(env, origin) {
     // The newest release the signed list names, whatever GitHub calls its latest: GitHub alone can't hold a site back
     // from a fix by pointing "latest" at an older release (security review 2026-11 L18). Its latest is asked for only to
     // say that something newer is out and waiting for its signature.
-    const best = [...list.releases.keys()].reduce((a, b) => (!a || newer(b, a) ? b : a), null);
+    const best = [...list.releases.keys()].reduce((a, b) => (!a || isLaterVersion(b, a) ? b : a), null);
     if (!best) throw new Error("no signed release yet");
     const found = await signedRelease(list, best, base);
     if (!found) throw new Error("the newest signed release isn't on GitHub as signed");
     const newest = (await manifestAt(standIn ? `${standIn}/latest/manifest.json` : `https://github.com/${REPO}/releases/latest/download/manifest.json`)
       .catch(() => null))?.manifest;
-    const unsigned = newest && TAG_RE.test(`v${newest.version}`) && newer(newest.version, best) && !list.releases.has(newest.version) ? newest.version : null;
+    const unsigned = newest && TAG_RE.test(`v${newest.version}`) && isLaterVersion(newest.version, best) && !list.releases.has(newest.version) ? newest.version : null;
     const { version, notes, security_fix: fix } = found;
     const tag = `v${version}`;
     latest = { tag, version, notes: typeof notes === "string" ? notes.slice(0, 3000) : "", page: `https://github.com/${REPO}/releases/tag/${tag}` };
     if (unsigned) latest.unsigned = unsigned;
     // The newest release that fixed a security problem (package.json afterwrd.securityFix), so a site older than it
     // can say so on Home, even if later releases fixed nothing of the kind.
-    if (typeof fix === "string" && TAG_RE.test(`v${fix}`) && !newer(fix, version)) {
+    if (typeof fix === "string" && TAG_RE.test(`v${fix}`) && !isLaterVersion(fix, version)) {
       latest.securityFix = fix;
       // When it was signed: automatic updates take it a while after (auto.js FIX_SETTLED_SECONDS), so till then a
       // site with them on isn't behind.
@@ -319,7 +319,7 @@ async function manifestAt(address) {
   const response = await fetch(address, { headers: { "User-Agent": "afterwrd" } });
   if (!response.ok) throw new Error(`GitHub said ${response.status}`);
   const bytes = new Uint8Array(await response.arrayBuffer());
-  const sha256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const sha256 = await sha256Hex(bytes);
   let manifest;
   try { manifest = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error("a release's manifest isn't readable"); }
   if (!TAG_RE.test(`v${manifest?.version}`)) throw new Error("a release has an unexpected version");
@@ -357,7 +357,7 @@ export async function waitingRelease(env, work, origin) {
     const answer = await Promise.race([refresh, new Promise((resolve) => setTimeout(resolve, REFRESH_WAIT_MS))]);
     if (typeof answer?.version === "string") version = answer.version;
   }
-  return !auto.on && version && TAG_RE.test(`v${version}`) && newer(version, VERSION) ? version : null;
+  return !auto.on && version && TAG_RE.test(`v${version}`) && isLaterVersion(version, VERSION) ? version : null;
 }
 
 /** The latest release this site knows of, and the newest one that fixed a security problem (for checks.js). */
@@ -365,8 +365,6 @@ export async function knownLatest(db) {
   const latest = (await knownRelease(db)).latest;
   return { version: latest?.version ?? null, securityFix: latest?.securityFix ?? null };
 }
-
-export { newer };
 
 /**
  * The release that fixed a security problem, if this site is older than it, for a notice on Home; else null. With
@@ -377,14 +375,8 @@ export { newer };
 export async function securityFixWaiting(db, auto = {}) {
   const latest = (await knownRelease(db)).latest;
   const fix = latest?.securityFix;
-  if (!(typeof fix === "string" && TAG_RE.test(`v${fix}`) && newer(fix, VERSION))) return null;
+  if (!(typeof fix === "string" && TAG_RE.test(`v${fix}`) && isLaterVersion(fix, VERSION))) return null;
   if (!auto.on) return fix;
   const at = Number(latest.securityFixAt);
   return Number.isSafeInteger(at) && at <= now() - FIX_SETTLED_SECONDS ? fix : null;
-}
-
-function newer(a, b) {
-  const [x, y] = [a, b].map((v) => v.split(".").map(Number));
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
-  return false;
 }

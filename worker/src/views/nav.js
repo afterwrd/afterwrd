@@ -4,7 +4,7 @@
 import { nonce } from "../nonce.js";
 import pkg from "../../package.json";
 import HASHES from "../../generated/asset-hashes.json";
-import { now } from "../util.js";
+import { now, toBase64 } from "../util.js";
 import { html, scriptJson, unescaped } from "./html.js";
 import { mentionData } from "./layout.js";
 
@@ -32,7 +32,7 @@ const PREFETCH_RULES = scriptJson({ prefetch: [{
 // same hashes static.js checks before sending a file, built into this code (scripts/asset-hashes.mjs).
 /** A site file's Subresource Integrity value ("sha256-…"), or "" for one the release doesn't list. */
 export const integrity = (path) => (Object.hasOwn(HASHES, path)
-  ? `sha256-${btoa(String.fromCharCode(...HASHES[path].match(/../g).map((h) => Number.parseInt(h, 16))))}` : "");
+  ? `sha256-${toBase64(Uint8Array.from(HASHES[path].match(/../g), (h) => Number.parseInt(h, 16)))}` : "");
 const MODULES = Object.keys(HASHES).filter((path) => path.endsWith(".js") && !path.startsWith("/static/vendor/") && !path.startsWith("/static/app/"));
 const IMPORTS = scriptJson({
   imports: Object.fromEntries(MODULES.map((path) => [path, asset(path)])),

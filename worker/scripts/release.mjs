@@ -16,6 +16,7 @@ import { extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NOTICES_PATH, notices, runtimePackages } from "./notices.mjs";
 import { assetHashes } from "./asset-hashes.mjs";
+import { isLaterVersion, VERSION_RE } from "../src/version.js";
 
 const worker = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
@@ -121,7 +122,7 @@ const notes = git.status === 0
 // released when it fixes one, and leave it as it is otherwise, so sites that skip a release still hear about it.
 // Sites older than it show their owner a notice on Home (update.js securityFixWaiting).
 const securityFix = project.securityFix;
-if (securityFix !== undefined && !(/^\d+\.\d+\.\d+$/.test(securityFix) && !newerThan(securityFix, version))) {
+if (securityFix !== undefined && !(VERSION_RE.test(securityFix) && !isLaterVersion(securityFix, version))) {
   throw new Error(`afterwrd.securityFix in package.json (${securityFix}) must be a version no newer than ${version}.`);
 }
 
@@ -174,9 +175,3 @@ const total = [...modules, ...assets].reduce((n, f) => n + f.size, 0);
 console.log(`afterwrd ${version}: ${modules.length} code modules and ${assets.length} site files (${(total / 1e3).toFixed(0)} KB)`);
 console.log(`  ${relative(worker, out)}/  → publish at ${base}/`);
 console.log(`  manifest ${sha256(manifestBytes).slice(0, 12)}…`);
-
-function newerThan(a, b) {
-  const [x, y] = [a, b].map((v) => v.split(".").map(Number));
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
-  return false;
-}

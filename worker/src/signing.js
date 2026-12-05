@@ -17,9 +17,10 @@
 // the list with the etags taken out.
 import pkg from "../package.json";
 import { testingHere } from "./cloudflare.js";
+import { fromBase64, sha256Hex } from "./util.js";
+import { VERSION_RE } from "./version.js";
 
 const REPO = pkg.afterwrd.releases;
-const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const SHA_RE = /^[0-9a-f]{64}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const SIG_RE = /^[A-Za-z0-9+/]{86}==$/; // 64 bytes in base64
@@ -84,12 +85,10 @@ export async function signedList(env, origin) {
   return {
     seq: list.seq,
     // Which list this is: the signatures are Ed25519, so the same list always has the same ones (auto.js listForward).
-    hash: [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${list.signature} ${list.signature2 ?? ""}`)))]
-      .map((b) => b.toString(16).padStart(2, "0")).join(""),
+    hash: await sha256Hex(`${list.signature} ${list.signature2 ?? ""}`),
     releases: new Map(list.releases.map((r) => [r.version, { manifestSha256: r.manifest_sha256, signedAt: Math.floor(Date.parse(r.signed_at) / 1000),
       // Only when the second signature covers it.
       etag: second && r.etag ? r.etag : null }])),
   };
 }
 
-const fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));

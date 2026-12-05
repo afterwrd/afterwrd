@@ -23,10 +23,10 @@ import { FIX_SETTLED_SECONDS } from "./auto.js";
 import { testingHere } from "./cloudflare.js";
 import { API } from "./deploy.js";
 import { siteOrigin } from "./sites.js";
-import { newer } from "./update.js";
+import { isLaterVersion } from "./version.js";
 import { failureAway, laterChecks, letOff, lookAfterLater, pruneChecked, putAway, setCheckingFriends } from "./friendchecks.js";
 import { isPublicStatic } from "./static.js";
-import { now } from "./util.js";
+import { now, sha256Hex } from "./util.js";
 
 const REPO = pkg.afterwrd.releases;
 const WORKERS_DEV = /^[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/;
@@ -107,7 +107,6 @@ export function siteIn(text, env, here) {
 // --- the check ---------------------------------------------------------------------------------------------------
 
 const text = (value, max = 120) => (typeof value === "string" ? value.slice(0, max) : "");
-const hex = async (bytes) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const apiBase = (env, here) => (testingHere(env, here) && env.CLOUDFLARE_API_URL) || API;
 
 /** Reading Cloudflare's API with a token someone allowed: {call, getJSON}. */
@@ -199,7 +198,7 @@ export async function checkSite(token, site, env, here, { latest = {}, signed = 
   let version = null;
   for (const [name, value] of (await code.formData()).entries()) {
     const bytes = typeof value === "string" ? new TextEncoder().encode(value) : new Uint8Array(await value.arrayBuffer());
-    files.set(name, await hex(bytes));
+    files.set(name, await sha256Hex(bytes));
     if (name === "index.js") version = VERSION_RE.exec(new TextDecoder().decode(bytes))?.[1] ?? null;
   }
   result.version = version;
@@ -216,7 +215,7 @@ export async function checkSite(token, site, env, here, { latest = {}, signed = 
         result.unsigned = true;
         problems.push(`afterwrd ${version} isn't a release signed with afterwrd's own key.`);
       }
-      else if (entry.manifestSha256 !== await hex(bytes)) {
+      else if (entry.manifestSha256 !== await sha256Hex(bytes)) {
         problems.push(`afterwrd ${version} on GitHub isn't the release that was signed, so it was compared with nothing.`);
         manifest = null;
       }
@@ -235,9 +234,9 @@ export async function checkSite(token, site, env, here, { latest = {}, signed = 
     // Older than a security fix only counts once automatic updates have had their chance to install it; till then
     // it's just a newer release (a fix whose signing time isn't known has had it).
     const fixedAt = latest.securityFix ? Number(signed?.releases?.get(latest.securityFix)?.signedAt ?? 0) : 0;
-    if (latest.securityFix && newer(latest.securityFix, version) && fixedAt <= now() - FIX_SETTLED_SECONDS) {
+    if (latest.securityFix && isLaterVersion(latest.securityFix, version) && fixedAt <= now() - FIX_SETTLED_SECONDS) {
       problems.push(`It's older than afterwrd ${latest.securityFix}, which fixed a security problem: it needs updating.`);
-    } else if (latest.version && newer(latest.version, version)) {
+    } else if (latest.version && isLaterVersion(latest.version, version)) {
       result.newer = latest.version;
     }
   }

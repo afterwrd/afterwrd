@@ -48,7 +48,7 @@ import pkg from "../package.json";
 import { mediaStore } from "./objects.js";
 import { groupLinkPage, messagePage } from "./views/pages.js";
 import { removeUnusedFiles } from "./posts.js";
-import { html, json, now, randomToken, sha256, toBase64Url } from "./util.js";
+import { cleanText, DAY, html, json, now, randomToken, sameSecret, sha256Hex, toBase64Url } from "./util.js";
 import { signedFile } from "./share.js";
 import { hostingKey } from "./keys.js";
 import { groupNewKey, setGroupIdentity } from "./groupidentity.js";
@@ -70,9 +70,9 @@ export const MAX_GROUP_NAME = 100;
 export const MAX_GROUP_RULES = 2000;
 export const MAX_GROUP_ABOUT = 1000;
 export const MAX_PINNED = 3; // posts pinned to the top of a group's page
-const LINK_SECONDS = 14 * 86400;
+const LINK_SECONDS = 14 * DAY;
 const LINK_REQUESTS = 100; // requests to join one invite link can make
-const WAITING_SECONDS = 7 * 86400; // a request to join no one has answered is dropped after this
+const WAITING_SECONDS = 7 * DAY; // a request to join no one has answered is dropped after this
 const COPY_TIMEOUT_MS = 20_000;
 // Photos as members' sites make them (2560px JPEGs, upload.js) are well within these.
 export const PHOTO_BYTES = 8_000_000;
@@ -89,12 +89,11 @@ export const HERE_LIMITS = { member: 3, group: 10 };
 
 // How long a closed group goes on answering (step 6e). Shorter only on local test sites (app.js, with ALLOW_LOCAL_SITES
 // and TEST_CLOSE_SECONDS), so a test can see one end.
-export let CLOSE_SECONDS = 30 * 86400;
+export let CLOSE_SECONDS = 30 * DAY;
 export function testCloseSeconds(seconds) {
   if (Number.isSafeInteger(seconds) && seconds > 0) CLOSE_SECONDS = seconds;
 }
 
-export const cleanText = (text) => (typeof text === "string" ? text.replace(/\r\n?/g, "\n").trim() : "");
 export const cleanName = (name, fallback = "Someone") => (typeof name === "string" && name.trim() ? name.trim().slice(0, 100) : fallback);
 export const isAdmin = (member) => member.role === "owner" || member.role === "admin";
 
@@ -382,7 +381,7 @@ async function claim(request, env, url) {
   const bytes = await bodyBytes(request);
   let body = {};
   try { body = JSON.parse(new TextDecoder().decode(bytes ?? new Uint8Array())); } catch {}
-  if (typeof body.setup !== "string" || (await sha256(body.setup)) !== (await sha256(env.GROUP_KEY))) return json({ error: "Not this group's key." }, 403);
+  if (typeof body.setup !== "string" || !(await sameSecret(body.setup, env.GROUP_KEY))) return json({ error: "Not this group's key." }, 403);
   if (await theGroup(db) || await hasSetting(db, SETTING.groupClosed)) {
     return json({ error: "This group is already set up." }, 409);
   }
@@ -406,7 +405,7 @@ async function claim(request, env, url) {
 
 async function linkedGroup(db, token) {
   return db.prepare(`SELECT g.*, l.token_hash FROM group_links l JOIN groups g ON g.id = l.group_id AND g.origin IS NULL
-    WHERE l.token_hash = ? AND l.expires_at > ? AND l.requests < ? AND g.closed_at IS NULL`).bind(await sha256(token), now(), LINK_REQUESTS).first();
+    WHERE l.token_hash = ? AND l.expires_at > ? AND l.requests < ? AND g.closed_at IS NULL`).bind(await sha256Hex(token), now(), LINK_REQUESTS).first();
 }
 
 export async function handleJoinLink(request, env, url) {
@@ -523,7 +522,7 @@ export async function handleGroupApi(request, env, url) {
     await db.batch([
       db.prepare("DELETE FROM group_links"),
       db.prepare("INSERT INTO group_links (token_hash, group_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
-        .bind(await sha256(token), group.id, now() + LINK_SECONDS, now()),
+        .bind(await sha256Hex(token), group.id, now() + LINK_SECONDS, now()),
     ]);
     return json({ link: `${site}/_join/${token}` });
   }

@@ -17,6 +17,27 @@ export function siteOrigin(text, env) {
 export const host = (origin) => new URL(origin).host;
 
 /**
+ * Where a pasted link (a friend link, a group's invite) goes: the site's origin and the token in its path, which
+ * `pattern` picks out (its first group). Or what's wrong with it: "unreadable" (not a link of that kind, or not a
+ * site address) or "own" (a link to `url`'s own site).
+ * @param {string} link @param {URL} url this site's address @param {any} env @param {RegExp} pattern
+ * @returns {{ origin: string, token: string } | { problem: "unreadable" | "own" }}
+ */
+export function linkTarget(link, url, env, pattern) {
+  let parsed;
+  try {
+    parsed = new URL(link.trim());
+  } catch {
+    return { problem: "unreadable" };
+  }
+  const origin = siteOrigin(parsed.origin, env);
+  const match = pattern.exec(parsed.pathname);
+  if (!origin || !match) return { problem: "unreadable" };
+  if (origin === url.origin) return { problem: "own" };
+  return { origin, token: match[1] };
+}
+
+/**
  * Calls another site, JSON both ways; throws with a message fit to show the owner, and `status`: what their site
  * answered (0: no answer).
  * @param {string} origin

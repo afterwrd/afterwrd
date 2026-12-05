@@ -30,30 +30,31 @@
 // kept for a later, owner-chosen restore.
 import { vault } from "./objects.js";
 import pkg from "../package.json";
-import { allowLink, allowPage, CLIENT_ID, exchangeCode, grantClient, oneRefresh, readCookie, testingHere, withCookie, CODE_RE, donePage } from "./cloudflare.js";
+import { allowLink, allowPage, CLIENT_ID, exchangeCode, grantClient, oneRefresh, testingHere, CODE_RE, donePage } from "./cloudflare.js";
 import { existingDatabase, FILES_AT_ONCE, findWorker, liveVersion, loadRelease, ownSecrets, stageVersion, switchTo, uploadAssets, useApiBase, api } from "./deploy.js";
 import { isGroupWorker } from "./groupsites.js";
 import { checkNewer, ensureSchema } from "./migrate.js";
 import { releaseKey, signedList } from "./signing.js";
 import { askFriendsToCheckSoon, checkGrant, friendCheckStep } from "./friendchecks.js";
 import { groupsBehind } from "./update.js";
-import { json, now, html } from "./util.js";
+import { DAY, HOUR, html, json, now, randomHex, readCookie, sameSecret, sha256Hex, withCookie } from "./util.js";
+import { isLaterVersion, VERSION_RE } from "./version.js";
 import { getSetting, SETTING } from "./settings.js";
 
 const VERSION = pkg.version;
 const REPO = pkg.afterwrd.releases;
 export const AUTO_SCOPES = "offline_access workers-scripts.edit";
 const TOKEN_ENDPOINT = "https://dash.cloudflare.com/oauth2/token";
-const WAIT_SECONDS = 3 * 86400; // a release has been out this long before sites take it by themselves…
-const SECURITY_WAIT_SECONDS = 86400; // …or this long, if it fixes a security problem
+const WAIT_SECONDS = 3 * DAY; // a release has been out this long before sites take it by themselves…
+const SECURITY_WAIT_SECONDS = DAY; // …or this long, if it fixes a security problem
 // A security fix signed this long ago has had its chance: its wait, then a day for each site's daily run (at its own
 // random time) to come round. Before then a site without it isn't behind, so nothing says so: not its own Home while
 // automatic updates are on, nor a friend's check (checks.js).
-export const FIX_SETTLED_SECONDS = SECURITY_WAIT_SECONDS + 86400 + 3600;
+export const FIX_SETTLED_SECONDS = SECURITY_WAIT_SECONDS + DAY + HOUR;
 const HEALTH_MS = 180_000; // how long a switch waits for the new version to answer healthily
 const HEALTH_EVERY_MS = 6000;
 const LOCK_SECONDS = 360; // one run at a time (a run takes at most about four minutes; one cut off frees itself after this)
-const KEEP_FRESH_SECONDS = 6 * 86400; // the grant is used at least this often, even with nothing to install
+const KEEP_FRESH_SECONDS = 6 * DAY; // the grant is used at least this often, even with nothing to install
 const TRIES = 2; // a release that fails this many times isn't tried again by itself
 const HICCUPS = 3; // runs in a row that Cloudflare didn't answer properly before it's shown as a problem
 const GROUPS_PER_RUN = 3; // groups updated by one run of the schedule…
@@ -72,7 +73,6 @@ async function uploadAll(ask) {
 /** Where a new site's setup ends, after its permissions, allowed or not (views/pages.js setupDonePage). */
 export const SETUP_DONE = "/_admin/setup/done";
 const SETTINGS_KEY = SETTING.autoUpdate;
-const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
 // --- what's kept --------------------------------------------------------------------------------------------------
 
@@ -167,7 +167,7 @@ async function turnOn(env, url, data) {
   const box = vault(env);
   await box.keepSecret("auto_refresh", data.refresh_token);
   await box.keepSecret("auto_client", CLIENT_ID); // renewed with the app it was given to (cloudflare.js grantClient)
-  await box.keepSecret("auto_key", randomKey()); // a new key each time they're turned on
+  await box.keepSecret("auto_key", randomHex()); // a new key each time they're turned on
   await saveState(env.DB, { on: true, origin: url.origin, account, script, cron, since: now(), refreshedAt: now(), problem: null, offPending: null });
 }
 
@@ -216,7 +216,7 @@ export async function runningSince(db) {
  * through Cloudflare (recover.js) takes it too, as that makes a version live as well.
  */
 export async function takeLock(db) {
-  const run = randomKey().slice(0, 16);
+  const run = randomHex().slice(0, 16);
   const taken = await db.prepare(`INSERT INTO settings (key, value) VALUES ('auto_lock', ?1)
     ON CONFLICT(key) DO UPDATE SET value = ?1 WHERE CAST(settings.value AS INTEGER) < ?2`).bind(`${now()}:${run}`, now() - LOCK_SECONDS).run();
   return taken.meta?.changes ? run : null;
@@ -449,15 +449,15 @@ export async function chooseRelease(env, origin, list, failed = [], fetcher = fe
   if (!list) return { waiting: null };
   let waiting = null;
   const candidates = [...list.releases.entries()]
-    .filter(([version]) => newer(version, VERSION) && !failed.includes(version))
-    .sort(([a], [b]) => (newer(a, b) ? -1 : 1))
+    .filter(([version]) => isLaterVersion(version, VERSION) && !failed.includes(version))
+    .sort(([a], [b]) => (isLaterVersion(a, b) ? -1 : 1))
     .slice(0, 5);
   for (const [version, signed] of candidates) {
     if (signed.signedAt > now() + 300) continue; // from the future: something's wrong
     const response = await fetcher(`${releasesBase(env, origin)}/v${version}/manifest.json`, { headers: { "User-Agent": "afterwrd" } }).catch(() => null);
     const length = Number(response?.headers?.get("Content-Length") ?? 0);
     const manifest = response?.ok && length < 2_000_000 ? new Uint8Array(await response.arrayBuffer()) : null;
-    if (!manifest || manifest.length > 2_000_000 || (await sha256hex(manifest)) !== signed.manifestSha256) continue; // not what was signed
+    if (!manifest || manifest.length > 2_000_000 || (await sha256Hex(manifest)) !== signed.manifestSha256) continue; // not what was signed
     const fixes = (() => { try { return JSON.parse(new TextDecoder().decode(manifest)).security_fix === version; } catch { return false; } })();
     const after = signed.signedAt + waitFor(fixes, early);
     if (noWait || now() >= after) return { ready: { version, manifestSha256: signed.manifestSha256, after }, waiting };
@@ -575,7 +575,7 @@ export async function handleAutoStep(request, env, url) {
       await saveState(env.DB, { switching: null });
       return json(switched);
     }
-    if (!VERSION_RE.test(body.version ?? "") || !newer(body.version, VERSION) || !/^[0-9a-f]{64}$/.test(body.manifestSha256 ?? "")) {
+    if (!VERSION_RE.test(body.version ?? "") || !isLaterVersion(body.version, VERSION) || !/^[0-9a-f]{64}$/.test(body.manifestSha256 ?? "")) {
       throw new Error("Unknown release.");
     }
     // The manifest must be the one that was signed (the run checked the signature): every file is checked against it.
@@ -723,23 +723,3 @@ function testApi(env, origin) {
 }
 
 const plain = (error) => String(error?.message ?? error).slice(0, 300);
-const randomKey = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
-
-async function sha256hex(bytes) {
-  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-// Compares two secrets without the time taken saying how much of them matched.
-async function sameSecret(a, b) {
-  const [x, y] = await Promise.all([a, b].map((s) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))));
-  const u = new Uint8Array(x), v = new Uint8Array(y);
-  let diff = 0;
-  for (let i = 0; i < u.length; i++) diff |= u[i] ^ v[i];
-  return diff === 0;
-}
-
-function newer(a, b) {
-  const [x, y] = [a, b].map((v) => v.split(".").map(Number));
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
-  return false;
-}

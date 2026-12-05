@@ -56,14 +56,14 @@ function entry(person, day) {
 export async function admit(env, person) {
   if (!person) return;
   const at = now();
-  const c = await today(env, person, at);
+  const c = await callersToday(env, person, at);
   if (over(c)) throw new OverAllowance(nextDayAt(at));
   c.calls++;
   noteCaller(person);
 }
 
 /** `person`'s counts today, with those saved before this object last slept read in once a day. */
-async function today(env, person, at) {
+async function callersToday(env, person, at) {
   const day = dayOf(at);
   if (loadedDay !== day) {
     // Callers already busy today, from before this object last slept: one read, once a day.
@@ -89,7 +89,7 @@ async function today(env, person, at) {
 export async function chargedTo(env, person, work) {
   if (!person) return { result: await work() };
   const at = now();
-  const c = await today(env, person, at);
+  const c = await callersToday(env, person, at);
   if (c.written >= LIMITS.written) return { skipped: true };
   const { result, written } = await countedApart(work);
   c.written += written;

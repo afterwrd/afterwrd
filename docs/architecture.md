@@ -238,9 +238,23 @@ These parts are step-by-step flows or protocols, not pages and actions, and are 
 - The handlers between sites: `/.well-known/afterwrd`, `/_p/`, `/_group/`, `/_member/`. Their rules are in
   [`PROTOCOL.md`](../PROTOCOL.md), which other sites rely on, so it changes with care.
 
+## Small helpers
+
+Look in [`src/util.js`](../worker/src/util.js) before writing one; it imports nothing, so any file may use it.
+It holds: the answers (`json`, `html`), page data and `Refusal`, time (`now()`, `HOUR`, `DAY`; a limit a test shrinks
+goes through `limits.js` `rateWindow` and `dayOf` instead), text (`escape`, `cleanText`), hashing and encoding
+(`sha256` for bytes, `sha256Hex` for text or bytes as hex, `randomToken`, `randomHex`, `toBase64` and `toBase64Url` with
+their readers, `sameSecret`: the compare that doesn't tell how much matched) and cookies (`readCookie`, `withCookie`).
+Which version is newer, and what a version looks like, is [`src/version.js`](../worker/src/version.js) (also imported by
+`central/` and `scripts/release.mjs`). The check of the site's own key is `objects.js` `checkKey`. Files in
+`selfhost/` are copied, not bundled, so they can't import any of this.
+
 ## The database
 
 - SQLite, in the site's own object (`src/sqlite.js` gives it D1's interface, so the code reads `env.DB` as before).
+- Reaching the site's objects (`site`, `outbox`, `vault`, the media shards) and the one check of the site's own key: `src/objects.js`. It imports nothing, so feature files use it without importing the classes' files.
+- The owner: `src/owner.js` holds the readers of `own_identity` and the owner's name (`ownIdentity`, `ownPerson`, `ownHost`, `ownOrigin`, `ownMove`, `hasIdentity`, `ownerName`, `profileToSign`). Writes to the row stay in `keys.js`. Read only the column you need.
+- The `settings` table: every key is named in `src/settings.js`, and a plain read, write or removal goes through its helpers (`getSetting`, `setSetting`, `setSettingIfNone`, `removeSetting`). A write that claims, merges JSON or compares first stays written where it is used.
   Migrations live in `worker/migrations/NNNN_name.sql` and are registered in `src/migrate.js`. In a `.sql` migration
   don't put semicolons inside strings, and don't use triggers: `migrate.js` splits the file on `;`. A migration that
   has to work something out from the rows, or that makes a trigger, is a `.js` module instead, returning whole

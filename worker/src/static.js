@@ -4,6 +4,7 @@
 // files too: a changed file is refused, and the page breaks visibly instead of running something else. (Provided
 // Cloudflare sends every request here: a friend's check, src/checks.js, makes sure it does.)
 import HASHES from "../generated/asset-hashes.json";
+import { sha256Hex } from "./util.js";
 
 // The static files anyone may have without signing in, as the router serves them (app.js), and so the ones a friend's
 // check (checks.js siteFiles) doesn't expect the sign-in redirect for. The fonts, so the sign-in pages can use them
@@ -16,9 +17,6 @@ export const PUBLIC_APP = /^\/static\/app\/(manifest\.webmanifest|icon-(180|192|
 // code only, the same for every site.
 export const PUBLIC_SIGNING = /^\/static\/(signed|browserkey)\.js$/;
 export const isPublicStatic = (/** @type {string} */ pathname) => PUBLIC_FONT.test(pathname) || PUBLIC_APP.test(pathname) || PUBLIC_SIGNING.test(pathname);
-
-const sha256 = async (bytes) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
-  .map((b) => b.toString(16).padStart(2, "0")).join("");
 
 export async function serveStatic(request, env, hashes = HASHES) {
   const url = new URL(request.url);
@@ -41,7 +39,7 @@ export async function serveStatic(request, env, hashes = HASHES) {
   const asset = await env.ASSETS.fetch(new Request(request.url)); // the whole file, never a 304 or part of it
   if (!asset.ok) return new Response("Not found", { status: 404 });
   const body = await asset.arrayBuffer();
-  if ((await sha256(body)) !== expected) {
+  if ((await sha256Hex(body)) !== expected) {
     console.error(`${pathname} doesn't match the release, so it wasn't sent.`);
     return new Response("This file isn't the one this version of afterwrd was released with, so it wasn't sent.",
       { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });

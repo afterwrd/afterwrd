@@ -18,9 +18,9 @@ import { createDeviceLink, DEVICE_LINK_SECONDS } from "./admin.js";
 import { sign, verify } from "./auth.js";
 import { releaseLock, takeLock } from "./auto.js";
 import { cloudflareReader } from "./checks.js";
-import { allowLink, allowPage, CODE_RE, donePage, exchangeCode, readCookie, testingHere, withCookie } from "./cloudflare.js";
+import { allowLink, allowPage, CODE_RE, donePage, exchangeCode, testingHere } from "./cloudflare.js";
 import { switchTo, useApiBase } from "./deploy.js";
-import { html, json, now, sha256 } from "./util.js";
+import { DAY, html, json, now, readCookie, sha256Hex, withCookie } from "./util.js";
 import { recoverPage } from "./views/pages.js";
 import { getSetting, removeSetting, SETTING, setSetting } from "./settings.js";
 
@@ -85,7 +85,7 @@ async function finish(request, env, url, body) {
   }
   if (why) return fail(why, 403);
   const link = await createDeviceLink(env, url, owner.id, DEVICE_LINK_SECONDS);
-  const hash = await sha256(new URL(link).pathname.split("/").pop() ?? "");
+  const hash = await sha256Hex(new URL(link).pathname.split("/").pop() ?? "");
   // Every device is signed out and its notifications turned off: whoever has a lost one shouldn't stay in, or keep
   // seeing events on its lock screen. Older device links go, and so does "Get updates first" (a session no one knew
   // about could have turned it on). Until this link is used or runs out, the older passkeys can't sign in, so someone
@@ -170,7 +170,7 @@ export const recoveryDone = (db, userId, credential) => [
 export async function recoveredHere(db, user) {
   const raw = await getSetting(db, SETTING.recovered);
   const done = raw ? JSON.parse(raw) : null;
-  if (!done?.at || now() - done.at > 14 * 86400 || !user.session_credential || done.credential !== user.session_credential) return null;
+  if (!done?.at || now() - done.at > 14 * DAY || !user.session_credential || done.credential !== user.session_credential) return null;
   return done.at;
 }
 

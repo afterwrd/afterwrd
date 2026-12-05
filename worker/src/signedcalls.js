@@ -10,13 +10,14 @@
 // id) and tag "afterwrd". Pure: no storage, no fetching (the receiver passes in how to find a caller's hosting key), so
 // it can be checked anywhere.
 import { fromB64url, sha256, utf8 } from "../public/static/signed.js";
+import { fromBase64, toBase64 } from "./util.js";
 
 export const CLOCK_SECONDS = 300;
 const PERSON_RE = /^[A-Za-z0-9_-]{43}$/;
 const ED25519 = { name: "Ed25519" };
-const std64 = (bytes) => btoa(String.fromCharCode(...bytes));
+const std64 = toBase64;
 const fromStd64 = (text) => {
-  try { return Uint8Array.from(atob(text), (c) => c.charCodeAt(0)); } catch { return null; }
+  try { return fromBase64(text); } catch { return null; }
 };
 
 /** The address a site is called at, as its signature covers it: origin, path and query, nothing else. */

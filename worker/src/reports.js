@@ -24,7 +24,7 @@ import { callFriend } from "./calls.js";
 import { listEntries } from "./hosted.js";
 import { readLimited } from "./sites.js";
 import { keepNotice } from "./notes.js";
-import { html, json, now, randomToken, sha256 } from "./util.js";
+import { html, json, now, randomToken, sha256Hex } from "./util.js";
 import { messagePage } from "./views/pages.js";
 import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
@@ -69,7 +69,7 @@ async function overCap(db, reporter, about) {
     db.prepare("DELETE FROM report_caps WHERE day < ?").bind(day),
   ]);
   const salt = (await getSetting(db, SETTING.reportSalt)) ?? fresh;
-  const [person, pair] = await Promise.all([sha256(`${salt} ${reporter}`), sha256(`${salt} ${reporter} ${about}`)]);
+  const [person, pair] = await Promise.all([sha256Hex(`${salt} ${reporter}`), sha256Hex(`${salt} ${reporter} ${about}`)]);
   if (!(await db.prepare("INSERT INTO report_caps (key, n, day) VALUES (?, 1, ?) ON CONFLICT(key) DO NOTHING RETURNING n").bind(pair, day).first())) {
     return { error: "You've told them about this already.", status: 409 };
   }

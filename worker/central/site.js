@@ -15,6 +15,7 @@ import HOW from "../installer/how-it-works.html";
 import COMPARED from "../installer/compared.html";
 import CHECK from "../installer/check.html";
 import HELP from "../installer/help.html";
+import { randomToken } from "../src/util.js";
 import { helpBody } from "../src/views/help.js";
 
 export const SITE_HOST = pkg.afterwrd.site;
@@ -54,7 +55,7 @@ export async function sitePage(request, { url, testing }, newest) {
     "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "Strict-Transport-Security": "max-age=31536000" };
   if (url.pathname === "/connect/") {
     // Its script runs by a nonce made for this answer; the page is the repository's file as it is.
-    const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18)))).replace(/\+/g, "-").replace(/\//g, "_");
+    const nonce = randomToken(18);
     page = page.replace("<script>", `<script nonce="${nonce}">`);
     headers["Content-Security-Policy"] = `${POLICY}; script-src 'nonce-${nonce}'`;
   } else {

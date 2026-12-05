@@ -1,6 +1,17 @@
-// Small helpers shared by the sign-in and admin code.
+// Small helpers used all over: the answers a route gives, page data and refusals, time, text, hashing and encoding,
+// and cookies. A helper another file would need goes here, not in a copy of its own.
+// (Which version is newer is in version.js, and the check of the site's own key in objects.js.)
 
+// --- time -----------------------------------------------------------------------------------------------------------
+
+/** Seconds in an hour and in a day. A limit that a test shrinks goes through limits.js (rateWindow, dayOf) instead. */
+export const HOUR = 3600;
+export const DAY = 86400;
+
+/** The time now, in seconds. */
 export const now = () => Math.floor(Date.now() / 1000);
+
+// --- answers --------------------------------------------------------------------------------------------------------
 
 /** A reply to another site: its JSON body and HTTP status, for json(). @typedef {[object, number]} Answer */
 
@@ -13,6 +24,8 @@ export function json(data, status = 200) {
 export function html(body, status = 200) {
   return new Response(String(body), { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
+
+// --- page data and refusals -----------------------------------------------------------------------------------------
 
 // Every signed-in page is a loader and a view (src/views/). The loader gathers what the page shows and returns it as
 // plain data, which could be sent as JSON just as it is; the view turns that into HTML and does nothing else. So the
@@ -71,26 +84,98 @@ export const withoutKeys = (row) => {
   return rest;
 };
 
-const ENTITIES ={ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&#34;", "'": "&#39;" };
+// --- text -----------------------------------------------------------------------------------------------------------
+
+const ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&#34;", "'": "&#39;" };
 
 // Same output as Jinja's escaping, so pages match the local app's.
 export function escape(text) {
   return String(text).replace(/[&<>"']/g, (c) => ENTITIES[c]);
 }
 
-export function randomToken() {
-  return toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+/** A person's words as they are kept: line breaks as \n, nothing around them; "" if it isn't text. */
+export const cleanText = (/** @type {unknown} */ text) => (typeof text === "string" ? text.replace(/\r\n?/g, "\n").trim() : "");
+
+// --- hashing and encoding -------------------------------------------------------------------------------------------
+
+/** Bytes as lower-case hex. */
+export const toHex = (/** @type {Uint8Array} */ bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/** A fresh secret of `bytes` random bytes, as hex. */
+export const randomHex = (bytes = 32) => toHex(crypto.getRandomValues(new Uint8Array(bytes)));
+
+/** A fresh secret: `bytes` (32 unless said) random bytes, base64url. */
+export function randomToken(bytes = 32) {
+  return toBase64Url(crypto.getRandomValues(new Uint8Array(bytes)));
 }
 
-export async function sha256(text) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+/**
+ * The SHA-256 of some text or bytes.
+ * @param {string | BufferSource} data
+ */
+export async function sha256(data) {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", typeof data === "string" ? new TextEncoder().encode(data) : data));
 }
 
-export function toBase64Url(bytes) {
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+/**
+ * The SHA-256 of some text or bytes, as hex.
+ * @param {string | BufferSource} data
+ */
+export async function sha256Hex(data) {
+  return toHex(await sha256(data));
 }
 
-export function fromBase64Url(text) {
-  return Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+/**
+ * Whether two secrets are the same, without the time taken saying how much of them matched (each is hashed first, and
+ * every byte of the hashes is compared). A caller with a key to check that may be absent takes objects.js checkKey.
+ * @param {string} a @param {string} b
+ */
+export async function sameSecret(a, b) {
+  const [x, y] = await Promise.all([a, b].map((s) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))));
+  const u = new Uint8Array(x), v = new Uint8Array(y);
+  let diff = 0;
+  for (let i = 0; i < u.length; i++) diff |= u[i] ^ v[i];
+  return diff === 0;
+}
+
+// btoa and atob want one character per byte: String.fromCharCode(...bytes) in a piece at a time, as a big file's
+// bytes would be too many arguments for it at once.
+function binaryString(/** @type {Uint8Array} */ bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return binary;
+}
+
+/** Bytes as standard base64 (with + and /, and = at the end). */
+export function toBase64(/** @type {Uint8Array} */ bytes) {
+  return btoa(binaryString(bytes));
+}
+
+/** Standard base64 as bytes. */
+export function fromBase64(/** @type {string} */ text) {
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+}
+
+/** Bytes as base64url: nothing in it is changed by escaping, and no = at the end. */
+export function toBase64Url(/** @type {Uint8Array} */ bytes) {
+  return toBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function fromBase64Url(/** @type {string} */ text) {
+  return fromBase64(text.replace(/-/g, "+").replace(/_/g, "/"));
+}
+
+// --- cookies --------------------------------------------------------------------------------------------------------
+
+/** The value of the cookie `name` the request carries, or null. */
+export function readCookie(/** @type {Request} */ request, /** @type {string} */ name) {
+  const found = (request.headers.get("Cookie") ?? "").split(";").map((c) => c.trim()).find((c) => c.startsWith(`${name}=`));
+  return found ? found.slice(name.length + 1) : null;
+}
+
+/** `response` with one more cookie set (`cookie` is the whole Set-Cookie value). */
+export function withCookie(/** @type {Response} */ response, /** @type {string} */ cookie) {
+  const out = new Response(response.body, response);
+  out.headers.append("Set-Cookie", cookie);
+  return out;
 }

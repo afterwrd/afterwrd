@@ -4,14 +4,14 @@
 // onclick, an injected <script>) has no way to know it, so it doesn't run. The nonce is given at drawing time, never
 // added to a finished page afterwards: that would bless whatever else the page had in it too.
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomToken } from "./util.js";
 
 /** @type {AsyncLocalStorage<string>} */
 const current = new AsyncLocalStorage();
 
 /** A new nonce: 18 random bytes, base64url (nothing in it is changed by escaping). */
 export function newNonce() {
-  const bytes = crypto.getRandomValues(new Uint8Array(18));
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_");
+  return randomToken(18);
 }
 
 /** Runs `fn` with `value` as the nonce pages drawn in it give their scripts. */

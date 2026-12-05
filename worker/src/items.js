@@ -14,7 +14,7 @@ import { MAX_POST_TEXT } from "./edits.js";
 import { MAX_COMMENT } from "./archive/comments.js";
 import { safeNext } from "./auth.js";
 import { messagePage } from "./views/pages.js";
-import { html, json, now, Refusal } from "./util.js";
+import { cleanText, html, json, now, Refusal } from "./util.js";
 import { queueChangeNotes, queueCommentNote, queueItemNote } from "./notes.js";
 import { CHANGE_SECONDS, dateTally, eventShown, eventTrouble, pollShown, pollTrouble, workOut } from "./itemkinds.js";
 import { dateList } from "./lists.js";
@@ -104,7 +104,7 @@ async function checkNewPost(env, host, post, photos, audience = null) {
   const type = post?.content?.type;
   if (!post?.record || post.record.kind !== "item" || post.record.author !== host.person || (type !== "post" && type !== "event")) return "That isn't a post of yours.";
   const text = typeof post.content.text === "string" ? post.content.text : "";
-  if (text !== text.replace(/\r\n?/g, "\n").trim()) return "That post's words aren't as written.";
+  if (text !== cleanText(text)) return "That post's words aren't as written.";
   if (text.length > MAX_POST_TEXT) return `Posts can be up to ${MAX_POST_TEXT} characters.`;
   const listed = Array.isArray(post.content.photos) ? post.content.photos : [];
   // A diary entry (diary.js, 7.12): locked in the owner's browser, for nobody but them, with nothing beside it in the clear.
