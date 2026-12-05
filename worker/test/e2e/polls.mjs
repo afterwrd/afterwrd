@@ -140,6 +140,16 @@ await choose(bob, card, 2);
 bobPoll = await pollIn(bob, card);
 check("Bob changes his mind", counts(bobPoll) === "1,1,1" && chosen(bobPoll) === "Sat 19th", JSON.stringify(bobPoll));
 
+// Blocking (blocks.js): Bob blocks Cat, who isn't his friend; his copy of Ann's poll still counts her, but no longer names her.
+const catPerson = personOf(stateC);
+const blockCat = (path) => bob.evaluate(async (p, person) => (await fetch(p, { method: "POST", redirect: "manual", body: new URLSearchParams({ person, name: "Cat Example", back: "/" }) })).status, path, catPerson);
+await blockCat("/_admin/blocks");
+await bob.goto(`${B}/friend/${sql(stateB, "SELECT id FROM connections")[0].id}/posts/${pollId}`);
+bobPoll = await pollIn(bob, "article.card");
+check("a friend's poll counts someone Bob has blocked, unnamed", counts(bobPoll) === "1,1,1" && /someone you've blocked/.test(bobPoll.who ?? "") && !bobPoll.who.includes("Cat Example"), bobPoll.who);
+await blockCat(`/_admin/blocks/${catPerson}/unblock`);
+await bob.goto(`${B}/`);
+
 await ann.goto(`${A}/`);
 annPoll = await pollIn(ann, "article.own");
 check("Ann sees who chose what too", /Sat 5th\s+You/.test(annPoll.who ?? "") && /Sat 12th\s+Cat Example/.test(annPoll.who ?? "") && /Sat 19th\s+Bob Example/.test(annPoll.who ?? ""), annPoll.who);

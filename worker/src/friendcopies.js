@@ -22,6 +22,7 @@ import { friendPicture, signedLink } from "./friends.js";
 import { DATE_RE, parseRecord, writtenAt } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
 import { itemFromList, namesFor, ownHost, shownMentions } from "./items.js";
+import { blockedAmong } from "./blocks.js";
 import { mutedAmong } from "./mutes.js";
 import { friendsAmong, peopleShown } from "./names.js";
 import { eventShown, pollShown, pollTrouble } from "./itemkinds.js";
@@ -641,6 +642,8 @@ async function copiesShown(db, rows) {
     rows.length ? db.prepare(`SELECT item, fp FROM sent WHERE item IN (SELECT value FROM json_each(?)) AND ${TAKEN_SQL} ORDER BY created_at, rowid`)
       .bind(JSON.stringify(rows.map((r) => String(r.id)))).all() : { results: [] }, friendsAmong(db, people),
     mutedAmong(db, rows.map((r) => String(r.author)))]);
+  // Someone the owner's blocked (blocks.js) is counted in a poll or event unnamed, as in a group's (groupcopies.js).
+  for (const p of await blockedAmong(db, people)) names.set(p, "someone you've blocked");
   const last = new Map(mine.results.map((r) => [String(r.item), String(r.fp)]));
   return rows.map((r) => ({ ...copyFromRow(r, { names, me: me ? String(me.person) : null, known }), muted: muted.has(String(r.author)), liked: liked.has(String(r.id)),
     list: r.list_n && me ? { host: String(r.author), me: String(me.person), seen: { n: Number(r.list_n), h: String(r.list_head) },
