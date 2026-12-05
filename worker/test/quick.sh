@@ -2,7 +2,7 @@
 # afterwrd's quick tests: everything that needs no browser and no running site, in under a minute. The pure logic
 # (test/e2e/logic.mjs), hostile input through the real parsing code (forged.mjs), keys and identities (keys.mjs), records
 # and lists (lists.mjs), checking a friend's site (sitecheck.mjs), and the database layer, web push's encryption,
-# migrations' triggers and learning identities (test/*.mjs). Run on every push by .github/workflows/check.yml, and as
+# migrations' triggers, learning identities and that no key is in what Download everything gives (test/*.mjs). Run on every push by .github/workflows/check.yml, and as
 # part of `npm run test:e2e -- forged`.
 #   npm run test:quick
 set -uo pipefail
@@ -20,7 +20,7 @@ node "$WORKER/scripts/asset-hashes.mjs" # the static file hashes src/static.js b
   --loader:.sql=text --alias:cloudflare:workers="$E2E/workers-stub.js" --outfile="$OUT/bundle.mjs" --log-level=error \
   || { echo "FAIL  the code for the quick tests didn't build (see above)"; exit 1; }
 for suite in logic.mjs forged.mjs keys.mjs lists.mjs sitecheck.mjs; do run "$suite" "$E2E"; done
-for suite in test/webpush.mjs test/sqlite.mjs test/sitecopy.mjs test/triggers.mjs test/identities.mjs test/afterwrd1gone.mjs; do run "$suite" "$WORKER"; done
+for suite in test/webpush.mjs test/sqlite.mjs test/sitecopy.mjs test/triggers.mjs test/identities.mjs test/afterwrd1gone.mjs test/exports.mjs; do run "$suite" "$WORKER"; done
 
 if [ "$FAILED" = 0 ]; then echo "All passed."; else echo "Something failed (see above)."; fi
 exit "$FAILED"

@@ -38,6 +38,8 @@ export { sharePosts, shareAlbum, sharePhoto, shareAlbums } from "../../src/share
 export { writesCheck } from "../../src/importer.js";
 export { ARCHIVE } from "../../public/static/import/schema.js";
 export { objectNamed } from "../../src/sqlite.js";
+// What test/exports.mjs checks: the tables Download everything gives.
+export { TABLES } from "../../src/export.js";
 // What sitecheck.mjs tests: a check of a site's code and setup, read from Cloudflare (friends' checks).
 export { checkSite, siteIn } from "../../src/checks.js";
 export { verdictOf } from "../../src/friendchecks.js";
