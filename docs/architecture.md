@@ -1,0 +1,293 @@
+# How the site's code is put together
+
+afterwrd uses no framework: plain JavaScript on the server (a Cloudflare Worker, or workerd when self-hosted) and in
+the browser. It does follow a small set of rules, though, and keeping to them is what keeps the code easy to change.
+This page writes them down. Read it before adding a page or an action.
+
+The short version:
+
+1. **Loaders** gather a page's data and return it as plain data.
+2. **Views** turn that data into HTML. They read nothing and change nothing.
+3. **Actions** change things. They take plain values, return plain results, and throw a `Refusal` when they won't.
+4. **The browser** adds to pages that already work without it, through a few `data-` attributes.
+
+The rest of this page explains each rule, why it's there, and where the code doesn't follow it.
+
+## A request, from the top
+
+[`src/index.js`](../worker/src/index.js) is only the front door: it hands each request to the site's own object
+(`Outbox`, in [`src/outbox.js`](../worker/src/outbox.js)), which holds the database, so a page's queries are made right
+next to the data. (Updates and the daily run are the exception: the Worker answers them itself, outside the object,
+reaching the database through it, as switching versions restarts the object.) The object passes the request to `route` in [`src/app.js`](../worker/src/app.js), which checks its address,
+top to bottom:
+
+- **Public and machine-to-machine routes:** `/_version`, `/_auth/` (passkeys), `/_connect/` (friend links),
+  `/.well-known/afterwrd` (the owner's identity), `/_p/` (friends' sites, in signed calls), `/_member/` (groups the
+  owner's in), the public parts of `/static/` (fonts, the signing code, the home-screen app), and signed
+  `/files` links.
+- **A group site** (`env.GROUP_KEY` is set) runs the same code but answers only the group routes (`routeGroup`).
+  Nobody signs in to a group site. Members use it from their own sites.
+- **The owner's own pages and actions** (`ownerRoute`). This part needs a session. Each POST, PUT and DELETE is
+  checked **once, here**: the browser must say it came from this site's own address (`Origin`), or it's refused.
+  Handlers further down don't repeat the check, and nobody can forget it.
+
+Most of what the owner sees goes through `renderArchive` in
+[`src/archive/routes.js`](../worker/src/archive/routes.js). The other signed-in areas (`/_admin`, `/_cloudflare/`,
+`/_push/`, `/_groups/`, and so on) have a handler each, which follows the action rules below.
+
+## 1. Loaders: data, never HTML
+
+The `ROUTES` table in `routes.js` lists every page. The loaders themselves are beside it, one file per area, as
+`views/` draws them: `facebook.js`, `posts.js`, `home.js`, `friends.js`, `groups.js`, `comments.js`, with what they
+share in `data.js`.
+
+```js
+[pattern, section, loader, view]
+[/^\/timeline$/, "timeline", timeline, views.timelinePage],
+[/^\/posts\/([A-Za-z0-9_-]{43})$/, null, itemPost, views.itemPage],
+```
+
+- **pattern**: the address. Its captured groups are passed to the loader.
+- **section**: the archive section(s) the owner must have published for this page to exist (`null`: always there).
+- **loader** `(ctx, params, ...match)`: reads the database and other sites, and returns one of:
+  - plain data (objects, arrays, strings, numbers, booleans, null), or
+  - a `Response` (a redirect, an `.ics` file), or
+  - `null`, for "not found".
+- **view**: draws the data. `null` when the loader always answers with a `Response`.
+
+Every loader's data passes through `pageData()` in [`src/util.js`](../worker/src/util.js). When tests run
+(`CHECK_PAGE_DATA`, which `test/e2e/run.sh` sets on every site), it **refuses anything that isn't plain data, and any
+secret column** (`their_key`, `key_hash`, tokens and so on: `SECRET_FIELDS`). This keeps two promises:
+
+- A page's data could be sent as JSON as it stands, without leaking anything.
+- A view has nothing it could use to read or change anything.
+
+Rows that carry keys (friends, groups) go through `withoutKeys()` before they reach page data. When a page mixes in
+data from another site, spread that data **first** and our own fields after, so a hostile site can't overwrite them.
+
+A loader reads; it doesn't change the owner's own data, with **four allowed kinds of write**. Each is safe on a GET
+because it is bookkeeping on the owner's own data, bounded, safe to repeat, and nothing a link from another site can
+make bigger:
+
+1. **A "seen" marker:** opening Notifications marks them seen (`activity`).
+2. **Bookkeeping from what was just read:** how a friend's site just answered (`noteAnswer`), their picture
+   (`rememberPicture`), a poll or a repeating event's tally, `forgetGoneWords` blanking the words of something gone.
+3. **Keeping what another site just sent:** opening a friend's post keeps its fresh copy and recounts a poll from its
+   checked list (`friendItemPost` in `posts.js`), as the pulls that run behind every page do.
+4. **A job the owner didn't ask for, started by the page:** Home makes the owner's birthday post on the day
+   (`birthdayPostDue`, which signs with the hosting key), back-stamps older posts (`backstamp.js`), and starts the checks and
+   pulls that run behind it.
+
+Anything else that changes data is an action, behind a POST. **`OWN_PAGES` in `src/views/nav.js`** is the list of pages
+the browser fetches ahead when a pointer rests on a link: it may hold only loaders that do none of the four, because a
+prefetch is a GET and a hover must never write. Adding a write to a loader on that list means taking it off the list.
+
+If a friend's or group's site can't be reached, the loader throws a `Problem(view, data)`. The page then shows that
+view instead (`friendProblem` or `groupProblem`).
+
+**`ctx` vs `frame`:** loaders get `ctx`, which holds `env` and `db`. Views get `frame(ctx)`, which is only what the
+header and links need (who's signed in, their picture, the menu counts, the time zone), with no database and no
+secrets.
+
+## 2. Views: they only draw
+
+Views live in [`src/views/`](../worker/src/views/), one file per area:
+
+| File | Draws |
+| --- | --- |
+| `archive.js` | the Facebook download, Posts, Notifications |
+| `home.js` | Home, Memories, Add to home screen, Help (its words are in `help.js`, shared with afterwrd.app) |
+| `items.js` | afterwrd 2's signed posts and their comments, with the `data-sign` forms the browser signs |
+| `friends.js` | friends and their pages |
+| `connections.js` | adding and introducing friends |
+| `groups.js` | groups, members, a group's problem page |
+| `events.js` | events, calendars, edit pages |
+| `photos.js` | adding photos, choosing a profile picture or cover |
+| `reports.js` | telling someone about something, and Things to look at |
+| `devices.js`, `import.js`, `export.js`, `update.js`, `checks.js` | the owner's tools: Your devices, Import, Download everything, Update, and what a friend's check found |
+| `pages.js` | the pages for people who aren't signed in (sign-in, device links, messages) |
+| `layout.js` | the page frame (`page`, `layout`) |
+| `nav.js` | the header and menus |
+| `parts.js` | pieces used everywhere: cards, threads, menus, edit boxes, polls, the composer |
+| `html.js` | the `html` template tag |
+| `format.js` | dates, summaries, picture addresses |
+
+A view is a function `(frame, data) → html`. **It does no I/O.** It doesn't read the database, call another site,
+or change anything. Views may import each other freely (the imports are
+used only when a page is drawn, so the cycles are harmless).
+
+Write HTML with the `html` tagged template ([`views/html.js`](../worker/src/views/html.js)). It escapes **every**
+value you put into it, unless that value is already HTML (another `html` result, or `raw()`). Arrays are joined, and
+`null`, `undefined` and `false` draw as nothing. Use `raw()` only for text you made yourself, never for anything a
+person or another site wrote.
+
+## 3. Actions: plain in, plain out, `Refusal` for no
+
+An action is the code that changes something: posting, commenting, approving a friend, answering a poll. It's a
+function (exported only when another file calls it) that:
+
+- takes plain values (`env`, the site's origin, the user, and the fields it needs),
+- returns a plain result (or nothing),
+- throws a **`Refusal(message, status, more)`** when it won't or can't do it ("Comments can be up to 2000
+  characters.", 400). The message is written for the person and shown to them as it is.
+- knows nothing about forms, redirects, pages or JSON.
+
+A thin **web wrapper** in each area reads the form or the JSON, calls the action, and turns the outcome into a
+response: usually a 303 redirect back (checked with `safeNext`), a message page, or `{error}` as JSON. Anything
+thrown that isn't a `Refusal` is a fault, and stays one.
+
+```js
+// items.js: the wrapper for a new post
+try {
+  const made = await createItem(env, host, body.sent, photos, { guests: body.guests, salt: body.salt });
+  return json(made);
+} catch (error) {
+  if (error instanceof Refusal) return json({ error: error.message }, error.status);
+  throw error;
+}
+```
+
+Examples: `createItem` (`items.js`), `choosePicture` / `editAlbum` / `deleteAlbum` (`photos.js`), `makeFriendLink` /
+`decideRequest` / `removeFriend` (`connect.js`), and the actions in `membership.js`, `events.js`, `checks.js` and
+`admin.js`.
+
+What people write (posts, comments, edits, deletes, votes, answers, likes) is a record signed in their own browser
+(`public/static/ui/sign.js`, from a form's `data-sign` attributes) and sent as the form's `sent` field.
+
+**There are three ways of saying no, each for its own place:**
+
+| Way | Where | Why |
+|---|---|---|
+| `throw new Refusal(message, status)` | Actions the owner (or their browser) asks for: `createItem`, `makeList`, `decideRequest`… | The wrapper turns it into a page, a redirect or `{error}`; anything else thrown is a fault. |
+| return `{refused}` | Taking a record onto a list (`recordOn` in `items.js`, `takeGroupPost`, with the lists' rules in `lists.js`) | A record that doesn't fit isn't an error: the caller decides whether to keep it to send again, say why, or pass the words on. Callers always look at it. |
+| return `{error, status}` | Handlers of calls from **other sites** (`takeLike` in `likes.js`, `takeReport` in `reports.js`, the `/_p/` handlers, `calendar.js` readers) | Another site's call is answered as JSON with the status it should see (PROTOCOL.md 2.5); a returned value can't be mistaken for a fault of this site's own, and the handler can't forget to catch it. |
+
+New code picks by who's asking: the owner, a `Refusal`; a list, `{refused}`; another site, `{error, status}`.
+
+Because actions don't know how they were called, anything else can call them: a JSON API, a test, a server command.
+That's why the split is there.
+
+## 4. The browser: extras, and what writing needs
+
+**Reading, and the settings-type forms, work with scripts turned off:** pages draw on the server, forms post, the site
+redirects. The scripts in [`public/static/ui/`](../worker/public/static/ui/) make that smoother, and are never
+required for it. They are driven by `data-` attributes the views put on elements (about forty-five of them: grep
+`data-` in `ui/` for the list, and `main.js`'s header for the parts).
+
+**Writing what people say needs the browser's script.** A post, comment, edit, delete, vote, answer, like, group join or
+diary entry is a record signed in the owner's own browser (`ui/sign.js`, `groupsign.js`, `letsign.js`, `compose.js`,
+`diary.js`, from a form's `data-sign` attributes), then sent as the form's `sent` field. The server refuses an unsigned
+one ("This browser can't sign for you yet"). So those need script, WebCrypto and IndexedDB, and have no no-script
+fall-back; don't look for one.
+
+The extras:
+
+- **`main.js`** imports each part in order (its header lists them). `nav.js` loads it as a module and preloads each
+  part: **keep `UI_PARTS` in `src/views/nav.js` in step with `main.js`.**
+- **Forms sent in place** ([`inplace.js`](../worker/public/static/ui/inplace.js)): a `form[data-inplace]` is sent with
+  `fetch`. On success, the nearest `[data-region]` (found by its `id`) is replaced with a fresh copy, drawn by the
+  site exactly as it would draw the whole page. `data-inplace="remove"` removes the region instead (a deleted post,
+  a notice put away). `data-stay` marks a form that leads back to the page it is on, which then replaces itself in the
+  history. When it's done, the script fires an `afterwrd-inplace` event, which tests wait for.
+  - The form sends an `Afterwrd-Redraw` header naming the page to redraw from. When the action succeeds (a redirect),
+    `redrawn()` in `app.js` sends that page back in the same answer, so a slow phone makes one trip, not two.
+  - A refusal's words are read from the site's own message page, so they're written once, in the action.
+- **Settings-type forms stay plain** on purpose: a full reload is fine for them.
+- **Globals** for inline page scripts: `window.askFirst` (the "are you sure" box) and `window.afterwrdSent` (clears a
+  saved draft); `window.afterwrdSigning` is the Your devices page's; `window.afterwrdLive` is for the tests only.
+
+The service worker handles only GET page loads, and only answers with the browser's own preloaded response or the
+offline page. It never makes requests itself, so it can't get round the `Origin` check.
+
+**Three kinds of file sit in `public/static/`, with a rule each:**
+
+| Kind | Which | Rule |
+|---|---|---|
+| **Public**, served before anyone signs in | `signed.js`, `browserkey.js` (`PUBLIC_SIGNING` in `src/static.js`), the fonts and the home-screen app | Code only, the same for every site. May import only other public files, and holds nothing site-specific: an import of anything else would serve that file to everyone and break the sign-in page only in a signed-out browser. |
+| **Shared with the Worker** | `signed.js`, `records.js`, `labels.js`, `activity.js` (imported by `src/` and by migration 0013) | Touch no `window`, `document`, `localStorage`, `IndexedDB` or `fetch`, or the Worker fails to load. |
+| **Browser only**, behind sign-in | everything else | Free to use the page. |
+
+## Adding a page
+
+1. Write a loader in the area's file beside `routes.js` (`home.js`, `friends.js`…), and add it to `ROUTES`. Return plain data via the table, or `null`.
+2. Write a view in the right `views/` file. Draw only from `frame` and `data`.
+3. Add `[pattern, section, loader, view]` to `ROUTES`.
+4. Run `npm run test:e2e` for the area. `CHECK_PAGE_DATA` will catch a key or a non-plain value in the data.
+
+## Adding an action
+
+1. Write a function that takes plain values and throws `Refusal` for anything the person should be told (exported
+   only if another file calls it).
+   Do limits and checks inside it. Where two requests at once could both get past a limit, check it in the same
+   database statement that does the change.
+2. Call it from the area's web wrapper: read the form, call it, redirect back with `safeNext`, and turn a `Refusal`
+   into the message.
+3. If it's something you do while reading, add `data-inplace` to the form and make sure the part of the page it
+   changes has a `data-region` with an `id`.
+4. Don't add an `Origin` check of your own: `app.js` already does it for every signed-in POST.
+
+## Where the rules don't apply
+
+These parts are step-by-step flows or protocols, not pages and actions, and are left as they are on purpose:
+
+- `auth.js` (passkeys, sessions, device links) and `recover.js` (getting back in through Cloudflare)
+- `update.js`, `auto.js`, `cloudflare.js`, `groupsites.js`, `deploy.js`: the step-by-step JSON flows for updating
+  and making sites and groups. `cloudflare.js` is also used by the installer in `central/`, which is deployed
+  separately.
+- `importer.js` and the Facebook import (most of the work happens in the browser)
+- The handlers between sites: `/.well-known/afterwrd`, `/_p/`, `/_group/`, `/_member/`. Their rules are in
+  [`PROTOCOL.md`](../PROTOCOL.md), which other sites rely on, so it changes with care.
+
+## The database
+
+- SQLite, in the site's own object (`src/sqlite.js` gives it D1's interface, so the code reads `env.DB` as before).
+  Migrations live in `worker/migrations/NNNN_name.sql` and are registered in `src/migrate.js`. In a `.sql` migration
+  don't put semicolons inside strings, and don't use triggers: `migrate.js` splits the file on `;`. A migration that
+  has to work something out from the rows, or that makes a trigger, is a `.js` module instead, returning whole
+  statements to run. Four do (`0024_group_counts`, `0025_feed_changed`, `0044_learnt`, `0081_members_changed`): their
+  triggers keep a count or a "changed" marker in step with their table, and `test/triggers.mjs` checks what they leave.
+- **SQL is written where it's used**, in the loader or action that needs it, never in a view. There is no general data
+  layer, on purpose: a query beside the code that wants it is the easiest thing to read. When the same statement, or
+  the same settings key, turns up in a third place, give it a name in the module that owns the table: the owner's row
+  is `ownIdentity` in `keys.js`; settings and "an approved friend" are due the same (a `settings.js`, and one named
+  fragment in `friends.js`). Where two requests at once could both pass a limit, put the limit in the same statement as the change.
+- Migrations may change or drop things when the design calls for it. The code copes with a database newer than
+  itself (a holding page), and there's no rollback after a breaking migration.
+- `npm run check` generates row types from the migrations (`types/rows.d.ts`), so code can say
+  `@type {Row<"connections">}`.
+- Every release must update existing sites. Test that with `npm run test:e2e -- upgrade <older tag>`.
+
+## Limits
+
+`src/limits.js` holds a number only when more than one file, a test, or another site's behaviour depends on it. A cap
+used in one place stays beside the code it caps, as a named constant with a comment saying what it protects. If a
+number is copied between a view and the code that enforces it, declare it once in the file that enforces it and
+import it (the browser scripts keep their own copy, with a comment naming the server's).
+
+## Comments
+
+- A comment says **why the code is as it is now**. No version numbers, "used to", "before X", "since", review ids or plan
+  steps (`step 6c`): history is the commit message's job.
+- A guard that exists because of a security finding says in a sentence what it stops. It may then name the finding in
+  one format, `(security review 2026-12 D3)`; the sentence is the part that matters, as the reviews are not in the
+  repository.
+- Code that exists only until something happens carries one greppable tag, `// TRANSITION(<what it waits for>): <why>`,
+  for example `TRANSITION(every site on 2.11.0)`. It is the only place a version or a date may appear in a comment, so
+  removing it later is a grep.
+- A comment points only at a document that is in the repository (this one, `PROTOCOL.md`, or a plan doc listed under
+  *Design history*), by section and never by plan step.
+- Every file's first lines say what it is for, in the present tense.
+- This is applied to an area when you're in it, not in one sweep.
+
+## Design history
+
+`PROTOCOL.md` is the specification other sites rely on. These notes record why the design is as it is; they are
+records, not specifications, and where they differ from `PROTOCOL.md` or the code, those win:
+[`signed-conversations.md`](signed-conversations.md), [`safety-plan.md`](safety-plan.md),
+[`site-object-plan.md`](site-object-plan.md), [`security-and-install-plan.md`](security-and-install-plan.md).
+
+## Checks
+
+- `npm run check`: type checks (JSDoc) for the server, the installer, the browser scripts and the service worker.
+  This also runs in CI on every push.
+- `npm run test:e2e`: the end-to-end tests, with several sites talking to each other. Run them before every release.

@@ -66,6 +66,8 @@ Because of that, it's built to be checked rather than trusted:
   welcome.
 - **How sites talk to each other is written down** in [PROTOCOL.md](PROTOCOL.md), so the design can be examined and
   criticised on its own terms.
+- **How the code is put together is written down** in [docs/architecture.md](docs/architecture.md): the rules for pages,
+  actions and the database, for anyone who wants to change it.
 
 Found a problem? Please [open an issue](https://github.com/afterwrd/afterwrd/issues). For anything security-related,
 [report it privately](https://github.com/afterwrd/afterwrd/security/advisories/new) instead, so it can be fixed before
