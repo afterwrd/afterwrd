@@ -15,16 +15,32 @@ export const API = "https://api.cloudflare.com/client/v4";
 let apiBase = API;
 export const useApiBase = (base) => { apiBase = base || API; };
 
+// Cloudflare's API stumbles now and then for a minute or so (a 5xx, often a 504 with no answer in it): a read is asked
+// once more after a moment. Changes aren't, as one that timed out may still have happened.
+const RETRY_MS = 1000;
+
 export async function api(token, path, init = {}) {
   const headers = { Authorization: `Bearer ${token}` };
   if (typeof init.body === "string") headers["Content-Type"] = "application/json";
-  const response = await fetch(`${apiBase}${path}`, { ...init, headers });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || data.success === false) {
-    const message = data.errors?.map((e) => e.message).join("; ") || `HTTP ${response.status}`;
-    throw Object.assign(new Error(`Cloudflare said: ${message}`), { status: response.status });
+  const once = async () => {
+    const response = await fetch(`${apiBase}${path}`, { ...init, headers });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.success === false) {
+      const said = data.errors?.map((e) => e.message).join("; ");
+      throw Object.assign(new Error(said ? `Cloudflare said: ${said}`
+        : response.status >= 500 ? `Cloudflare didn't answer properly (HTTP ${response.status}).` : `Cloudflare said: HTTP ${response.status}`),
+      { status: response.status });
+    }
+    return data.result;
+  };
+  if (init.method && init.method !== "GET") return once();
+  try {
+    return await once();
+  } catch (error) {
+    if (error.status && error.status < 500) throw error;
+    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    return once();
   }
-  return data.result;
 }
 
 /** A Worker's settings, or null only when Cloudflare says there's no such Worker (any other failure is thrown). */

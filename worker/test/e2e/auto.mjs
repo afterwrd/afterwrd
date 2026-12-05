@@ -58,7 +58,7 @@ function release(version, { signedAgo, tamper = false, newStore = false, securit
   list.seq++;
 }
 const token = { exchanges: [], refreshes: [], clients: [], revoked: new Set(), n: 0 };
-const cf = { schedules: [], versions: [], deployments: [], live: "11111111-1111-4111-8111-111111111111", unhealthy: new Set() };
+const cf = { schedules: [], versions: [], deployments: [], live: "11111111-1111-4111-8111-111111111111", unhealthy: new Set(), stumble: 0 };
 const asked = [];
 // Cloudflare's upload sessions, as the real one behaves: it asks only for files it hasn't got, four to a bucket, and
 // answers the token deploying needs once they're all up. Per Worker: what it has, and what its last session asked for.
@@ -143,6 +143,8 @@ const server = createServer(async (req, res) => {
   const at = `/accounts/${ACCOUNT}/workers/scripts/localhost`;
   if (api === "/accounts") return send(200, { success: true, result: [{ id: ACCOUNT }] });
   if (api === `${at}/schedules` && req.method === "PUT") { cf.schedules.push({ auth, body: JSON.parse(body) }); return send(200, { success: true, result: { schedules: JSON.parse(body) } }); }
+  // Cloudflare's API stumbling: a gateway timeout with no answer in it, as many times as `stumble` says.
+  if (api === `${at}/settings` && cf.stumble > 0) { cf.stumble--; return send(504, "<html>504 Gateway Time-out</html>", "text/html"); }
   if (api === `${at}/settings`) {
     return send(200, { success: true, result: { bindings: [{ type: "d1", name: "DB", id: "db-uuid" }, { type: "assets", name: "ASSETS" },
       { type: "durable_object_namespace", name: "MEDIA", class_name: "MediaStore" }, { type: "durable_object_namespace", name: "OUTBOX", class_name: "Outbox" },
@@ -285,8 +287,31 @@ check("…using a token from refreshing the grant, never the refresh token itsel
 check("…and the list's sequence number is remembered", state().listSeq === list.seq);
 cf.versions.length = 0; cf.deployments.length = 0;
 
-// --- a release that doesn't work here: put back at once, not tried again -----------------------------------------
+// --- Cloudflare's API stumbling: asked again, and if it still won't answer, tried again tomorrow without a fuss -------
 drop("99.0.1"); drop("99.0.2");
+release("99.0.12", { signedAgo: 5 * 86400 });
+cf.stumble = 2;
+s = await dailyRun();
+check("Cloudflare not answering, even when asked again, stops the run without counting it as a failed try",
+  cf.stumble === 0 && cf.deployments.length === 0 && !s.problem && s.hiccups === 1 && !(s.failed ?? []).includes("99.0.12") && !s.tries?.["99.0.12"],
+  JSON.stringify({ problem: s.problem, hiccups: s.hiccups, tries: s.tries }));
+check("…and says so plainly, with what happens next", /didn't answer properly \(HTTP 504\)\. Nothing changed, and it'll try again tomorrow/.test(s.lastCheck?.words ?? ""), s.lastCheck?.words);
+await owner.goto(`${BASE}/`);
+check("…without a notice on Home", !(await text()).includes("couldn't run"));
+cf.stumble = 4;
+await dailyRun();
+s = await dailyRun();
+await owner.goto(`${BASE}/`);
+check("…until it's happened three runs in a row: then Home says so", s.hiccups === 3 && /didn't answer properly/.test(s.problem ?? "")
+  && (await text()).includes("An automatic update couldn't run"), JSON.stringify({ problem: s.problem, hiccups: s.hiccups }));
+cf.stumble = 1;
+s = await dailyRun();
+check("…while one stumble is asked again, and the release installs", s.last?.version === "99.0.12" && s.last?.result === "done" && !s.hiccups && !s.problem,
+  JSON.stringify({ last: s.last, hiccups: s.hiccups, problem: s.problem }));
+drop("99.0.12");
+cf.versions.length = 0; cf.deployments.length = 0;
+
+// --- a release that doesn't work here: put back at once, not tried again -----------------------------------------
 release("99.0.3", { signedAgo: 5 * 86400 });
 const beforeBad = cf.live;
 const healthy = cf.live;

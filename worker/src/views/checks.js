@@ -24,7 +24,13 @@ export function resultHtml(r, whose = "theirs", by = null) {
     else if (r.code === "release-unavailable") say(false, `Couldn't download afterwrd ${r.version} from GitHub to compare with. Check again later.`);
     else say(false, "This Worker doesn't look like afterwrd: its version couldn't be read.");
     for (const p of r.problems ?? []) say(false, p);
-    if (!(r.problems ?? []).length && r.code === "matches") say(true, "It's connected to exactly what afterwrd uses, and hands out its files only through its code.");
+    // Another Worker in the account that Cloudflare didn't hand over: not a finding the first time (it looks again
+    // soon), only when the check before couldn't read one either (friendchecks.js verdictOf).
+    if (r.unread?.length) {
+      say(false, r.unreadAgain ? `Twice running, Cloudflare didn't hand over another Worker in ${your} account (${r.unread.join(", ")}), so it couldn't make sure that Worker isn't connected to ${your} site's database.`
+        : `Cloudflare didn't hand over another Worker in ${your} account (${r.unread.join(", ")}), so it couldn't make sure that Worker isn't connected to ${your} site's database. It'll look again soon.`);
+    }
+    if (!(r.problems ?? []).length && !r.unread?.length && r.code === "matches") say(true, "It's connected to exactly what afterwrd uses, and hands out its files only through its code.");
     const v = r.versions;
     if (v && !v.none) {
       const since = v.from ? ` since ${when(v.from)}` : "";

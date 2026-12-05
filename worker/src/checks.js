@@ -32,6 +32,7 @@ const REPO = pkg.afterwrd.releases;
 const WORKERS_DEV = /^[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/;
 const VERSION_RE = /name: "afterwrd-worker",\s*version: "(\d+\.\d+\.\d+)"/;
 const OTHER_WORKERS = 8; // other Workers looked at (two calls each, within the free plan's 50 a request)
+const RETRY_MS = 1000; // how long a check waits before asking Cloudflare's API again after it stumbles
 // The bindings afterwrd gives a personal site (src/deploy.js deployVersion), and the secrets it may have.
 const BINDINGS = ["assets ASSETS", "d1 DB", "durable_object_namespace MEDIA MediaStore", "durable_object_namespace OUTBOX Outbox", "version_metadata VERSION"];
 // The D1 database the site used before it moved into its own object (0.57.0: sitecopy.js). Allowed, but no longer
@@ -115,13 +116,25 @@ export const cloudflareReader = (token, env, here, fetcher = fetch) => client(to
 function client(token, env, here, fetcher) {
   const base = apiBase(env, here);
   const call = (path) => fetcher(base + path, { headers: { Authorization: `Bearer ${token}` } });
-  const getJSON = async (path) => {
+  // Asked once more after a moment if Cloudflare's API stumbles (a 5xx, or no answer): it does now and then, for a
+  // minute or so, and a check shouldn't report a passing hiccup as something about the site.
+  const once = async (path) => {
     const response = await call(path);
     const data = await response.json().catch(() => ({}));
     if (!response.ok || data.success === false) {
-      throw new Error(`Cloudflare said: ${data.errors?.map((e) => e.message).join("; ") || `HTTP ${response.status}`}.`);
+      throw Object.assign(new Error(`Cloudflare said: ${data.errors?.map((e) => e.message).join("; ") || `HTTP ${response.status}`}.`),
+        { status: response.status });
     }
     return data;
+  };
+  const getJSON = async (path) => {
+    try {
+      return await once(path);
+    } catch (error) {
+      if (error.status && error.status < 500) throw error;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+      return once(path);
+    }
   };
   return { call, getJSON };
 }
@@ -294,7 +307,11 @@ export async function checkSite(token, site, env, here, { latest = {}, signed = 
       const namespaces = new Set(own.filter((b) => b?.type === "durable_object_namespace" && typeof b.namespace_id === "string").map((b) => b.namespace_id));
       const reaches = (b) => (b?.type === "d1" && databaseId && (b.id ?? b.database_id) === databaseId)
         || (b?.type === "durable_object_namespace" && (b.script_name === script || namespaces.has(b.namespace_id)));
+      // One that couldn't be read (Cloudflare didn't answer, even when asked again) isn't said to be connected: it's
+      // noted as not looked at (`unread`), which the page says plainly, and a friend's automatic check looks again
+      // soon, counting it as a finding only if the next check can't read it either (friendchecks.js verdictOf).
       const sharing = [];
+      const unread = [];
       for (const other of others.slice(0, OTHER_WORKERS)) {
         try {
           const live = ((await getJSON(`/accounts/${account}/workers/scripts/${encodeURIComponent(other.id)}/deployments`)).result?.deployments ?? [])[0]?.versions ?? [];
@@ -303,10 +320,11 @@ export async function checkSite(token, site, env, here, { latest = {}, signed = 
             if (bindings.some(reaches)) { sharing.push(text(other.id, 60)); break; }
           }
         } catch {
-          sharing.push(`${text(other.id, 60)} (couldn't be read)`);
+          unread.push(text(other.id, 60));
         }
       }
       if (sharing.length) problems.push(`Another Worker in the account is connected to its database, so it could read and change everything in it: ${sharing.join(", ")}. afterwrd never does that.`);
+      if (unread.length) result.unread = unread;
       if (others.length > OTHER_WORKERS) problems.push(`The account has more Workers than this check looks at (${others.length}), so it couldn't make sure none of them is connected to its database.`);
       const runtime = detail.resources?.script_runtime ?? {};
       // Every request goes through its code first (run_worker_first), which checks each file it sends against the

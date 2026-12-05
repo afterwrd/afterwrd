@@ -186,7 +186,8 @@ function checkingPart(auto, checking, results) {
   const verdictWords = { "all good": "all good", "needs a look": "found something that needs a look", "couldn't check": "couldn't check it",
     "not finished": "all good so far, with more of its updates to look at next time" };
   const list = results.length > 0 && html`<ul class="friend-checks">${results.map((r) => html`<li id="friend-check-${r.id}">
-    <b>${r.name}</b>, ${day(r.checked_at)}: ${verdictWords[r.verdict] ?? r.verdict}${r.verdict === "couldn't check" && r.result?.why
+    <b>${r.name}</b>, ${day(r.checked_at)}: ${r.verdict === "not finished" && r.result?.unread?.length
+      ? "all good so far, but Cloudflare didn't hand over everything it looks at, so it'll look again soon" : verdictWords[r.verdict] ?? r.verdict}${r.verdict === "couldn't check" && r.result?.why
       && html` <span class="meta">(${r.result.why})</span>`}
     ${r.verdict === "needs a look" && html`<details${!r.seen_at && html` open`}><summary class="meta">What it found</summary>${resultHtml(r.result, "theirs")}
       ${!r.seen_at && html`<form method="post" action="/_admin/checks/found/${r.id}/seen?back=update"><button class="link">Put it away</button></form>`}</details>`}

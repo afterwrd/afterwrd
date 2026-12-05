@@ -40,6 +40,7 @@ export { ARCHIVE } from "../../public/static/import/schema.js";
 export { objectNamed } from "../../src/sqlite.js";
 // What sitecheck.mjs tests: a check of a site's code and setup, read from Cloudflare (friends' checks).
 export { checkSite, siteIn } from "../../src/checks.js";
+export { verdictOf } from "../../src/friendchecks.js";
 // What logic.mjs tests: the calendar's repeating dates and time zones, what the error log keeps, and like records.
 export { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment } from "../../src/calendar.js";
 export { messageOf, placeOf } from "../../src/errors.js";

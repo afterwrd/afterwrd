@@ -54,6 +54,7 @@ const HEALTH_EVERY_MS = 6000;
 const LOCK_SECONDS = 360; // one run at a time (a run takes at most about four minutes; one cut off frees itself after this)
 const KEEP_FRESH_SECONDS = 6 * 86400; // the grant is used at least this often, even with nothing to install
 const TRIES = 2; // a release that fails this many times isn't tried again by itself
+const HICCUPS = 3; // runs in a row that Cloudflare didn't answer properly before it's shown as a problem
 const GROUPS_PER_RUN = 3; // groups updated by one run of the schedule…
 const GROUPS_NOW = 8; // …or when the owner is waiting for it on the Update page
 const START_COOKIE = "cf_auto";
@@ -245,10 +246,16 @@ export async function runAuto(env, { now: ownerAsked = false } = {}) {
   try {
     await saveState(env.DB, { progress: [] });
     await runOnce(env, state, ownerAsked);
+    if (state.hiccups) await saveState(env.DB, { hiccups: null });
   } catch (error) {
     if (!error.off) {
       console.error("Automatic update:", error.message);
-      await saveState(env.DB, { lastRun: Date.now(), problem: plain(error), lastCheck: { at: now(), words: `It couldn't run: ${plain(error)}` } });
+      // Cloudflare's API not answering properly (a 5xx) is its passing trouble, not this site's: nothing changed, the
+      // next day's run tries again, and it's only a problem for Home once it's happened a few runs in a row.
+      const hiccups = error.passing || error.status >= 500 ? (state.hiccups ?? 0) + 1 : 0;
+      const words = hiccups ? `It couldn't run: ${plain(error)} Nothing changed, and it'll try again tomorrow.` : `It couldn't run: ${plain(error)}`;
+      await saveState(env.DB, { lastRun: Date.now(), hiccups: hiccups || null, ...(hiccups && hiccups < HICCUPS ? {} : { problem: plain(error) }),
+        lastCheck: { at: now(), words } });
     }
   } finally {
     await releaseLock(env.DB, run);
@@ -525,7 +532,9 @@ export async function step(env, origin, body) {
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `The ${body.step} step failed (${response.status}).`);
+  if (!response.ok) {
+    throw Object.assign(new Error(data.error || `The ${body.step} step failed (${response.status}).`), { passing: data.passing === true || response.status >= 500 });
+  }
   return data;
 }
 
@@ -589,7 +598,8 @@ export async function handleAutoStep(request, env, url) {
     }
     throw new Error("Unknown step.");
   } catch (error) {
-    return json({ error: error.message }, 400);
+    // (`passing`: Cloudflare's API didn't answer properly, which the run treats as its passing trouble.)
+    return json({ error: error.message, ...(error.passing || error.status >= 500 ? { passing: true } : {}) }, 400);
   }
 }
 

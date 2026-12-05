@@ -281,7 +281,12 @@ const FOUND = {
   account: "The Cloudflare account it was given isn't the one at your site's address.",
   setup: "Your site isn't set up the way afterwrd sets it up (what it's connected to, or where its requests and logs go).",
   files: "Cloudflare hands out some of your site's files without its code checking them first.",
+  unread: "Twice running, Cloudflare didn't hand over another Worker in your Cloudflare account, so it couldn't make sure that Worker isn't connected to your site's database.",
 };
+
+/** What a check says when, twice running, it couldn't read another Worker in the account. */
+const UNREAD_AGAIN = (names) => `Twice running, Cloudflare didn't hand over another Worker in the account (${(names ?? []).join(", ")}), `
+  + "so it couldn't make sure that Worker isn't connected to the site's database.";
 
 /**
  * A friend's check of this site that found something (POST /_p/check-failed). Returns [body, status].
@@ -452,6 +457,13 @@ async function checkFriend(env, origin, friend) {
   }
   delete result.accountId;
   delete result.audit; // an automatic check doesn't read the audit log
+  // Another Worker in their account that couldn't be read: looked at again soon (verdictOf), and a finding only if the
+  // last check that got through couldn't read one either, so a Worker can't stay out of sight by being unreadable.
+  if (result.unread?.length) {
+    const before = await env.DB.prepare(`SELECT json_extract(result, '$.unread') IS NOT NULL AS unread FROM friend_checks
+      WHERE connection_id = ? AND verdict != 'couldn''t check' ORDER BY id DESC LIMIT 1`).bind(friend.id).first();
+    if (before?.unread) result.unreadAgain = true;
+  }
   result.automatic = true;
   result.startedAt = startedAt;
   // Only a check that looked at every upload in the right account moves "since the last check" on (and one that
@@ -496,6 +508,7 @@ function findingCodes(r) {
   if (r.tieFailed) codes.add("account");
   if ((r.versions?.unknown ?? []).length) codes.add("upload");
   if (r.versions?.more) codes.add("too-many");
+  if (r.unreadAgain) codes.add("unread");
   if ((r.files ?? []).length) codes.add("files");
   const accounted = (r.files ?? []).length + [r.servingMismatch || r.servingUnconfirmed, r.unsigned, r.tieFailed].filter(Boolean).length;
   if ((r.problems ?? []).length > accounted) codes.add("setup");
@@ -505,12 +518,15 @@ function findingCodes(r) {
 
 /**
  * "all good", "needs a look" (a token for an account without the site's Worker counts: it's not what was asked), or
- * "not finished": nothing wrong, but more uploads since the last check than one looks at, and the next carries on.
+ * "not finished": nothing wrong, but more uploads since the last check than one looks at, and the next carries on; or
+ * another Worker in the account couldn't be read, and the next looks again (twice running is a finding: unreadAgain).
  */
 export function verdictOf(r) {
   const versions = r.versions ?? {};
-  const fine = !r.problem && r.code === "matches" && !(r.problems ?? []).length && r.versions && !(versions.unknown ?? []).length;
-  return !fine ? "needs a look" : !versions.more ? "all good" : versions.upTo ? "not finished" : "needs a look";
+  const fine = !r.problem && r.code === "matches" && !(r.problems ?? []).length && r.versions && !(versions.unknown ?? []).length
+    && !r.unreadAgain;
+  return !fine ? "needs a look" : versions.more && !versions.upTo ? "needs a look"
+    : versions.more || r.unread?.length ? "not finished" : "all good";
 }
 
 /** What a check found, in a few lines of words, for the site checked (and Home). */
@@ -529,6 +545,7 @@ export function findings(r) {
   if (wired.length) words.push(`${wired.length === 1 ? "An upload" : `${wired.length} uploads`} since the last check wired the site's storage to another Worker, which would see everything it keeps. afterwrd never does that.`);
   if (r.versions?.more) words.push(r.versions.upTo ? "There were more uploads since the last check than one check looks at: the next carries on from there."
     : "There were too many uploads since the last check to look at them all.");
+  if (r.unreadAgain) words.push(UNREAD_AGAIN(r.unread));
   words.push(...(r.problems ?? []));
   return words.slice(0, 5);
 }

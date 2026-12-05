@@ -4,7 +4,7 @@
 // calls them with). Each kind of account below is one way a site can be set up wrong, or tampered with.
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
-const { checkSite, siteIn } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+const { checkSite, siteIn, verdictOf } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 
 let failed = 0;
 let total = 0;
@@ -100,6 +100,8 @@ function standIn(how = new Set(), calls = []) {
     // Another Worker in the account: its own database and objects, unless `how` says it reaches the site's.
     if (api === `/accounts/${ACCOUNT}/workers/scripts/other/deployments`) {
       if (how.has("other-unreadable")) return Response.json({ success: false }, { status: 500 });
+      // Cloudflare's API stumbling once (a gateway timeout, no answer in it), then answering.
+      if (how.has("other-hiccup") && !how.has("hiccupped")) { how.add("hiccupped"); return new Response("<html>504</html>", { status: 504 }); }
       return ok({ deployments: [{ versions: [{ version_id: "v-other", percentage: 100 }] }] });
     }
     if (api === `/accounts/${ACCOUNT}/workers/scripts/other/versions/v-other`) {
@@ -216,7 +218,21 @@ for (const [how, words] of [["backdoor-d1", "its D1 database"], ["backdoor-named
     has(reached, "Another Worker in the account is connected to its database") && has(reached, ": other."), reached.problems);
 }
 const unreadOther = await checked("other-unreadable");
-check("another Worker that can't be read is said so, not passed", has(unreadOther, "other (couldn't be read)"), unreadOther.problems);
+const askedOther = unreadOther.calls.filter((c) => c.url.endsWith("/workers/scripts/other/deployments")).length;
+check("another Worker that can't be read, even when asked again, is noted as not looked at, not said to be connected",
+  JSON.stringify(unreadOther.result.unread) === '["other"]' && askedOther === 2 && !has(unreadOther, "connected to its database"),
+  `${askedOther} asks: ${unreadOther.problems}`);
+const hiccup = await checked("other-hiccup");
+check("…while one Cloudflare doesn't answer the first time is asked again, and passes", hiccup.result.problems.length === 0
+  && !hiccup.result.unread, hiccup.problems);
+// What an automatic check makes of it (friendchecks.js): looked at again soon, a finding only if it happens twice running.
+const fineCheck = { code: "matches", problems: [], versions: { unknown: [] } };
+check("…which an automatic check counts as not finished, to look again soon", verdictOf({ ...fineCheck, unread: ["other"] }) === "not finished");
+check("…and as needing a look when the check before couldn't read one either", verdictOf({ ...fineCheck, unread: ["other"], unreadAgain: true }) === "needs a look");
+check("…while the rest of the verdicts are as they were", verdictOf(fineCheck) === "all good"
+  && verdictOf({ ...fineCheck, versions: { unknown: [], more: true, upTo: 5 } }) === "not finished"
+  && verdictOf({ ...fineCheck, versions: { unknown: [], more: true } }) === "needs a look"
+  && verdictOf({ ...fineCheck, problems: ["x"] }) === "needs a look" && verdictOf({ ...fineCheck, versions: { unknown: [{}] } }) === "needs a look");
 const crowded = await checked("crowded");
 check("an account with more Workers than a check looks at says it couldn't make sure", has(crowded, "more Workers than this check looks at (10)"), crowded.problems);
 
