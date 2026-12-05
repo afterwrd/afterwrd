@@ -8,13 +8,12 @@ import { queueChangeNotes } from "./notes.js";
 import { html, now, Refusal } from "./util.js";
 import { backPath } from "./auth.js";
 import { messagePage } from "./views/pages.js";
+import { friendSql } from "./predicates.js";
 
 const MAX_LISTS = 50;
 export const MAX_LIST_NAME = 60;
 // As many friends as an event or a post may be for (items.js MAX_GUESTS; not imported, as items.js uses this file).
 const MAX_ON_LIST = 100;
-
-const FRIENDS = "approved_at IS NOT NULL AND connected_at IS NOT NULL";
 
 /**
  * What the owner may choose from for who sees a post: friends who can be on a signed post's list (those with an
@@ -24,12 +23,12 @@ const FRIENDS = "approved_at IS NOT NULL AND connected_at IS NOT NULL";
  */
 export async function audienceChoices(db) {
   const [friends, lists, members, waiting] = await Promise.all([
-    db.prepare(`SELECT id, name, identity FROM connections WHERE ${FRIENDS} AND identity IS NOT NULL ORDER BY name COLLATE NOCASE`).all(),
+    db.prepare(`SELECT id, name, identity FROM connections WHERE ${friendSql()} AND identity IS NOT NULL ORDER BY name COLLATE NOCASE`).all(),
     db.prepare("SELECT id, name FROM friend_lists ORDER BY name COLLATE NOCASE").all(),
     db.prepare("SELECT list_id, connection_id FROM friend_list_members").all(),
     // Friends whose identity isn't known here yet (their site isn't set up: calls.js friendPerson, asked again each day): a post for chosen friends is locked to identities, so they can't be chosen
     // yet, but are shown, greyed, so nobody seems to be missing.
-    db.prepare(`SELECT id, name FROM connections WHERE ${FRIENDS} AND identity IS NULL ORDER BY name COLLATE NOCASE`).all(),
+    db.prepare(`SELECT id, name FROM connections WHERE ${friendSql()} AND identity IS NULL ORDER BY name COLLATE NOCASE`).all(),
   ]);
   const known = new Set(friends.results.map((f) => Number(f.id)));
   return {
@@ -53,7 +52,7 @@ async function picked(db, values) {
   const ids = [...new Set(values.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];
   if (ids.length > MAX_ON_LIST) throw new Refusal(`A list can have up to ${MAX_ON_LIST} friends.`);
   if (!ids.length) return [];
-  const { results } = await db.prepare(`SELECT id FROM connections WHERE ${FRIENDS} AND id IN (SELECT value FROM json_each(?))`)
+  const { results } = await db.prepare(`SELECT id FROM connections WHERE ${friendSql()} AND id IN (SELECT value FROM json_each(?))`)
     .bind(JSON.stringify(ids)).all();
   return results.map((r) => Number(r.id));
 }

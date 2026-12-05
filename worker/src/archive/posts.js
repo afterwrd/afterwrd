@@ -12,10 +12,11 @@ import { safeNext } from "../auth.js";
 import { peopleShown } from "../names.js";
 import { all, first } from "./data.js";
 import { ownHost } from "../owner.js";
+import { friendSql } from "../predicates.js";
 
 /** A friend's signed post (afterwrd 2: friendcopies.js), its comments read from their site and checked. */
 export async function friendItemPost(ctx, params, connectionId, id) {
-  const connection = await first(ctx.db, "SELECT * FROM connections WHERE id = ? AND approved_at IS NOT NULL", [Number(connectionId)]);
+  const connection = await first(ctx.db, `SELECT * FROM connections WHERE id = ? AND ${friendSql()}`, [Number(connectionId)]);
   if (!connection) return null;
   let item = await friendItem(ctx.db, connection.id, id);
   if (!item) { await pullItems(ctx.env, ctx.url.origin, connection); item = await friendItem(ctx.db, connection.id, id); }
@@ -81,7 +82,7 @@ export async function friendComments(ctx, connection, id) {
 
 /** A photo in a friend's signed post, from the post (afterwrd 2): its own comments, read from their site. */
 export async function friendItemPhoto(ctx, params, connectionId, id, index) {
-  const connection = await first(ctx.db, "SELECT * FROM connections WHERE id = ? AND approved_at IS NOT NULL", [Number(connectionId)]);
+  const connection = await first(ctx.db, `SELECT * FROM connections WHERE id = ? AND ${friendSql()}`, [Number(connectionId)]);
   const item = connection && (await friendItem(ctx.db, connection.id, id));
   const at = Number(index);
   if (!item || !(at >= 1 && at <= item.photos.length) || !item.photos[at - 1]?.item) return null;
@@ -107,7 +108,7 @@ export async function itemPost(ctx, params, id) {
   // An event's page: friends who could still be invited (those with an identity: a signed invitation names them).
   if (item.event) {
     const asked = new Set(item.event.guests.map((g) => g.id));
-    item.invitable = (await all(ctx.db, `SELECT id, name FROM connections WHERE approved_at IS NOT NULL AND connected_at IS NOT NULL
+    item.invitable = (await all(ctx.db, `SELECT id, name FROM connections WHERE ${friendSql()}
       AND identity IS NOT NULL ORDER BY name COLLATE NOCASE`)).filter((f) => !asked.has(f.id));
   }
   // A post for chosen friends: who, by name, and whether the list it came from has changed since (friendlists.js).

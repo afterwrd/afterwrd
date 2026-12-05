@@ -18,6 +18,7 @@ import { peopleShown } from "../names.js";
 import { FRIEND_PAGE, Problem, first, pageNumber } from "./data.js";
 import { fromGroup } from "./groups.js";
 import { INTRODUCTIONS_SQL, INTRODUCTION_DAYS } from "./home.js";
+import { friendAskingSql, friendSql, groupSignedSql } from "../predicates.js";
 
 /** One of the owner's lists of friends, to change: it, and the friends who can be on it. */
 export async function friendListEdit(ctx, params, id) {
@@ -61,11 +62,11 @@ export async function friendsIndex(ctx) {
   const { db } = ctx;
   const [connections, links, people, requests, invites, introductions] = await db.batch([
     db.prepare(`SELECT c.* FROM connections c
-      WHERE c.connected_at IS NOT NULL AND c.approved_at IS NOT NULL ORDER BY c.name COLLATE NOCASE`),
+      WHERE ${friendSql("c")} ORDER BY c.name COLLATE NOCASE`),
     db.prepare("SELECT * FROM friend_links"),
     db.prepare("SELECT id, name, friend_since FROM facebook_people WHERE is_me = 0 AND friend_since IS NOT NULL ORDER BY name COLLATE NOCASE"),
     db.prepare(`SELECT id, origin, name, identity, invited_as, via_kind, via_name, connected_at FROM connections
-      WHERE connected_at IS NOT NULL AND approved_at IS NULL ORDER BY connected_at DESC`),
+      WHERE ${friendAskingSql()} ORDER BY connected_at DESC`),
     db.prepare(`SELECT person_name, MAX(created_at) AS invited_at FROM connect_links
       WHERE person_name IS NOT NULL AND used_at IS NULL AND expires_at > ? GROUP BY person_name`).bind(now()),
     db.prepare(INTRODUCTIONS_SQL).bind(now() - INTRODUCTION_DAYS * 86400),
@@ -117,14 +118,14 @@ function reportedIn(t, about) {
 }
 
 export async function friendReportForm(ctx, params, id) {
-  const c = await first(ctx.db, "SELECT * FROM connections WHERE id = ? AND approved_at IS NOT NULL", [Number(id)]);
+  const c = await first(ctx.db, `SELECT * FROM connections WHERE id = ? AND ${friendSql()}`, [Number(id)]);
   const ask = c && reportAsk(ctx, params, { where: "friend", place: Number(c.id), to: String(c.name), placeName: String(c.name) });
   const what = ask && reportedIn(await friendThread(ctx.env, ctx.url.origin, c, ask.item).catch(() => null), ask.about);
   return what ? { ...ask, what } : null;
 }
 
 export async function groupReportForm(ctx, params, id) {
-  const g = await first(ctx.db, "SELECT * FROM groups WHERE id = ? AND joined_at IS NOT NULL AND identity IS NOT NULL", [Number(id)]);
+  const g = await first(ctx.db, `SELECT * FROM groups WHERE id = ? AND ${groupSignedSql()}`, [Number(id)]);
   const ask = g && reportAsk(ctx, params, { where: "group", place: Number(g.id), to: "the admins", placeName: String(g.name) });
   const what = ask && reportedIn(await groups_.groupThread(ctx.env, ctx.url.origin, g, ask.item).catch(() => null), ask.about);
   return what ? { ...ask, what } : null;

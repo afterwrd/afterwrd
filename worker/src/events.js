@@ -5,8 +5,7 @@ import { finishedAt, readEventForm } from "./calendar.js";
 import { cleanText, now, Refusal } from "./util.js";
 import { MAX_POST_TEXT } from "./edits.js";
 import { MAX_GUESTS } from "./items.js";
-
-const APPROVED = (c = "") => `${c}connected_at IS NOT NULL AND ${c}approved_at IS NOT NULL`;
+import { friendSql } from "./predicates.js";
 
 /**
  * Statements forgetting a removed friend (`connectionId`): their answers on the owner's signed events, their
@@ -56,7 +55,7 @@ async function readForSigning(env, form, zone) {
   const people = async (ids) => {
     const list = [...new Set(ids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];
     if (list.length > MAX_GUESTS) throw new Refusal(`You can invite up to ${MAX_GUESTS} friends to an event.`);
-    const { results } = list.length ? await db.prepare(`SELECT id, name, identity FROM connections WHERE ${APPROVED()} AND id IN (SELECT value FROM json_each(?))`)
+    const { results } = list.length ? await db.prepare(`SELECT id, name, identity FROM connections WHERE ${friendSql()} AND id IN (SELECT value FROM json_each(?))`)
       .bind(JSON.stringify(list)).all() : { results: [] };
     const missing = results.find((r) => !r.identity);
     if (missing) throw new Refusal(`${missing.name}'s site needs updating before they can be invited.`);

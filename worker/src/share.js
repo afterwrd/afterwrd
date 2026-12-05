@@ -16,6 +16,7 @@ import { mediaSet } from "./archive/facebook.js";
 import { profilePictures } from "./photos.js";
 import { fromBase64Url, isId, now, randomToken, toBase64Url } from "./util.js";
 import { getSetting, getSettingStatement, SETTING, setSettingIfNone } from "./settings.js";
+import { friendSql, memberSql } from "./predicates.js";
 
 const POSTS_PAGE = 30;
 const PHOTOS_PAGE = 150;
@@ -106,8 +107,8 @@ export async function signedFor(env, hash, params) {
   const mac = (await friendMac(env, hash, exp, friend)).subarray(0, bytes.length - FRIEND_BYTES);
   if (!crypto.subtle.timingSafeEqual(mac, bytes.subarray(FRIEND_BYTES))) return 0;
   // On a group's site (step 6c), the link is a member's: only while they're in.
-  const still = env.GROUP_KEY ? await env.DB.prepare("SELECT 1 FROM group_members WHERE id = ? AND approved_at IS NOT NULL").bind(friend).first()
-    : await env.DB.prepare("SELECT 1 FROM connections WHERE id = ? AND connected_at IS NOT NULL AND approved_at IS NOT NULL").bind(friend).first();
+  const still = env.GROUP_KEY ? await env.DB.prepare(`SELECT 1 FROM group_members WHERE id = ? AND ${memberSql()}`).bind(friend).first()
+    : await env.DB.prepare(`SELECT 1 FROM connections WHERE id = ? AND ${friendSql()}`).bind(friend).first();
   return still ? exp - now() : 0;
 }
 

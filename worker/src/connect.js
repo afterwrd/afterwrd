@@ -41,6 +41,7 @@ import { bodyBytes, bodyJson, callFriend, siteCalling } from "./calls.js";
 import { checkProfile, fetchIdentity, identityState } from "./identities.js";
 import { pullItems } from "./friendcopies.js";
 import { ownerName } from "./owner.js";
+import { friendAskingSql, friendReachedSql, friendSql, groupJoinedSql } from "./predicates.js";
 
 // A friend link lasts 30 days, enough for someone new to set up their own site first (and wait for Facebook's
 // download, if they want it). It works once, and only asks: nothing is shared until its owner approves.
@@ -177,7 +178,7 @@ async function ask(request, env, url) {
     // Limits checked in the same statement as the insert, so requests sent all at once can't slip past.
     db.prepare(`INSERT INTO connections (origin, name, identity, created_at, connected_at, via_kind, via_name)
       SELECT ?1, ?2, ?3, ?4, ?4, ?5, ?6 WHERE NOT EXISTS (SELECT 1 FROM connections WHERE origin = ?1)
-        AND (SELECT COUNT(*) FROM connections WHERE connected_at IS NOT NULL AND approved_at IS NULL) < ?7 RETURNING id`)
+        AND (SELECT COUNT(*) FROM connections WHERE ${friendAskingSql()}) < ?7 RETURNING id`)
       .bind(origin, name, caller.person, at, via.kind, via.name, ASKS_WAITING),
   ]);
   if (!added.results.length) return json({ error: `${await ownerName(db)} has a lot of friend requests waiting. Try again later.` }, 429);
@@ -185,7 +186,7 @@ async function ask(request, env, url) {
 }
 
 // Introductions still good: from a friend still here who has also approved the owner here (their site has answered).
-const LIVE_INTRODUCTION = `JOIN connections c ON c.id = i.connection_id AND c.approved_at IS NOT NULL AND c.reached_at IS NOT NULL
+const LIVE_INTRODUCTION = `JOIN connections c ON c.id = i.connection_id AND ${friendReachedSql("c")}
   WHERE i.origin = ? AND i.created_at > ? AND i.dismissed_at IS NULL`;
 
 /** The introduction to `origin` the owner here holds, as { id, name, by }, or null. */
@@ -207,7 +208,7 @@ async function reasonFor(env, origin, via) {
   const groupOrigin = siteOrigin(via?.group, env);
   const id = Number(via?.id);
   if (!groupOrigin || !Number.isSafeInteger(id) || id <= 0) return null;
-  const group = await db.prepare("SELECT * FROM groups WHERE origin = ? AND remote_id = ? AND joined_at IS NOT NULL").bind(groupOrigin, id).first();
+  const group = await db.prepare(`SELECT * FROM groups WHERE origin = ? AND remote_id = ? AND ${groupJoinedSql()}`).bind(groupOrigin, id).first();
   if (!group) return null;
   // From the list kept here only: someone not yet proved (this is before their signature is checked) never makes this
   // site call the group, so how long the answer takes says nothing about which groups the owner is in, and nobody can
@@ -301,8 +302,7 @@ export async function passOnAsk(env, url, peer, body) {
       AND (SELECT COUNT(*) FROM passed_on WHERE at > ?1 - ?5) < ?4 RETURNING at`).bind(at, peer.origin, PASSED_ON.perFriendDay, PASSED_ON.hour, rateWindow(3600)),
   ]);
   if (!counted.results.length) return [{ error: "That's a lot of requests to pass on for now. Try again later." }, 429];
-  const friend = await db.prepare(`SELECT origin FROM connections WHERE origin = ? AND connected_at IS NOT NULL AND approved_at IS NOT NULL
-    AND reached_at IS NOT NULL`).bind(origin).first();
+  const friend = await db.prepare(`SELECT origin FROM connections WHERE origin = ? AND ${friendReachedSql()}`).bind(origin).first();
   if (friend) {
     // Whatever their site says, nothing is said back (it may already know them, or have turned them down); and it's
     // told after answering, so how long the answer takes doesn't say whether they're a friend here either (security
@@ -321,8 +321,7 @@ export async function handleConnections(request, env, url, owner) {
   const me = await headerMe(db, owner); // for the header (views/nav.js ownerHeader)
   const path = url.pathname.slice("/_admin/connections".length);
   if (request.method === "GET" && path === "") {
-    const { results } = await db.prepare(`SELECT id, origin, name, connected_at FROM connections WHERE connected_at IS NOT NULL
-      AND approved_at IS NOT NULL ORDER BY name COLLATE NOCASE`).all();
+    const { results } = await db.prepare(`SELECT id, origin, name, connected_at FROM connections WHERE ${friendSql()} ORDER BY name COLLATE NOCASE`).all();
     return html(connectionsPage(pageData(env, { friends: results, me })));
   }
   if (path === "/new") {
@@ -357,7 +356,7 @@ export async function handleConnections(request, env, url, owner) {
   const rename = /^\/(\d+)\/rename$/.exec(path);
   if (request.method === "POST" && rename) {
     const form = await request.formData().catch(() => new FormData());
-    const row = await env.DB.prepare("SELECT identity FROM connections WHERE id = ? AND approved_at IS NOT NULL").bind(Number(rename[1])).first();
+    const row = await env.DB.prepare(`SELECT identity FROM connections WHERE id = ? AND ${friendSql()}`).bind(Number(rename[1])).first();
     const now_ = row?.identity ? (await peopleShown(env.DB, [String(row.identity)])).tags.get(String(row.identity))?.renamed : null;
     // Only the name their profile signs now, not whatever the form says.
     if (now_ && now_ === String(form.get("name") ?? "")) {
@@ -500,7 +499,7 @@ async function inviteFromFacebook(env, origin, name) {
  */
 async function decideRequest(env, origin, id, approving) {
   const db = env.DB;
-  const connection = await db.prepare("SELECT * FROM connections WHERE id = ? AND connected_at IS NOT NULL AND approved_at IS NULL")
+  const connection = await db.prepare(`SELECT * FROM connections WHERE id = ? AND ${friendAskingSql()}`)
     .bind(id).first();
   if (connection && approving) await approve(env, connection);
   else if (connection) {
@@ -525,7 +524,7 @@ async function dismissIntroduction(env, id) {
  */
 async function linkToFacebook(env, id, { unlink, none, name }) {
   const db = env.DB;
-  if (!(await db.prepare("SELECT 1 FROM connections WHERE id = ? AND connected_at IS NOT NULL AND approved_at IS NOT NULL").bind(id).first())) return;
+  if (!(await db.prepare(`SELECT 1 FROM connections WHERE id = ? AND ${friendSql()}`).bind(id).first())) return;
   if (unlink) {
     await db.prepare("DELETE FROM friend_links WHERE connection_id = ?").bind(id).run();
     return;
@@ -644,8 +643,7 @@ export async function askToBeFriends(env, here, { origin: asked, group: groupId,
   let name = typeof knownAs === "string" && knownAs.trim() ? knownAs.trim().slice(0, 100) : host(origin);
   if (through) {
     // Someone who commented on a friend's post: that friend's site passes it on (passOnAsk), then it's an introduction.
-    const friend = await db.prepare(`SELECT * FROM connections WHERE id = ? AND connected_at IS NOT NULL AND approved_at IS NOT NULL
-      AND reached_at IS NOT NULL`).bind(Number(through)).first();
+    const friend = await db.prepare(`SELECT * FROM connections WHERE id = ? AND ${friendReachedSql()}`).bind(Number(through)).first();
     if (!friend) throw new Refusal("You can ask a friend's friends once you've seen that friend's posts here.");
     try {
       await callFriend(env, url.origin, String(friend.origin), "/_p/ask-through", { body: { origin } });
@@ -673,7 +671,7 @@ export async function askToBeFriends(env, here, { origin: asked, group: groupId,
     return {};
   }
   if (groupId) {
-    const group = await db.prepare("SELECT origin, remote_id FROM groups WHERE id = ? AND joined_at IS NOT NULL").bind(Number(groupId)).first();
+    const group = await db.prepare(`SELECT origin, remote_id FROM groups WHERE id = ? AND ${groupJoinedSql()}`).bind(Number(groupId)).first();
     if (!group) throw new Refusal("That group isn't here any more.");
     via = { group: group.origin, id: group.remote_id };
   } else {
@@ -723,8 +721,7 @@ async function introduceFriend(env, origin, id, { to, note }) {
 }
 
 /** Friends both ways (their sites have answered this one, so they've approved the owner here too), by name. */
-const introducible = async (db) => (await db.prepare(`SELECT * FROM connections WHERE connected_at IS NOT NULL
-  AND approved_at IS NOT NULL AND reached_at IS NOT NULL ORDER BY name COLLATE NOCASE`).all()).results;
+const introducible = async (db) => (await db.prepare(`SELECT * FROM connections WHERE ${friendReachedSql()} ORDER BY name COLLATE NOCASE`).all()).results;
 
 const TOGETHER_MAX = 10; // people introduced to each other at once (each site takes 20 introductions a day from one friend)
 

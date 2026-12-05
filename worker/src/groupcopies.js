@@ -44,6 +44,7 @@ import { decode, fromB64url } from "../public/static/signed.js";
 import { html, isId, json, now, Refusal, withoutKeys } from "./util.js";
 import { chargedTo, keepGroupUsage } from "./allowances.js";
 import { ownHost } from "./owner.js";
+import { groupSignedSql } from "./predicates.js";
 
 const REPORT_NOTICES = 20; // a day from one group: things raised with its admins (reports.js)
 
@@ -232,7 +233,7 @@ async function trimGroup(env, group) {
 export async function pullGroups(env, from) {
   // Not a group that's closed and gone (its 30 days are up: groups.js), whose copies go now.
   await env.DB.prepare("DELETE FROM copies WHERE group_id IN (SELECT id FROM groups WHERE closed_at < ?)").bind(now() - CLOSE_SECONDS).run();
-  const { results } = await env.DB.prepare(`SELECT * FROM groups WHERE identity IS NOT NULL AND joined_at IS NOT NULL AND origin IS NOT NULL
+  const { results } = await env.DB.prepare(`SELECT * FROM groups WHERE ${groupSignedSql()} AND origin IS NOT NULL
     AND COALESCE(closed_at, ?2) >= ?2 AND COALESCE(items_checked_at, 0) < ?1 ORDER BY COALESCE(items_checked_at, 0) LIMIT 20`)
     .bind(now() - rateWindow(PULL_SECONDS), now() - CLOSE_SECONDS).all();
   await Promise.all(results.map((g) => pullGroup(env, from, g).catch(() => null)));
@@ -297,7 +298,7 @@ async function groupCopiesShown(env, group, rows, people = []) {
 export async function homeGroupPosts(env, { before = null, limit = 30 } = {}) {
   const db = env.DB;
   const { results } = await db.prepare(`SELECT c.* FROM copies c JOIN groups g ON g.id = c.group_id
-    WHERE g.joined_at IS NOT NULL AND g.identity IS NOT NULL AND g.off_home = 0 ${before !== null ? "AND c.created_at < ?" : ""}
+    WHERE ${groupSignedSql("g")} AND g.off_home = 0 ${before !== null ? "AND c.created_at < ?" : ""}
     ORDER BY c.created_at DESC LIMIT ?`).bind(...(before !== null ? [before] : []), limit).all();
   if (!results.length) return [];
   const ids = [...new Set(results.map((r) => Number(r.group_id)))];

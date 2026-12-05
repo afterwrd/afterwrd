@@ -30,6 +30,7 @@ import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
 import { getSetting, SETTING } from "./settings.js";
 import { ownPerson } from "./owner.js";
+import { friendSql, groupJoinedSql, groupSignedSql } from "./predicates.js";
 
 export const REASONS = /** @type {const} */ ({
   unkind: "Unkind or bullying",
@@ -272,8 +273,8 @@ export async function checkSentReports(env, from) {
   // Raised with a friend who isn't one any more, or a group the owner's no longer in: nothing more will come.
   await db.batch([
     db.prepare(`UPDATE reports_sent SET outcome = 'gone', done_at = ?1 WHERE outcome IS NULL AND (
-      (connection_id IS NOT NULL AND connection_id NOT IN (SELECT id FROM connections WHERE approved_at IS NOT NULL))
-      OR (group_id IS NOT NULL AND group_id NOT IN (SELECT id FROM groups WHERE joined_at IS NOT NULL)))`).bind(at),
+      (connection_id IS NOT NULL AND connection_id NOT IN (SELECT id FROM connections WHERE ${friendSql()}))
+      OR (group_id IS NOT NULL AND group_id NOT IN (SELECT id FROM groups WHERE ${groupJoinedSql()})))`).bind(at),
     db.prepare("DELETE FROM reports_sent WHERE done_at IS NOT NULL AND done_at < ?").bind(at - KEEP_SECONDS),
   ]);
   // The longest unasked first, so none waits behind the rest.
@@ -335,11 +336,11 @@ export async function handleReportsAdmin(request, env, url) {
   const place = Number(form.get("place")) || 0;
   const said = (message, status = 400) => html(messagePage(message, { href: back, label: "Go back" }), status);
   const group = where === "group"
-    ? await env.DB.prepare("SELECT id, origin, name FROM groups WHERE id = ? AND joined_at IS NOT NULL AND identity IS NOT NULL").bind(place).first() : null;
+    ? await env.DB.prepare(`SELECT id, origin, name FROM groups WHERE id = ? AND ${groupSignedSql()}`).bind(place).first() : null;
   if (where === "group" && !group) return said("That group isn't there any more.", 404);
   if (url.pathname === "/_admin/reports/send") {
     const friend = where === "friend"
-      ? await env.DB.prepare("SELECT id, origin, name FROM connections WHERE id = ? AND approved_at IS NOT NULL").bind(place).first() : null;
+      ? await env.DB.prepare(`SELECT id, origin, name FROM connections WHERE id = ? AND ${friendSql()}`).bind(place).first() : null;
     if (!friend && !group) return said("That isn't there any more.", 404);
     const host = String((friend ?? group).origin);
     const sent = await sendReport(env, url.origin, host, friend ? { connection: place } : { group: place }, {

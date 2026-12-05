@@ -20,6 +20,7 @@ import { isId, now, Refusal } from "./util.js";
 import { keepSent as keepSentAs, TAKEN_SQL, willRetry } from "./sentchecks.js";
 import { admit } from "./allowances.js";
 import { ownHost, ownOrigin, ownerName } from "./owner.js";
+import { groupSignedSql } from "./predicates.js";
 
 /** The owner's newest record on a group's members list that this site sent (what their next one follows). */
 const lastSent = async (db, list) => (await db.prepare(`SELECT fp FROM sent WHERE item = ? AND ${TAKEN_SQL} ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(list).first())?.fp ?? null;
@@ -165,7 +166,7 @@ export async function relayGroupRecord(env, group, sent, send, { clear = false }
  */
 export async function signedGroup(request, env, url) {
   const from = request.headers.get("Afterwrd-From") ?? "";
-  const group = from && (await env.DB.prepare("SELECT * FROM groups WHERE origin = ? AND identity IS NOT NULL AND joined_at IS NOT NULL").bind(from).first());
+  const group = from && (await env.DB.prepare(`SELECT * FROM groups WHERE origin = ? AND ${groupSignedSql()}`).bind(from).first());
   if (!group) return null;
   const body = request.method === "POST" ? new Uint8Array(await request.clone().arrayBuffer()) : null;
   const caller = await checkCall({ method: request.method, url: request.url, headers: request.headers, body },

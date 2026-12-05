@@ -26,6 +26,7 @@ import { likesShown } from "./likes.js";
 import { labelsOk } from "../public/static/labels.js";
 import { sealedOk } from "./diary.js";
 import { ownHost, ownIdentity, ownMove, ownPerson } from "./owner.js";
+import { friendSql } from "./predicates.js";
 
 const ITEM_COMMENTS_RE = new RegExp(String.raw`^/_admin/items/(${ID_PATTERN})/comments$`);
 const ITEM_RECORDS_RE = new RegExp(String.raw`^/_admin/items/(${ID_PATTERN})/(records|remove-photo)$`);
@@ -227,7 +228,7 @@ export async function guestsFor(env, ids, salt, fp, { post = false } = {}) {
   if (list.length > MAX_GUESTS) return post ? `A post can be for up to ${MAX_GUESTS} friends. To share with everyone, choose Friends.`
     : `You can invite up to ${MAX_GUESTS} friends to an event.`;
   if (typeof salt !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(salt)) return "That invitation list didn't work. Try again.";
-  const { results } = list.length ? await env.DB.prepare(`SELECT id, identity FROM connections WHERE approved_at IS NOT NULL AND connected_at IS NOT NULL
+  const { results } = list.length ? await env.DB.prepare(`SELECT id, identity FROM connections WHERE ${friendSql()}
     AND identity IS NOT NULL AND id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(list)).all() : { results: [] };
   if (results.length !== list.length) return "Someone you picked can't be invited yet.";
   const guests = results.map((r) => ({ connection: Number(r.id), person: String(r.identity) }));
@@ -390,7 +391,7 @@ async function wrongMentions(env, got, text, item, audience = null) {
     }
   }
   if (got.record.author === own) {
-    const who = guests ?? (await env.DB.prepare("SELECT identity FROM connections WHERE approved_at IS NOT NULL AND identity IS NOT NULL").all())
+    const who = guests ?? (await env.DB.prepare(`SELECT identity FROM connections WHERE ${friendSql()} AND identity IS NOT NULL`).all())
       .results.map((r) => String(r.identity));
     for (const p of who) allowed.add(p);
   }

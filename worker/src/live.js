@@ -9,6 +9,7 @@
 import { newCount } from "./archive/comments.js";
 import { waitingRelease } from "./update.js";
 import { isId, json, now } from "./util.js";
+import { friendAskingSql, friendSql } from "./predicates.js";
 
 const MAX_TARGETS = 80;
 
@@ -20,8 +21,8 @@ export async function handleLive(request, env, url, user, work) {
   const items = list("items").filter(isId); // signed posts and photos (afterwrd 2: notes.js)
 
   const [requests, posts, signed] = await db.batch([
-    db.prepare("SELECT COUNT(*) AS n FROM connections WHERE connected_at IS NOT NULL AND approved_at IS NULL"),
-    db.prepare(`SELECT COUNT(*) AS n FROM notices n JOIN connections co ON co.id = n.connection_id AND co.approved_at IS NOT NULL
+    db.prepare(`SELECT COUNT(*) AS n FROM connections WHERE ${friendAskingSql()}`),
+    db.prepare(`SELECT COUNT(*) AS n FROM notices n JOIN connections co ON co.id = n.connection_id AND ${friendSql("co")}
       WHERE n.kind = 'post' AND n.created_at >= ?`).bind(since),
     db.prepare(`SELECT COUNT(*) AS n FROM notices WHERE kind IN ('comment', 'mention') AND created_at >= ?
       AND item IN (SELECT value FROM json_each(?))`).bind(since, JSON.stringify(items)),

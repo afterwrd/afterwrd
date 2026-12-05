@@ -52,11 +52,12 @@ import { cleanText, DAY, html, json, now, randomToken, sameSecret, sha256Hex, to
 import { signedFile } from "./share.js";
 import { hostingKey } from "./keys.js";
 import { groupNewKey, setGroupIdentity } from "./groupidentity.js";
-import { callMember, groupSelf, identityAgain, signedMember, signedMembers, takeJoin, takeMemberRecord } from "./groupmembers.js";
+import { callMember, groupOwner, groupSelf, identityAgain, ownerQuery, signedMember, signedMembers, takeJoin, takeMemberRecord, waitingAnswer } from "./groupmembers.js";
 import { outbox } from "./objects.js";
 import { leaveIt, raised } from "./reports.js";
 import { bodyBytes, siteCalling } from "./calls.js";
 import { hasSetting, SETTING, setSetting } from "./settings.js";
+import { memberSql, memberWaitingSql } from "./predicates.js";
 
 export const MAX_MEMBERS = 1000; // besides its owner (docs/signed-conversations.md: up to 1,000 members)
 /** The member cap: MAX_MEMBERS, or in a scale test (self-hosted, with TEST_SCALE) whatever TEST_MAX_MEMBERS says. */
@@ -100,7 +101,6 @@ export const isAdmin = (member) => member.role === "owner" || member.role === "a
 /** The group this Worker holds, or null before it's claimed. */
 /** @type {(db: D1Database) => Promise<Row<"groups"> | null>} */
 export const theGroup = (db) => db.prepare("SELECT * FROM groups WHERE origin IS NULL ORDER BY id LIMIT 1").first();
-const ownerOf = (db) => db.prepare("SELECT origin, name FROM group_members WHERE role = 'owner' LIMIT 1").first();
 
 /** Whether a group (its row) has closed, and when it goes. */
 export const closedGroup = (group) => (group?.closed_at ? { at: Number(group.closed_at), goes: Number(group.closed_at) + CLOSE_SECONDS } : null);
@@ -129,11 +129,11 @@ export async function groupObject(db, site, group, member) {
   const point = await db.prepare("SELECT n FROM members_changed WHERE id = 1").first();
   const known = point && membersKept?.n === Number(point.n) ? membersKept.results : null;
   const [owner, members, pinned, albums, waiting] = await db.batch([
-    db.prepare("SELECT origin, name FROM group_members WHERE role = 'owner' LIMIT 1"),
-    known ? db.prepare("SELECT 1 WHERE 0") : db.prepare("SELECT origin, name, identity FROM group_members WHERE approved_at IS NOT NULL"),
+    ownerQuery(db),
+    known ? db.prepare("SELECT 1 WHERE 0") : db.prepare(`SELECT origin, name, identity FROM group_members WHERE ${memberSql()}`),
     pinnedQuery(db, group),
     db.prepare("SELECT id, title, author FROM group_albums ORDER BY created_at DESC LIMIT ?").bind(MAX_ALBUMS),
-    ...(isAdmin(member) ? [db.prepare("SELECT COUNT(*) AS n FROM group_members WHERE approved_at IS NULL")] : []),
+    ...(isAdmin(member) ? [db.prepare(`SELECT COUNT(*) AS n FROM group_members WHERE ${memberWaitingSql()}`)] : []),
   ]);
   if (known) members.results = known;
   else {
@@ -191,7 +191,7 @@ async function clearing(env, person) {
 async function groupMembers(env, site, group, member, { all = false } = {}) {
   const db = env.DB;
   const { results } = await db.prepare(`SELECT m.id, m.origin, m.name, m.role, m.created_at, m.approved_at, m.identity, m.join_fp
-    FROM group_members m WHERE m.group_id = ? ${all ? "" : "AND m.approved_at IS NOT NULL"} ORDER BY m.role = 'member', m.name COLLATE NOCASE`).bind(group.id).all();
+    FROM group_members m WHERE m.group_id = ? ${all ? "" : `AND ${memberSql("m")}`} ORDER BY m.role = 'member', m.name COLLATE NOCASE`).bind(group.id).all();
   return tidy({
     "@context": CONTEXT, type: "Collection", context: await groupObject(db, site, group, member), totalItems: results.length,
     // For admins: who's been removed, and can't ask to join again until an admin lets them.
@@ -419,7 +419,7 @@ export async function handleJoinLink(request, env, url) {
     const message = "This invite link has expired. Ask whoever sent it for a new one.";
     return action ? json({ error: message }, 404) : html(messagePage(message, { href: "https://afterwrd.app/", label: "About afterwrd" }), 404);
   }
-  const owner = await ownerOf(db);
+  const owner = await groupOwner(db);
   if (request.method === "GET" && !action) return html(groupLinkPage(group.name, owner?.name ?? "Someone"));
   // Which group it is, and where its members list is up to, for the joiner's browser to sign its `join` (members.js).
   if (request.method === "GET" && action === "/info") {
@@ -437,10 +437,10 @@ export async function handleJoinLink(request, env, url) {
   const counted = await db.prepare("UPDATE group_links SET requests = requests + 1 WHERE token_hash = ? AND requests < ?")
     .bind(group.token_hash, LINK_REQUESTS).run();
   if (!counted.meta.changes) return json({ error: "This invite link has been used too many times. Ask for a new one." }, 429);
-  await db.prepare("DELETE FROM group_members WHERE approved_at IS NULL AND created_at < ?").bind(now() - WAITING_SECONDS).run();
+  await db.prepare(`DELETE FROM group_members WHERE ${memberWaitingSql()} AND created_at < ?`).bind(now() - WAITING_SECONDS).run();
   const caller = await siteCalling(request, env, url, bytes);
   if (!caller) return json({ error: "Your site's signature didn't check." }, 401);
-  if (await db.prepare("SELECT 1 FROM group_members WHERE origin = ? AND approved_at IS NOT NULL").bind(caller.from).first()) {
+  if (await db.prepare(`SELECT 1 FROM group_members WHERE origin = ? AND ${memberSql()}`).bind(caller.from).first()) {
     return json({ error: "You're already in this group." }, 409);
   }
   return takeJoin(env, group, caller, signed, { maxWaiting: MAX_WAITING });
@@ -472,7 +472,7 @@ export async function handleGroupApi(request, env, url) {
   if (route === "POST /_group/member/identity") return identityAgain(env, member, await request.json().catch(() => ({})));
   // Someone still waiting may take back their request: a signed `leave` (members.js only lets them do that).
   if (!member.approved_at && route === "POST /_group/records") return record(await request.json().catch(() => ({})));
-  if (!member.approved_at) return json({ error: `Waiting for ${(await ownerOf(db))?.name ?? "the group"} to let you in.` }, 403);
+  if (!member.approved_at) return await waitingAnswer(db);
   const site = url.origin;
   if (route === "GET /_group/members") return json(await groupMembers(env, site, group, member));
   // The members list as signed, alone: from the start, or after the point a member's site checked and kept (?after=).

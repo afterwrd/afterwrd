@@ -39,6 +39,7 @@ import { cleanEvent, eventChanged, eventWhen } from "./calendar.js";
 import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
 import { ownHost } from "./owner.js";
+import { friendSql } from "./predicates.js";
 
 const SNIPPET = 200;
 const KEEP_SECONDS = 60 * 86400;
@@ -95,7 +96,7 @@ export async function queueCommentNote(env, origin, item, record, fp) {
   }
   people.delete(record.author);
   if (!people.size) return;
-  const { results } = await env.DB.prepare(`SELECT id FROM connections WHERE approved_at IS NOT NULL AND connected_at IS NOT NULL
+  const { results } = await env.DB.prepare(`SELECT id FROM connections WHERE ${friendSql()}
     AND identity IN (SELECT value FROM json_each(?)) ORDER BY id`).bind(JSON.stringify([...people])).all();
   if (!results.length) return;
   await outbox(env).sendNote({ origin, kind: "comment", item, fp, recipients: results.map((r) => Number(r.id)) });

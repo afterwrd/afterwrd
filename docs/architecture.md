@@ -267,8 +267,12 @@ Which version is newer, and what a version looks like, is [`src/version.js`](../
 - **SQL is written where it's used**, in the loader or action that needs it, never in a view. There is no general data
   layer, on purpose: a query beside the code that wants it is the easiest thing to read. When the same statement, or
   the same settings key, turns up in a third place, give it a name in the module that owns the table: the owner's row
-  is `ownIdentity` in `keys.js`; settings and "an approved friend" are due the same (a `settings.js`, and one named
-  fragment in `friends.js`). Where two requests at once could both pass a limit, put the limit in the same statement as the change.
+  is `ownIdentity` in `owner.js`; settings are in `settings.js`; and "a friend", "a request waiting", "in the group" and
+  "a group I've joined" are the fragments in `predicates.js` (`friendSql("c")`, `memberSql()`, `groupJoinedSql()`, …:
+  pieces of a WHERE or an ON, taking the table's alias). A query for any of those uses the fragment, so a new state
+  (a friend who is paused) is added in one place. The group's own people (its owner's row, who is in among some person
+  ids) are read through `groupOwner`, `membersAmong` and the like in `groupmembers.js`. Where two requests at once
+  could both pass a limit, put the limit in the same statement as the change.
 - Migrations may change or drop things when the design calls for it. The code copes with a database newer than
   itself (a holding page), and there's no rollback after a breaking migration.
 - `npm run check` generates row types from the migrations (`types/rows.d.ts`), so code can say

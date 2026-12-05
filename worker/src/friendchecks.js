@@ -38,6 +38,7 @@ import { onCloudflare } from "./hosting.js";
 import { knownLatest } from "./update.js";
 import { DAY, html, json, now, readCookie, sha256Hex, withCookie } from "./util.js";
 import { getSetting, getSettingStatement, removeSetting, SETTING, setSetting, setSettingIfNone } from "./settings.js";
+import { friendSql } from "./predicates.js";
 
 export const CHECK_SCOPES = "offline_access workers-scripts.content_read";
 const TOKEN_ENDPOINT = "https://dash.cloudflare.com/oauth2/token";
@@ -146,7 +147,7 @@ export async function checkAttempts(db) {
   const ids = Object.entries(tried).filter(([, at]) => Number(at) > since).map(([id]) => Number(id)).filter(Number.isSafeInteger);
   if (!ids.length) return [];
   const { results } = await db.prepare(`SELECT id, name FROM connections WHERE id IN (SELECT value FROM json_each(?))
-    AND connected_at IS NOT NULL AND approved_at IS NOT NULL`).bind(JSON.stringify(ids)).all();
+    AND ${friendSql()}`).bind(JSON.stringify(ids)).all();
   return results.map((r) => ({ name: String(r.name), at: Number(tried[r.id]) })).sort((a, b) => b.at - a.at);
 }
 
@@ -260,8 +261,7 @@ async function refreshCheck(env, origin, box) {
 /** After an update: two friends, picked at random, are asked to check soon. Best effort. */
 export async function askFriendsToCheckSoon(env, origin) {
   if (!(await checkGrant(env.DB)).on) return;
-  const { results } = await env.DB.prepare(`SELECT origin FROM connections WHERE connected_at IS NOT NULL
-    AND approved_at IS NOT NULL ORDER BY RANDOM() LIMIT 20`).all();
+  const { results } = await env.DB.prepare(`SELECT origin FROM connections WHERE ${friendSql()} ORDER BY RANDOM() LIMIT 20`).all();
   for (const friend of results.filter((f) => onCloudflare(f.origin, env)).slice(0, 2)) { // self-hosted ones can't check
     await callFriend(env, origin, friend.origin, "/_p/check-soon", { timeout: 5000, body: { type: "CheckSoon" } }).catch(() => {});
   }
@@ -403,7 +403,7 @@ async function whoToCheck(env, everyone) {
   const { results: found } = await db.prepare(`SELECT c.id, c.name, c.origin,
       (SELECT MAX(checked_at) FROM friend_checks f WHERE f.connection_id = c.id) AS last,
       (SELECT at FROM check_soon s WHERE s.connection_id = c.id) AS soon
-    FROM connections c WHERE c.connected_at IS NOT NULL AND c.approved_at IS NOT NULL`).all();
+    FROM connections c WHERE ${friendSql("c")}`).all();
   const friends = found.filter((f) => onCloudflare(f.origin, env));
   const rested = (f) => !f.last || f.last < at - DAY; // never the same friend twice in a day
   const picked = friends.filter((f) => f.soon && f.soon > at - SOON_DAYS * DAY && f.soon > (f.last ?? 0) && rested(f))

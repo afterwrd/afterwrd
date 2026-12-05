@@ -37,6 +37,7 @@ import { selfHosted } from "./hosting.js";
 import { lastChecked } from "./checks.js";
 import { checkAttempts, checkGrant, checkingFriends, friendCheckResults, lastFailure } from "./friendchecks.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
+import { groupJoinedSql } from "./predicates.js";
 
 const VERSION = pkg.version;
 const REPO = pkg.afterwrd.releases;
@@ -194,7 +195,7 @@ async function updateData(request, env, url, owner) {
     auto: await autoData(env, url, latest),
     // Just turned off (POST /_admin/update/auto-off): the clean-up in Cloudflare is said then, not beside the button.
     turnedOff: url.searchParams.get("auto") === "off",
-    madeGroups: (await env.DB.prepare(`SELECT COUNT(*) AS n FROM groups WHERE joined_at IS NOT NULL AND role = 'owner'
+    madeGroups: (await env.DB.prepare(`SELECT COUNT(*) AS n FROM groups WHERE ${groupJoinedSql()} AND role = 'owner'
       AND script IS NOT NULL AND script != ''`).first())?.n ?? 0,
     // The versions this site has run (migrate.js), newest first, and a newer one's database update that failed.
     history: (await env.DB.prepare("SELECT version, from_version, at FROM updates ORDER BY id DESC LIMIT 5").all()).results,
@@ -236,7 +237,7 @@ async function updateProblem(db) {
 /** The groups this site made, with the version each is running (null if it couldn't be reached). */
 async function madeGroups(db) {
   const { results } = await db.prepare(`SELECT id, name, origin, script, account, database FROM groups
-    WHERE joined_at IS NOT NULL AND role = 'owner' AND script IS NOT NULL AND script != '' ORDER BY name COLLATE NOCASE`).all();
+    WHERE ${groupJoinedSql()} AND role = 'owner' AND script IS NOT NULL AND script != '' ORDER BY name COLLATE NOCASE`).all();
   return Promise.all(results.map(async (g) => {
     const ping = await fetch(`${g.origin}/_group/ping`, { redirect: "manual", signal: AbortSignal.timeout(5000) })
       .then((r) => (r.ok ? r.json() : null)).catch(() => null);

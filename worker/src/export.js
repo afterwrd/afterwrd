@@ -12,6 +12,7 @@ import { html, json, pageData } from "./util.js";
 import { headerMe } from "./photos.js";
 import { exportPage } from "./views/export.js";
 import { ownPerson } from "./owner.js";
+import { friendSql, groupJoinedSql } from "./predicates.js";
 
 const PAGE = 1000;
 /** A post's own columns, as Download everything gives them and a move takes them in. */
@@ -32,7 +33,7 @@ export const TABLES = {
   facebook_comments: { columns: "*" },
   facebook_reactions: { columns: "*" },
   facebook_tagged_photos: { columns: "*" },
-  connections: { columns: "id, origin, name, created_at, connected_at, approved_at, identity", where: "approved_at IS NOT NULL" },
+  connections: { columns: "id, origin, name, created_at, connected_at, approved_at, identity", where: friendSql() },
   // afterwrd 2: the owner's signed posts and photos, the lists that prove what happened on them, what they've signed
   // and sent to friends' posts, and their identity (public anyway). No private keys: those never leave a device or site.
   items: { columns: "*" },
@@ -61,7 +62,7 @@ export const TABLES = {
   // where a group they made has its Worker (script, account, database): a site they move to mustn't take a download's
   // word for what it may update or delete in their Cloudflare account.
   groups: { columns: "id, name, about, created_at, origin, remote_id, host_name, joined_at, role, here_anyone, "
-    + "identity, closed_at, closed_by, rules, off_home, labels", where: "joined_at IS NOT NULL" },
+    + "identity, closed_at, closed_by, rules, off_home, labels", where: groupJoinedSql() },
   friend_links: { columns: "connection_id, person_name" },
   users: { columns: "id, name" },
 };

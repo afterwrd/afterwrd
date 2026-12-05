@@ -7,6 +7,7 @@
 import { backPath } from "./auth.js";
 import { ID_PATTERN, isId, now } from "./util.js";
 import { ownPerson } from "./owner.js";
+import { friendSql } from "./predicates.js";
 
 const UNMUTE_RE = new RegExp(String.raw`^/_admin/mutes/(${ID_PATTERN})/unmute$`);
 
@@ -41,7 +42,7 @@ export async function handleMutes(request, env, url) {
   const me = await ownPerson(env.DB);
   if (!isId(person) || person === me) return Response.redirect(`${url.origin}${back}`, 303);
   // A friend by the name the owner knows them by; anyone else (a member of a group) by the name the page showed.
-  const friend = await env.DB.prepare("SELECT name FROM connections WHERE identity = ? AND approved_at IS NOT NULL").bind(person).first();
+  const friend = await env.DB.prepare(`SELECT name FROM connections WHERE identity = ? AND ${friendSql()}`).bind(person).first();
   const name = String(friend?.name ?? form.get("name") ?? "Someone").slice(0, 100);
   await env.DB.prepare("INSERT OR IGNORE INTO mutes (person, name, created_at) VALUES (?, ?, ?)").bind(person, name, now()).run();
   return Response.redirect(`${url.origin}${back}`, 303);

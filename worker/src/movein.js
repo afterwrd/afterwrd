@@ -29,6 +29,7 @@ import { siteOrigin } from "./sites.js";
 import { b64url, decode, encode, fingerprintOf, fromB64url, utf8 } from "../public/static/signed.js";
 import { json, now, randomToken } from "./util.js";
 import { ownIdentity, ownMove } from "./owner.js";
+import { friendSql } from "./predicates.js";
 
 const VERIFY_BATCH = 20;
 const LISTS_AT_ONCE = 1000;
@@ -221,7 +222,7 @@ export async function answerNewSite(request, env, url) {
   if (asked.people && PEOPLE_KINDS.includes(asked.people.kind)) {
     const after = Number(asked.people.after ?? 0) || 0;
     const query = {
-      friends: "SELECT rowid AS r, identity AS a, origin AS b, '' AS c FROM connections WHERE approved_at IS NOT NULL AND identity IS NOT NULL",
+      friends: `SELECT rowid AS r, identity AS a, origin AS b, '' AS c FROM connections WHERE ${friendSql()} AND identity IS NOT NULL`,
       groups: "SELECT rowid AS r, identity AS a, origin AS b, '' AS c FROM groups WHERE identity IS NOT NULL AND origin IS NOT NULL",
       guests: "SELECT rowid AS r, item AS a, person AS b, '' AS c FROM item_guests",
       likes: "SELECT rowid AS r, item AS a, person AS b, CAST(liked AS TEXT) AS c FROM likes",

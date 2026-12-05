@@ -36,7 +36,7 @@ import { finishedAt } from "./calendar.js";
 import { delegationsFor, itemForFriend, keyOf, learntSince, peopleFor } from "./friendhost.js";
 import { signedLink } from "./friends.js";
 import { ALBUM_RE, closedGroup, copyPhotos, GROUP_BYTES, groupGone, groupObject, HERE_LIMITS, isAdmin, MAX_GROUP_PHOTOS, MAX_GROUP_TEXT, PHOTO_BYTES, POST_RATE, theGroup, THUMB_BYTES } from "./groups.js";
-import { groupSelf, membersNow, signedMember, theirs } from "./groupmembers.js";
+import { groupOwner, groupSelf, membersAmong, membersNow, signedMember, theirs, waitingAnswer } from "./groupmembers.js";
 import { DAILY_RECORDS_SAID, listEntries, overDailyRecords, readList, takeRecord, tombstone, tombstoneDates } from "./hosted.js";
 import { checkProfile, identityState, keepNewerProfile } from "./identities.js";
 import { eventTrouble, pollTrouble } from "./itemkinds.js";
@@ -53,6 +53,7 @@ import { selfHosted } from "./hosting.js";
 import { ownUsage } from "./allowances.js";
 import { markRemoved, takeReport } from "./reports.js";
 import { ownIdentity } from "./owner.js";
+import { memberSql } from "./predicates.js";
 
 const ITEM_CALL_RE = new RegExp(String.raw`^/_p/items/(${ID_PATTERN})(?:/dates/(\d{4}-\d{2}-\d{2}))?$`);
 
@@ -151,10 +152,7 @@ export async function handleGroupItems(request, env, url) {
   const member = await signedMember(request, env, url);
   const group = member && (await theGroup(env.DB));
   if (!member || !group) return json({ error: "Not a member of this group." }, 401);
-  if (!member.approved_at) {
-    const owner = await env.DB.prepare("SELECT name FROM group_members WHERE role = 'owner' LIMIT 1").first();
-    return json({ error: `Waiting for ${owner?.name ?? "the group"} to let you in.` }, 403);
-  }
+  if (!member.approved_at) return await waitingAnswer(env.DB);
   const self = await hostOf(env);
   if (!self) return json({ error: "This group isn't ready yet." }, 409);
   const db = env.DB;
@@ -197,7 +195,7 @@ export async function handleGroupItems(request, env, url) {
   // them. With nobody else to tell, it isn't taken.
   if (request.method === "POST" && url.pathname === "/_p/report") {
     if (shut) return json({ error: "This group has closed." }, 409);
-    const runners = (author) => db.prepare(`SELECT id FROM group_members WHERE approved_at IS NOT NULL AND role IN ('owner', 'admin')
+    const runners = (author) => db.prepare(`SELECT id FROM group_members WHERE ${memberSql()} AND role IN ('owner', 'admin')
       AND identity IS NOT ? ORDER BY id`).bind(author).all().then((r) => r.results.map((x) => Number(x.id)));
     const taken = await takeReport(env, { reporter: String(member.identity), reporterName: String(member.name ?? "A member"), body,
       refuse: async (record) => (record.kind !== "comment" && record.kind !== "item" ? "That can't be reported here."
@@ -375,8 +373,7 @@ async function wrongMentions(env, got, text) {
   if (shown.length > listed.length || shown.some((m) => !listed.includes(m?.person) || typeof m.name !== "string" || !says(text, m.name))) {
     return "That mentions someone its words don't.";
   }
-  const { results } = await env.DB.prepare(`SELECT identity FROM group_members WHERE approved_at IS NOT NULL
-    AND identity IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(listed)).all();
+  const results = await membersAmong(env.DB, listed, "identity");
   const members = new Set(results.map((r) => String(r.identity)));
   const own = await hostOf(env);
   if (own) members.add(own.owner);
@@ -666,8 +663,7 @@ function answering(tally, event = null, date = null) {
 async function queueToPeople(env, origin, { kind, item, fp = null, people, except }) {
   const wanted = [...new Set(people)].filter((p) => p !== except);
   if (!wanted.length) return;
-  const { results } = await env.DB.prepare(`SELECT id FROM group_members WHERE approved_at IS NOT NULL AND identity IN (SELECT value FROM json_each(?))
-    ORDER BY id`).bind(JSON.stringify(wanted)).all();
+  const results = await membersAmong(env.DB, wanted, "id");
   if (results.length) await outbox(env).sendNote({ origin, kind, item, fp, recipients: results.map((r) => Number(r.id)) });
 }
 
@@ -691,9 +687,8 @@ async function queueComment(env, origin, id, item, record, fp) {
  * members' sites that have no signed name or friend's name for someone (groupcopies.js).
  */
 async function memberNames(env, people) {
-  const { results } = await env.DB.prepare(`SELECT identity, name FROM group_members WHERE approved_at IS NOT NULL
-    AND identity IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(people)).all();
-  const own = await env.DB.prepare("SELECT name FROM group_members WHERE role = 'owner' LIMIT 1").first();
+  const results = await membersAmong(env.DB, people, "identity, name");
+  const own = await groupOwner(env.DB);
   const self = await hostOf(env);
   const out = Object.fromEntries(results.map((r) => [String(r.identity), String(r.name)]));
   if (self && own && people.includes(self.owner)) out[self.owner] = String(own.name);

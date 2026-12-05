@@ -24,6 +24,7 @@ import { HOME_PAGE, PAGE_SIZE, all, pageNumber } from "./data.js";
 import { onThisDay } from "./facebook.js";
 import { getSetting, hasSetting, SETTING } from "../settings.js";
 import { ownMove } from "../owner.js";
+import { friendAskingSql, friendReachedSql, friendSql } from "../predicates.js";
 
 /** Help's details to copy (errors.js): what went wrong lately, where the site runs, and which upload of it this is. */
 export async function helpData(ctx) {
@@ -48,7 +49,7 @@ export async function activity(ctx, params) {
 // one a friend passed on for someone asking (ask-through): their request follows it at once.
 export const INTRODUCTION_DAYS = 60;
 export const INTRODUCTIONS_SQL = `SELECT i.id, i.origin, i.name, i.note, c.name AS by_name FROM introductions i
-      JOIN connections c ON c.id = i.connection_id AND c.approved_at IS NOT NULL AND c.reached_at IS NOT NULL
+      JOIN connections c ON c.id = i.connection_id AND ${friendReachedSql("c")}
       WHERE i.created_at > ? AND i.asked IS NULL AND i.dismissed_at IS NULL AND NOT EXISTS (SELECT 1 FROM connections k WHERE k.origin = i.origin AND k.connected_at IS NOT NULL)
       ORDER BY i.created_at DESC`;
 
@@ -100,7 +101,7 @@ export async function home(ctx, params) {
     friendChecks, checkGrantState, asking, introductions, recovered, lookAfterFound, archiveDropped, identity, gone, movingRows, sent, busy, audience] = await Promise.all([
     homeStream(ctx), // the owner's posts, friends' and groups': friends' asked for again below, after the page has gone
     // Friends: whose site has gone quiet or said no (friendcopies.js gone) shows on Friends instead of Home.
-    all(db, "SELECT * FROM connections WHERE connected_at IS NOT NULL AND approved_at IS NOT NULL ORDER BY name COLLATE NOCASE"),
+    all(db, `SELECT * FROM connections WHERE ${friendSql()} ORDER BY name COLLATE NOCASE`),
     onThisDay(ctx, 2),
     newDevices(db, ctx.user),
     newPushDevices(db),
@@ -111,7 +112,7 @@ export async function home(ctx, params) {
     friendCheckAlerts(db),
     checkGrant(db),
     // Someone asking to be friends: approved (or not) from Home in one tap, as well as from Friends.
-    all(db, `SELECT id, origin, name, identity, invited_as, via_kind, via_name FROM connections WHERE connected_at IS NOT NULL AND approved_at IS NULL
+    all(db, `SELECT id, origin, name, identity, invited_as, via_kind, via_name FROM connections WHERE ${friendAskingSql()}
       ORDER BY connected_at DESC LIMIT 3`),
     // Friends introducing the owner to someone: asked (or not) from Home too.
     all(db, `${INTRODUCTIONS_SQL} LIMIT 3`, [now() - INTRODUCTION_DAYS * 86400]),
@@ -125,7 +126,7 @@ export async function home(ctx, params) {
     ownMove(db, ctx.url.origin),
     // Friends moving, or moved and not yet followed here (identities.js, calls.js).
     all(db, `SELECT c.name, i.moving_to, i.moving_at FROM connections c JOIN identities i ON i.person = c.identity
-      WHERE c.approved_at IS NOT NULL AND i.moving_to IS NOT NULL AND i.moving_to != c.origin ORDER BY i.moving_at LIMIT 5`),
+      WHERE ${friendSql("c")} AND i.moving_to IS NOT NULL AND i.moving_to != c.origin ORDER BY i.moving_at LIMIT 5`),
     // Deletes and leaves not taken yet, and anything signed as the owner that their site never sent (sentchecks.js).
     sentTrouble(db),
     // The Cloudflare account busy (this site and its groups) on 3 days this week: said calmly (allowances.js).

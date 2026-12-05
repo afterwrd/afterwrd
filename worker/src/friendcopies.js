@@ -32,6 +32,7 @@ import { messagePage } from "./views/pages.js";
 import { html, idOrNull, isId, now } from "./util.js";
 import { chargedTo } from "./allowances.js";
 import { ownHost, ownMove, ownPerson } from "./owner.js";
+import { friendSql } from "./predicates.js";
 
 export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/signed-conversations.md decision 12)
 const UNMOVED_SECONDS = 86400; // how often a friend's site with no identity yet is asked (its owner hasn't set up signing)
@@ -69,7 +70,7 @@ export const lookupsWith = (env, delegations) => ({
 });
 
 /** @type {(db: D1Database, id: unknown) => Promise<Row<"connections"> | null>} */
-export const connectionById = (db, id) => db.prepare("SELECT * FROM connections WHERE id = ? AND connected_at IS NOT NULL AND approved_at IS NOT NULL")
+export const connectionById = (db, id) => db.prepare(`SELECT * FROM connections WHERE id = ? AND ${friendSql()}`)
   .bind(Number(id) || 0).first();
 
 /**
@@ -471,7 +472,7 @@ async function followMove(env, connection, person) {
 /** Asks every friend's site not asked in the last hour (in the background, from Home). */
 export async function pullFriends(env, from) {
   if ((await ownMove(env.DB, from))?.done) return; // moved away: this site only says where (calls.js)
-  const { results } = await env.DB.prepare(`SELECT * FROM connections WHERE approved_at IS NOT NULL AND connected_at IS NOT NULL
+  const { results } = await env.DB.prepare(`SELECT * FROM connections WHERE ${friendSql()}
     AND COALESCE(items_checked_at, 0) < ? ORDER BY COALESCE(items_checked_at, 0) LIMIT 40`).bind(now() - rateWindow(PULL_SECONDS)).all();
   await Promise.all(results.map((c) => pullItems(env, from, c).catch(() => null)));
 }
@@ -483,7 +484,7 @@ export async function pullFriends(env, from) {
  */
 export async function pullNew(env, from, ms = 4000) {
   if ((await ownMove(env.DB, from))?.done) return;
-  const { results } = await env.DB.prepare(`SELECT * FROM connections WHERE approved_at IS NOT NULL AND connected_at IS NOT NULL
+  const { results } = await env.DB.prepare(`SELECT * FROM connections WHERE ${friendSql()}
     AND (items_checked_at IS NULL OR (reached_at IS NULL AND missing_since IS NULL AND said_no = 0 AND unmoved_since IS NULL)) LIMIT 10`).all();
   if (!results.length) return;
   await Promise.race([Promise.all(results.map((c) => pullItems(env, from, c).catch(() => null))), new Promise((r) => setTimeout(r, ms))]);
@@ -527,7 +528,7 @@ export async function refreshLinks(env, from, copies, { ms = 3000, work = null }
   if (!oldest.size || (await ownMove(env.DB, from))?.done) return false;
   // Marked as asked first, in one statement, so pages opened meanwhile don't ask too.
   const { results } = await env.DB.prepare(`UPDATE connections SET links_asked_at = ?1 WHERE id IN (SELECT value FROM json_each(?2))
-    AND approved_at IS NOT NULL AND connected_at IS NOT NULL AND COALESCE(links_asked_at, 0) <= ?1 - ?3 RETURNING *`)
+    AND ${friendSql()} AND COALESCE(links_asked_at, 0) <= ?1 - ?3 RETURNING *`)
     .bind(at, JSON.stringify([...oldest.keys()]), LINKS_AGAIN).all();
   if (!results.length) return false;
   const asked = Promise.all(results.map((c) => pullItems(env, from, c, { since: Math.max(0, oldest.get(Number(c.id)) - 1) })
@@ -548,7 +549,7 @@ export async function renewPictures(env, from) {
   if ((await ownMove(env.DB, from))?.done) return;
   const at = now();
   const { results } = await env.DB.prepare(`UPDATE connections SET avatar_asked_at = ?1 WHERE id IN (SELECT id FROM connections
-    WHERE approved_at IS NOT NULL AND connected_at IS NOT NULL AND COALESCE(avatar_exp, 0) < ?1 + ?2 AND COALESCE(avatar_asked_at, 0) <= ?1 - ?3
+    WHERE ${friendSql()} AND COALESCE(avatar_exp, 0) < ?1 + ?2 AND COALESCE(avatar_asked_at, 0) <= ?1 - ?3
     ORDER BY COALESCE(avatar_asked_at, 0) LIMIT ?4) RETURNING *`).bind(at, PICTURE_AHEAD, PICTURE_AGAIN, PICTURES_AT_ONCE).all();
   await Promise.all(results.map(async (c) => {
     const { avatar } = await friendPicture(env, from, c).catch(() => ({ avatar: null }));
@@ -561,7 +562,7 @@ export async function friendItems(db, { limit = 100, connection = null, before =
   // All friends' (Home): not those the owner's muted (mutes.js). One friend's (their page): everything. `before`: only
   // those made before then (older pages); `ids`: only those.
   const { results } = await db.prepare(`SELECT c.*, k.name, k.origin, CASE WHEN k.avatar_exp > ? THEN k.avatar_url END AS avatar_url FROM copies c JOIN connections k ON k.id = c.connection_id
-    WHERE k.approved_at IS NOT NULL ${connection ? "AND c.connection_id = ?" : "AND c.author NOT IN (SELECT person FROM mutes)"}
+    WHERE ${friendSql("k")} ${connection ? "AND c.connection_id = ?" : "AND c.author NOT IN (SELECT person FROM mutes)"}
     ${before !== null ? "AND c.created_at < ?" : ""} ${ids ? "AND c.id IN (SELECT value FROM json_each(?))" : ""}
     ${label ? "AND EXISTS (SELECT 1 FROM json_each(json_extract(c.content, '$.labels')) WHERE value = ?)" : ""}
     ORDER BY c.created_at DESC LIMIT ?`)
@@ -619,7 +620,7 @@ export async function friendEvents(db, from, to) {
   const { results } = await db.prepare(`SELECT * FROM (SELECT c.*, k.name, k.origin, CASE WHEN k.avatar_exp > ?3 THEN k.avatar_url END AS avatar_url,
       ROW_NUMBER() OVER (PARTITION BY c.connection_id ORDER BY json_extract(c.content, '$.event.starts_at')) AS nth
     FROM copies c JOIN connections k ON k.id = c.connection_id
-    WHERE k.approved_at IS NOT NULL AND json_extract(c.content, '$.type') = 'event' AND ${eventMayFall("c")})
+    WHERE ${friendSql("k")} AND json_extract(c.content, '$.type') = 'event' AND ${eventMayFall("c")})
     WHERE nth <= ?4 ORDER BY json_extract(content, '$.event.starts_at') LIMIT 2000`).bind(from, to, now(), EVENTS_A_FRIEND).all();
   return copiesShown(db, results);
 }
@@ -753,7 +754,7 @@ export async function relayRecord(request, env, url, connectionId, id) {
   let sent = null;
   try { sent = JSON.parse(String(form.get("sent") ?? "")); } catch {}
   if (!sent) return refused("This browser can't sign for you yet. Choose Let this browser sign, on Home or in Your devices.");
-  const connection = await env.DB.prepare("SELECT * FROM connections WHERE id = ? AND approved_at IS NOT NULL").bind(connectionId).first();
+  const connection = await env.DB.prepare(`SELECT * FROM connections WHERE id = ? AND ${friendSql()}`).bind(connectionId).first();
   const me = await ownHost(env);
   const record = typeof sent.record === "string" ? parseRecord(fromB64url(sent.record)) : null;
   if (!connection || !me || !record || record.author !== me.person || record.item !== id) return refused("That didn't work. Try again.");

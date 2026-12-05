@@ -24,6 +24,7 @@ import { now } from "./util.js";
 import { outbox } from "./objects.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
 import { ownIdentity, ownOrigin } from "./owner.js";
+import { friendSql, groupJoinedSql } from "./predicates.js";
 
 const OWN_AT_ONCE = 500; // authored rows a batch
 const SENT_AT_ONCE = 1000; // sent rows a batch
@@ -185,8 +186,8 @@ async function stampSent(env, after, room) {
 
 /** Where `host` (a friend's or group's identity) is now, if it's still one; null if not. */
 async function originOf(db, host) {
-  const row = await db.prepare(`SELECT origin FROM connections WHERE identity = ?1 AND approved_at IS NOT NULL AND connected_at IS NOT NULL
-    UNION ALL SELECT origin FROM groups WHERE identity = ?1 AND joined_at IS NOT NULL AND origin IS NOT NULL LIMIT 1`).bind(host).first();
+  const row = await db.prepare(`SELECT origin FROM connections WHERE identity = ?1 AND ${friendSql()}
+    UNION ALL SELECT origin FROM groups WHERE identity = ?1 AND ${groupJoinedSql()} AND origin IS NOT NULL LIMIT 1`).bind(host).first();
   return row ? String(row.origin) : null;
 }
 

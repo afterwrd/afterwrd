@@ -15,6 +15,7 @@ import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
 import { html, isId, now } from "./util.js";
 import { ownHost } from "./owner.js";
+import { friendSql } from "./predicates.js";
 
 // How far from now a like's own time may be when it arrives: it's sent as it's made, so an older one is being sent
 // again by someone, and a newer one's clock is wrong.
@@ -126,7 +127,7 @@ export async function relayLike(request, env, url, { id, connectionId = null, gr
   if (!delegation) return refused("This browser can't sign for you any more. Sign out and sign in again.");
   const body = { sent: await stampSent(env, sent), delegation: { bytes: String(delegation.bytes), proof: JSON.parse(String(delegation.proof)) } };
   const there = connectionId !== null
-    ? await db.prepare("SELECT origin, name FROM connections WHERE id = ? AND approved_at IS NOT NULL").bind(connectionId).first()
+    ? await db.prepare(`SELECT origin, name FROM connections WHERE id = ? AND ${friendSql()}`).bind(connectionId).first()
     : group && { origin: group.origin, name: group.name };
   if (!there) return refused("That post isn't here any more.");
   let answer;

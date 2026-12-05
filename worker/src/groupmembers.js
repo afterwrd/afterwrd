@@ -20,6 +20,7 @@ import { ID_PATTERN, json, now } from "./util.js";
 import { later } from "./later.js";
 import { admit } from "./allowances.js";
 import { ownHost, ownOrigin } from "./owner.js";
+import { memberSql, memberWaitingSql } from "./predicates.js";
 
 const TIMEOUT_MS = 8000;
 
@@ -151,7 +152,7 @@ export async function takeJoin(env, group, caller, body, { maxWaiting }) {
   if (got.record.kind !== "join" || got.record.item !== self.list) return json({ error: "That isn't a request to join this group." }, 400);
   // Removed by an admin (docs/safety-plan.md 3.4): not again, until an admin lets them ask.
   if (await env.DB.prepare("SELECT 1 FROM group_removed WHERE person = ?").bind(got.record.author).first()) return json({ error: "You can't join this group." }, 403);
-  const waiting = await env.DB.prepare("SELECT COUNT(*) AS n FROM group_members WHERE approved_at IS NULL").first();
+  const waiting = await env.DB.prepare(`SELECT COUNT(*) AS n FROM group_members WHERE ${memberWaitingSql()}`).first();
   if (Number(waiting?.n ?? 0) >= maxWaiting) return json({ error: "Too many people are waiting to join this group. Try again later." }, 429);
   const answer = await takeRecord(env.DB, { sent: body.sent, host: self, lookups: got.lookups });
   if (answer.refused) return json({ error: answer.refused }, 409);
@@ -162,7 +163,7 @@ export async function takeJoin(env, group, caller, body, { maxWaiting }) {
   const profile = body.profile && (await checkProfile(body.profile, got.state));
   if (profile) await keepNewerProfile(env.DB, caller.person, body.profile, profile.at);
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM group_members WHERE origin = ? AND approved_at IS NULL").bind(caller.from),
+    env.DB.prepare(`DELETE FROM group_members WHERE origin = ? AND ${memberWaitingSql()}`).bind(caller.from),
     env.DB.prepare(`INSERT INTO group_members (group_id, origin, name, identity, join_fp, created_at)
       VALUES (?, ?, ?, ?, ?, ?)`).bind(group.id, caller.from, (named?.name ?? "Someone").slice(0, 100), caller.person, answer.entry.fp, now()),
   ]);
@@ -188,7 +189,7 @@ export async function takeMemberRecord(env, group, member, body, { maxMembers, t
     : await env.DB.prepare("SELECT * FROM group_members WHERE join_fp = ?").bind(record.about).first();
   if (!target) return json({ error: "They aren't in this group, or asking." }, 404);
   if (record.kind === "approve") {
-    const inGroup = await env.DB.prepare("SELECT COUNT(*) AS n FROM group_members WHERE approved_at IS NOT NULL").first();
+    const inGroup = await env.DB.prepare(`SELECT COUNT(*) AS n FROM group_members WHERE ${memberSql()}`).first();
     if (Number(inGroup?.n ?? 0) >= maxMembers + 1) return json({ error: `The group is full: it can have up to ${maxMembers} members besides its owner.` }, 409);
   }
   const answer = await takeRecord(env.DB, { sent: body.sent, host: self, lookups: got.lookups });
@@ -232,6 +233,32 @@ async function headAt(db, list, n) {
   const row = await db.prepare("SELECT entries FROM list_pages WHERE list = ? AND page = ?").bind(list, Math.floor((n - 1) / PAGE)).first();
   const entry = row ? JSON.parse(String(row.entries)).find((e) => e.n === n) : null;
   return entry?.head ?? null;
+}
+
+// --- the group's own people, from its `group_members` table ---------------------------------------------------------------
+
+/** The statement for the group's owner's row (their site's address and name), to run or to put in a batch. */
+export const ownerQuery = (db) => db.prepare("SELECT origin, name FROM group_members WHERE role = 'owner' LIMIT 1");
+
+/** The group's owner's row, or null. */
+export const groupOwner = (db) => ownerQuery(db).first();
+
+/** What someone still waiting to be let in is told to every call but the one that takes their request back. */
+export async function waitingAnswer(db) {
+  return json({ error: `Waiting for ${(await groupOwner(db))?.name ?? "the group"} to let you in.` }, 403);
+}
+
+/**
+ * Those of `people` (person ids) who are in the group, in the order they joined: `columns` of each member's row (a fixed
+ * list of column names written in the code, never anything a site sent). Someone waiting or removed isn't one.
+ * @param {D1Database} db
+ * @param {string[]} people
+ * @param {string} columns
+ */
+export async function membersAmong(db, people, columns) {
+  const { results } = await db.prepare(`SELECT ${columns} FROM group_members WHERE ${memberSql()} AND identity IN (SELECT value FROM json_each(?))
+    ORDER BY id`).bind(JSON.stringify(people)).all();
+  return results;
 }
 
 /** The members list's rules as they stand (who's in, waiting, and admin). */

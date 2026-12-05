@@ -44,6 +44,7 @@ import { messagePage } from "./views/pages.js";
 import { callSite, linkTarget, siteOrigin } from "./sites.js";
 import { html, ID_PATTERN, idOrNull, isId, json, now, Refusal } from "./util.js";
 import { ownHost, ownOrigin, ownerName } from "./owner.js";
+import { groupJoinedSql, groupSignedSql } from "./predicates.js";
 
 const LIKE_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/like$`);
 const RECORDS_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/records$`);
@@ -152,7 +153,7 @@ const GROUPS_AT_ONCE = 40;
  */
 export async function tellGroupsAfter(env, after, limit) {
   const [{ results }, own] = await env.DB.batch([
-    env.DB.prepare(`SELECT id, origin, identity FROM groups WHERE joined_at IS NOT NULL AND identity IS NOT NULL AND closed_at IS NULL
+    env.DB.prepare(`SELECT id, origin, identity FROM groups WHERE ${groupSignedSql()} AND closed_at IS NULL
       AND id > ? ORDER BY id LIMIT ?`).bind(after, limit),
     env.DB.prepare("SELECT json_array_length(chain) AS length FROM own_identity WHERE id = 1"),
   ]);
@@ -244,7 +245,7 @@ export async function linkInfo(env, url, link) {
   const info = await callSite(target.origin, `/_join/${target.token}/info`);
   const id = Number(info.id);
   if (!Number.isSafeInteger(id) || id <= 0) throw unexpected();
-  const joined = await env.DB.prepare("SELECT id FROM groups WHERE origin = ? AND remote_id = ? AND joined_at IS NOT NULL")
+  const joined = await env.DB.prepare(`SELECT id FROM groups WHERE origin = ? AND remote_id = ? AND ${groupJoinedSql()}`)
     .bind(target.origin, id).first();
   const person = idOrNull(info.person);
   if (!person) throw new Refusal("That group's site needs updating before anyone can join it. Its owner can update it from their Update page.");
@@ -282,7 +283,7 @@ export async function claimGroup(env, url, id) {
  */
 async function findGroup(db, id, { unfinished = false } = {}) {
   const also = unfinished ? "OR (joined_at IS NULL AND script != '')" : "";
-  return db.prepare(`SELECT * FROM groups WHERE id = ? AND (joined_at IS NOT NULL ${also})`).bind(Number(id)).first();
+  return db.prepare(`SELECT * FROM groups WHERE id = ? AND (${groupJoinedSql()} ${also})`).bind(Number(id)).first();
 }
 
 /** Whether a group's closed and its 30 days are up: it's gone (its site empties itself: groups.js). */

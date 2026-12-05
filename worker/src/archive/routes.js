@@ -27,6 +27,7 @@ import { activity, helpData, home } from "./home.js";
 import { diary, friendItemEventFile, friendItemPhoto, friendItemPost, itemEventEdit, itemEventFile, itemPost } from "./posts.js";
 import { getSettingStatement, SETTING } from "../settings.js";
 import { ownerName } from "../owner.js";
+import { friendAskingSql, friendSql } from "../predicates.js";
 
 // The signed-in pages' views, by area (each file in views/ draws one area). Built here, where it's used, and not in a
 // file the loaders share: they import each other, and a list built as one of them loads could be made before the views
@@ -131,7 +132,7 @@ export async function renderArchive(request, env, url, user, work) {
     framing,
     Promise.all([
       newCount(db, user),
-      first(db, "SELECT COUNT(*) AS n FROM connections WHERE connected_at IS NOT NULL AND approved_at IS NULL"),
+      first(db, `SELECT COUNT(*) AS n FROM connections WHERE ${friendAskingSql()}`),
       waitingRelease(env, work, url.origin),
       ownerName(db),
       profilePictures(db),
@@ -217,7 +218,7 @@ function page(body) {
 /** Friends as every page knows them: their pictures by site (faces), and who can be mentioned (people: ui/mentions.js). */
 async function friendFaces(db) {
   const rows = await all(db, `SELECT origin, name, identity, CASE WHEN avatar_exp > ? THEN avatar_url END AS avatar_url FROM connections
-    WHERE approved_at IS NOT NULL ORDER BY name COLLATE NOCASE`, [now()]);
+    WHERE ${friendSql()} ORDER BY name COLLATE NOCASE`, [now()]);
   // Each with their identity (afterwrd 2), which signed posts mention them by.
   return { faces: Object.fromEntries(rows.map((r) => [r.origin, r.avatar_url])),
     people: rows.map((r) => ({ name: r.name, origin: r.origin, ...(r.identity && { person: r.identity }) })) };

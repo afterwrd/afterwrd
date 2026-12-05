@@ -32,6 +32,7 @@ import { stampSent } from "./keys.js";
 import { isId, now } from "./util.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
 import { ownHost, ownIdentity } from "./owner.js";
+import { friendSql, groupJoinedSql } from "./predicates.js";
 
 const MAX_POINTS = 200; // in one check (section 9)
 const SITES_A_ROUND = 10;
@@ -225,9 +226,9 @@ export async function mineSince(db, person, since) {
 
 /** Where a host is to this site: a friend ({connection}) or a group ({group}); null if neither now. */
 async function whereIs(db, host) {
-  const connection = await db.prepare("SELECT * FROM connections WHERE identity = ? AND approved_at IS NOT NULL AND connected_at IS NOT NULL").bind(host).first();
+  const connection = await db.prepare(`SELECT * FROM connections WHERE identity = ? AND ${friendSql()}`).bind(host).first();
   if (connection) return { connection };
-  const group = await db.prepare("SELECT * FROM groups WHERE identity = ? AND joined_at IS NOT NULL AND origin IS NOT NULL").bind(host).first();
+  const group = await db.prepare(`SELECT * FROM groups WHERE identity = ? AND ${groupJoinedSql()} AND origin IS NOT NULL`).bind(host).first();
   return group ? { group } : null;
 }
 
@@ -263,7 +264,7 @@ async function notice(env, { kind, fp, where, list, actor = null, text = null, a
 
 /** Who someone is to the owner here: a friend's approved name, their signed name, or null. */
 async function nameOf(env, person, learnt) {
-  const friend = await env.DB.prepare("SELECT name FROM connections WHERE identity = ? AND approved_at IS NOT NULL").bind(person).first();
+  const friend = await env.DB.prepare(`SELECT name FROM connections WHERE identity = ? AND ${friendSql()}`).bind(person).first();
   return friend ? String(friend.name) : learnt.get(person) ?? null;
 }
 
@@ -500,7 +501,7 @@ async function forged(env, where, list, fp) {
 export async function sentTrouble(db) {
   const [waiting, forgedRows] = await db.batch([
     db.prepare(`SELECT s.fp, s.kind, s.item, s.created_at, s.next_at, c.id AS connection_id, c.name AS friend, g.id AS group_id, g.name AS group_name
-      FROM sent s LEFT JOIN connections c ON c.identity = s.host AND c.approved_at IS NOT NULL LEFT JOIN groups g ON g.identity = s.host
+      FROM sent s LEFT JOIN connections c ON c.identity = s.host AND ${friendSql("c")} LEFT JOIN groups g ON g.identity = s.host
       WHERE s.state = 'waiting' ORDER BY s.created_at LIMIT 5`),
     db.prepare(`SELECT n.id, n.item, n.target, n.created_at, c.id AS connection_id, c.name AS friend, g.id AS group_id, g.name AS group_name
       FROM notices n LEFT JOIN connections c ON c.id = n.connection_id LEFT JOIN groups g ON g.id = n.group_id

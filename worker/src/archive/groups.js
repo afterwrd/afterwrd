@@ -21,11 +21,12 @@ import { peopleShown } from "../names.js";
 import { Problem, all, first } from "./data.js";
 import { forgetGoneWords } from "./posts.js";
 import { ownHost } from "../owner.js";
+import { friendSql, groupJoinedSql, groupSignedSql } from "../predicates.js";
 
 /** The owner's groups, with comments waiting in each. (What's coming up in them is on Events.) */
 export async function groupsIndex(ctx) {
   const list = await all(ctx.db, `SELECT g.*, (SELECT COUNT(*) FROM notices n WHERE n.group_id = g.id AND n.created_at > ?) AS notes
-    FROM groups g WHERE g.joined_at IS NOT NULL ORDER BY g.name COLLATE NOCASE`, [ctx.user.activity_seen_at ?? 0]);
+    FROM groups g WHERE ${groupJoinedSql("g")} ORDER BY g.name COLLATE NOCASE`, [ctx.user.activity_seen_at ?? 0]);
   // Groups whose Worker this site made, but which it didn't finish claiming.
   const unfinished = await all(ctx.db, "SELECT id, name, origin FROM groups WHERE joined_at IS NULL AND script != '' ORDER BY created_at");
   return { groups: list.map(withoutKeys), unfinished, connected: ctx.connected };
@@ -62,7 +63,7 @@ export async function eventsIndex(ctx, params) {
   const shown = calendarView(params, ctx.zone);
   const { from, to } = shown;
   const at = now();
-  const joined = await db.prepare("SELECT * FROM groups WHERE joined_at IS NOT NULL AND identity IS NOT NULL ORDER BY name COLLATE NOCASE").all();
+  const joined = await db.prepare(`SELECT * FROM groups WHERE ${groupSignedSql()} ORDER BY name COLLATE NOCASE`).all();
   // The owner's signed events, and friends' they're invited to (kept as copies), with their answers.
   // Friends' read twice: those that could be in the view, and those still to come (for invitations), each at most so many
   // a friend (friendcopies.js friendEvents).
@@ -100,7 +101,7 @@ export async function eventsIndex(ctx, params) {
           relay: `/_admin/friend/${c.connection.id}/items/${c.id}/records`, list: c.list, version: c.version })),
     ].sort((a, b) => a.starts_at - b.starts_at),
     // Friends who can be invited to a signed event: those with an identity.
-    friends: await all(db, `SELECT id, name FROM connections WHERE approved_at IS NOT NULL AND connected_at IS NOT NULL AND identity IS NOT NULL
+    friends: await all(db, `SELECT id, name FROM connections WHERE ${friendSql()} AND identity IS NOT NULL
       ORDER BY name COLLATE NOCASE`),
     // The site's public signing key for notifications, which a device is given when it turns them on (push.js).
   };
@@ -138,7 +139,7 @@ export async function groupJoin(ctx, params) {
  * without its keys.
  */
 export async function fromGroup(ctx, id, load) {
-  const membership = await first(ctx.db, "SELECT * FROM groups WHERE id = ? AND joined_at IS NOT NULL", [Number(id)]);
+  const membership = await first(ctx.db, `SELECT * FROM groups WHERE id = ? AND ${groupJoinedSql()}`, [Number(id)]);
   if (!membership) return null;
   let data;
   try {

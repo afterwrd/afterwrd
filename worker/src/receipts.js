@@ -24,6 +24,7 @@ import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
 import { isId, json, now } from "./util.js";
 import { ownHost } from "./owner.js";
+import { friendSql, groupJoinedSql } from "./predicates.js";
 
 const MAX_BODY = 64 * 1024;
 // A host that can't be asked is asked again at the next pulls of its posts, for this long; then it's left unchecked.
@@ -96,9 +97,9 @@ export async function receiveReceipt(request, env, url, work) {
   const item = String(note?.item ?? "");
   if (!me || note?.v !== 2 || note.kind !== "receipt" || !isId(host) || !isId(item)) return quiet();
   // Only about a friend's post, or a post in a group the owner's in (step 6c): nothing is fetched or kept for anything else.
-  const connection = await env.DB.prepare("SELECT * FROM connections WHERE identity = ? AND approved_at IS NOT NULL AND connected_at IS NOT NULL")
+  const connection = await env.DB.prepare(`SELECT * FROM connections WHERE identity = ? AND ${friendSql()}`)
     .bind(host).first();
-  const group = !connection && (await env.DB.prepare("SELECT * FROM groups WHERE identity = ? AND joined_at IS NOT NULL AND origin IS NOT NULL").bind(host).first());
+  const group = !connection && (await env.DB.prepare(`SELECT * FROM groups WHERE identity = ? AND ${groupJoinedSql()} AND origin IS NOT NULL`).bind(host).first());
   const record = typeof note.sent?.record === "string" ? parseRecord(fromB64url(note.sent.record)) : null;
   if ((!connection && !group) || !record || record.kind !== "comment" || record.host !== host || record.item !== item || record.author === me.person
     || !(record.mentions ?? []).includes(me.person)) return quiet();

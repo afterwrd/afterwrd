@@ -9,6 +9,7 @@
 // - counts split by who the owner knows: "12 people answered, 4 you know".
 // All of it is worked out here, from `connections` and `identities`, with no calls.
 import { fromB64url } from "../public/static/signed.js";
+import { friendSql } from "./predicates.js";
 
 // Letters from other alphabets, and digits and signs, that look like Latin letters in most fonts. A short list of the
 // common ones, not Unicode's full table of confusables (about 100 KB): enough to catch "B0b" and a Cyrillic "Воb".
@@ -56,7 +57,7 @@ export async function peopleShown(db, people, { signed = new Map(), friendHost =
   if (!list.length) return { names, tags, known };
   const [friendRows, profileRows] = /** @type {D1Result<any>[]} */ (await db.batch([
     // Every friend, for look-alikes (one row each, and only when someone here isn't one).
-    db.prepare("SELECT identity, name FROM connections WHERE approved_at IS NOT NULL AND identity IS NOT NULL"),
+    db.prepare(`SELECT identity, name FROM connections WHERE ${friendSql()} AND identity IS NOT NULL`),
     db.prepare("SELECT person, profile FROM identities WHERE person IN (SELECT value FROM json_each(?)) AND profile IS NOT NULL").bind(JSON.stringify(list)),
   ]));
   const friends = new Map(friendRows.results.map((r) => [String(r.identity), String(r.name)]));
@@ -112,7 +113,7 @@ export async function actorName(db, person, where = {}) {
 export async function friendsAmong(db, people) {
   const list = [...new Set(people.filter(Boolean))];
   if (!list.length) return new Set();
-  const { results } = await db.prepare(`SELECT identity FROM connections WHERE approved_at IS NOT NULL AND identity IN (SELECT value FROM json_each(?))`)
+  const { results } = await db.prepare(`SELECT identity FROM connections WHERE ${friendSql()} AND identity IN (SELECT value FROM json_each(?))`)
     .bind(JSON.stringify(list)).all();
   return new Set(results.map((r) => String(r.identity)));
 }

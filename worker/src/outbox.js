@@ -24,6 +24,7 @@ import { signCall } from "./signedcalls.js";
 import { tellGroupsAfter } from "./membership.js";
 import { backStamp } from "./backstamp.js";
 import { ownHost, ownOrigin } from "./owner.js";
+import { friendSql, memberSql } from "./predicates.js";
 
 const BATCH = 40;
 const TIMEOUT_MS = 5000;
@@ -62,8 +63,8 @@ const byteLength = (text) => new TextEncoder().encode(text).length;
 export async function prepareNotes(env, calls, group) {
   const db = env.DB;
   const ids = [...new Set(calls.map((c) => c.connection))];
-  const { results } = await db.prepare(group ? `SELECT * FROM group_members WHERE approved_at IS NOT NULL AND identity IS NOT NULL
-    AND id IN (SELECT value FROM json_each(?))` : `SELECT * FROM connections WHERE approved_at IS NOT NULL AND connected_at IS NOT NULL
+  const { results } = await db.prepare(group ? `SELECT * FROM group_members WHERE ${memberSql()} AND identity IS NOT NULL
+    AND id IN (SELECT value FROM json_each(?))` : `SELECT * FROM connections WHERE ${friendSql()}
     AND id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all();
   const rows = new Map(results.map((r) => [Number(r.id), r]));
   const me = await ownHost(env);
@@ -340,8 +341,8 @@ export class Outbox extends DurableObject {
       let next = [];
       if (note.audience === "friends" || note.audience === "members") {
         // Every friend, or (a group's @here: groupposts.js) every member who joined with an identity.
-        const { results } = await this.env.DB.prepare(note.audience === "friends" ? `SELECT id FROM connections WHERE approved_at IS NOT NULL
-          AND connected_at IS NOT NULL AND id > ? ORDER BY id LIMIT ?` : `SELECT id FROM group_members WHERE approved_at IS NOT NULL
+        const { results } = await this.env.DB.prepare(note.audience === "friends" ? `SELECT id FROM connections WHERE ${friendSql()}
+          AND id > ? ORDER BY id LIMIT ?` : `SELECT id FROM group_members WHERE ${memberSql()}
           AND identity IS NOT NULL AND id > ? ORDER BY id LIMIT ?`).bind(Number(note.cursor), room).all();
         next = results.map((r) => Number(r.id));
         if (next.length) this.sql.exec("UPDATE fat_notes SET cursor = ? WHERE id = ?", next.at(-1), note.id);
