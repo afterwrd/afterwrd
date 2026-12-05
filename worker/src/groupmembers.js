@@ -9,17 +9,17 @@
 import { checkCall, signCall } from "./signedcalls.js";
 import { markMemberRemoved } from "./reports.js";
 import { fetchIdentity, hostingKeyFor, identityState, mayRefetch, checkProfile, keepNewerProfile } from "./identities.js";
-import { keepKnown, lookupsFor, ownHost, sentDelegationOf, withDelegation } from "./items.js";
+import { keepKnown, lookupsFor, sentDelegationOf, withDelegation } from "./items.js";
 import { listEntries, readList, takeRecord } from "./hosted.js";
 import { PAGE } from "./lists.js";
 import { MemberRules } from "./members.js";
 import { delegationsFor, peopleFor } from "./friendhost.js";
 import { contentOf, parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
-import { ownOrigin } from "./keys.js";
 import { json, now } from "./util.js";
 import { later } from "./later.js";
 import { admit } from "./allowances.js";
+import { ownHost, ownOrigin } from "./owner.js";
 
 const TIMEOUT_MS = 8000;
 

@@ -31,7 +31,7 @@ import { friendGone } from "./events.js";
 import { safeNext } from "./auth.js";
 import { loadMembers } from "./membership.js";
 import { connectLinkPage, messagePage } from "./views/pages.js";
-import { callSite, host, ownerName, siteOrigin } from "./sites.js";
+import { callSite, host, siteOrigin } from "./sites.js";
 import { html, json, now, pageData, randomToken, Refusal, sha256 } from "./util.js";
 import { headerMe } from "./photos.js";
 import { confirmPage, connectionsMessage, connectionsPage, introducedPage, introducePage, togetherPage } from "./views/connections.js";
@@ -40,6 +40,7 @@ import { later } from "./later.js";
 import { bodyBytes, bodyJson, callFriend, siteCalling } from "./calls.js";
 import { checkProfile, fetchIdentity, identityState } from "./identities.js";
 import { pullItems } from "./friendcopies.js";
+import { ownerName } from "./owner.js";
 
 // A friend link lasts 30 days, enough for someone new to set up their own site first (and wait for Facebook's
 // download, if they want it). It works once, and only asks: nothing is shared until its owner approves.

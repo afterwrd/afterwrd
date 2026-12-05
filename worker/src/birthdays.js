@@ -17,6 +17,7 @@ import { today } from "./calendar.js";
 import { json, now, pageData, Refusal } from "./util.js";
 import { messagePage } from "./views/pages.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
+import { ownPerson } from "./owner.js";
 
 const AHEAD = 300; // a statement's time may be this far ahead of the clock reading it
 // How far from the day a birthday post's site may have put it up: a day either side of anywhere's date.
@@ -43,13 +44,13 @@ async function wanted(db) {
 
 /**
  * The birthday statement for a browser that signs for the owner to sign, in the background (as the signed name is:
- * ownprofile.js), when the one kept doesn't say what the owner's chosen, or the browser key it was signed with runs out
+ * owner.js profileToSign), when the one kept doesn't say what the owner's chosen, or the browser key it was signed with runs out
  * within a day; null when it's fine, or there's nothing to say. Base64url.
  * @param {D1Database} db
  */
 export async function birthdayToSign(db, { renew = false } = {}) {
   const want = await wanted(db);
-  const own = await db.prepare("SELECT person FROM own_identity WHERE id = 1").first();
+  const own = await ownPerson(db);
   if (!want || !own) return null;
   const kept = await get(db, SETTING.birthdaySigned);
   let same = false;
@@ -63,7 +64,7 @@ export async function birthdayToSign(db, { renew = false } = {}) {
   // owner saves it on its page (static/birthdaypage.js), so someone with their session alone can't have their browser
   // sign a birthday they didn't choose.
   if (renew && !same) return null;
-  return b64url(encode({ v: 2, kind: "birthday", person: String(own.person), ...want, at: now() }));
+  return b64url(encode({ v: 2, kind: "birthday", person: own, ...want, at: now() }));
 }
 
 /**
@@ -72,11 +73,11 @@ export async function birthdayToSign(db, { renew = false } = {}) {
  */
 export async function keepBirthday(env, { bytes: text, key, signature }) {
   const db = env.DB;
-  const own = await db.prepare("SELECT person FROM own_identity WHERE id = 1").first();
+  const own = await ownPerson(db);
   const bytes = typeof text === "string" ? fromB64url(text) : null;
   const said = bytes && decode(bytes);
   const want = await wanted(db);
-  if (!own || !said || !want || said.v !== 2 || said.kind !== "birthday" || said.person !== own.person || said.on !== want.on
+  if (!own || !said || !want || said.v !== 2 || said.kind !== "birthday" || said.person !== own || said.on !== want.on
     || (want.on && (said.month !== want.month || said.day !== want.day || said.post !== want.post))
     || !Number.isSafeInteger(said.at) || Math.abs(said.at - now()) > AHEAD || !/^[A-Za-z0-9_-]{43}$/.test(key ?? "")) {
     return { error: "That didn't work.", status: 400 };
@@ -155,8 +156,8 @@ export async function birthdayPostDue(env, origin) {
     ON CONFLICT (key) DO UPDATE SET value = ?1 WHERE settings.value != ?1 RETURNING key`).bind(String(when.year)).first();
   if (!claimed) return null;
   const { takePost } = await import("./items.js");
+  const { ownHost } = await import("./owner.js");
   const { queueItemNote } = await import("./notes.js");
-  const { ownHost } = await import("./items.js");
   const key = await hostingKey(env);
   const host = await ownHost(env);
   if (!host) return null;

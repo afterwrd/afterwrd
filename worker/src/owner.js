@@ -1,0 +1,90 @@
+// Who the owner is, as this site keeps it: the readers every request leans on, in one place. The owner's row is
+// `own_identity` (id 1; written only by keys.js, which holds the flows that change it): their person id, their chain of
+// signed identity documents, the profile a browser that signs for them last signed, and where they're moving to. Each
+// reader takes only the columns it needs, as the chain can be 200 documents.
+// Also: the owner's name, as the users table has it (ownerName), and what a browser that signs for the owner should sign
+// next (profileToSign).
+// (ownHost needs the hosting key, kept in keys.js for now, so this file and keys.js import each other; they only call
+// each other's functions, never at start-up.)
+import { b64url, decode, encode, fromB64url } from "../public/static/signed.js";
+import { readChain, seenTimes } from "./identities.js";
+import { hostingKey } from "./keys.js";
+import { now } from "./util.js";
+
+/**
+ * The owner's identity as this site reads it now: {person, chain, state}, or null before they've set up signing.
+ * @param {D1Database} db
+ */
+export async function ownIdentity(db) {
+  const row = await db.prepare("SELECT person, chain FROM own_identity WHERE id = 1").first();
+  if (!row) return null;
+  const chain = JSON.parse(String(row.chain)).map(({ bytes, sig }) => ({ bytes: fromB64url(bytes), sig }));
+  // A group's site (step 6) reads its own with its owner's identity beside it (identities.js readChain). (Only its own
+  // documents' times are read: identity_seen holds every identity this site has met, thousands of rows on a big site.)
+  const state = await readChain(db, chain, await seenTimes(db, chain), now(), { own: true });
+  return state ? { person: String(row.person), chain, state } : null;
+}
+
+/** The owner's person id, or null before they've set up signing. @param {D1Database} db @returns {Promise<string | null>} */
+export async function ownPerson(db) {
+  const row = await db.prepare("SELECT person FROM own_identity WHERE id = 1").first();
+  return row ? String(row.person) : null;
+}
+
+/** This site as host: the owner's person id and the hosting key; null before signing is set up. */
+export async function ownHost(env) {
+  const person = await ownPerson(env.DB);
+  return person ? { person, privateKey: (await hostingKey(env)).privateKey } : null;
+}
+
+/** Whether the owner has set up signing yet, or is bringing their identity here from another site (move.js). */
+export async function hasIdentity(db) {
+  return Boolean(await db.prepare("SELECT 1 FROM own_identity WHERE id = 1 UNION ALL SELECT 1 FROM move_in WHERE id = 1 LIMIT 1").first());
+}
+
+/**
+ * This site's own address, as the owner's identity says it is now (what its signed calls name as `from`): one row.
+ * @param {D1Database} db
+ */
+export async function ownOrigin(db) {
+  const row = await db.prepare("SELECT chain, moving_to, moving_at FROM own_identity WHERE id = 1").first();
+  if (!row) throw Object.assign(new Error("Set up signing first, in Your devices."), { status: 0 });
+  const origins = JSON.parse(String(row.chain)).map((d) => decode(fromB64url(d.bytes))?.origin);
+  // A move not yet in effect: the address before it.
+  if (row.moving_to && Number(row.moving_at) > now()) return origins.filter((o) => o !== row.moving_to).at(-1);
+  return origins.at(-1);
+}
+
+/**
+ * Where the owner is moving, or has moved, as this site keeps it: {to, at, done} (done: it's in effect, so this site
+ * only says where they've gone); null if they aren't. Cheap: one row.
+ * @param {D1Database} db @param {string} origin this site's address
+ */
+export async function ownMove(db, origin) {
+  const row = await db.prepare("SELECT moving_to, moving_at FROM own_identity WHERE id = 1").first();
+  if (!row?.moving_to || row.moving_to === origin) return null;
+  return { to: String(row.moving_to), at: Number(row.moving_at), done: Number(row.moving_at) <= now() };
+}
+
+/** The owner's name, as the users table has it; "Someone" if there's no one yet. @param {D1Database} db */
+export async function ownerName(db) {
+  const owner = await db.prepare("SELECT name FROM users LIMIT 1").first();
+  return owner?.name ?? "Someone";
+}
+
+/**
+ * The profile for a browser that signs for the owner to sign, in the background (nav.js, static/signprofile.js), when
+ * the one kept doesn't say their name now, or the browser key it was signed with has run out; null when it's fine (or
+ * signing isn't set up). Base64url.
+ */
+export async function profileToSign(db, owner) {
+  const row = await db.prepare("SELECT person, profile FROM own_identity WHERE id = 1").first();
+  if (!row) return null;
+  try {
+    const kept = row.profile ? JSON.parse(String(row.profile)) : null;
+    const said = kept && decode(fromB64url(kept.bytes));
+    const until = kept && decode(fromB64url(kept.delegation.bytes))?.expires;
+    if (said?.name === owner.name && until > now() + 86400) return null;
+  } catch {}
+  return b64url(encode({ v: 2, kind: "profile", person: row.person, name: owner.name, at: now() }));
+}

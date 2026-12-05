@@ -27,7 +27,7 @@ import { copyAllowance, countCopies, friendCopies, keepItem, trimFriend } from "
 import { listEntries } from "./hosted.js";
 import { identityState, learnPeopleIn } from "./identities.js";
 import { TAKEN_SQL } from "./sentchecks.js";
-import { ID_RE, ownHost } from "./items.js";
+import { ID_RE } from "./items.js";
 import { checkHead, headOf, signHead } from "./lists.js";
 import { daySecondsNow, LIMITS, rateWindow } from "./limits.js";
 import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "./notify.js";
@@ -39,6 +39,7 @@ import { json, now } from "./util.js";
 import { cleanEvent, eventChanged, eventWhen } from "./calendar.js";
 import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
+import { ownHost } from "./owner.js";
 
 const SNIPPET = 200;
 const KEEP_SECONDS = 60 * 86400;

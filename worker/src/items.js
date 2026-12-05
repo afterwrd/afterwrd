@@ -5,7 +5,6 @@
 //   POST /_admin/items/<id>/records    form: sent (JSON: a record signed in the browser, ui/sign.js), back: a comment,
 //                                      an edit, a delete, on one of the owner's own items; then on to `back`
 import { checkPhotos, removeUnusedFiles, roleAlbum } from "./posts.js";
-import { hostingKey, ownIdentity, ownMove } from "./keys.js";
 import { identityState } from "./identities.js";
 import { checkDelegation } from "./identity.js";
 import { listEntries, readList, takeRecord, tombstone } from "./hosted.js";
@@ -26,15 +25,10 @@ import { canMakeList, makeList } from "./friendlists.js";
 import { likesShown } from "./likes.js";
 import { labelsOk } from "../public/static/labels.js";
 import { sealedOk } from "./diary.js";
+import { ownHost, ownIdentity, ownMove, ownPerson } from "./owner.js";
 
 export const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 const EDIT_SECONDS = 15 * 60;
-
-/** This site as host: the owner's person id and the hosting key; null before signing is set up. */
-export async function ownHost(env) {
-  const own = await env.DB.prepare("SELECT person FROM own_identity WHERE id = 1").first();
-  return own ? { person: String(own.person), privateKey: (await hostingKey(env)).privateKey } : null;
-}
 
 /** How records here find writers' identities and browser keys (records.js lookups). */
 export function lookupsFor(env) {
@@ -377,7 +371,7 @@ async function wrongMentions(env, got, text, item, audience = null) {
   if (shown.length > listed.length || shown.some((m) => !listed.includes(m?.person) || typeof m.name !== "string" || !says(text, m.name))) {
     return "That mentions someone its words don't.";
   }
-  const own = await env.DB.prepare("SELECT person FROM own_identity WHERE id = 1").first();
+  const own = await ownPerson(env.DB);
   const allowed = new Set();
   if (item) {
     for (const e of await listEntries(env.DB, item)) {
@@ -393,13 +387,13 @@ async function wrongMentions(env, got, text, item, audience = null) {
       guests = (await env.DB.prepare("SELECT person FROM item_guests WHERE item = ?").bind(String(row.id)).all()).results.map((r) => String(r.person));
     }
   }
-  if (got.record.author === own?.person) {
+  if (got.record.author === own) {
     const who = guests ?? (await env.DB.prepare("SELECT identity FROM connections WHERE approved_at IS NOT NULL AND identity IS NOT NULL").all())
       .results.map((r) => String(r.identity));
     for (const p of who) allowed.add(p);
   }
   // Someone in its thread who has since been taken off who it's for can't be told about it either.
-  if (guests) for (const p of [...allowed]) if (p !== own?.person && !guests.includes(p)) allowed.delete(p);
+  if (guests) for (const p of [...allowed]) if (p !== own && !guests.includes(p)) allowed.delete(p);
   allowed.delete(got.record.author);
   return listed.every((p) => allowed.has(p)) ? null : "You can only mention people who can see this.";
 }

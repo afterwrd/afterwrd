@@ -2,9 +2,9 @@
 // (public/static/diary.js) before they're signed, so this site keeps and passes on only what it can't read. Its key is
 // never here: only copies, each locked with something the site never has (the owner's recovery code, or a passkey's own
 // secret), for the owner's browsers to unlock it with.
-import { ownIdentity } from "./keys.js";
 import { json, now } from "./util.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
+import { ownIdentity } from "./owner.js";
 
 const B64URL_RE = /^[A-Za-z0-9_-]+$/;
 /** A locked copy of the diary key, as the site keeps it: base64url of 12 bytes of IV, 32 of key and 16 of tag. */

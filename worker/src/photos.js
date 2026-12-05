@@ -9,7 +9,6 @@
 // Only albums made on afterwrd (source 'afterwrd') can change, and "Posted on afterwrd" (role 'posts', where photos
 // posted without an album go) is neither renamed nor deleted. What's deleted from the Facebook download is remembered
 // (facebook_removed), so importing it again leaves it out (importer.js finish).
-import { profileToSign } from "./ownprofile.js";
 import { birthdayToSign } from "./birthdays.js";
 import { safeNext } from "./auth.js";
 import { addPhotos, checkPhotos, removeUnusedFiles, roleAlbum, ROLE_ALBUMS } from "./posts.js";
@@ -17,6 +16,7 @@ import { html, json, now, pageData, Refusal } from "./util.js";
 import { recountShared } from "./share.js";
 import { addPage } from "./views/photos.js";
 import { setSetting } from "./settings.js";
+import { profileToSign } from "./owner.js";
 
 const MAX_BATCH = 50;
 const ROLES = ["profile", "cover"];

@@ -5,13 +5,13 @@ import { likedHere } from "../likes.js";
 import { blockedAmong } from "../blocks.js";
 import { friendshipsOf } from "../connect.js";
 import { friendItem, friendThread, pullItems, refreshLinks } from "../friendcopies.js";
-import { ownHost } from "../items.js";
 import { workOut } from "../itemkinds.js";
 import { loadThread, ownItem, ownItemsWhere, thread as itemComments } from "../items.js";
 import { icsFile } from "../calendar.js";
 import { safeNext } from "../auth.js";
 import { peopleShown } from "../names.js";
 import { all, first } from "./data.js";
+import { ownHost } from "../owner.js";
 
 /** A friend's signed post (afterwrd 2: friendcopies.js), its comments read from their site and checked. */
 export async function friendItemPost(ctx, params, connectionId, id) {

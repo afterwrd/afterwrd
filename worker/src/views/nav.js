@@ -222,7 +222,7 @@ export const initial = (name) => [...String(name).trim()][0]?.toUpperCase() ?? "
 export function ownerHeader(current, me = null) {
   const header = siteHeader({ main: ownerMain(), menu: ownerMenu(), current, updateKnown: false,
     face: me ? { initial: initial(me.name), picture: me.picture } : {} });
-  // The owner's profile, signed by this browser's key in the background when it needs it (keys.js profileToSign). The
+  // The owner's profile, signed by this browser's key in the background when it needs it (owner.js profileToSign). The
   // profile reaches the script as data; the script's address is ours, written in as JSON (escaped, it wouldn't be).
   // Likewise the owner's birthday say-so (birthdays.js birthdayToSign).
   return html`${header}${me?.signProfile && html`

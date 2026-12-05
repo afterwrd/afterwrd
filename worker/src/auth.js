@@ -9,12 +9,13 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import { createDeviceLink, DEVICE_LINK_SECONDS } from "./admin.js";
-import { hasIdentity, holdsKey, keepDelegation, loginDelegation, sentDelegation } from "./keys.js";
+import { holdsKey, keepDelegation, loginDelegation, sentDelegation } from "./keys.js";
 import { handleRecover, recovering, recoveryDone } from "./recover.js";
 import { deviceLinkPage, loginPage, messagePage, setupPage, signOutPage } from "./views/pages.js";
 import { fromBase64Url, html, json, now, randomToken, sha256, toBase64Url } from "./util.js";
 import { b64url, fingerprintOf, statementsChallenge } from "../public/static/signed.js";
 import { getSetting, SETTING, setSettingIfNone } from "./settings.js";
+import { hasIdentity } from "./owner.js";
 
 // __Host- cookies can only be set by this exact site, over HTTPS, for the whole site.
 const SESSION_COOKIE = "__Host-session";

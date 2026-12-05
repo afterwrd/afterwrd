@@ -19,7 +19,7 @@
 import { checkList, CHECKPOINT, signHead } from "./lists.js";
 import { checkPasskeyProof, moveOf } from "./identity.js";
 import { checkProfile, confirmFrom, fetchServed, identityState, learnIdentity, noteSeen, parseChain, readChain, seenTimes } from "./identities.js";
-import { hostingKey, ownIdentity, ownMove, proofFrom } from "./keys.js";
+import { hostingKey, proofFrom } from "./keys.js";
 import { bodyBytes, bodyJson } from "./calls.js";
 import { checkCall, signCall } from "./signedcalls.js";
 import { parseRecord } from "../public/static/records.js";
@@ -28,6 +28,7 @@ import { itemFromList } from "./items.js";
 import { siteOrigin } from "./sites.js";
 import { b64url, decode, encode, fingerprintOf, fromB64url, utf8 } from "../public/static/signed.js";
 import { json, now, randomToken } from "./util.js";
+import { ownIdentity, ownMove } from "./owner.js";
 
 const VERIFY_BATCH = 20;
 const LISTS_AT_ONCE = 1000;

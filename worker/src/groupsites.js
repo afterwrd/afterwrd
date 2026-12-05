@@ -21,10 +21,11 @@ import { api, deployVersion, existingDatabase, FILES_AT_ONCE, findWorker, loadRe
 import { claimGroup, forgetGroup, groupGoneHere } from "./membership.js";
 import { callFriend } from "./calls.js";
 import { cleanText, MAX_GROUP_ABOUT, MAX_GROUP_NAME } from "./groups.js";
-import { ownerName, siteOrigin } from "./sites.js";
+import { siteOrigin } from "./sites.js";
 import { json, now, randomToken } from "./util.js";
 import { selfHosted } from "./hosting.js";
 import { signedManifest } from "./update.js";
+import { ownerName } from "./owner.js";
 
 export const GROUP_RELEASE = `https://github.com/${pkg.afterwrd.releases}/releases/download/v${pkg.version}`;
 const SCRIPT_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;

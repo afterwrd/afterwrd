@@ -6,6 +6,7 @@
 //   POST /_admin/mutes/<person>/unmute    form: back
 import { safeNext } from "./auth.js";
 import { now } from "./util.js";
+import { ownPerson } from "./owner.js";
 
 const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -37,8 +38,8 @@ export async function handleMutes(request, env, url) {
   }
   if (url.pathname !== "/_admin/mutes") return new Response("Not found", { status: 404 });
   const person = String(form.get("person") ?? "");
-  const me = await env.DB.prepare("SELECT person FROM own_identity WHERE id = 1").first();
-  if (!ID_RE.test(person) || person === me?.person) return Response.redirect(`${url.origin}${back}`, 303);
+  const me = await ownPerson(env.DB);
+  if (!ID_RE.test(person) || person === me) return Response.redirect(`${url.origin}${back}`, 303);
   // A friend by the name the owner knows them by; anyone else (a member of a group) by the name the page showed.
   const friend = await env.DB.prepare("SELECT name FROM connections WHERE identity = ? AND approved_at IS NOT NULL").bind(person).first();
   const name = String(friend?.name ?? form.get("name") ?? "Someone").slice(0, 100);

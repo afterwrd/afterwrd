@@ -6,7 +6,7 @@ import { likedHere } from "../likes.js";
 import { blockedAmong } from "../blocks.js";
 import { friendshipsOf } from "../connect.js";
 import { friendEvents } from "../friendcopies.js";
-import { dateOver, ownHost } from "../items.js";
+import { dateOver } from "../items.js";
 import { workOut } from "../itemkinds.js";
 import { thread as itemComments } from "../items.js";
 import { datesOf, finishedAt, hasDate, icsFile, monthSpan, readDay, readMonth, readWeek, ruleDates, weekSpan } from "../calendar.js";
@@ -20,6 +20,7 @@ import { safeNext } from "../auth.js";
 import { peopleShown } from "../names.js";
 import { Problem, all, first } from "./data.js";
 import { forgetGoneWords } from "./posts.js";
+import { ownHost } from "../owner.js";
 
 /** The owner's groups, with comments waiting in each. (What's coming up in them is on Events.) */
 export async function groupsIndex(ctx) {

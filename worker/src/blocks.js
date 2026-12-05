@@ -10,6 +10,7 @@
 import { safeNext } from "./auth.js";
 import { removeFriend } from "./connect.js";
 import { now } from "./util.js";
+import { ownPerson } from "./owner.js";
 
 const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -40,8 +41,8 @@ export async function handleBlocks(request, env, url) {
   }
   if (url.pathname !== "/_admin/blocks") return new Response("Not found", { status: 404 });
   const person = String(form.get("person") ?? "");
-  const me = await env.DB.prepare("SELECT person FROM own_identity WHERE id = 1").first();
-  if (!ID_RE.test(person) || person === me?.person) return Response.redirect(`${url.origin}${back}`, 303);
+  const me = await ownPerson(env.DB);
+  if (!ID_RE.test(person) || person === me) return Response.redirect(`${url.origin}${back}`, 303);
   // A friend: the friendship ends first (they're told it ended, not why), under the name the owner knew them by. Someone
   // asking: their request goes, with nothing said (they see it waiting, as if declined).
   const friend = await env.DB.prepare("SELECT id, name, origin, approved_at FROM connections WHERE identity = ?").bind(person).first();

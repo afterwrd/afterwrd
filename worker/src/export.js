@@ -11,6 +11,7 @@ import { DATABASE } from "./migrate.js";
 import { html, json, pageData } from "./util.js";
 import { headerMe } from "./photos.js";
 import { exportPage } from "./views/export.js";
+import { ownPerson } from "./owner.js";
 
 const PAGE = 1000;
 /** A post's own columns, as Download everything gives them and a move takes them in. */
@@ -72,9 +73,9 @@ export async function handleExport(request, env, url, owner) {
     // signed: how many signed posts and photos it has (afterwrd 2), which a move can't take yet (move.js).
     const signed = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM items").first())?.n ?? 0);
     // person: whose identity this site holds. A download that has one moves only with it (move.js, movein.js).
-    const own = await env.DB.prepare("SELECT person FROM own_identity WHERE id = 1").first();
+    const person = await ownPerson(env.DB);
     return json({ format: 1, site: url.origin, version: pkg.version, database: DATABASE, tables: Object.keys(TABLES), signed,
-      ...(own ? { person: String(own.person) } : {}) });
+      ...(person ? { person } : {}) });
   }
   if (url.pathname === "/_admin/export/rows") {
     const table = url.searchParams.get("table");

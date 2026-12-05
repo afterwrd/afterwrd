@@ -21,7 +21,7 @@ import { isBlocked } from "./blocks.js";
 import { friendCalling } from "./calls.js";
 import { DAILY_RECORDS_SAID, listEntries, overDailyRecords, readList } from "./hosted.js";
 import { checkProfile, identityState, keepNewerProfile } from "./identities.js";
-import { ownHost, recordOn, sentDelegationOf } from "./items.js";
+import { recordOn, sentDelegationOf } from "./items.js";
 import { takeLike } from "./likes.js";
 import { birthdayPostDue, birthdaySigned } from "./birthdays.js";
 import { signedFile } from "./share.js";
@@ -32,6 +32,7 @@ import { noticeOwn } from "./notes.js";
 import { answerCheck, answerStamps, mineSince } from "./sentchecks.js";
 import { illegalMayBuzz, takeReport } from "./reports.js";
 import { notifyLater } from "./push.js";
+import { ownHost } from "./owner.js";
 
 const PAGE = 50;
 const OLDER = 20; // older posts a page (?before)

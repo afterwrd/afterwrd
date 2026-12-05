@@ -15,7 +15,7 @@
 // (4 Dec 2026). A later release takes all of this away, with STAMPS_FROM and STAMPS_REQUIRED.
 import { callFriend } from "./calls.js";
 import { identityState } from "./identities.js";
-import { hostingKey, ownIdentity, ownOrigin } from "./keys.js";
+import { hostingKey } from "./keys.js";
 import { PAGE } from "./lists.js";
 import { makeStamp, STAMPS_REQUIRED, stampKept } from "./records.js";
 import { parseRecord } from "../public/static/records.js";
@@ -23,6 +23,7 @@ import { decode, fromB64url } from "../public/static/signed.js";
 import { now } from "./util.js";
 import { outbox } from "./objects.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
+import { ownIdentity, ownOrigin } from "./owner.js";
 
 const OWN_AT_ONCE = 500; // authored rows a batch
 const SENT_AT_ONCE = 1000; // sent rows a batch

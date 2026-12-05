@@ -20,11 +20,10 @@ import { messagePage } from "./views/pages.js";
 import { noteFor } from "./notes.js";
 import { sendReceipt } from "./receipts.js";
 import { groupNoteFor } from "./groupposts.js";
-import { ownHost } from "./items.js";
-import { ownOrigin } from "./keys.js";
 import { signCall } from "./signedcalls.js";
 import { tellGroupsAfter } from "./membership.js";
 import { backStamp } from "./backstamp.js";
+import { ownHost, ownOrigin } from "./owner.js";
 
 const BATCH = 40;
 const TIMEOUT_MS = 5000;

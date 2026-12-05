@@ -9,7 +9,6 @@
 import { audienceChoices } from "../friendlists.js";
 import { connectedToken } from "../cloudflare.js";
 import { newCount } from "./comments.js";
-import { ownerName } from "../sites.js";
 import { profilePictures } from "../photos.js";
 import { waitingRelease } from "../update.js";
 import { now, pageData } from "../util.js";
@@ -27,6 +26,7 @@ import { eventsIndex, groupAlbum, groupCalendar, groupHome, groupItemEventEdit, 
 import { activity, helpData, home } from "./home.js";
 import { diary, friendItemEventFile, friendItemPhoto, friendItemPost, itemEventEdit, itemEventFile, itemPost } from "./posts.js";
 import { getSettingStatement, SETTING } from "../settings.js";
+import { ownerName } from "../owner.js";
 
 // The signed-in pages' views, by area (each file in views/ draws one area). Built here, where it's used, and not in a
 // file the loaders share: they import each other, and a list built as one of them loads could be made before the views

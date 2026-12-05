@@ -7,13 +7,14 @@
 // A like is never news: no notification, no notice, no note.
 import { stampSent } from "./keys.js";
 import { checkRecord } from "./records.js";
-import { lookupsFor, namesFor, ownHost, sentDelegationOf, withDelegation } from "./items.js";
+import { lookupsFor, namesFor, sentDelegationOf, withDelegation } from "./items.js";
 import { callFriend } from "./calls.js";
 import { safeNext } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
 import { html, now } from "./util.js";
+import { ownHost } from "./owner.js";
 
 const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 // How far from now a like's own time may be when it arrives: it's sent as it's made, so an older one is being sent

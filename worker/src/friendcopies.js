@@ -13,7 +13,7 @@ import { rateWindow } from "./limits.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./threads.js";
 import { busyUntil, callFriend, friendPerson, switchConnection } from "./calls.js";
 import { answersAsAfterwrd, fetchIdentity, identityState, keepNewerProfile, learnPeopleIn, checkProfile, signersIn } from "./identities.js";
-import { ownMove, stampSent } from "./keys.js";
+import { stampSent } from "./keys.js";
 import { checkReceipts, queueReceipts } from "./receipts.js";
 import { compareMine, compareThread, keepSent, TAKEN_SQL, willRetry } from "./sentchecks.js";
 import { checkRecord } from "./records.js";
@@ -21,7 +21,7 @@ import { checkHead, checkList } from "./lists.js";
 import { friendPicture, signedLink } from "./friends.js";
 import { DATE_RE, parseRecord, writtenAt } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
-import { itemFromList, namesFor, ownHost, shownMentions } from "./items.js";
+import { itemFromList, namesFor, shownMentions } from "./items.js";
 import { blockedAmong } from "./blocks.js";
 import { mutedAmong } from "./mutes.js";
 import { friendsAmong, peopleShown } from "./names.js";
@@ -31,6 +31,7 @@ import { safeNext } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { html, now } from "./util.js";
 import { chargedTo } from "./allowances.js";
+import { ownHost, ownMove, ownPerson } from "./owner.js";
 
 export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/signed-conversations.md decision 12)
 const UNMOVED_SECONDS = 86400; // how often a friend's site with no identity yet is asked (its owner hasn't set up signing)
@@ -637,7 +638,7 @@ async function copiesShown(db, rows) {
     return Object.keys(t?.votes ?? t?.answers ?? {});
   });
   const liked = await likedHere(db, rows.map((r) => String(r.id)));
-  const [names, me, mine, known, muted] = await Promise.all([namesFor(db, people), db.prepare("SELECT person FROM own_identity WHERE id = 1").first(),
+  const [names, me, mine, known, muted] = await Promise.all([namesFor(db, people), ownPerson(db),
     // The owner's newest record on each (what their next one follows: lists.js prev).
     rows.length ? db.prepare(`SELECT item, fp FROM sent WHERE item IN (SELECT value FROM json_each(?)) AND ${TAKEN_SQL} ORDER BY created_at, rowid`)
       .bind(JSON.stringify(rows.map((r) => String(r.id)))).all() : { results: [] }, friendsAmong(db, people),
@@ -645,8 +646,8 @@ async function copiesShown(db, rows) {
   // Someone the owner's blocked (blocks.js) is counted in a poll or event unnamed, as in a group's (groupcopies.js).
   for (const p of await blockedAmong(db, people)) names.set(p, "someone you've blocked");
   const last = new Map(mine.results.map((r) => [String(r.item), String(r.fp)]));
-  return rows.map((r) => ({ ...copyFromRow(r, { names, me: me ? String(me.person) : null, known }), muted: muted.has(String(r.author)), liked: liked.has(String(r.id)),
-    list: r.list_n && me ? { host: String(r.author), me: String(me.person), seen: { n: Number(r.list_n), h: String(r.list_head) },
+  return rows.map((r) => ({ ...copyFromRow(r, { names, me, known }), muted: muted.has(String(r.author)), liked: liked.has(String(r.id)),
+    list: r.list_n && me ? { host: String(r.author), me, seen: { n: Number(r.list_n), h: String(r.list_head) },
       mine: last.get(String(r.id)) ?? null } : null }));
 }
 

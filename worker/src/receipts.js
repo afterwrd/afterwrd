@@ -15,7 +15,7 @@ import { callFriend, knownCalling } from "./calls.js";
 import { friendThread } from "./friendcopies.js";
 import { groupThread } from "./groupcopies.js";
 import { checkProfile, identityState } from "./identities.js";
-import { ID_RE, ownHost } from "./items.js";
+import { ID_RE } from "./items.js";
 import { checkHead, headOf } from "./lists.js";
 import { keepNotice, tellMention } from "./notes.js";
 import { outbox } from "./objects.js";
@@ -24,6 +24,7 @@ import { actorName } from "./names.js";
 import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
 import { json, now } from "./util.js";
+import { ownHost } from "./owner.js";
 
 const MAX_BODY = 64 * 1024;
 // A host that can't be asked is asked again at the next pulls of its posts, for this long; then it's left unchecked.

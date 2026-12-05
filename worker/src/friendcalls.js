@@ -20,12 +20,12 @@ import { bodyBytes, bodyJson, friendCalling } from "./calls.js";
 import { onCloudflare } from "./hosting.js";
 import { CONTEXT, tidy } from "../public/static/activity.js";
 import { shareAlbum, shareAlbums, sharePhoto, sharePost, sharePosts } from "./share.js";
-import { ownerName } from "./sites.js";
 import { json } from "./util.js";
 import { passOnAsk, receiveIntroduction } from "./connect.js";
 import { receiveChecked } from "./checks.js";
 import { giveCheckToken, receiveCheckFailed, receiveCheckSoon } from "./friendchecks.js";
 import { friendGone } from "./events.js";
+import { ownerName } from "./owner.js";
 
 const CHECKS = /^POST \/_p\/(check-token|check-soon|check-failed|checked)$/;
 const SHARED = /^GET \/_p\/(posts|albums|albums\/(\d+|other|videos)|photos\/([0-9a-f]{64})|posts\/(post-\d+-[0-9a-f]{8}))$/;

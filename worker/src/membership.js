@@ -35,16 +35,16 @@ import { outbox } from "./objects.js";
 import { checkedMembers, joinPoint, joinSigned, membersPoint, relayGroupRecord, signedGroup, waitingPoint } from "./groupjoin.js";
 import { keptList } from "./threads.js";
 import { MemberRules } from "./members.js";
-import { ID_RE, ownHost } from "./items.js";
+import { ID_RE } from "./items.js";
 import { checkRoles, postSigned, relayToGroup } from "./groupcopies.js";
 import { lookupsWith } from "./friendcopies.js";
 import { identityState, learnPeopleIn, signersIn } from "./identities.js";
 import { checkRecord } from "./records.js";
 import { checkHead, headOf } from "./lists.js";
-import { ownOrigin } from "./keys.js";
 import { messagePage } from "./views/pages.js";
-import { callSite, ownerName, siteOrigin } from "./sites.js";
+import { callSite, siteOrigin } from "./sites.js";
 import { html, json, now, Refusal } from "./util.js";
+import { ownHost, ownOrigin, ownerName } from "./owner.js";
 
 // People kept from a group's list of them (its members, or those to mention): what it sends is only trusted so far.
 // Well above any group's cap (groups.js maxMembers): cut short, admins couldn't see or let in anyone past the end.

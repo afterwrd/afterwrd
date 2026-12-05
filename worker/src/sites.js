@@ -16,11 +16,6 @@ export function siteOrigin(text, env) {
 
 export const host = (origin) => new URL(origin).host;
 
-export async function ownerName(db) {
-  const owner = await db.prepare("SELECT name FROM users LIMIT 1").first();
-  return owner?.name ?? "Someone";
-}
-
 /**
  * Calls another site, JSON both ways; throws with a message fit to show the owner, and `status`: what their site
  * answered (0: no answer).

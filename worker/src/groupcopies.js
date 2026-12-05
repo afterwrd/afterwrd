@@ -23,7 +23,7 @@ import { dateTally } from "./itemkinds.js";
 import { cleanLikes, copyAllowance, copyFromRow, countCopies, eventMayFall, groupCopies, keepCopy, LINKS_AGAIN, linksRunningOut, lookupsWith,
   trimCopies } from "./friendcopies.js";
 import { identityState, learnPeopleIn, signersIn } from "./identities.js";
-import { ID_RE, keepKnown, namesFor, ownHost } from "./items.js";
+import { ID_RE, keepKnown, namesFor } from "./items.js";
 import { checkHead, checkList, dateList, headOf } from "./lists.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./threads.js";
 import { CLOSE_SECONDS, MAX_GROUP_PHOTOS } from "./groups.js";
@@ -43,6 +43,7 @@ import { DATE_RE, parseRecord } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
 import { html, json, now, Refusal, withoutKeys } from "./util.js";
 import { chargedTo, keepGroupUsage } from "./allowances.js";
+import { ownHost } from "./owner.js";
 
 const REPORT_NOTICES = 20; // a day from one group: things raised with its admins (reports.js)
 

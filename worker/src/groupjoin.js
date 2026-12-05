@@ -13,14 +13,14 @@ import { fetchIdentity, hostingKeyFor, identityState, learnPeopleIn, signersIn }
 import { checkList } from "./lists.js";
 import { fitToKeep, keepThread, keptList } from "./threads.js";
 import { MemberRules } from "./members.js";
-import { ID_RE, ownHost } from "./items.js";
-import { ownOrigin, stampSent } from "./keys.js";
+import { ID_RE } from "./items.js";
+import { stampSent } from "./keys.js";
 import { parseRecord } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
 import { now, Refusal } from "./util.js";
 import { keepSent as keepSentAs, TAKEN_SQL, willRetry } from "./sentchecks.js";
-import { ownerName } from "./sites.js";
 import { admit } from "./allowances.js";
+import { ownHost, ownOrigin, ownerName } from "./owner.js";
 
 /** The owner's newest record on a group's members list that this site sent (what their next one follows). */
 const lastSent = async (db, list) => (await db.prepare(`SELECT fp FROM sent WHERE item = ? AND ${TAKEN_SQL} ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(list).first())?.fp ?? null;

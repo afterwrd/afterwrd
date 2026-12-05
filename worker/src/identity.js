@@ -10,12 +10,13 @@
 // and `seq` (0, 1, 2…) and `prev` (the fingerprint of the one before; null for the first).
 //
 // A change takes effect:
-//   at once      if it only adds passkeys or replaces the hosting key, signed by a current passkey (a new device's
-//                passkey starts signing when a device that already signs lets it)
-//                A person's new hosting key alone, signed with BOTH the recovery key and the hosting key before it, also
+//   at once      if it only adds passkeys, signed by a current passkey (a new device's passkey starts signing when a
+//                device that already signs lets it).
+//                (A new hosting key is not one of these: it waits 7 days, below, so a stolen passkey can't swap it out of
+//                the owner's sight; security review 2026-11 H2.) Except: a person's new hosting key alone, signed with BOTH the recovery key and the hosting key before it, also
 //                takes effect at once (security review 2026-12 A1): for the owner taking their site back from someone
 //                who got into their Cloudflare account and may have copied the key, who doesn't have the recovery code.
-//   after 7 days anything else (removing a passkey, a new recovery key, a new address, closing) or anything else signed
+//   after 7 days anything else (removing a passkey, a new hosting key, a new recovery key, a new address, closing) or anything else signed
 //                with the recovery key. The 7 days run from when the identity's own site FIRST SAW the change, never from a
 //                time written in it, so backdating can't skip them. Meanwhile it's "pending", and a cancel (the document
 //                before it, again) puts things back. A change made with a passkey can be cancelled by any passkey from

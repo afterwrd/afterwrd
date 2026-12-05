@@ -41,7 +41,7 @@ import { DAILY_RECORDS_SAID, listEntries, overDailyRecords, readList, takeRecord
 import { checkProfile, identityState, keepNewerProfile } from "./identities.js";
 import { eventTrouble, pollTrouble } from "./itemkinds.js";
 import { dateOver, ID_RE, itemGone, keepKnown, kindPlan, lookupsFor, photosOf, refreshDate, refreshItem, sentRecord, withDelegation } from "./items.js";
-import { hostingKey, ownIdentity } from "./keys.js";
+import { hostingKey } from "./keys.js";
 import { rateWindow } from "./limits.js";
 import { dateList, parseListId, signHead } from "./lists.js";
 import { answerCheck, answerStamps, mineSince } from "./sentchecks.js";
@@ -52,6 +52,7 @@ import { json, now } from "./util.js";
 import { selfHosted } from "./hosting.js";
 import { ownUsage } from "./allowances.js";
 import { markRemoved, takeReport } from "./reports.js";
+import { ownIdentity } from "./owner.js";
 
 const SINCE_PAGE = 50;
 const PEOPLE_AT_ONCE = 200; // people, and delegations, asked for in one POST /_p/people

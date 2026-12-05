@@ -29,6 +29,7 @@ import { messagePage } from "./views/pages.js";
 import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
 import { getSetting, SETTING } from "./settings.js";
+import { ownPerson } from "./owner.js";
 
 export const REASONS = /** @type {const} */ ({
   unkind: "Unkind or bullying",
@@ -355,8 +356,8 @@ export async function handleReportsAdmin(request, env, url) {
     const about = String(form.get("about") ?? "");
     const word = String(form.get("word") ?? "");
     if (where === "own") {
-      const me = await env.DB.prepare("SELECT person FROM own_identity WHERE id = 1").first();
-      if (me) await leaveIt(env.DB, about, String(me.person), word);
+      const me = await ownPerson(env.DB);
+      if (me) await leaveIt(env.DB, about, me, word);
     } else if (group) {
       try {
         await callFriend(env, url.origin, String(group.origin), "/_group/admin/reports/leave", { body: { about, word } });

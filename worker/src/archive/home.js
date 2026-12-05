@@ -8,7 +8,7 @@ import { ownItems, ownLabels } from "../items.js";
 import { latestComments } from "./comments.js";
 import * as groups_ from "../groupcopies.js";
 import { newDevices } from "../admin.js";
-import { identitySummary, ownMove } from "../keys.js";
+import { identitySummary } from "../keys.js";
 import { recoveredHere } from "../recover.js";
 import { newPushDevices, pushKey } from "../push.js";
 import { securityFixWaiting } from "../update.js";
@@ -23,6 +23,7 @@ import { busyAccount } from "../allowances.js";
 import { HOME_PAGE, PAGE_SIZE, all, pageNumber } from "./data.js";
 import { onThisDay } from "./facebook.js";
 import { getSetting, hasSetting, SETTING } from "../settings.js";
+import { ownMove } from "../owner.js";
 
 /** Help's details to copy (errors.js): what went wrong lately, where the site runs, and which upload of it this is. */
 export async function helpData(ctx) {
@@ -120,7 +121,7 @@ export async function home(ctx, params) {
     hasSetting(db, SETTING.archiveDropped),
     // A change to the owner's identity waiting to take effect (keys.js): shown until it does, or is cancelled.
     identitySummary(ctx.env),
-    // The owner has moved away (keys.js ownMove): this site only says where now.
+    // The owner has moved away (owner.js ownMove): this site only says where now.
     ownMove(db, ctx.url.origin),
     // Friends moving, or moved and not yet followed here (identities.js, calls.js).
     all(db, `SELECT c.name, i.moving_to, i.moving_at FROM connections c JOIN identities i ON i.person = c.identity

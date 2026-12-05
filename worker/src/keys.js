@@ -50,6 +50,7 @@ import { readChallenge, safeNext, spendChallenge, withChallenge } from "./auth.j
 import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, newKeyPair, signAs } from "../public/static/signed.js";
 import { html, json, now, randomToken } from "./util.js";
 import { later } from "./later.js";
+import { ownIdentity, ownMove, ownPerson } from "./owner.js";
 import { tellGroupsIdentity } from "./membership.js";
 import { joinPage, keysPage, moveOutPage } from "./views/pages.js";
 import { getSetting, SETTING, setSetting, setSettingIfNone } from "./settings.js";
@@ -126,26 +127,12 @@ async function heldHostingKeys(env) {
 }
 
 
-/**
- * The owner's identity as this site reads it now: {person, chain, state}, or null before they've set up signing.
- * @param {D1Database} db
- */
-export async function ownIdentity(db) {
-  const row = await db.prepare("SELECT person, chain FROM own_identity WHERE id = 1").first();
-  if (!row) return null;
-  const chain = JSON.parse(String(row.chain)).map(({ bytes, sig }) => ({ bytes: fromB64url(bytes), sig }));
-  // A group's site (step 6) reads its own with its owner's identity beside it (identities.js readChain). (Only its own
-  // documents' times are read: identity_seen holds every identity this site has met, thousands of rows on a big site.)
-  const state = await readChain(db, chain, await seenTimes(db, chain), now(), { own: true });
-  return state ? { person: String(row.person), chain, state } : null;
-}
-
 /** A delegation for `browserKey` to sign for the owner from now for 30 days; null without an identity or a proper key. */
 export async function loginDelegation(env, url, browserKey) {
   if (typeof browserKey !== "string" || !KEY_RE.test(browserKey)) return null;
-  const row = await env.DB.prepare("SELECT person FROM own_identity WHERE id = 1").first();
-  if (!row) return null;
-  return encode({ v: 2, kind: "delegation", person: row.person, key: browserKey, origin: url.origin, expires: now() + DELEGATION_SECONDS });
+  const person = await ownPerson(env.DB);
+  if (!person) return null;
+  return encode({ v: 2, kind: "delegation", person, key: browserKey, origin: url.origin, expires: now() + DELEGATION_SECONDS });
 }
 
 /**
@@ -154,8 +141,8 @@ export async function loginDelegation(env, url, browserKey) {
  */
 export async function sentDelegation(env, url, text) {
   const bytes = typeof text === "string" && text.length < 2048 ? fromB64url(text) : null;
-  const row = bytes && (await env.DB.prepare("SELECT person FROM own_identity WHERE id = 1").first());
-  return row && delegationFits(bytes, url, String(row.person)) ? bytes : null;
+  const person = bytes && (await ownPerson(env.DB));
+  return person && delegationFits(bytes, url, person) ? bytes : null;
 }
 
 /**
@@ -292,11 +279,6 @@ async function finish(request, env, url, owner, { identity: identityText, delega
 function rememberOwn(env, person, key, bytes, proof, expires) {
   return env.DB.prepare("INSERT OR REPLACE INTO known_delegations (key, person, bytes, proof, expires_at, learnt_at) VALUES (?, ?, ?, ?, ?, CAST(strftime('%s', 'now') AS INTEGER))")
     .bind(key, person, bytes, JSON.stringify(proof), expires);
-}
-
-/** Whether the owner has set up signing yet, or is bringing their identity here from another site (move.js). */
-export async function hasIdentity(db) {
-  return Boolean(await db.prepare("SELECT 1 FROM own_identity WHERE id = 1 UNION ALL SELECT 1 FROM move_in WHERE id = 1 LIMIT 1").first());
 }
 
 // --- changing the identity ------------------------------------------------------------------------------------------
@@ -536,30 +518,6 @@ async function moveCheck(env, url, { request, proof }) {
   return typeof asked === "string" ? json({ error: asked }, 400) : json({ to: asked.to });
 }
 
-/**
- * This site's own address, as the owner's identity says it is now (what its signed calls name as `from`): one row.
- * @param {D1Database} db
- */
-export async function ownOrigin(db) {
-  const row = await db.prepare("SELECT chain, moving_to, moving_at FROM own_identity WHERE id = 1").first();
-  if (!row) throw Object.assign(new Error("Set up signing first, in Your devices."), { status: 0 });
-  const origins = JSON.parse(String(row.chain)).map((d) => decode(fromB64url(d.bytes))?.origin);
-  // A move not yet in effect: the address before it.
-  if (row.moving_to && Number(row.moving_at) > now()) return origins.filter((o) => o !== row.moving_to).at(-1);
-  return origins.at(-1);
-}
-
-/**
- * Where the owner is moving, or has moved, as this site keeps it: {to, at, done} (done: it's in effect, so this site
- * only says where they've gone); null if they aren't. Cheap: one row.
- * @param {D1Database} db @param {string} origin this site's address
- */
-export async function ownMove(db, origin) {
-  const row = await db.prepare("SELECT moving_to, moving_at FROM own_identity WHERE id = 1").first();
-  if (!row?.moving_to || row.moving_to === origin) return null;
-  return { to: String(row.moving_to), at: Number(row.moving_at), done: Number(row.moving_at) <= now() };
-}
-
 // --- a new device ---------------------------------------------------------------------------------------------------
 
 /** The owner's passkeys, which of them sign for the owner now, and whether this device's does. */
@@ -605,10 +563,10 @@ const PROFILE_SECONDS = 600;
 
 /** POST /_admin/keys/profile {bytes, key, signature}: a browser signed the owner's profile with its key. */
 async function keepProfile(env, owner, { bytes: text, key, signature }) {
-  const own = await env.DB.prepare("SELECT person FROM own_identity WHERE id = 1").first();
+  const own = await ownPerson(env.DB);
   const bytes = typeof text === "string" ? fromB64url(text) : null;
   const profile = bytes && decode(bytes);
-  if (!own || !profile || profile.v !== 2 || profile.kind !== "profile" || profile.person !== own.person || profile.name !== owner.name
+  if (!own || !profile || profile.v !== 2 || profile.kind !== "profile" || profile.person !== own || profile.name !== owner.name
     || !Number.isSafeInteger(profile.at) || Math.abs(profile.at - now()) > PROFILE_SECONDS || !KEY_RE.test(key ?? "")) {
     return json({ error: "That didn't work." }, 400);
   }

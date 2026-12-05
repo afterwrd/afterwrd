@@ -23,12 +23,13 @@
 //                                        owner's identity as their site has it now -> {effectiveAt}
 import { learnIdentity, parseChain } from "./identities.js";
 import { parseIdentity, readIdentity } from "./identity.js";
-import { appendDocument, hostingKey, newHostingKey, ownIdentity, proofFrom } from "./keys.js";
+import { appendDocument, hostingKey, newHostingKey, proofFrom } from "./keys.js";
 import { readChallenge, spendChallenge, withChallenge } from "./auth.js";
 import { callSite } from "./sites.js";
 import { bodyBytes, callFriend, siteCalling } from "./calls.js";
 import { b64url, encode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { json, now, randomToken } from "./util.js";
+import { ownIdentity } from "./owner.js";
 
 const stored = (chain) => chain.map(({ bytes, sig }) => ({ bytes: b64url(bytes), sig }));
 

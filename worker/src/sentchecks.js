@@ -21,16 +21,17 @@ import { rateWindow } from "./limits.js";
 import { callFriend } from "./calls.js";
 import { delegationsFor, peopleFor } from "./friendhost.js";
 import { identityState, learnPeopleIn, signersIn } from "./identities.js";
-import { ID_RE, lookupsFor, ownHost } from "./items.js";
+import { ID_RE, lookupsFor } from "./items.js";
 import { listOf, PAGE, parseListId } from "./lists.js";
 import { checkRecord, recordTrouble } from "./records.js";
 import { checkRoles } from "./groupcopies.js";
 import { contentOf, parseRecord } from "../public/static/records.js";
 import { checkAs, decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { checkDelegation } from "./identity.js";
-import { ownIdentity, stampSent } from "./keys.js";
+import { stampSent } from "./keys.js";
 import { now } from "./util.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
+import { ownHost, ownIdentity } from "./owner.js";
 
 const MAX_POINTS = 200; // in one check (section 9)
 const SITES_A_ROUND = 10;

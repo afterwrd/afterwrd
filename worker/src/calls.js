@@ -5,10 +5,9 @@
 // friendship is made (connect.js), or the first time it's needed (friendPerson).
 import { checkCall, signCall } from "./signedcalls.js";
 import { fetchIdentity, hostingKeyFor, identityState, knownHostingKey } from "./identities.js";
-import { ownMove } from "./keys.js";
-import { ownHost } from "./items.js";
-import { host, ownerName, readBytesLimited, readLimited } from "./sites.js";
+import { host, readBytesLimited, readLimited } from "./sites.js";
 import { admit } from "./allowances.js";
+import { ownHost, ownMove, ownerName } from "./owner.js";
 
 const TIMEOUT_MS = 8000;
 const MAX_REPLY = 2_000_000;
