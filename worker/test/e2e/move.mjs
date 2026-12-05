@@ -292,6 +292,11 @@ check("a friend's address that isn't a site's is refused, with nothing moved", s
 const sneaky = altered(zip, "sneaky", "site/settings.json", (rows) => [...rows, { key: "media_key", value: "chosen-by-someone-else" }]);
 const sneakyProblem = await move(ann2, sneaky);
 check("a download can't set the site's own keys", sneakyProblem.includes("settings.key") && nothingMoved(), sneakyProblem);
+// Only the Facebook import makes posts, and it replaces its own: a row claiming another source would never be replaced.
+const planted = altered(zip, "planted", "site/posts.json", (rows) => rows.map((r, i) => (i ? r : { ...r, source: "afterwrd" })));
+const plantedProblem = await move(ann2, planted);
+check("a post that isn't from the Facebook import is refused, with nothing moved", zip.json("site/posts.json").length > 0
+  && plantedProblem.includes("posts.source") && nothingMoved(), plantedProblem);
 const later = altered(zip, "later", "site/items.json", (rows) => rows.map((r, i) => (i ? r : { ...r, created_at: 4102444800 })));
 const laterProblem = await move(ann2, later);
 check("a post dated in the future is refused", laterProblem.includes("items.created_at") && nothingMoved(), laterProblem);

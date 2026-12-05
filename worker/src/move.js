@@ -237,6 +237,9 @@ const RULES = {
   "media.thumb_hash": (v) => HASH_RE.test(v),
   "media.type": (v) => SERVABLE_TYPES.has(v),
   "posts.key": (v) => POST_KEY_RE.test(v),
+  // Only the Facebook import makes posts rows, and it replaces its own by this value: a row with another would never be replaced.
+  "posts.source": (v) => v === "facebook",
+  "media.source": (v) => v === "facebook" || v === "afterwrd",
   // afterwrd 2's: ids are fingerprints; addresses are sites' (each list is checked in full before it's taken: movein.js).
   ...Object.fromEntries(["items.id", "items.author", "items.author_last", "item_photos.photo", "item_photos.post", "item_guests.item",
     "item_guests.person", "item_uninvited.item", "lists.id", "lists.owner", "lists.head", "list_pages.list", "sent.fp", "sent.host",
@@ -305,9 +308,6 @@ async function finish(env, url, about) {
   // With an identity (movein.js): only if every list was checked as it now is; the identity becomes this site's.
   const signed = mi ? identityStatements(url, mi).map(([sql, ...binds]) => db.prepare(sql).bind(...binds)) : [];
   const dropping = [...tables.map((t) => `DROP TABLE ${t}_move`), ...(mi ? ["DROP TABLE move_checked", "DROP TABLE IF EXISTS move_people"] : [])];
-  // Nothing from afterwrd 1, in a download made before its posts were removed (migrations/0075): the same as went here.
-  statements.push("DELETE FROM posts WHERE source = 'afterwrd'",
-    "DELETE FROM media WHERE source = 'afterwrd' AND post_id IS NOT NULL AND item_id IS NULL");
   // No pointers to rows that didn't come (see POINTERS).
   for (const [table, column, target, id, required] of POINTERS) {
     statements.push(required ? `DELETE FROM ${table} WHERE ${column} NOT IN (SELECT ${id} FROM ${target})`
@@ -322,9 +322,6 @@ async function finish(env, url, about) {
       ...statements.map((s) => db.prepare(s)),
       ...signed,
       ...dropping.map((s) => db.prepare(s)),
-      // A download from before friends' choice was its own (migrations/0059): friends see what was published, as there.
-      db.prepare(`INSERT OR IGNORE INTO settings (key, value) SELECT 'friends_see', (SELECT json_group_array(j.value) FROM settings s,
-        json_each(s.value) j WHERE s.key = 'sections' AND j.value IN ('posts', 'photos')) WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'sections')`),
       ...recountShared(db),
     ]);
   } catch (error) {

@@ -69,7 +69,7 @@ export async function addDevice(env, body, owner, site) {
     db.prepare(`INSERT INTO push_devices (endpoint, p256dh, auth, name, preview, credential_id, session_hash, created_at)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
       ON CONFLICT (endpoint) DO UPDATE SET p256dh = ?2, auth = ?3, name = ?4, preview = ?5, credential_id = ?6, session_hash = ?7`)
-      .bind(endpoint, p256dh, auth, name, body.preview === false ? 0 : 1, owner.session_credential ?? null, owner.session_hash ?? null, now()),
+      .bind(endpoint, p256dh, auth, name, body.preview === false ? 0 : 1, owner.session_credential, owner.session_hash ?? null, now()),
     // At most ten: the oldest go.
     db.prepare(`DELETE FROM push_devices WHERE id NOT IN (SELECT id FROM push_devices ORDER BY id DESC LIMIT ${MAX_DEVICES})`),
   ]);

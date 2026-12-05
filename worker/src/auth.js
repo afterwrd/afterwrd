@@ -25,7 +25,7 @@ export async function currentUser(request, env) {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token) return null;
   return env.DB.prepare(
-    // session_credential: the passkey this device signed in with (null for sessions from before 0.15.0).
+    // session_credential: the passkey this device signed in with.
     // session_hash: which session this is, so a device turned on for notifications here goes when it signs out (push.js).
     `SELECT u.*, s.credential_id AS session_credential, s.token_hash AS session_hash FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`,

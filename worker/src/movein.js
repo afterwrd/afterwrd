@@ -71,7 +71,6 @@ export async function handleMoveIdentity(request, env, url, owner, path) {
 
 /** The passkey this device signed in with, as an identity document lists it. */
 async function thisPasskey(env, url, owner) {
-  if (!owner.session_credential) return null;
   const c = await env.DB.prepare("SELECT id, public_key FROM credentials WHERE id = ? AND user_id = ?").bind(owner.session_credential, owner.id).first();
   return c ? { id: String(c.id), key: String(c.public_key), origin: url.origin } : null;
 }

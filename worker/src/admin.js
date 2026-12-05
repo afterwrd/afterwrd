@@ -174,12 +174,12 @@ export async function deletePasskey(env, owner, credential) {
   const { results: keys } = await env.DB.prepare("SELECT id FROM credentials WHERE user_id = ?").bind(owner.id).all();
   if (!keys.some((k) => k.id === credential)) throw new Refusal("That isn't one of your passkeys.", 404);
   if (keys.length === 1) throw new Refusal("That's your only passkey; add another device first, or you'd be locked out.", 400);
-  // Sign out the device it's on too. Sessions from before 0.15.0 don't say which passkey began them, so they go as well.
+  // Sign out the device it's on too.
   await env.DB.batch([
     env.DB.prepare("DELETE FROM credentials WHERE id = ? AND user_id = ?").bind(credential, owner.id),
-    env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND (credential_id = ? OR credential_id IS NULL)").bind(owner.id, credential),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND credential_id = ?").bind(owner.id, credential),
     // And notifications on any device that turned them on while signed in with it (push.js).
-    env.DB.prepare("DELETE FROM push_devices WHERE credential_id = ? OR credential_id IS NULL").bind(credential),
+    env.DB.prepare("DELETE FROM push_devices WHERE credential_id = ?").bind(credential),
     // And browser keys it allowed stop signing for the owner here (keys.js). Taking it out of the owner's identity, so
     // other sites stop believing it too, is a signed change that waits 7 days (docs/signed-conversations.md, 2d).
     env.DB.prepare("DELETE FROM delegations WHERE credential_id = ?").bind(credential),
@@ -211,9 +211,9 @@ export async function newDevices(db, owner) {
   const since = now() - NEW_DEVICE_SECONDS;
   const [{ results: devices }, { results: own }] = await db.batch([
     db.prepare(`SELECT id, created_at FROM credentials WHERE user_id = ?1 AND ${IS_NEW} AND id IS NOT ?3 ORDER BY created_at`)
-      .bind(owner.id, since, owner.session_credential ?? null),
+      .bind(owner.id, since, owner.session_credential),
     db.prepare(`SELECT ${IS_NEW} AS new FROM credentials WHERE user_id = ?1 AND id = ?3`)
-      .bind(owner.id, since, owner.session_credential ?? null),
+      .bind(owner.id, since, owner.session_credential),
   ]);
   return { devices, canConfirm: own.length === 1 && !own[0].new };
 }
@@ -235,5 +235,5 @@ async function devicesData(env, owner) {
     db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND expires_at > ?").bind(owner.id, now()),
   ]);
   return { owner: owner.name, passkeys, openLinks: links.results[0].n, sessions: sessions.results[0].n, notifying: await listDevices(db),
-    identity: await identitySummary(env), thisCredential: owner.session_credential ?? null };
+    identity: await identitySummary(env), thisCredential: owner.session_credential };
 }

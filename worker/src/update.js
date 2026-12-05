@@ -88,15 +88,12 @@ export async function handleUpdate(request, env, url, owner) {
   const body = await request.json().catch(() => ({}));
   if (path === "/group-assets" || path === "/group-deploy") return updateGroup(request, env, path, body);
   try {
-    let pinned = null;
-    if (path !== "/forget") {
-      if (!TAG_RE.test(body.tag ?? "")) throw new Error("Unknown release.");
-      // Only ever forward: an older release could bring back problems since fixed.
-      if (!newer(body.tag.slice(1), VERSION)) throw new Error("That isn't newer than this site's version.");
-      // Only a release signed with afterwrd's own key, exactly as signed, however the site is updated: GitHub alone
-      // can't put code on a site (signing.js).
-      pinned = await signedManifest(env, url.origin, body.tag.slice(1));
-    }
+    if (!TAG_RE.test(body.tag ?? "")) throw new Error("Unknown release.");
+    // Only ever forward: an older release could bring back problems since fixed.
+    if (!newer(body.tag.slice(1), VERSION)) throw new Error("That isn't newer than this site's version.");
+    // Only a release signed with afterwrd's own key, exactly as signed, however the site is updated: GitHub alone
+    // can't put code on a site (signing.js).
+    const pinned = await signedManifest(env, url.origin, body.tag.slice(1));
     if (!url.hostname.endsWith(".workers.dev")) throw new Error("Updating works from the site's workers.dev address.");
     const script = url.hostname.split(".")[0];
     const { token } = await updateToken(request, env, url);

@@ -4234,10 +4234,6 @@ What each return path asks for:
 | `/_cloudflare/checks-done` | `offline_access workers-scripts.content_read` | as above (11.4) |
 | `/_auth/recover/done` | `workers-scripts.edit` | nothing: used once, to prove the owner can change the site's Worker |
 
-Sites from before 2.4 send the browser to the relay first, with `?to=<return address>&state=<random>&challenge=…`.
-The relay asks there, keeps the return address in the tab's `sessionStorage`, chooses the scope from the return path
-as in the table, and builds Cloudflare's address itself. It accepts that until those sites have updated.
-
 Source: `src/cloudflare.js` `allowLink`, `allowPage`, `exchangeCode`, `donePage`; `src/auto.js`, `src/friendchecks.js`
 `handleChecksConnect`, `src/recover.js`; `installer/connect.html`.
 
