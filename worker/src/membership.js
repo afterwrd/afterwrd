@@ -31,7 +31,7 @@ import { ALBUM_RE, cleanName, closedGroup, MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROU
 import { handleGroupSites } from "./groupsites.js";
 import { handleGroupIdentity } from "./groupidentity.js";
 import { callFriend } from "./calls.js";
-import { outbox } from "./outbox.js";
+import { outbox } from "./objects.js";
 import { checkedMembers, joinPoint, joinSigned, membersPoint, relayGroupRecord, signedGroup, waitingPoint } from "./groupjoin.js";
 import { keptList } from "./threads.js";
 import { MemberRules } from "./members.js";

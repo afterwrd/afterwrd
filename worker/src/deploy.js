@@ -220,7 +220,7 @@ export function ownSecrets(env) {
 function releaseMetadata(release, { jwt, databaseId, settings, secrets = {}, own = null }) {
   const { manifest } = release;
   if (own) secrets = { ...own, ...secrets };
-  // The key every call to the site's objects carries (sqlite.js objectNamed, outbox.js allowed): made at install, or
+  // The key every call to the site's objects carries (objects.js): made at install, or
   // at the first update that finds the Worker without one, then kept with its other secrets.
   if (!secrets.OUTBOX_KEY && !settings.bindings?.some((b) => b.type === "secret_text" && b.name === "OUTBOX_KEY")) {
     secrets = { ...secrets, OUTBOX_KEY: b64url(crypto.getRandomValues(new Uint8Array(32))) };

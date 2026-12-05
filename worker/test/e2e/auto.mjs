@@ -280,7 +280,7 @@ check("…and only the secrets afterwrd sets, carried from the site itself, so o
   !staged?.meta?.keep_bindings && staged?.meta?.bindings?.find((b) => b.type === "secret_text" && b.name === "SETUP_CODE")?.text === "local-test-setup-code"
   && staged.meta.bindings.filter((b) => b.type === "secret_text").map((b) => b.name).sort().join() === "OUTBOX_KEY,SETUP_CODE",
   JSON.stringify(staged?.meta?.bindings?.filter((b) => b.type === "secret_text").map((b) => b.name)));
-check("…and, as the site had none, a key for calls to its objects added (sqlite.js objectNamed)",
+check("…and, as the site had none, a key for calls to its objects added (objects.js)",
   /^[\w-]{43}$/.test(staged?.meta?.bindings?.find((b) => b.type === "secret_text" && b.name === "OUTBOX_KEY")?.text ?? ""));
 check("…then switched to exactly that version", cf.deployments.at(-1)?.to === staged?.id && cf.live === staged?.id);
 check("…using a token from refreshing the grant, never the refresh token itself", token.refreshes.length === 1 && !asked.some((a) => / ref-auto-\d/.test(a)));

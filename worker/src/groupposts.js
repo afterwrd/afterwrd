@@ -45,7 +45,7 @@ import { hostingKey, ownIdentity } from "./keys.js";
 import { rateWindow } from "./limits.js";
 import { dateList, parseListId, signHead } from "./lists.js";
 import { answerCheck, answerStamps, mineSince } from "./sentchecks.js";
-import { outbox } from "./outbox.js";
+import { outbox } from "./objects.js";
 import { DATE_RE, makeRecord, parseRecord, says, WITH_CONTENT } from "../public/static/records.js";
 import { decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { json, now } from "./util.js";

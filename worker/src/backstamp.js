@@ -21,7 +21,7 @@ import { makeStamp, STAMPS_REQUIRED, stampKept } from "./records.js";
 import { parseRecord } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
 import { now } from "./util.js";
-import { outbox } from "./outbox.js";
+import { outbox } from "./objects.js";
 
 const OWN_AT_ONCE = 500; // authored rows a batch
 const SENT_AT_ONCE = 1000; // sent rows a batch

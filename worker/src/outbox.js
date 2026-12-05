@@ -13,7 +13,8 @@ import { DurableObject } from "cloudflare:workers";
 import { handle, HEADERS } from "./app.js";
 import { ensureSchema } from "./migrate.js";
 import { copyOnce } from "./sitecopy.js";
-import { FRONT_HEADER, frontIsNewer, local, objectNamed, oldDatabase, OLDER_CODE, remote, runBatches, runStatements, ZONE_HEADER } from "./sqlite.js";
+import { FRONT_HEADER, frontIsNewer, local, oldDatabase, OLDER_CODE, remote, runBatches, runStatements, ZONE_HEADER } from "./sqlite.js";
+import { checkKey, siteObject } from "./objects.js";
 import { measured, scaleTest } from "./timing.js";
 import { messagePage } from "./views/pages.js";
 import { noteFor } from "./notes.js";
@@ -30,8 +31,6 @@ const TIMEOUT_MS = 5000;
 // Fat notes about signed posts (notes.js): a friend's site that can't be reached is tried again for about two days.
 const NOTE_RETRY_SECONDS = [60, 300, 1800, 7200, 21600, 43200, 86400];
 const DONE = Number.MAX_SAFE_INTEGER; // a fat note's `due` once everyone's had it (only retries may be left)
-
-export const outbox = (env) => objectNamed(env, "outbox");
 
 // Queues there once were: for messages between friends and in groups' chats (gone in 0.47.0); friends to fetch again
 // (refreshes, then refresh_queue); notes and invitations to friends' sites before posts were signed (notes, invites:
@@ -160,18 +159,12 @@ export class Outbox extends DurableObject {
   }
 
   /**
-   * Whether a call from another object or the Worker carries the site's own key (OUTBOX_KEY: sqlite.js objectNamed).
+   * Whether a call from another object or the Worker carries the site's own key (OUTBOX_KEY: objects.js).
    * Another Worker in the account can be bound to these objects, by naming this site's Worker, but can't know it: it
    * gets nothing. A site without a key yet (from before it, until its next update adds one) takes any call, as before.
    */
   allowed(key) {
-    const own = this.env.OUTBOX_KEY;
-    if (typeof own !== "string" || !own) return;
-    const a = new TextEncoder().encode(typeof key === "string" ? key : "");
-    const b = new TextEncoder().encode(own);
-    let differ = a.length ^ b.length; // every byte looked at, whatever differs, so how long it takes says nothing
-    for (let i = 0; i < b.length; i++) differ |= (a[i] ?? 0) ^ b[i];
-    if (differ) throw new Error("Not allowed.");
+    if (!checkKey(this.env, key)) throw new Error("Not allowed.");
   }
 
   /** In the "site" object: statements from another object or the Worker, run on the database here (sqlite.js remote). */
@@ -371,7 +364,7 @@ export class Outbox extends DurableObject {
     const group = Boolean(this.env.GROUP_KEY);
     const toSites = calls.filter((c) => c.note.kind !== "receipt");
     const prepared = toSites.length
-      ? await objectNamed(this.env, "site").prepareNotes(toSites.map((c) => ({ note: c.note, connection: c.connection })), group) : [];
+      ? await siteObject(this.env).prepareNotes(toSites.map((c) => ({ note: c.note, connection: c.connection })), group) : [];
     const ready = new Map(toSites.map((c, i) => [c, prepared[i]]));
     // What became of each invitation to an event (a new-post note to chosen guests), for its guest list.
     const deliveries = [];

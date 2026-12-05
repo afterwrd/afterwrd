@@ -37,7 +37,7 @@ export { sharePosts, shareAlbum, sharePhoto, shareAlbums } from "../../src/share
 // …and of how much an import may write in a day (H4).
 export { writesCheck } from "../../src/importer.js";
 export { ARCHIVE } from "../../public/static/import/schema.js";
-export { objectNamed } from "../../src/sqlite.js";
+export { objectNamed } from "../../src/objects.js";
 // What test/exports.mjs checks: the tables Download everything gives.
 export { TABLES } from "../../src/export.js";
 // What sitecheck.mjs tests: a check of a site's code and setup, read from Cloudflare (friends' checks).

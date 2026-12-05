@@ -45,7 +45,7 @@ import { parseRecord } from "../public/static/records.js";
 import { delegationsFor, peopleFor } from "./friendhost.js";
 import { clearUp, roleProofs } from "./groupposts.js";
 import pkg from "../package.json";
-import { mediaStore } from "./media.js";
+import { mediaStore } from "./objects.js";
 import { groupLinkPage, messagePage } from "./views/pages.js";
 import { removeUnusedFiles } from "./posts.js";
 import { html, json, now, randomToken, sha256, toBase64Url } from "./util.js";
@@ -53,7 +53,7 @@ import { signedFile } from "./share.js";
 import { hostingKey } from "./keys.js";
 import { groupNewKey, setGroupIdentity } from "./groupidentity.js";
 import { callMember, groupSelf, identityAgain, signedMember, signedMembers, takeJoin, takeMemberRecord } from "./groupmembers.js";
-import { outbox } from "./outbox.js";
+import { outbox } from "./objects.js";
 import { leaveIt, raised } from "./reports.js";
 import { bodyBytes, siteCalling } from "./calls.js";
 

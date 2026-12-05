@@ -89,7 +89,7 @@ class Statement {
 /**
  * env.DB for a site whose database is the Database Durable Object in `namespace`. The object is looked up for each
  * call: a stub made while answering one request can't be used while answering another. With `key`, the object is the
- * site's own (an Outbox named "site": src/sqlite.js), whose every call carries the site's key first (outbox.js allowed).
+ * site's own (an Outbox named "site": src/objects.js), whose every call carries the site's key first (objects.js checkKey).
  * @param {any} namespace @param {string} [name] @param {string} [key]
  */
 export function d1(namespace, name = "db", key) {

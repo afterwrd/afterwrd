@@ -18,7 +18,7 @@ import { checkProfile, identityState } from "./identities.js";
 import { ID_RE, ownHost } from "./items.js";
 import { checkHead, headOf } from "./lists.js";
 import { keepNotice, tellMention } from "./notes.js";
-import { outbox } from "./outbox.js";
+import { outbox } from "./objects.js";
 import { checkRecord } from "./records.js";
 import { actorName } from "./names.js";
 import { parseRecord } from "../public/static/records.js";

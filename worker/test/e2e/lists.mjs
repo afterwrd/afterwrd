@@ -821,7 +821,7 @@ let siteSchema = [];
 }
 
 
-// --- the site's objects answer only calls carrying its own key (outbox.js allowed, sqlite.js objectNamed) ------------
+// --- the site's objects answer only calls carrying its own key (objects.js checkKey, objects.js) ------------
 {
   const raw = new DatabaseSync(":memory:");
   const sql = { exec(text, ...params) { const rows = raw.prepare(text).all(...params); return { toArray: () => rows, one: () => rows[0] }; } };

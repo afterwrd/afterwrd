@@ -2,7 +2,7 @@
 //
 // The sites are listed in <data>/sites.json: {"sites": [{"host": "me.example.com"}, {"host": "walkers.example.com",
 // "group": true, "key": "<its GROUP_KEY>"}]}. The first time, it's made from AFTERWRD_ADDRESS (your site's address).
-// Each site also has an "outboxKey": the key every call to its objects carries (src/sqlite.js objectNamed; the tools
+// Each site also has an "outboxKey": the key every call to its objects carries (src/objects.js; the tools
 // send it too), made here for any site without one.
 // Each site's data is in <data>/sites/<host>/. When sites.json changes (afterwrd.mjs new-group, delete-group),
 // workerd is started again with the new list, which takes a few seconds.

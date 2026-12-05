@@ -27,7 +27,7 @@
 // needs automatic updates on (their schedule and the steps' key). The owner can stop it:
 //   POST /_admin/checks/checking-off, /checking-on
 //   POST /_admin/checks/found/<id>/seen   puts a finding away on Home
-import { objectNamed } from "./sqlite.js";
+import { vault } from "./objects.js";
 import pkg from "../package.json";
 import { allowLink, allowPage, CLIENT_ID, CODE_RE, donePage, exchangeCode, grantClient, oneRefresh, readCookie, testingHere, withCookie } from "./cloudflare.js";
 import { autoState, listForward, SETUP_DONE, step } from "./auto.js";
@@ -56,7 +56,6 @@ const BUSY_REFUSALS = 5; // …or said it was busy, every time (all of those KEE
 const KEEP = 5; // results kept for each friend
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 
-const vault = (env) => objectNamed(env, "vault"); // with the site's own key (sqlite.js)
 const setting = async (db, key) => {
   const row = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first().catch(() => null);
   return row ? JSON.parse(row.value) : {};

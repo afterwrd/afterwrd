@@ -10,7 +10,7 @@
 //           directly (outbound.js)
 //   data    the folder holding its database, photos and outbox
 //   vars    settings: HOSTING=self always; GROUP_KEY for a group's site; OUTBOX_KEY, the key every call to the site's
-//           objects carries (src/sqlite.js objectNamed), which the tools send too
+//           objects carries (src/objects.js), which the tools send too
 //   group   a group's site (no owner, no tools)
 //   local   tests only: it may call addresses on this computer, where the other test sites are
 //   listen  tests only: its own address to listen on (127.0.0.1:8787), instead of coming through the router

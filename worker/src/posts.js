@@ -1,5 +1,6 @@
 // Photos the owner adds on afterwrd: the helpers shared by signed posts (items.js) and albums (photos.js).
-import { HASH_RE, mediaStore } from "./media.js";
+import { HASH_RE } from "./media.js";
+import { mediaStore } from "./objects.js";
 import { now } from "./util.js";
 
 const MAX_PHOTOS = 20;

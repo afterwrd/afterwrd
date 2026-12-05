@@ -14,7 +14,8 @@ import { ARCHIVE, createTable, MAX_FILE, SERVABLE_TYPES } from "../public/static
 import { SECTIONS } from "../public/static/import/select.js";
 import { importPage } from "./views/import.js";
 import { handleMove, PAST_RE } from "./move.js";
-import { HASH_RE, mediaStore } from "./media.js";
+import { HASH_RE } from "./media.js";
+import { mediaStore } from "./objects.js";
 import { html, json, pageData } from "./util.js";
 import { ACCOUNT, dayOf } from "./limits.js";
 import { ownUsage } from "./allowances.js";

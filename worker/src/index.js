@@ -7,7 +7,8 @@
 // would stop half-way, its health check and switching back included. The daily run (automatic updates, friends'
 // checks) is here for the same reason.
 import { daily, handle, HEADERS } from "./app.js";
-import { FRONT_HEADER, OLDER_CODE, remote, siteObject, ZONE_HEADER } from "./sqlite.js";
+import { FRONT_HEADER, OLDER_CODE, remote, ZONE_HEADER } from "./sqlite.js";
+import { siteObject } from "./objects.js";
 
 export { MediaStore } from "./media.js";
 export { Outbox } from "./outbox.js";

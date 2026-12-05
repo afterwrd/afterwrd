@@ -31,7 +31,7 @@ import { ID_RE, ownHost } from "./items.js";
 import { checkHead, headOf, signHead } from "./lists.js";
 import { daySecondsNow, LIMITS, rateWindow } from "./limits.js";
 import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "./notify.js";
-import { outbox } from "./outbox.js";
+import { outbox } from "./objects.js";
 import { notifyLater } from "./push.js";
 import { checkRecord } from "./records.js";
 import { actorName } from "./names.js";
