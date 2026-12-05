@@ -21,7 +21,7 @@ import { rateWindow } from "./limits.js";
 import { callFriend } from "./calls.js";
 import { delegationsFor, peopleFor } from "./friendhost.js";
 import { identityState, learnPeopleIn, signersIn } from "./identities.js";
-import { ID_RE, lookupsFor } from "./items.js";
+import { lookupsFor } from "./items.js";
 import { listOf, PAGE, parseListId } from "./lists.js";
 import { checkRecord, recordTrouble } from "./records.js";
 import { checkRoles } from "./groupcopies.js";
@@ -29,7 +29,7 @@ import { contentOf, parseRecord } from "../public/static/records.js";
 import { checkAs, decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { checkDelegation } from "./identity.js";
 import { stampSent } from "./keys.js";
-import { now } from "./util.js";
+import { isId, now } from "./util.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
 import { ownHost, ownIdentity } from "./owner.js";
 
@@ -99,7 +99,7 @@ export async function answerCheck(env, person, body, { host, mayRead = async (_i
   // More than a check may ask is refused, not cut short, so the asker never takes part of an answer for all of it (T31).
   if (Array.isArray(body?.points) && body.points.length > MAX_POINTS) return { error: `At most ${MAX_POINTS} at a time.`, status: 413 };
   const points = (Array.isArray(body?.points) ? body.points : [])
-    .filter((p) => ID_RE.test(p?.fp ?? "") && typeof p.list === "string" && (ID_RE.test(p.list) || parseListId(p.list)));
+    .filter((p) => isId(p?.fp) && typeof p.list === "string" && (isId(p.list) || parseListId(p.list)));
   if (!points.length) return { results: [], delegations: {}, people: {} };
   const [indexRows, listRows] = await db.batch([
     db.prepare("SELECT fp, author, list, n FROM authored WHERE fp IN (SELECT value FROM json_each(?))").bind(JSON.stringify(points.map((p) => p.fp))),
@@ -156,8 +156,8 @@ const STAMPS_AT_ONCE = 200;
 export async function answerStamps(env, person, body, { lookups = lookupsFor(env) } = {}) {
   const db = env.DB;
   if (Array.isArray(body?.stamps) && body.stamps.length > STAMPS_AT_ONCE) return { error: `At most ${STAMPS_AT_ONCE} at a time.`, status: 413 };
-  const stamps = (Array.isArray(body?.stamps) ? body.stamps : []).filter((x) => ID_RE.test(x?.fp ?? "") && typeof x.list === "string"
-    && (ID_RE.test(x.list) || parseListId(x.list)) && Number.isSafeInteger(x.at) && x.at > 0 && typeof x.sig === "string" && x.sig.length <= 100);
+  const stamps = (Array.isArray(body?.stamps) ? body.stamps : []).filter((x) => isId(x?.fp) && typeof x.list === "string"
+    && (isId(x.list) || parseListId(x.list)) && Number.isSafeInteger(x.at) && x.at > 0 && typeof x.sig === "string" && x.sig.length <= 100);
   if (!stamps.length) return { stamped: [] };
   const { results } = await db.prepare("SELECT fp, author, list, n FROM authored WHERE fp IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify(stamps.map((x) => x.fp))).all();
@@ -456,7 +456,7 @@ export async function compareThread(env, { where, host, list, entries, me, names
 /** Records by the owner a host says it took (a pull's `mine`), compared with what their site sent (T6). */
 export async function compareMine(env, where, mine) {
   const records = (Array.isArray(mine?.records) ? mine.records : []).slice(0, 200)
-    .filter((r) => ID_RE.test(r?.fp ?? "") && typeof r.list === "string" && Number.isSafeInteger(r.taken));
+    .filter((r) => isId(r?.fp) && typeof r.list === "string" && Number.isSafeInteger(r.taken));
   // By this site's own clock: the host's can't stretch or shorten the time a record of the owner's has to arrive in `sent`.
   const settled = records.filter((r) => now() - r.taken > Math.min(GRACE, dayOf(env)));
   if (!settled.length) return;

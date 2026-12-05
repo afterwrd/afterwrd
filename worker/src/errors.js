@@ -3,7 +3,9 @@
 // Only where it happened (the page, with every id, number, hash and link blanked) and what the error said (with any
 // address blanked): never names, words, who's asking or the site's own address. At most KEEP, for a week.
 import pkg from "../package.json";
-import { now } from "./util.js";
+import { ID_PATTERN, now } from "./util.js";
+
+const ID_IN_PATH_RE = new RegExp(String.raw`/${ID_PATTERN}(?=/|$)`, "g");
 
 const KEEP = 20;
 const KEEP_SECONDS = 7 * 86400;
@@ -13,7 +15,7 @@ export function placeOf(method, pathname) {
   const path = String(pathname)
     .replace(/\/(_connect|_join)\/[^/]+/g, "/$1/<link>")
     .replace(/\/[0-9a-f]{64}(?=\/|$)/g, "/<hash>")
-    .replace(/\/[A-Za-z0-9_-]{43}(?=\/|$)/g, "/<id>")
+    .replace(ID_IN_PATH_RE, "/<id>")
     .replace(/\/post-\d+-[0-9a-f]{8}(?=\/|$)/g, "/<post>")
     .replace(/\/\d+(?=\/|$)/g, "/<n>")
     .slice(0, 120);

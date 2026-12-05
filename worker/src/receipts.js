@@ -15,7 +15,6 @@ import { callFriend, knownCalling } from "./calls.js";
 import { friendThread } from "./friendcopies.js";
 import { groupThread } from "./groupcopies.js";
 import { checkProfile, identityState } from "./identities.js";
-import { ID_RE } from "./items.js";
 import { checkHead, headOf } from "./lists.js";
 import { keepNotice, tellMention } from "./notes.js";
 import { outbox } from "./objects.js";
@@ -23,7 +22,7 @@ import { checkRecord } from "./records.js";
 import { actorName } from "./names.js";
 import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
-import { json, now } from "./util.js";
+import { isId, json, now } from "./util.js";
 import { ownHost } from "./owner.js";
 
 const MAX_BODY = 64 * 1024;
@@ -95,7 +94,7 @@ export async function receiveReceipt(request, env, url, work) {
   const me = await ownHost(env);
   const host = String(note?.host ?? "");
   const item = String(note?.item ?? "");
-  if (!me || note?.v !== 2 || note.kind !== "receipt" || !ID_RE.test(host) || !ID_RE.test(item)) return quiet();
+  if (!me || note?.v !== 2 || note.kind !== "receipt" || !isId(host) || !isId(item)) return quiet();
   // Only about a friend's post, or a post in a group the owner's in (step 6c): nothing is fetched or kept for anything else.
   const connection = await env.DB.prepare("SELECT * FROM connections WHERE identity = ? AND approved_at IS NOT NULL AND connected_at IS NOT NULL")
     .bind(host).first();
@@ -118,7 +117,7 @@ export async function receiveReceipt(request, env, url, work) {
   const profile = note.people?.[record.author]?.profile;
   const signed = profile && writer ? await checkProfile(profile, writer) : null;
   const actor = await actorName(env.DB, record.author, { signed: new Map(signed ? [[record.author, signed.name]] : []), me: me.person });
-  const photo = note.photo && ID_RE.test(note.photo.post ?? "") && Number.isSafeInteger(note.photo.index) && note.photo.index >= 1 && note.photo.index <= 20 ? note.photo : null;
+  const photo = note.photo && isId(note.photo.post) && Number.isSafeInteger(note.photo.index) && note.photo.index >= 1 && note.photo.index <= 20 ? note.photo : null;
   const target = photo ? `${photo.post}/photos/${photo.index}` : item;
   // Kept to be checked only while fewer than UNCHECKED from this friend or group wait (security review 2026-12 D4): the
   // check reads the host's whole conversation, so a friend sending receipts by the thousand can't set off one each.

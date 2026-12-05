@@ -14,7 +14,7 @@ import { MAX_POST_TEXT } from "./edits.js";
 import { MAX_COMMENT } from "./archive/comments.js";
 import { safeNext } from "./auth.js";
 import { messagePage } from "./views/pages.js";
-import { cleanText, html, json, now, Refusal } from "./util.js";
+import { cleanText, html, ID_PATTERN, json, now, Refusal } from "./util.js";
 import { queueChangeNotes, queueCommentNote, queueItemNote } from "./notes.js";
 import { CHANGE_SECONDS, dateTally, eventShown, eventTrouble, pollShown, pollTrouble, workOut } from "./itemkinds.js";
 import { dateList } from "./lists.js";
@@ -27,7 +27,9 @@ import { labelsOk } from "../public/static/labels.js";
 import { sealedOk } from "./diary.js";
 import { ownHost, ownIdentity, ownMove, ownPerson } from "./owner.js";
 
-export const ID_RE = /^[A-Za-z0-9_-]{43}$/;
+const ITEM_COMMENTS_RE = new RegExp(String.raw`^/_admin/items/(${ID_PATTERN})/comments$`);
+const ITEM_RECORDS_RE = new RegExp(String.raw`^/_admin/items/(${ID_PATTERN})/(records|remove-photo)$`);
+
 const EDIT_SECONDS = 15 * 60;
 
 /** How records here find writers' identities and browser keys (records.js lookups). */
@@ -173,7 +175,7 @@ export async function handleItems(request, env, url, owner) {
   }
   // Comments off, and on again (docs/safety-plan.md 3.1): on a post and its photos. It's this site's own choice as their
   // host (hosted.js refuses comments meanwhile), so nothing's signed. Turned off again, it keeps when it first was.
-  const comments = /^\/_admin\/items\/([A-Za-z0-9_-]{43})\/comments$/.exec(url.pathname);
+  const comments = ITEM_COMMENTS_RE.exec(url.pathname);
   if (comments) {
     const form = await request.formData().catch(() => new FormData());
     const back = new URL(safeNext(String(form.get("back") ?? "/"), url), url.origin);
@@ -187,7 +189,7 @@ export async function handleItems(request, env, url, owner) {
     back.hash = `i-${id}`;
     return Response.redirect(back.href, 303);
   }
-  const on = /^\/_admin\/items\/([A-Za-z0-9_-]{43})\/(records|remove-photo)$/.exec(url.pathname);
+  const on = ITEM_RECORDS_RE.exec(url.pathname);
   if (on) {
     const form = await request.formData().catch(() => new FormData());
     const back = new URL(safeNext(String(form.get("back") ?? "/"), url), url.origin);

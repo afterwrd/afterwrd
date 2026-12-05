@@ -3,6 +3,7 @@ import { friendItemCard, groupItemCard, itemCard } from "./items.js";
 import { identityChange as identityChangeWords } from "./devices.js";
 import { fmtDate, summary, thumbUrl } from "./format.js";
 import { nonce } from "../nonce.js";
+import { isId } from "../util.js";
 
 import { asset, integrity, icon } from "./nav.js";
 import { host } from "../sites.js";
@@ -329,7 +330,7 @@ also tell you when a friend invites you to an event, or one you're going to chan
 function sentWhere(r) {
   const item = String(r.target ?? r.item ?? "").split("/")[0].split("?")[0];
   if (r.connection_id) return html`<a href="/friend/${r.connection_id}/posts/${item}">${r.friend}'s post</a>`;
-  if (r.group_id && item !== "" && item.length === 43 && r.kind !== "leave") return html`<a href="/groups/${r.group_id}/posts/${item}">a post in ${r.group_name}</a>`;
+  if (r.group_id && isId(item) && r.kind !== "leave") return html`<a href="/groups/${r.group_id}/posts/${item}">a post in ${r.group_name}</a>`;
   return r.group_id ? html`<a href="/groups/${r.group_id}">${r.group_name}</a>` : html`a site you're no longer connected with`;
 }
 

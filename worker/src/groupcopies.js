@@ -23,7 +23,7 @@ import { dateTally } from "./itemkinds.js";
 import { cleanLikes, copyAllowance, copyFromRow, countCopies, eventMayFall, groupCopies, keepCopy, LINKS_AGAIN, linksRunningOut, lookupsWith,
   trimCopies } from "./friendcopies.js";
 import { identityState, learnPeopleIn, signersIn } from "./identities.js";
-import { ID_RE, keepKnown, namesFor } from "./items.js";
+import { keepKnown, namesFor } from "./items.js";
 import { checkHead, checkList, dateList, headOf } from "./lists.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./threads.js";
 import { CLOSE_SECONDS, MAX_GROUP_PHOTOS } from "./groups.js";
@@ -41,7 +41,7 @@ import { safeNext } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { DATE_RE, parseRecord } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
-import { html, json, now, Refusal, withoutKeys } from "./util.js";
+import { html, isId, json, now, Refusal, withoutKeys } from "./util.js";
 import { chargedTo, keepGroupUsage } from "./allowances.js";
 import { ownHost } from "./owner.js";
 
@@ -123,7 +123,7 @@ async function pullFromGroup(env, from, group, { since: again = null } = {}) {
     const cut = items.length < sent.length;
     const last = Number(items.at(-1)?.changed_at);
     for (const id of Array.isArray(data.gone) ? data.gone.slice(0, GONE_TAKEN) : []) {
-      if (ID_RE.test(id)) {
+      if (isId(id)) {
         statements.push(db.prepare("DELETE FROM copies WHERE id = ? AND group_id = ?").bind(id, group.id),
           db.prepare("UPDATE notices SET text = NULL WHERE item = ? AND group_id = ? AND text IS NOT NULL").bind(id, group.id)); // (security review 2026-11 L16)
       }
@@ -415,7 +415,7 @@ export async function checkRoles(env, group, owner, roles, delegations) {
   const admins = new Set();
   const lookups = { ...lookupsWith(env, delegations), at: now() };
   for (const [person, proof] of Object.entries(roles ?? {}).slice(0, 50)) {
-    if (!ID_RE.test(person)) continue;
+    if (!isId(person)) continue;
     const join = await checkRecord(proof?.join, lookups);
     const role = await checkRecord(proof?.role, lookups);
     if (join && role && join.record.kind === "join" && join.record.author === person && join.record.host === group.identity
@@ -678,7 +678,7 @@ export async function receiveGroupNote(env, url, work, group, me, note) {
   }
   if (note.kind === "gone") {
     const id = String(note.item ?? "");
-    if (!ID_RE.test(id)) return json({ error: "That didn't work." }, 400);
+    if (!isId(id)) return json({ error: "That didn't work." }, 400);
     const copy = await env.DB.prepare("SELECT content, tally FROM copies WHERE id = ? AND group_id = ?").bind(id, g).first();
     await env.DB.batch([
       env.DB.prepare("DELETE FROM copies WHERE id = ? AND group_id = ?").bind(id, g),
@@ -728,8 +728,8 @@ export async function receiveGroupNote(env, url, work, group, me, note) {
   const date = note.kind === "calloff" && note.date !== undefined ? note.date : null;
   if (date !== null && (typeof date !== "string" || !DATE_RE.test(date))) return json({ error: "That didn't work." }, 400);
   const list = date ? dateList(item, date) : item;
-  if (!ID_RE.test(item) || !Number.isSafeInteger(entry?.n) || entry.n < (date ? 1 : 2) || !Number.isSafeInteger(entry.taken)
-    || !ID_RE.test(entry.fp ?? "") || typeof entry.prev !== "string") return json({ error: "That didn't work." }, 400);
+  if (!isId(item) || !Number.isSafeInteger(entry?.n) || entry.n < (date ? 1 : 2) || !Number.isSafeInteger(entry.taken)
+    || !isId(entry.fp) || typeof entry.prev !== "string") return json({ error: "That didn't work." }, 400);
   // The group took it at that point: the head worked out again, and signed by the group.
   const state = await identityState(env, host);
   if (!state) return json({ error: "The group's identity couldn't be checked." }, 400);
@@ -746,7 +746,7 @@ export async function receiveGroupNote(env, url, work, group, me, note) {
   if (author === me.person) return json({ ok: true }, 202);
   if (note.kind === "comment" && (await isBlocked(env.DB, author))) return json({ ok: true }, 202); // blocks.js
   const actor = await noteActor(env, note, author, signed);
-  const photo = note.photo && ID_RE.test(note.photo.post ?? "") && Number.isSafeInteger(note.photo.index) && note.photo.index >= 1 && note.photo.index <= 20 ? note.photo : null;
+  const photo = note.photo && isId(note.photo.post) && Number.isSafeInteger(note.photo.index) && note.photo.index >= 1 && note.photo.index <= 20 ? note.photo : null;
   const target = photo ? `${photo.post}/photos/${photo.index}` : item;
   if (note.kind === "comment") {
     const mentioned = (got.record.mentions ?? []).includes(me.person);
@@ -808,7 +808,7 @@ export async function receiveGroupNote(env, url, work, group, me, note) {
 async function groupClosed(env, url, group, me, note) {
   const host = String(group.identity);
   const { entry, receipt } = note;
-  if (!Number.isSafeInteger(entry?.n) || entry.n < 1 || !Number.isSafeInteger(entry.taken) || !ID_RE.test(entry.fp ?? "") || typeof entry.prev !== "string") {
+  if (!Number.isSafeInteger(entry?.n) || entry.n < 1 || !Number.isSafeInteger(entry.taken) || !isId(entry.fp) || typeof entry.prev !== "string") {
     return json({ error: "That didn't work." }, 400);
   }
   const state = await identityState(env, host);
@@ -900,7 +900,7 @@ export async function fetchGroupItem(env, from, group, id, people = []) {
 function pinnedHere(group) {
   try {
     const ids = JSON.parse(String(group.pinned ?? "[]"));
-    return Array.isArray(ids) ? ids.filter((id) => ID_RE.test(id ?? "")) : [];
+    return Array.isArray(ids) ? ids.filter(isId) : [];
   } catch { return []; }
 }
 

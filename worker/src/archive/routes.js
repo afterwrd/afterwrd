@@ -11,7 +11,7 @@ import { connectedToken } from "../cloudflare.js";
 import { newCount } from "./comments.js";
 import { profilePictures } from "../photos.js";
 import { waitingRelease } from "../update.js";
-import { now, pageData } from "../util.js";
+import { ID_PATTERN, now, pageData } from "../util.js";
 import { Problem, all, first } from "./data.js";
 import * as archiveViews from "../views/archive.js";
 import * as eventViews from "../views/events.js";
@@ -54,14 +54,14 @@ const ROUTES = [
   // (Always shown: Posts is always published, for posts written here. So it can start alongside the header.)
   [/^\/posts\/(post-\d+-[0-9a-f]{8})$/, null, post, views.postPage],
   // afterwrd 2: the owner's own signed posts (items.js), by their id.
-  [/^\/posts\/([A-Za-z0-9_-]{43})$/, null, itemPost, views.itemPage],
+  [new RegExp(String.raw`^/posts/(${ID_PATTERN})$`), null, itemPost, views.itemPage],
   // …and a friend's, read and checked from their site (friendcopies.js).
-  [/^\/friend\/(\d+)\/posts\/([A-Za-z0-9_-]{43})$/, null, friendItemPost, views.friendItemPage],
-  [/^\/friend\/(\d+)\/posts\/([A-Za-z0-9_-]{43})\/photos\/(\d{1,2})$/, null, friendItemPhoto, views.friendItemPhotoPage],
+  [new RegExp(String.raw`^/friend/(\d+)/posts/(${ID_PATTERN})$`), null, friendItemPost, views.friendItemPage],
+  [new RegExp(String.raw`^/friend/(\d+)/posts/(${ID_PATTERN})/photos/(\d{1,2})$`), null, friendItemPhoto, views.friendItemPhotoPage],
   // …and signed events: changing one's own, and adding one to a calendar.
-  [/^\/posts\/([A-Za-z0-9_-]{43})\/event$/, null, itemEventEdit, views.itemEventEditPage],
-  [/^\/posts\/([A-Za-z0-9_-]{43})\/event\.ics$/, null, itemEventFile, null],
-  [/^\/friend\/(\d+)\/posts\/([A-Za-z0-9_-]{43})\/event\.ics$/, null, friendItemEventFile, null],
+  [new RegExp(String.raw`^/posts/(${ID_PATTERN})/event$`), null, itemEventEdit, views.itemEventEditPage],
+  [new RegExp(String.raw`^/posts/(${ID_PATTERN})/event\.ics$`), null, itemEventFile, null],
+  [new RegExp(String.raw`^/friend/(\d+)/posts/(${ID_PATTERN})/event\.ics$`), null, friendItemEventFile, null],
   [/^\/comments$/, "comments", comments, views.commentsPage],
   [/^\/likes$/, "likes", likes, views.likesPage],
   [/^\/photos$/, "photos", photos, views.photosPage],
@@ -91,11 +91,11 @@ const ROUTES = [
   [/^\/groups\/join$/, null, groupJoin, views.groupJoinPage],
   [/^\/groups\/(\d{1,15})$/, null, groupHome, views.groupPage],
   // A group's posts (groupcopies.js), by their id.
-  [/^\/groups\/(\d{1,15})\/posts\/([A-Za-z0-9_-]{43})$/, null, (ctx, params, id, item) => groupItemPost(ctx, params, id, item), views.groupItemPage],
+  [new RegExp(String.raw`^/groups/(\d{1,15})/posts/(${ID_PATTERN})$`), null, (ctx, params, id, item) => groupItemPost(ctx, params, id, item), views.groupItemPage],
   // …and one of its photos.
-  [/^\/groups\/(\d{1,15})\/posts\/([A-Za-z0-9_-]{43})\/photos\/(\d{1,2})$/, null, groupItemPost, views.groupItemPhotoPage],
-  [/^\/groups\/(\d{1,15})\/posts\/([A-Za-z0-9_-]{43})\/edit$/, null, groupItemEventEdit, views.groupItemEventEditPage],
-  [/^\/groups\/(\d{1,15})\/posts\/([A-Za-z0-9_-]{43})\/event\.ics$/, null, groupItemEventFile, null],
+  [new RegExp(String.raw`^/groups/(\d{1,15})/posts/(${ID_PATTERN})/photos/(\d{1,2})$`), null, groupItemPost, views.groupItemPhotoPage],
+  [new RegExp(String.raw`^/groups/(\d{1,15})/posts/(${ID_PATTERN})/edit$`), null, groupItemEventEdit, views.groupItemEventEditPage],
+  [new RegExp(String.raw`^/groups/(\d{1,15})/posts/(${ID_PATTERN})/event\.ics$`), null, groupItemEventFile, null],
   [/^\/groups\/(\d{1,15})\/members$/, null, groupMembers, views.groupMembersPage],
   [/^\/groups\/(\d{1,15})\/calendar$/, null, groupCalendar, views.groupCalendarPage],
   [/^\/groups\/(\d{1,15})\/photos$/, null, groupPhotos, views.groupPhotosPage],

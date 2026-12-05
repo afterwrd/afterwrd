@@ -17,6 +17,7 @@
 import { ABOUT, DATE_RE, OFF_LIST, parseRecord } from "../public/static/records.js";
 import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, signAs, utf8 } from "../public/static/signed.js";
 import { recordTrouble } from "./records.js";
+import { isId } from "./util.js";
 
 export const PAGE = 50;
 export const CHECKPOINT = 500;
@@ -26,7 +27,6 @@ export const PER_AUTHOR = 20;
 export const EDIT_SECONDS = 15 * 60;
 /** Kinds only a group's members list holds (members.js). */
 const MEMBERS_ONLY = new Set(["join", "approve", "leave", "role"]);
-const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 
 /**
  * One date of a repeating event has a list of its own (step 6d), holding its answers and its calling off: named by the
@@ -40,7 +40,7 @@ export const listOf = (record, fp) => (record.kind === "item" ? fp : record.date
 /** A list's id read: {item, date} (date null for an item's own list or a members list), or null if it isn't one. */
 export function parseListId(list) {
   const [item, date, more] = String(list).split("/");
-  if (!ID_RE.test(item) || more !== undefined || (date !== undefined && !DATE_RE.test(date))) return null;
+  if (!isId(item) || more !== undefined || (date !== undefined && !DATE_RE.test(date))) return null;
   return { item, date: date ?? null };
 }
 
@@ -57,7 +57,7 @@ export async function signHead(privateKey, { host, list, n, head }) {
 export async function checkHead(signed, { hostingKey, host, list }) {
   const bytes = typeof signed?.bytes === "string" ? fromB64url(signed.bytes) : null;
   const h = bytes && decode(bytes);
-  if (!h || h.v !== 2 || h.kind !== "head" || h.host !== host || h.list !== list || !Number.isSafeInteger(h.n) || h.n < 1 || !ID_RE.test(h.head ?? "")) return null;
+  if (!h || h.v !== 2 || h.kind !== "head" || h.host !== host || h.list !== list || !Number.isSafeInteger(h.n) || h.n < 1 || !isId(h.head)) return null;
   return (await checkAs("head", hostingKey, bytes, signed.sig)) ? { n: h.n, head: h.head } : null;
 }
 
@@ -321,7 +321,7 @@ export async function checkList({ host, hostingKey, list, owner = null, entries,
     entries = [];
   }
   for (const e of entries) {
-    if (!e || e.n !== rules.n + 1 || !ID_RE.test(e.fp ?? "") || !Number.isSafeInteger(e.taken)) { problem = "broken"; break; }
+    if (!e || e.n !== rules.n + 1 || !isId(e.fp) || !Number.isSafeInteger(e.taken)) { problem = "broken"; break; }
     // The record sent must be the one the list names, whether or not it checks: otherwise the host put another in.
     const sentBytes = e.sent && typeof e.sent.record === "string" ? fromB64url(e.sent.record) : null;
     if (e.sent && (!sentBytes || (await fingerprintOf("record", sentBytes)) !== e.fp)) { problem = "broken"; break; }

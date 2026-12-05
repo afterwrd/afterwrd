@@ -9,10 +9,10 @@
 //   POST /_admin/blocks/<person>/unblock   form: back
 import { safeNext } from "./auth.js";
 import { removeFriend } from "./connect.js";
-import { now } from "./util.js";
+import { ID_PATTERN, isId, now } from "./util.js";
 import { ownPerson } from "./owner.js";
 
-const ID_RE = /^[A-Za-z0-9_-]{43}$/;
+const UNBLOCK_RE = new RegExp(String.raw`^/_admin/blocks/(${ID_PATTERN})/unblock$`);
 
 /** Whether the owner here has blocked `person`. @param {D1Database} db @param {unknown} person */
 export async function isBlocked(db, person) {
@@ -34,7 +34,7 @@ export const blockedList = async (db) => (await db.prepare("SELECT person, name,
 export async function handleBlocks(request, env, url) {
   const form = await request.formData().catch(() => new FormData());
   const back = safeNext(String(form.get("back") ?? "/friend"), url);
-  const unblock = /^\/_admin\/blocks\/([A-Za-z0-9_-]{43})\/unblock$/.exec(url.pathname);
+  const unblock = UNBLOCK_RE.exec(url.pathname);
   if (unblock) {
     await env.DB.prepare("DELETE FROM blocks WHERE person = ?").bind(unblock[1]).run();
     return Response.redirect(`${url.origin}${back}`, 303);
@@ -42,7 +42,7 @@ export async function handleBlocks(request, env, url) {
   if (url.pathname !== "/_admin/blocks") return new Response("Not found", { status: 404 });
   const person = String(form.get("person") ?? "");
   const me = await ownPerson(env.DB);
-  if (!ID_RE.test(person) || person === me) return Response.redirect(`${url.origin}${back}`, 303);
+  if (!isId(person) || person === me) return Response.redirect(`${url.origin}${back}`, 303);
   // A friend: the friendship ends first (they're told it ended, not why), under the name the owner knew them by. Someone
   // asking: their request goes, with nothing said (they see it waiting, as if declined).
   const friend = await env.DB.prepare("SELECT id, name, origin, approved_at FROM connections WHERE identity = ?").bind(person).first();

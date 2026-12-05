@@ -59,3 +59,5 @@ export { chargedTo } from "../../src/allowances.js";
 export { LIMITS, testLimits } from "../../src/limits.js";
 export { measure, measured } from "../../src/timing.js";
 export { answerStamps } from "../../src/sentchecks.js";
+// What forged.mjs tests of ids (one test of an id: util.js).
+export { ID_PATTERN, idOrNull, isId } from "../../src/util.js";

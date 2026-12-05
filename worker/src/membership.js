@@ -35,7 +35,6 @@ import { outbox } from "./objects.js";
 import { checkedMembers, joinPoint, joinSigned, membersPoint, relayGroupRecord, signedGroup, waitingPoint } from "./groupjoin.js";
 import { keptList } from "./threads.js";
 import { MemberRules } from "./members.js";
-import { ID_RE } from "./items.js";
 import { checkRoles, postSigned, relayToGroup } from "./groupcopies.js";
 import { lookupsWith } from "./friendcopies.js";
 import { identityState, learnPeopleIn, signersIn } from "./identities.js";
@@ -43,8 +42,11 @@ import { checkRecord } from "./records.js";
 import { checkHead, headOf } from "./lists.js";
 import { messagePage } from "./views/pages.js";
 import { callSite, linkTarget, siteOrigin } from "./sites.js";
-import { html, json, now, Refusal } from "./util.js";
+import { html, ID_PATTERN, idOrNull, isId, json, now, Refusal } from "./util.js";
 import { ownHost, ownOrigin, ownerName } from "./owner.js";
+
+const LIKE_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/like$`);
+const RECORDS_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/records$`);
 
 // People kept from a group's list of them (its members, or those to mention): what it sends is only trusted so far.
 // Well above any group's cap (groups.js maxMembers): cut short, admins couldn't see or let in anyone past the end.
@@ -79,23 +81,23 @@ export function parseGroup(g, site, n, env) {
     waiting: Number.isSafeInteger(waiting) && waiting >= 0 ? waiting : 0,
     // @mentions: its members, to pick from, and whether the owner here may use @here, and anyone may.
     people: (Array.isArray(g["afterwrd:people"]) ? g["afterwrd:people"].slice(0, MAX_LISTED) : [])
-      .map((p) => ({ ...person(p, env), person: /^[A-Za-z0-9_-]{43}$/.test(p?.["afterwrd:person"] ?? "") ? p["afterwrd:person"] : null }))
+      .map((p) => ({ ...person(p, env), person: idOrNull(p?.["afterwrd:person"]) }))
       .filter((p) => p.name && p.from).map((p) => ({ name: p.name, origin: p.from, ...(p.person && { person: p.person }) })),
     // The labels members may put on posts there (public/static/labels.js), as its admins set them.
     labels: readLabels(Array.isArray(g["afterwrd:labels"]) ? g["afterwrd:labels"] : [], MAX_GROUP_LABELS) ?? [],
     mayHere: g["afterwrd:mayHere"] === true,
     // Posts its admins have pinned to the top of its page, newest pin first: the group's word, each post checked as it's shown.
-    pinned: [...new Set((Array.isArray(g["afterwrd:pinned"]) ? g["afterwrd:pinned"] : []).filter((id) => /^[A-Za-z0-9_-]{43}$/.test(id ?? "")))].slice(0, MAX_PINNED),
+    pinned: [...new Set((Array.isArray(g["afterwrd:pinned"]) ? g["afterwrd:pinned"] : []).filter(isId))].slice(0, MAX_PINNED),
     hereAnyone: g["afterwrd:hereAnyone"] === true,
     // Its albums (section 10.16), newest first: the group's word, like its name.
     albums: (Array.isArray(g["afterwrd:albums"]) ? g["afterwrd:albums"].slice(0, MAX_ALBUMS) : [])
       .filter((a) => ALBUM_RE.test(a?.id ?? "") && text(a?.name, MAX_ALBUM_TITLE)?.trim())
-      .map((a) => ({ id: a.id, name: a.name.trim(), by: /^[A-Za-z0-9_-]{43}$/.test(a["afterwrd:by"] ?? "") ? a["afterwrd:by"] : null })),
+      .map((a) => ({ id: a.id, name: a.name.trim(), by: idOrNull(a["afterwrd:by"]) })),
     // How many photos a post there may have, as the group says (never more than this site allows).
     maxPhotos: Number.isSafeInteger(g["afterwrd:maxPhotos"]) && g["afterwrd:maxPhotos"] >= 1 ? Math.min(g["afterwrd:maxPhotos"], MAX_GROUP_PHOTOS) : MAX_GROUP_PHOTOS,
     // Closed by its owner (step 6e): the fingerprint of their signed `close`, as the group says. Only the close itself, checked,
     // closes it here (groupcopies.js groupClosed; membersAgain): never the group's word.
-    closedBy: /^[A-Za-z0-9_-]{43}$/.test(g["afterwrd:close"] ?? "") ? g["afterwrd:close"] : null,
+    closedBy: idOrNull(g["afterwrd:close"]),
   };
 }
 
@@ -108,12 +110,12 @@ function parseGroupMembers(data, site, n, env) {
       ...person(m, env), role: ROLES.includes(m?.["afterwrd:role"]) ? m["afterwrd:role"] : "member",
       id: Number.isSafeInteger(m?.["afterwrd:member"]) ? m["afterwrd:member"] : null, waiting: m?.["afterwrd:waiting"] === true,
       // Who they are, and their join: what a signed decision about them names.
-      person: /^[A-Za-z0-9_-]{43}$/.test(m?.["afterwrd:person"] ?? "") ? m["afterwrd:person"] : null,
-      join: /^[A-Za-z0-9_-]{43}$/.test(m?.["afterwrd:join"] ?? "") ? m["afterwrd:join"] : null,
+      person: idOrNull(m?.["afterwrd:person"]),
+      join: idOrNull(m?.["afterwrd:join"]),
     })).filter((m) => m.name),
     // For admins: who's been removed, and can't ask again until an admin lets them (docs/safety-plan.md 3.4).
     removed: (Array.isArray(data?.["afterwrd:removed"]) ? data["afterwrd:removed"].slice(0, 200) : [])
-      .filter((r) => /^[A-Za-z0-9_-]{43}$/.test(r?.["afterwrd:person"] ?? ""))
+      .filter((r) => isId(r?.["afterwrd:person"]))
       .map((r) => ({ person: r["afterwrd:person"], name: cleanName(r.name), at: seconds(r["afterwrd:removedAt"]) })),
   };
 }
@@ -192,7 +194,7 @@ export async function membersAgain(env, group) {
   const checked = await checkedMembers(env, group, (path) => call(env, group, path)).catch(() => null);
   if (!checked) return null;
   const close = [...((await keptList(env.DB, String(group.identity))) ?? []), ...checked.entries].find((e) => e.record?.kind === "close");
-  if (close && Number.isSafeInteger(close.taken) && ID_RE.test(close.fp ?? "")) {
+  if (close && Number.isSafeInteger(close.taken) && isId(close.fp)) {
     await env.DB.prepare("UPDATE groups SET closed_at = ?, closed_by = ? WHERE id = ? AND closed_by IS NULL").bind(close.taken, close.fp, group.id).run();
   }
   return checked;
@@ -244,9 +246,9 @@ export async function linkInfo(env, url, link) {
   if (!Number.isSafeInteger(id) || id <= 0) throw unexpected();
   const joined = await env.DB.prepare("SELECT id FROM groups WHERE origin = ? AND remote_id = ? AND joined_at IS NOT NULL")
     .bind(target.origin, id).first();
-  const person = typeof info.person === "string" && /^[A-Za-z0-9_-]{43}$/.test(info.person) ? info.person : null;
+  const person = idOrNull(info.person);
   if (!person) throw new Refusal("That group's site needs updating before anyone can join it. Its owner can update it from their Update page.");
-  const members = info.members && Number.isSafeInteger(info.members.n) && /^[A-Za-z0-9_-]{43}$/.test(info.members.h ?? "")
+  const members = info.members && Number.isSafeInteger(info.members.n) && isId(info.members.h)
     ? { n: info.members.n, h: info.members.h } : null;
   return { ...target, id, name: cleanName(info.name, "A group"), about: text(info.about, 2000), rules: text(info.rules, 2000), owner: cleanName(info.owner), joined: joined?.id ?? null,
     person, members };
@@ -313,7 +315,7 @@ export async function albumsOf(env, group) {
     photos: count(data?.photos),
     albums: (Array.isArray(data?.albums) ? data.albums.slice(0, MAX_ALBUMS) : [])
       .filter((a) => ALBUM_RE.test(a?.id ?? "") && text(a?.name, MAX_ALBUM_TITLE)?.trim())
-      .map((a) => ({ id: a.id, name: a.name.trim(), by: /^[A-Za-z0-9_-]{43}$/.test(a.by ?? "") ? a.by : null, photos: count(a.photos),
+      .map((a) => ({ id: a.id, name: a.name.trim(), by: idOrNull(a.by), photos: count(a.photos),
         // Only a link to the group's own files: anything else isn't shown.
         cover: typeof a.cover === "string" && a.cover.startsWith(files) && a.cover.length < 300 ? a.cover : null })),
     ...(Number.isSafeInteger(data?.bytes) && Number.isSafeInteger(data?.room) && { bytes: data.bytes, room: data.room }),
@@ -426,9 +428,9 @@ export async function handleGroupActions(request, env, url) {
     }
   }
   // Liking a post or photo in the group, or taking it back (likes.js).
-  const liking = /^\/items\/([A-Za-z0-9_-]{43})\/like$/.exec(action);
+  const liking = LIKE_ACTION_RE.exec(action);
   if (liking) return relayLike(request, env, url, { group, id: liking[1] });
-  const onItem = /^\/items\/([A-Za-z0-9_-]{43})\/records$/.exec(action);
+  const onItem = RECORDS_ACTION_RE.exec(action);
   if (onItem) return relayToGroup(request, env, url, group, onItem[1]);
   try {
     if (action === "/link") return json({ link: (await admin(env, group, "link")).link });
@@ -456,7 +458,7 @@ export async function handleGroupActions(request, env, url) {
     } else if (action === "/pin") {
       // A post pinned to the top of the group's page, or unpinned (admins: groups.js); kept here as the group now has it.
       const reply = await admin(env, group, "pin", { item: String(form.get("item") ?? ""), on: form.get("on") === "1" });
-      const pinned = (Array.isArray(reply?.pinned) ? reply.pinned : []).filter((id) => /^[A-Za-z0-9_-]{43}$/.test(id ?? "")).slice(0, MAX_PINNED);
+      const pinned = (Array.isArray(reply?.pinned) ? reply.pinned : []).filter(isId).slice(0, MAX_PINNED);
       await db.prepare("UPDATE groups SET pinned = ? WHERE id = ?").bind(JSON.stringify(pinned), group.id).run();
     } else if (action === "/albums") {
       // A new album (any member: groups.js), and on to it.

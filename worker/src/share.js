@@ -14,7 +14,7 @@
 import { actorId, iso, mediaObject, postId } from "../public/static/activity.js";
 import { mediaSet } from "./archive/facebook.js";
 import { profilePictures } from "./photos.js";
-import { fromBase64Url, now, randomToken, toBase64Url } from "./util.js";
+import { fromBase64Url, isId, now, randomToken, toBase64Url } from "./util.js";
 import { getSetting, getSettingStatement, SETTING, setSettingIfNone } from "./settings.js";
 
 const POSTS_PAGE = 30;
@@ -97,7 +97,7 @@ export async function signedFile(env, site, hash, { long = false, friend = null 
 export async function signedFor(env, hash, params) {
   const exp = Number(params.get("exp"));
   const sig = params.get("sig") ?? "";
-  if (!Number.isSafeInteger(exp) || exp <= now() || !/^[\w-]{43}$/.test(sig)) return 0;
+  if (!Number.isSafeInteger(exp) || exp <= now() || !isId(sig)) return 0;
   const bytes = fromBase64Url(sig);
   if (await crypto.subtle.verify("HMAC", await key(env), bytes, encode(`${hash}.${exp}`))) return exp - now();
   // Never longer than a friend's link is ever signed for.

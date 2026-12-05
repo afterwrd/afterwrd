@@ -27,7 +27,6 @@ import { copyAllowance, countCopies, friendCopies, keepItem, trimFriend } from "
 import { listEntries } from "./hosted.js";
 import { identityState, learnPeopleIn } from "./identities.js";
 import { TAKEN_SQL } from "./sentchecks.js";
-import { ID_RE } from "./items.js";
 import { checkHead, headOf, signHead } from "./lists.js";
 import { daySecondsNow, LIMITS, rateWindow } from "./limits.js";
 import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "./notify.js";
@@ -35,7 +34,7 @@ import { outbox } from "./objects.js";
 import { notifyLater } from "./push.js";
 import { checkRecord } from "./records.js";
 import { actorName } from "./names.js";
-import { json, now } from "./util.js";
+import { isId, json, now } from "./util.js";
 import { cleanEvent, eventChanged, eventWhen } from "./calendar.js";
 import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
@@ -251,8 +250,8 @@ async function receiveItem(env, url, work, { connection, person }, me, note) {
 async function receiveComment(env, url, work, { connection, person }, me, note) {
   const { entry, receipt } = note;
   const item = String(note.item ?? "");
-  if (!ID_RE.test(item) || !Number.isSafeInteger(entry?.n) || entry.n < 2 || !Number.isSafeInteger(entry.taken)
-    || !ID_RE.test(entry.fp ?? "") || typeof entry.prev !== "string") return json({ error: "That didn't work." }, 400);
+  if (!isId(item) || !Number.isSafeInteger(entry?.n) || entry.n < 2 || !Number.isSafeInteger(entry.taken)
+    || !isId(entry.fp) || typeof entry.prev !== "string") return json({ error: "That didn't work." }, 400);
   // The host took it at that point: the head worked out again, and signed by the host.
   const hostState = await identityState(env, person);
   if (!hostState) return json({ error: "Their identity couldn't be checked." }, 400);
@@ -263,7 +262,7 @@ async function receiveComment(env, url, work, { connection, person }, me, note) 
   // someone new only once their comment checks against it, within the daily allowance for this friend's site
   // (learnPeopleIn: security review 2026-11 H1, M5).
   const writer = typeof entry.sent?.record === "string" ? parseRecord(fromB64url(entry.sent.record))?.author : null;
-  const info = writer && ID_RE.test(writer) ? note.people?.[writer] : null;
+  const info = isId(writer) ? note.people?.[writer] : null;
   const names = info ? await learnPeopleIn(env, { [writer]: info }, new Map([[writer, [{ sent: entry.sent, at: entry.taken }]]]),
     { delegations: note.delegations, by: person, kind: "friend" }) : new Map();
   const name = names.get(writer) ?? null;
@@ -281,7 +280,7 @@ async function receiveComment(env, url, work, { connection, person }, me, note) 
   // Named as the owner here knows them: the friend whose site it is, another friend, or as they sign themselves.
   const actor = author === person ? String(connection.name)
     : await actorName(env.DB, author, { signed: new Map(name ? [[author, name]] : []), friendHost: { person, name: String(connection.name) }, me: me.person });
-  const photo = note.photo && ID_RE.test(note.photo.post ?? "") && Number.isSafeInteger(note.photo.index) && note.photo.index >= 1 && note.photo.index <= 20 ? note.photo : null;
+  const photo = note.photo && isId(note.photo.post) && Number.isSafeInteger(note.photo.index) && note.photo.index >= 1 && note.photo.index <= 20 ? note.photo : null;
   const target = photo ? `${photo.post}/photos/${photo.index}` : item;
   const text = got.content?.text ?? "";
   const kept = await keepNotice(env.DB, { kind: mentioned ? "mention" : "comment", fp: entry.fp, connection: connection.id, item, target, actor, text, author });
@@ -356,7 +355,7 @@ async function receiveChange(env, url, work, { connection, person }, me, got, en
  */
 async function receiveGone(env, url, work, { connection }, me, note) {
   const id = String(note.item ?? "");
-  if (!ID_RE.test(id)) return json({ error: "That didn't work." }, 400);
+  if (!isId(id)) return json({ error: "That didn't work." }, 400);
   const copy = await env.DB.prepare("SELECT content, tally FROM copies WHERE id = ? AND connection_id = ?").bind(id, connection.id).first();
   await env.DB.batch([
     env.DB.prepare("DELETE FROM copies WHERE id = ? AND connection_id = ?").bind(id, connection.id),

@@ -244,7 +244,11 @@ Look in [`src/util.js`](../worker/src/util.js) before writing one; it imports no
 It holds: the answers (`json`, `html`), page data and `Refusal`, time (`now()`, `HOUR`, `DAY`; a limit a test shrinks
 goes through `limits.js` `rateWindow` and `dayOf` instead), text (`escape`, `cleanText`), hashing and encoding
 (`sha256` for bytes, `sha256Hex` for text or bytes as hex, `randomToken`, `randomHex`, `toBase64` and `toBase64Url` with
-their readers, `sameSecret`: the compare that doesn't tell how much matched) and cookies (`readCookie`, `withCookie`).
+their readers, `sameSecret`: the compare that doesn't tell how much matched), ids and cookies (`readCookie`,
+`withCookie`). An id (a person, a post, a fingerprint, a public key) is 43 characters of base64url, and anything that
+arrives from someone else and should be one is tested with `isId(value)` (or `idOrNull(value)`: the id, else null),
+never with a pattern written out again; a longer pattern with an id in it is built from `ID_PATTERN`. (The browser's
+`public/static/records.js` and `signed.js` have their own, as the browser can't import `util.js`.)
 Which version is newer, and what a version looks like, is [`src/version.js`](../worker/src/version.js) (also imported by
 `central/` and `scripts/release.mjs`). The check of the site's own key is `objects.js` `checkKey`. Files in
 `selfhost/` are copied, not bundled, so they can't import any of this.

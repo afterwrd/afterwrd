@@ -2,15 +2,13 @@
 // (public/static/diary.js) before they're signed, so this site keeps and passes on only what it can't read. Its key is
 // never here: only copies, each locked with something the site never has (the owner's recovery code, or a passkey's own
 // secret), for the owner's browsers to unlock it with.
-import { json, now } from "./util.js";
+import { idOrNull, json, now } from "./util.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
 import { ownIdentity } from "./owner.js";
 
 const B64URL_RE = /^[A-Za-z0-9_-]+$/;
 /** A locked copy of the diary key, as the site keeps it: base64url of 12 bytes of IV, 32 of key and 16 of tag. */
 export const WRAPPED_RE = /^[A-Za-z0-9_-]{80}$/;
-/** The diary key's fingerprint (diary_check), and a recovery copy's credential (a public key): 43 characters. */
-export const CHECK_RE = /^[A-Za-z0-9_-]{43}$/;
 // What a locked entry holds (its content's `sealed`): which way it's locked, its IV, and what's locked.
 const SEALED_IV_LENGTH = 16; // base64url of 12 bytes
 // Up to 5,000 characters in any script (4 bytes each at most) and labels, locked: the content's own limit (16 KiB,
@@ -51,7 +49,7 @@ export async function handleDiaryKeys(request, env) {
   const db = env.DB;
   const body = await request.json().catch(() => ({}));
   const wrapped = typeof body.wrapped === "string" && WRAPPED_RE.test(body.wrapped) ? body.wrapped : null;
-  const check = typeof body.check === "string" && CHECK_RE.test(body.check) ? body.check : null;
+  const check = idOrNull(body.check); // the diary key's fingerprint (diary_check)
   const credential = String(body.credential ?? "");
   if (!wrapped || !check) return json({ error: "That didn't work." }, 400);
   const [kept, entries, recovery] = await Promise.all([

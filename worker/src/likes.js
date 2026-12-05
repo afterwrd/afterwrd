@@ -13,10 +13,9 @@ import { safeNext } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
-import { html, now } from "./util.js";
+import { html, isId, now } from "./util.js";
 import { ownHost } from "./owner.js";
 
-const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 // How far from now a like's own time may be when it arrives: it's sent as it's made, so an older one is being sent
 // again by someone, and a newer one's clock is wrong.
 const FRESH_SECONDS = 3600;
@@ -34,7 +33,7 @@ export async function takeLike(env, { person, host, body, mayLike }) {
   const db = env.DB;
   const sent = body?.sent;
   const record = typeof sent?.record === "string" ? parseRecord(fromB64url(sent.record)) : null;
-  if (!record || (record.kind !== "like" && record.kind !== "unlike") || !ID_RE.test(record.item ?? "")) return { error: "That isn't a like.", status: 400 };
+  if (!record || (record.kind !== "like" && record.kind !== "unlike") || !isId(record.item)) return { error: "That isn't a like.", status: 400 };
   if (record.author !== person) return { error: "That isn't your site's to send.", status: 403 };
   if (record.host !== host) return { error: "That belongs somewhere else.", status: 400 };
   if (Math.abs(record.at - now()) > FRESH_SECONDS) return { error: "That like is too old, or its clock is wrong.", status: 400 };

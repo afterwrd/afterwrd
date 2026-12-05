@@ -27,17 +27,18 @@ import { birthdayPostDue, birthdaySigned } from "./birthdays.js";
 import { signedFile } from "./share.js";
 import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
-import { json, now } from "./util.js";
+import { ID_PATTERN, isId, json, now } from "./util.js";
 import { noticeOwn } from "./notes.js";
 import { answerCheck, answerStamps, mineSince } from "./sentchecks.js";
 import { illegalMayBuzz, takeReport } from "./reports.js";
 import { notifyLater } from "./push.js";
 import { ownHost } from "./owner.js";
 
+const ITEM_CALL_RE = new RegExp(String.raw`^/_p/items/(${ID_PATTERN})$`);
+
 const PAGE = 50;
 const OLDER = 20; // older posts a page (?before)
 const GONE_PAGE = 500; // deletions sent in one answer: a friend's site keeps only this many of them (friendcopies.js)
-const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 
 /** The delegations behind records signed with `keys` (browser keys): the owner's own, or ones friends' sites sent. */
 export async function delegationsFor(db, keys) {
@@ -191,7 +192,7 @@ export async function handleFriendItems(request, env, url, work) {
       // …and their signed say-so about their birthday, to friends only (birthdays.js).
       ...(birthday && { birthday }) });
   }
-  const one = /^\/_p\/items\/([A-Za-z0-9_-]{43})$/.exec(url.pathname);
+  const one = ITEM_CALL_RE.exec(url.pathname);
   if (request.method === "GET" && one) {
     if (!(await mayCallerSee(db, one[1], caller.connection.id))) return json({ error: "Not found." }, 404);
     const host = await ownHost(env);
@@ -226,7 +227,7 @@ export async function handleFriendItems(request, env, url, work) {
   if (request.method === "POST" && url.pathname === "/_p/report") {
     let asked = null;
     try { asked = JSON.parse(new TextDecoder().decode(body)); } catch {}
-    if (!ID_RE.test(String(asked?.item ?? "")) || !(await mayCallerSee(db, String(asked.item), caller.connection.id))) return json({ error: "That post isn't here any more." }, 404);
+    if (!isId(asked?.item) || !(await mayCallerSee(db, asked.item, caller.connection.id))) return json({ error: "That post isn't here any more." }, 404);
     const owner = (await ownHost(env))?.person;
     const taken = await takeReport(env, { reporter: caller.person, reporterName: String(caller.connection.name), body: asked,
       refuse: async (record) => (record.kind === "comment" && record.author !== owner ? null : "That can't be reported here.") });
@@ -253,7 +254,7 @@ export async function handleFriendItems(request, env, url, work) {
     let sent = null, delegation = null, profile = null;
     try { ({ sent, delegation, profile = null } = JSON.parse(new TextDecoder().decode(body))); } catch {}
     const record = typeof sent?.record === "string" ? parseRecord(fromB64url(sent.record)) : null;
-    if (!record || !ID_RE.test(record.item ?? "")) return json({ error: "That didn't work." }, 400);
+    if (!record || !isId(record.item)) return json({ error: "That didn't work." }, 400);
     // A site passes on only its own owner's records, allowed by a delegation from their identity, on what they may see.
     if (record.author !== caller.person) return json({ error: "That isn't your site's to send." }, 403);
     // Someone the owner's blocked (blocks.js): not taken, with no more said than any refusal.

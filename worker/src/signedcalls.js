@@ -10,10 +10,11 @@
 // id) and tag "afterwrd". Pure: no storage, no fetching (the receiver passes in how to find a caller's hosting key), so
 // it can be checked anywhere.
 import { fromB64url, sha256, utf8 } from "../public/static/signed.js";
-import { fromBase64, toBase64 } from "./util.js";
+import { fromBase64, ID_PATTERN, isId, toBase64 } from "./util.js";
+
+const SIGNATURE_INPUT_RE = new RegExp(String.raw`^sig1=(\("@method" "@target-uri" "afterwrd-from"( "content-digest")?\);created=(\d{1,12});keyid="(${ID_PATTERN})";alg="ed25519";tag="afterwrd")$`);
 
 export const CLOCK_SECONDS = 300;
-const PERSON_RE = /^[A-Za-z0-9_-]{43}$/;
 const ED25519 = { name: "Ed25519" };
 const std64 = toBase64;
 const fromStd64 = (text) => {
@@ -67,13 +68,13 @@ export async function checkCall({ method, url, headers, body = null }, { ownOrig
   try {
     const target = targetOf(url);
     if (new URL(target).origin !== ownOrigin) return null;
-    const input = /^sig1=(\("@method" "@target-uri" "afterwrd-from"( "content-digest")?\);created=(\d{1,12});keyid="([A-Za-z0-9_-]{43})";alg="ed25519";tag="afterwrd")$/
+    const input = SIGNATURE_INPUT_RE
       .exec(headers.get("Signature-Input") ?? "");
     const sig = /^sig1=:([A-Za-z0-9+/]{86}==):$/.exec(headers.get("Signature") ?? "");
     const from = headers.get("Afterwrd-From") ?? "";
     if (!input || !sig || !from || from.length > 200) return null;
     const [, params, coversDigest, createdText, person] = input;
-    if (!PERSON_RE.test(person) || Math.abs(at - Number(createdText)) > CLOCK_SECONDS) return null;
+    if (!isId(person) || Math.abs(at - Number(createdText)) > CLOCK_SECONDS) return null;
     let fromOrigin;
     try { fromOrigin = new URL(from).origin; } catch { return null; }
     if (fromOrigin !== from) return null;

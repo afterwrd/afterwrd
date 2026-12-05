@@ -14,7 +14,7 @@ import { checkDelegation } from "./identity.js";
 import { keptStamp, stampKept } from "./records.js";
 import { hostingKey } from "./keys.js";
 import { today } from "./calendar.js";
-import { json, now, pageData, Refusal } from "./util.js";
+import { isId, json, now, pageData, Refusal } from "./util.js";
 import { messagePage } from "./views/pages.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
 import { ownPerson } from "./owner.js";
@@ -79,7 +79,7 @@ export async function keepBirthday(env, { bytes: text, key, signature }) {
   const want = await wanted(db);
   if (!own || !said || !want || said.v !== 2 || said.kind !== "birthday" || said.person !== own || said.on !== want.on
     || (want.on && (said.month !== want.month || said.day !== want.day || said.post !== want.post))
-    || !Number.isSafeInteger(said.at) || Math.abs(said.at - now()) > AHEAD || !/^[A-Za-z0-9_-]{43}$/.test(key ?? "")) {
+    || !Number.isSafeInteger(said.at) || Math.abs(said.at - now()) > AHEAD || !isId(key)) {
     return { error: "That didn't work.", status: 400 };
   }
   const allowed = await db.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(key, now()).first();

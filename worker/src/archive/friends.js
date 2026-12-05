@@ -12,7 +12,7 @@ import { raised } from "../reports.js";
 import * as friend from "../friends.js";
 import * as groups_ from "../groupcopies.js";
 import { onCloudflare } from "../hosting.js";
-import { now } from "../util.js";
+import { isId, now } from "../util.js";
 import { safeNext } from "../auth.js";
 import { peopleShown } from "../names.js";
 import { FRIEND_PAGE, Problem, first, pageNumber } from "./data.js";
@@ -102,7 +102,7 @@ async function facebookSelf(db, connection) {
 /** The form for telling someone about something (reports.js): what, from the link that opened it. */
 function reportAsk(ctx, params, base) {
   const [item, about, post] = ["item", "about", "post"].map((k) => String(params.get(k) ?? ""));
-  if (![item, about, post].every((x) => /^[A-Za-z0-9_-]{43}$/.test(x))) return null;
+  if (![item, about, post].every(isId)) return null;
   return { ...base, item, about, post, back: safeNext(params.get("back") ?? "/", ctx.url) };
 }
 
@@ -142,9 +142,8 @@ export async function groupReports(ctx, params, id) {
     const data = await callFriend(ctx.env, ctx.url.origin, String(g.origin), "/_group/admin/reports");
     const text = (v, max = 5000) => (typeof v === "string" ? v.slice(0, max) : null);
     const list = (v) => (Array.isArray(v) ? v.map((x) => text(x, 500)).filter(Boolean).slice(0, 50) : []);
-    const ok = /^[A-Za-z0-9_-]{43}$/;
     // As the group's site said it, kept to its shape.
-    const reports = (Array.isArray(data?.reports) ? data.reports : []).filter((r) => ok.test(r?.about ?? "") && ok.test(r?.post ?? "")).slice(0, 500)
+    const reports = (Array.isArray(data?.reports) ? data.reports : []).filter((r) => isId(r?.about) && isId(r?.post)).slice(0, 500)
       .map((r) => ({ about: r.about, post: r.post, authorName: text(r.authorName, 100) ?? "Someone",
         copy: { kind: r.copy?.kind === "item" ? "item" : "comment", text: text(r.copy?.text) ?? "", photos: Number(r.copy?.photos) || 0 },
         reasons: list(r.reasons), notes: list(r.notes), reporters: list(r.reporters), unnamed: r.unnamed === true || Number(r.unnamed) > 0, first: Number(r.first) || 0,

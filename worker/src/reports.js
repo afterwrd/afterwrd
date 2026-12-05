@@ -24,7 +24,7 @@ import { callFriend } from "./calls.js";
 import { listEntries } from "./hosted.js";
 import { readLimited } from "./sites.js";
 import { keepNotice } from "./notes.js";
-import { html, json, now, randomToken, sha256Hex } from "./util.js";
+import { html, isId, json, now, randomToken, sha256Hex } from "./util.js";
 import { messagePage } from "./views/pages.js";
 import { parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
@@ -46,7 +46,6 @@ const KEEP_SECONDS = 90 * 86400; // after it's dealt with
 const SHOWN_SECONDS = 30 * 86400; // dealt-with reports still listed for those running the space
 const CHECK_SECONDS = 3600;
 const ILLEGAL_PUSHES = 3; // phone notifications a day from one space for "might be illegal"
-const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 const REPORT_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const PER_THING = 20; // open reports kept about one thing; more are answered with one already there
 const LISTED = 200; // things listed on Things to look at (every open one first)
@@ -104,7 +103,7 @@ export async function takeReport(env, { reporter, reporterName, body, refuse }) 
   const about = String(body?.about ?? "");
   const reason = String(body?.reason ?? "");
   const note = typeof body?.note === "string" ? body.note.trim().slice(0, MAX_NOTE) : "";
-  if (!ID_RE.test(item) || !ID_RE.test(about) || !Object.hasOwn(REASONS, reason)) return { error: "That didn't work.", status: 400 };
+  if (!isId(item) || !isId(about) || !Object.hasOwn(REASONS, reason)) return { error: "That didn't work.", status: 400 };
   const entry = (await listEntries(db, item)).find((e) => e.fp === about);
   const record = entry?.sent ? parseSent(entry.sent) : null;
   if (!record) return { error: "That isn't there any more.", status: 404 };
@@ -219,7 +218,7 @@ export const openCount = async (db) => Number((await db.prepare(`SELECT COUNT(DI
 
 /** Looked at, and left (by `by`, never about their own), with an optional word back to whoever raised it. */
 export async function leaveIt(db, about, by, word) {
-  if (!ID_RE.test(String(about))) return;
+  if (!isId(about)) return;
   await db.prepare("UPDATE reports SET handled_at = ?, handled_by = ?, outcome = 'left', word = ? WHERE about = ? AND handled_at IS NULL AND author != ?")
     .bind(now(), by, typeof word === "string" && word.trim() ? word.trim().slice(0, MAX_WORD) : null, about, by).run();
 }
@@ -248,7 +247,7 @@ export async function illegalMayBuzz(db) {
  * {group} (their ids here). Returns {ok} or {error}.
  */
 export async function sendReport(env, from, host, where, { item, post, about, reason, note, named }) {
-  if (!ID_RE.test(item) || !ID_RE.test(post) || !ID_RE.test(about) || !Object.hasOwn(REASONS, reason)) return { error: "That didn't work. Try again." };
+  if (!isId(item) || !isId(post) || !isId(about) || !Object.hasOwn(REASONS, reason)) return { error: "That didn't work. Try again." };
   let answer;
   try {
     answer = await callFriend(env, from, host, "/_p/report", { body: { item, about, reason, note: String(note ?? "").slice(0, MAX_NOTE), named: Boolean(named) } });

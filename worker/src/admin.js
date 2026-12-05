@@ -22,10 +22,13 @@ import { handleBirthday } from "./birthdays.js";
 import { handleDiaryKeys } from "./diary.js";
 import { handleUpdate } from "./update.js";
 import { recoveredSeen, recovering } from "./recover.js";
-import { html, json, now, pageData, randomToken, Refusal, sha256Hex } from "./util.js";
+import { html, ID_PATTERN, json, now, pageData, randomToken, Refusal, sha256Hex } from "./util.js";
 import { devicesPage } from "./views/devices.js";
 import { setupDonePage } from "./views/pages.js";
 import { SETTING, setSetting } from "./settings.js";
+
+const FRIEND_ITEM_LIKE_RE = new RegExp(String.raw`^/_admin/friend/(\d+)/items/(${ID_PATTERN})/like$`);
+const FRIEND_ITEM_RECORDS_RE = new RegExp(String.raw`^/_admin/friend/(\d+)/items/(${ID_PATTERN})/records$`);
 
 // A device link grants owner access to whoever opens it, so it's short-lived.
 export const DEVICE_LINK_SECONDS = 3600;
@@ -35,9 +38,9 @@ export async function handleAdmin(request, env, url, owner) {
   if (url.pathname === "/_admin/items" || url.pathname.startsWith("/_admin/items/")) return handleItems(request, env, url, owner);
   // afterwrd 2: the owner's signed comments on friends' posts, passed on to their sites (friendcopies.js).
   // …and their likes on friends' posts and photos (likes.js).
-  const liking = /^\/_admin\/friend\/(\d+)\/items\/([A-Za-z0-9_-]{43})\/like$/.exec(url.pathname);
+  const liking = FRIEND_ITEM_LIKE_RE.exec(url.pathname);
   if (liking && request.method === "POST") return relayLike(request, env, url, { connectionId: Number(liking[1]), id: liking[2] });
-  const relayed = /^\/_admin\/friend\/(\d+)\/items\/([A-Za-z0-9_-]{43})\/records$/.exec(url.pathname);
+  const relayed = FRIEND_ITEM_RECORDS_RE.exec(url.pathname);
   if (relayed && request.method === "POST") return relayRecord(request, env, url, Number(relayed[1]), relayed[2]);
   if (url.pathname === "/_admin/import" || url.pathname.startsWith("/_admin/import/")) {
     return handleImport(request, env, url, owner);

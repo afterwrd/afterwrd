@@ -16,7 +16,7 @@ import { MemberRules } from "./members.js";
 import { delegationsFor, peopleFor } from "./friendhost.js";
 import { contentOf, parseRecord } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
-import { json, now } from "./util.js";
+import { ID_PATTERN, json, now } from "./util.js";
 import { later } from "./later.js";
 import { admit } from "./allowances.js";
 import { ownHost, ownOrigin } from "./owner.js";
@@ -29,7 +29,7 @@ export async function groupSelf(env) {
   return host ? { ...host, list: host.person } : null;
 }
 
-const KEYID_RE = /keyid="([A-Za-z0-9_-]{43})"/;
+const KEYID_RE = new RegExp(String.raw`keyid="(${ID_PATTERN})"`);
 
 /**
  * The member a signed call is from (their row in group_members), or null. Only addresses of members who joined with

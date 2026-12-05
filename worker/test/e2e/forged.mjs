@@ -2,7 +2,7 @@
 // for Cloudflare's runtime) into $OUT/bundle.mjs. (Friends' signed posts and comments are checked against their
 // signatures and lists: lists.mjs, and between real sites in feed.mjs.)
 import { pathToFileURL } from "node:url";
-const { linkify, photoDelete, callSite, icsFile, loadRelease, parseEvent, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, findOrCreateDatabase, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient, noteAddress, selfHosted, ownSecrets } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+const { linkify, photoDelete, callSite, icsFile, loadRelease, parseEvent, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, findOrCreateDatabase, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient, noteAddress, selfHosted, ownSecrets, ID_PATTERN, idOrNull, isId } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 const B = "https://bob.example";
 const A = "https://ann.example";
 const hash = "a".repeat(64);
@@ -18,6 +18,22 @@ check("a link to another site is refused", parseMedia(media(`https://evil.exampl
 const tacked = "x');position:fixed;inset:0";
 check("a signed link whose \"hash\" carries styling is refused", signedLink(B, `${B}/files/${tacked}?exp=1&sig=${"x".repeat(43)}`, tacked) === null);
 check("…while one with a real hash is taken", signedLink(B, `${B}/files/${hash}?exp=1&sig=${"x".repeat(43)}`, hash) !== null);
+check("…and a signature one character short or long is refused", signedLink(B, `${B}/files/${hash}?exp=1&sig=${"x".repeat(42)}`, hash) === null
+  && signedLink(B, `${B}/files/${hash}?exp=1&sig=${"x".repeat(44)}`, hash) === null);
+
+// An id (a person, a post, a fingerprint) is exactly 43 characters of base64url, from whoever sends it: every check of
+// one is isId or idOrNull (util.js), and a longer pattern is built from ID_PATTERN.
+{
+  const id = "A1_-".repeat(10) + "xyz";
+  check("an id is exactly 43 characters of base64url", id.length === 43 && isId(id) && !isId(id.slice(1)) && !isId(`${id}x`));
+  check("…with nothing round it: a newline, a space, padding, a slash or a plus", !isId(`${id}\n`) && !isId(` ${id}`) && !isId(`${id.slice(1)}=`)
+    && !isId(`${id.slice(1)}/`) && !isId(`${id.slice(1)}+`));
+  check("…and only as text: not a list holding one, not an object that says it is one, not a number or nothing",
+    !isId([id]) && !isId({ toString: () => id }) && !isId(1) && !isId(null) && !isId(undefined) && idOrNull([id]) === null);
+  check("idOrNull gives an id back, and anything else null", idOrNull(id) === id && idOrNull("short") === null && idOrNull(undefined) === null);
+  const route = new RegExp(`^/posts/(${ID_PATTERN})$`);
+  check("a pattern built from ID_PATTERN is as strict", route.exec(`/posts/${id}`)?.[1] === id && !route.test(`/posts/${id}x`) && !route.test(`/posts/${id.slice(1)}`));
+}
 
 // Mentions: only names listed are highlighted, escaped.
 check("highlighting escapes names, and only highlights those listed", String(linkify("<b>@Bob & co</b> @Ann", [{ name: "Bob & co" }]))
@@ -25,7 +41,7 @@ check("highlighting escapes names, and only highlights those listed", String(lin
 
 // Where a list is up to comes from the group's or friend's own words, and lands in the data-sign-* attributes of the
 // signed forms (views/items.js signAttrs, signing, photoDelete): markup in a "head" must not break out of the attribute.
-// (The group's head is also refused where it's read: groupcopies.js readOlder checks it against ID_RE.)
+// (The group's head is also refused where it's read: groupcopies.js readOlder checks it with isId.)
 {
   const nasty = '"><b>pwned</b><x y="';
   const list = { host: B, seen: { n: 2, h: nasty }, mine: null };

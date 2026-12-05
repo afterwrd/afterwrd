@@ -12,7 +12,7 @@
 import { checkDelegation, forked, moveOf, ownerOf, parseIdentity, readIdentity } from "./identity.js";
 import { readBytesLimited, siteOrigin } from "./sites.js";
 import { b64url, checkAs, decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
-import { json, now } from "./util.js";
+import { isId, json, now } from "./util.js";
 import { later } from "./later.js";
 import { dayOf } from "./limits.js";
 import { keptStamp, recordTrouble } from "./records.js";
@@ -183,7 +183,7 @@ export function signersIn(value) {
  */
 export async function learnPeopleIn(env, people, signers, { delegations = null, by, kind }) {
   const names = new Map();
-  const asked = Object.entries(people && typeof people === "object" ? people : {}).filter(([p]) => signers.has(p) && /^[A-Za-z0-9_-]{43}$/.test(p));
+  const asked = Object.entries(people && typeof people === "object" ? people : {}).filter(([p]) => signers.has(p) && isId(p));
   if (!asked.length || !by) return names;
   const db = env.DB;
   const { results } = await db.prepare("SELECT person FROM identities WHERE person IN (SELECT value FROM json_each(?))")

@@ -6,6 +6,7 @@
 import { POST_KEY_RE, seconds } from "../public/static/activity.js";
 import { HASH_RE } from "./media.js";
 import { callFriend } from "./calls.js";
+import { ID_PATTERN, isId } from "./util.js";
 
 const text = (v, max) => (typeof v === "string" && v.length <= max ? v : null);
 const count = (n) => (Number.isSafeInteger(n) && n > 0 ? n : null);
@@ -13,12 +14,15 @@ const count = (n) => (Number.isSafeInteger(n) && n > 0 ? n : null);
 /** A path on their site after `prefix`, or null. */
 const own = (site, url, prefix) => (typeof url === "string" && url.startsWith(site + prefix) ? url.slice(site.length + prefix.length) : null);
 
+/** What follows a file's address in a signed link: when it ends and its signature (an id's shape: a SHA-256 in base64url). */
+const SIGNED_QUERY_RE = new RegExp(String.raw`^\?exp=\d{1,12}&sig=${ID_PATTERN}$`);
+
 /**
  * Their signed link for a file, if it's exactly that and nothing more (it ends up in pages, even in style="…"): `hash`
  * too, which comes from what they sent, must be a file's hash and nothing else.
  */
 export const signedLink = (site, link, hash) => (typeof link === "string" && HASH_RE.test(hash ?? "") && link.startsWith(`${site}/files/${hash}?`)
-  && /^\?exp=\d{1,12}&sig=[\w-]{43}$/.test(link.slice(`${site}/files/${hash}`.length)) ? link : null);
+  && SIGNED_QUERY_RE.test(link.slice(`${site}/files/${hash}`.length)) ? link : null);
 
 export function parseMedia(m, site) {
   const hash = own(site, m?.url, "/files/");
@@ -37,7 +41,7 @@ export function parseMedia(m, site) {
 function parseNote(note, site) {
   const key = own(site, note?.id, "/posts/");
   const created = seconds(note?.published);
-  if (note?.type !== "Note" || !POST_KEY_RE.test(key ?? "") || created === null) return null;
+  if (note?.type !== "Note" || !POST_KEY_RE.test(key) || created === null) return null;
   const attachments = Array.isArray(note.attachment) ? note.attachment.slice(0, 100) : [];
   const link = attachments.find((a) => a?.type === "Link" && /^https?:\/\//.test(a.href ?? ""));
   return {
@@ -140,7 +144,7 @@ export async function friendPhoto(env, from, connection, hash) {
     next: neighbour(data["afterwrd:next"]),
     post: data["afterwrd:postedWith"] ? parseNote(data["afterwrd:postedWith"], site) : null,
     // afterwrd 2: a photo in their signed post (share.js): opened there instead.
-    inItem: /^[A-Za-z0-9_-]{43}$/.test(data["afterwrd:item"]?.post ?? "") && Number.isSafeInteger(data["afterwrd:item"].index)
+    inItem: isId(data["afterwrd:item"]?.post) && Number.isSafeInteger(data["afterwrd:item"].index)
       ? { post: data["afterwrd:item"].post, index: data["afterwrd:item"].index } : null,
   };
 }

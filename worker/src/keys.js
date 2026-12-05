@@ -48,7 +48,7 @@ import { readChain, seenTimes } from "./identities.js";
 import { makeStamp, stampKept } from "./records.js";
 import { readChallenge, safeNext, spendChallenge, withChallenge } from "./auth.js";
 import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, newKeyPair, signAs } from "../public/static/signed.js";
-import { html, json, now, randomToken } from "./util.js";
+import { html, isId, json, now, randomToken } from "./util.js";
 import { later } from "./later.js";
 import { ownIdentity, ownMove, ownPerson } from "./owner.js";
 import { tellGroupsIdentity } from "./membership.js";
@@ -56,7 +56,6 @@ import { joinPage, keysPage, moveOutPage } from "./views/pages.js";
 import { getSetting, SETTING, setSetting, setSettingIfNone } from "./settings.js";
 
 const DELEGATION_SECONDS = 30 * 86400; // as long as a session
-const KEY_RE = /^[A-Za-z0-9_-]{43}$/;
 const PKCS8_PREFIX = "MC4CAQAwBQYDK2VwBCIEI"; // base64url of an Ed25519 PKCS #8 key's fixed first bytes, for a sanity check
 
 /** @type {{ privateKey: CryptoKey, publicKey: string, until: number | null } | null} the key in use, until when */
@@ -129,7 +128,7 @@ async function heldHostingKeys(env) {
 
 /** A delegation for `browserKey` to sign for the owner from now for 30 days; null without an identity or a proper key. */
 export async function loginDelegation(env, url, browserKey) {
-  if (typeof browserKey !== "string" || !KEY_RE.test(browserKey)) return null;
+  if (!isId(browserKey)) return null;
   const person = await ownPerson(env.DB);
   if (!person) return null;
   return encode({ v: 2, kind: "delegation", person, key: browserKey, origin: url.origin, expires: now() + DELEGATION_SECONDS });
@@ -157,7 +156,7 @@ export async function holdsKey(bytes, possession) {
 /** Whether a delegation's bytes are for `person`, at this site's address, for a browser key, for 30 days at most. */
 function delegationFits(bytes, url, person) {
   const d = bytes && decode(bytes);
-  if (!d || d.v !== 2 || d.kind !== "delegation" || d.person !== person || d.origin !== url.origin || !KEY_RE.test(d.key ?? "")) return false;
+  if (!d || d.v !== 2 || d.kind !== "delegation" || d.person !== person || d.origin !== url.origin || !isId(d.key)) return false;
   return Number.isSafeInteger(d.expires) && d.expires <= now() + DELEGATION_SECONDS + 600 && d.expires >= now();
 }
 
@@ -221,7 +220,7 @@ async function passkeysOf(env, url, owner) {
 }
 
 async function start(env, url, owner, { recovery, browserKey }) {
-  if (!KEY_RE.test(recovery ?? "") || !KEY_RE.test(browserKey ?? "")) return json({ error: "That didn't work. Try again." }, 400);
+  if (!isId(recovery) || !isId(browserKey)) return json({ error: "That didn't work. Try again." }, 400);
   if (await env.DB.prepare("SELECT 1 FROM own_identity WHERE id = 1").first()) return json({ error: "Signing is already set up." }, 409);
   if (await env.DB.prepare("SELECT 1 FROM move_in WHERE id = 1").first()) return json({ error: "You're bringing your identity here from another site. Finish that, or stop it, in Import." }, 409);
   const passkeys = await passkeysOf(env, url, owner);
@@ -385,7 +384,7 @@ async function changeStart(env, url, owner, { change, credential, recovery, requ
       // takes effect, any of them can still cancel it (identity.js), as can the recovery code, which moves unchanged.
       doc = await nextDocument(own, { origin: asked.to, hosting: asked.hosting, passkeys: [asked.passkey] });
     } else if (change === "recovery") {
-      if (!KEY_RE.test(recovery ?? "") || recovery === current.recovery) return json({ error: "That didn't work. Try again." }, 400);
+      if (!isId(recovery) || recovery === current.recovery) return json({ error: "That didn't work. Try again." }, 400);
       doc = await nextDocument(own, { recovery, hosting: await hostingFor(env, url, own) });
     } else if (change === "hosting") {
       if (current.origin !== url.origin) return json({ error: "Your identity isn't at this site's address." }, 409);
@@ -500,7 +499,7 @@ async function moveRequest(env, url, own, text, proof) {
   const to = siteOrigin(r.to, env);
   if (!to || to !== r.to || to === url.origin) return "That request doesn't say where to move to.";
   const p = r.passkey;
-  if (!KEY_RE.test(r.hosting ?? "") || r.hosting === own.state.current.hosting || !p || !CREDENTIAL_RE.test(p.id ?? "")
+  if (!isId(r.hosting) || r.hosting === own.state.current.hosting || !p || !CREDENTIAL_RE.test(p.id ?? "")
     || typeof p.key !== "string" || !/^[A-Za-z0-9_-]{1,1024}$/.test(p.key) || p.origin !== to) return "That request isn't one afterwrd makes.";
   if (!Number.isSafeInteger(r.at) || Math.abs(now() - r.at) > MOVE_REQUEST_SECONDS) return "That request is too old. Ask again from your new site.";
   const passkey = { id: p.id, key: p.key, origin: to };
@@ -567,7 +566,7 @@ async function keepProfile(env, owner, { bytes: text, key, signature }) {
   const bytes = typeof text === "string" ? fromB64url(text) : null;
   const profile = bytes && decode(bytes);
   if (!own || !profile || profile.v !== 2 || profile.kind !== "profile" || profile.person !== own || profile.name !== owner.name
-    || !Number.isSafeInteger(profile.at) || Math.abs(profile.at - now()) > PROFILE_SECONDS || !KEY_RE.test(key ?? "")) {
+    || !Number.isSafeInteger(profile.at) || Math.abs(profile.at - now()) > PROFILE_SECONDS || !isId(key)) {
     return json({ error: "That didn't work." }, 400);
   }
   // Only a browser key that signs for the owner here now, and its own signature.

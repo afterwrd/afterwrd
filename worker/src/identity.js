@@ -37,14 +37,13 @@
 //   {credential, nonce, statements: [fingerprint…], response: {authenticatorData, clientDataJSON, signature, userHandle?}}
 import { verifyAuthenticationResponse } from "@simplewebauthn/server";
 import { checkAs, decode, fingerprintOf, fromB64url, statementsChallenge } from "../public/static/signed.js";
+import { isId } from "./util.js";
 
 export let SLOW_SECONDS = 7 * 86400;
 /** Local test sites only (app.js, with ALLOW_LOCAL_SITES and TEST_SLOW_SECONDS): a shorter wait, so a test can see one end. */
 export function testSlowSeconds(seconds) {
   if (Number.isSafeInteger(seconds) && seconds > 0) SLOW_SECONDS = seconds;
 }
-const FP_RE = /^[A-Za-z0-9_-]{43}$/;
-const KEY_RE = /^[A-Za-z0-9_-]{43}$/; // an Ed25519 public key, 32 bytes
 const B64URL_RE = /^[A-Za-z0-9_-]+$/;
 const MAX_PASSKEYS = 20;
 const MAX_DOCUMENT = 4096;
@@ -65,14 +64,14 @@ export function parseIdentity(bytes) {
   if (!(bytes instanceof Uint8Array) || bytes.length > MAX_DOCUMENT) return null;
   const d = decode(bytes);
   if (!d || d.v !== 2 || d.kind !== "identity" || !Number.isSafeInteger(d.seq) || d.seq < 0) return null;
-  if (d.seq === 0 ? d.prev !== null : !FP_RE.test(d.prev ?? "")) return null;
-  if (!isOrigin(d.origin) || !KEY_RE.test(d.hosting ?? "")) return null;
+  if (d.seq === 0 ? d.prev !== null : !isId(d.prev)) return null;
+  if (!isOrigin(d.origin) || !isId(d.hosting)) return null;
   if (d.owner !== undefined) {
     // A group's: its owner signs for it, so it has no passkeys or recovery key of its own.
-    if (!FP_RE.test(d.owner) || !Array.isArray(d.passkeys) || d.passkeys.length || d.recovery !== undefined) return null;
-    return d.closed !== undefined && d.closed !== true ? null : d.cancels !== undefined && !FP_RE.test(d.cancels) ? null : d;
+    if (!isId(d.owner) || !Array.isArray(d.passkeys) || d.passkeys.length || d.recovery !== undefined) return null;
+    return d.closed !== undefined && d.closed !== true ? null : d.cancels !== undefined && !isId(d.cancels) ? null : d;
   }
-  if (!KEY_RE.test(d.recovery ?? "")) return null;
+  if (!isId(d.recovery)) return null;
   if (!Array.isArray(d.passkeys) || !d.passkeys.length || d.passkeys.length > MAX_PASSKEYS) return null;
   const ids = new Set();
   for (const p of d.passkeys) {
@@ -80,7 +79,7 @@ export function parseIdentity(bytes) {
     ids.add(p.id);
   }
   if (d.closed !== undefined && d.closed !== true) return null;
-  if (d.cancels !== undefined && !FP_RE.test(d.cancels)) return null;
+  if (d.cancels !== undefined && !isId(d.cancels)) return null;
   return d;
 }
 
@@ -272,7 +271,7 @@ export function documentAt(state, at) {
 export async function checkDelegation(bytes, proof, state, at) {
   if (!state || !(bytes instanceof Uint8Array) || bytes.length > 1024) return null;
   const d = decode(bytes);
-  if (!d || d.v !== 2 || d.kind !== "delegation" || d.person !== state.id || !KEY_RE.test(d.key ?? "") || !isOrigin(d.origin)
+  if (!d || d.v !== 2 || d.kind !== "delegation" || d.person !== state.id || !isId(d.key) || !isOrigin(d.origin)
     || !Number.isSafeInteger(d.expires)) return null;
   if (at > d.expires) return null;
   // Checked against the identity as it was at `at`: a passkey removed since still vouches for what it allowed before

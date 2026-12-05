@@ -40,7 +40,7 @@ import { groupSelf, membersNow, signedMember, theirs } from "./groupmembers.js";
 import { DAILY_RECORDS_SAID, listEntries, overDailyRecords, readList, takeRecord, tombstone, tombstoneDates } from "./hosted.js";
 import { checkProfile, identityState, keepNewerProfile } from "./identities.js";
 import { eventTrouble, pollTrouble } from "./itemkinds.js";
-import { dateOver, ID_RE, itemGone, keepKnown, kindPlan, lookupsFor, photosOf, refreshDate, refreshItem, sentRecord, withDelegation } from "./items.js";
+import { dateOver, itemGone, keepKnown, kindPlan, lookupsFor, photosOf, refreshDate, refreshItem, sentRecord, withDelegation } from "./items.js";
 import { hostingKey } from "./keys.js";
 import { rateWindow } from "./limits.js";
 import { dateList, parseListId, signHead } from "./lists.js";
@@ -48,11 +48,13 @@ import { answerCheck, answerStamps, mineSince } from "./sentchecks.js";
 import { outbox } from "./objects.js";
 import { DATE_RE, makeRecord, parseRecord, says, WITH_CONTENT } from "../public/static/records.js";
 import { decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
-import { cleanText, json, now } from "./util.js";
+import { cleanText, ID_PATTERN, idOrNull, isId, json, now } from "./util.js";
 import { selfHosted } from "./hosting.js";
 import { ownUsage } from "./allowances.js";
 import { markRemoved, takeReport } from "./reports.js";
 import { ownIdentity } from "./owner.js";
+
+const ITEM_CALL_RE = new RegExp(String.raw`^/_p/items/(${ID_PATTERN})(?:/dates/(\d{4}-\d{2}-\d{2}))?$`);
 
 const SINCE_PAGE = 50;
 const PEOPLE_AT_ONCE = 200; // people, and delegations, asked for in one POST /_p/people
@@ -177,8 +179,8 @@ export async function handleGroupItems(request, env, url) {
   // What became of the member's records here (sentchecks.js): while closing, too.
   // People and delegations a member's site is missing, after a pull that sent only those new since it last asked.
   if (request.method === "POST" && url.pathname === "/_p/people") {
-    const ids = (Array.isArray(body?.people) ? body.people : []).filter((p) => typeof p === "string" && ID_RE.test(p)).slice(0, PEOPLE_AT_ONCE);
-    const keys = (Array.isArray(body?.keys) ? body.keys : []).filter((k) => typeof k === "string" && ID_RE.test(k)).slice(0, PEOPLE_AT_ONCE);
+    const ids = (Array.isArray(body?.people) ? body.people : []).filter(isId).slice(0, PEOPLE_AT_ONCE);
+    const keys = (Array.isArray(body?.keys) ? body.keys : []).filter(isId).slice(0, PEOPLE_AT_ONCE);
     return json({ v: 2, people: ids.length ? await peopleFor(db, ids) : {}, delegations: keys.length ? await delegationsFor(db, keys) : {} });
   }
   if (request.method === "POST" && url.pathname === "/_p/records/check") {
@@ -214,7 +216,7 @@ export async function handleGroupItems(request, env, url) {
     const before = Number(url.searchParams.get("before") ?? 0) || (album || withPhotos ? now() + 1 : 0);
     const since = Number(url.searchParams.get("since") ?? 0) || 0;
     // ?id=: one post, as the others come (a member opening one older than their site keeps).
-    const only = ID_RE.test(url.searchParams.get("id") ?? "") ? url.searchParams.get("id") : null;
+    const only = idOrNull(url.searchParams.get("id"));
     const { results } = only
       ? await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
         WHERE i.type = 'post' AND i.id = ?`).bind(only).all()
@@ -276,7 +278,7 @@ export async function handleGroupItems(request, env, url) {
       // (allowances.js), since it shares their account.
       ...(!before && !only && member.role === "owner" && !selfHosted(env) && { usage: await ownUsage(db) }) });
   }
-  const one = /^\/_p\/items\/([A-Za-z0-9_-]{43})(?:\/dates\/(\d{4}-\d{2}-\d{2}))?$/.exec(url.pathname);
+  const one = ITEM_CALL_RE.exec(url.pathname);
   if (request.method === "GET" && one) {
     // One date of a repeating event (step 6d): its own list, there once someone's answered (or called it off).
     if (one[2] && !DATE_RE.test(one[2])) return json({ error: "Not found." }, 404);
@@ -575,7 +577,7 @@ async function memberRecord(env, url, self, member, body, { shut = false } = {})
   const got = sentRecord(body.sent);
   const { record, content } = got;
   const id = String(record.item ?? "");
-  if (!KINDS.has(record.kind) || !ID_RE.test(id) || record.host !== self.person) return json({ error: "That didn't work." }, 400);
+  if (!KINDS.has(record.kind) || !isId(id) || record.host !== self.person) return json({ error: "That didn't work." }, 400);
   if (WITH_CONTENT.has(record.kind) !== (content !== undefined)) return json({ error: "That didn't work." }, 400);
   if (shut && record.kind !== "delete") return json({ error: "This group has closed." }, 409);
   // At most so many a day from one member, across all the group's posts (hosted.js); never an admin's clear-up.

@@ -8,7 +8,7 @@
 // update is the newer afterwrd release that's out, if any (update.js), for the mark on the Update button.
 import { newCount } from "./archive/comments.js";
 import { waitingRelease } from "./update.js";
-import { json, now } from "./util.js";
+import { isId, json, now } from "./util.js";
 
 const MAX_TARGETS = 80;
 
@@ -17,7 +17,7 @@ export async function handleLive(request, env, url, user, work) {
   const db = env.DB;
   const since = Math.min(now(), Math.max(0, Number.parseInt(url.searchParams.get("since"), 10) || now()));
   const list = (name) => (url.searchParams.get(name) ?? "").split(",").filter(Boolean).slice(0, MAX_TARGETS);
-  const items = list("items").filter((id) => /^[A-Za-z0-9_-]{43}$/.test(id)); // signed posts and photos (afterwrd 2: notes.js)
+  const items = list("items").filter(isId); // signed posts and photos (afterwrd 2: notes.js)
 
   const [requests, posts, signed] = await db.batch([
     db.prepare("SELECT COUNT(*) AS n FROM connections WHERE connected_at IS NOT NULL AND approved_at IS NULL"),

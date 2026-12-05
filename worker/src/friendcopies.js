@@ -29,7 +29,7 @@ import { eventShown, pollShown, pollTrouble } from "./itemkinds.js";
 import { ANSWERS, MAX_REPEAT_DAYS, cleanEvent, hasDate } from "./calendar.js";
 import { safeNext } from "./auth.js";
 import { messagePage } from "./views/pages.js";
-import { html, now } from "./util.js";
+import { html, idOrNull, isId, now } from "./util.js";
 import { chargedTo } from "./allowances.js";
 import { ownHost, ownMove, ownPerson } from "./owner.js";
 
@@ -55,10 +55,9 @@ const HORIZON = 366 * 86400;
 const TAKEN_AHEAD = 86400;
 /** Likes as a group's site says them (likes.js): {count, people}, tidied, or null. */
 export const cleanLikes = (l) => (l && Number.isSafeInteger(l.count) && l.count >= 0 && Array.isArray(l.people)
-  ? { count: Math.min(l.count, 1e6), people: l.people.filter((p) => typeof p === "string" && /^[A-Za-z0-9_-]{43}$/.test(p)).slice(0, 200) } : null);
+  ? { count: Math.min(l.count, 1e6), people: l.people.filter(isId).slice(0, 200) } : null);
 const OLDER_KEPT = 86400; // an older post read from a friend's site, kept this long (olderItems)
 const FOLLOW_SECONDS = 14 * 86400;
-const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 
 /** Lookups for checking records from a friend's site: identities as known here; browser keys as `delegations` says. */
 /** JSON from base64url (a signed record's content), or null. */
@@ -229,7 +228,7 @@ async function pullFrom(env, from, connection, { since: again = null } = {}) {
     const last = Number(items.at(-1)?.changed_at);
     if (taken) statements.push(countCopies(env.DB, friendCopies(connection.id), taken));
     for (const id of Array.isArray(data.gone) ? data.gone.slice(0, 500) : []) {
-      if (ID_RE.test(id)) {
+      if (isId(id)) {
         statements.push(env.DB.prepare("DELETE FROM copies WHERE id = ? AND connection_id = ?").bind(id, connection.id),
           // What Notifications said about it goes with it (security review 2026-11 L16), as when their site says so (notes.js).
           env.DB.prepare("UPDATE notices SET text = NULL WHERE item = ? AND connection_id = ? AND text IS NOT NULL").bind(id, connection.id));
@@ -317,7 +316,7 @@ export function keepItem(env, connection, person, item, delegations) {
  * say who may call off someone's event in a group. Returns {statement (keeping it), record, content} or null.
  */
 export async function keepCopy(env, { connection = null, group = null, host, author = null, rules = null, site }, item, delegations) {
-  if (!ID_RE.test(item?.id ?? "") || !(Number(item.taken) <= now() + TAKEN_AHEAD)) return null;
+  if (!isId(item?.id) || !(Number(item.taken) <= now() + TAKEN_AHEAD)) return null;
   const got = await checkRecord(item.sent, { ...lookupsWith(env, delegations), at: Number(item.taken) });
   if (!got || got.fp !== item.id || got.record.kind !== "item" || got.record.host !== host || (author && got.record.author !== author)) return null;
   // Signed by its host rather than its writer: only a friend's birthday post, on the day, as they said it may be (birthdays.js).
@@ -359,15 +358,15 @@ export async function keepCopy(env, { connection = null, group = null, host, aut
     // A friend's post for some of their friends, not all (its first record's audience, 7.7): said on it, never who.
     ...(!group && got.content?.type !== "event" && got.record.audience && { limited: true }),
     // …and written to one friend (`to`): who, so the one it's to sees "wrote to you" (its host checked it's them alone).
-    ...(!group && got.record.audience && typeof got.content?.to === "string" && ID_RE.test(got.content.to) && { to: got.content.to }),
+    ...(!group && got.record.audience && typeof got.content?.to === "string" && isId(got.content.to) && { to: got.content.to }),
     ...(got.content?.poll && !pollTrouble(got.content.poll, written) && { poll: got.content.poll }),
     ...(event && { type: "event", event: { ...event, ...(event.cancelled && Number.isSafeInteger(item.content.event.cancelled_at) ? { cancelled_at: item.content.event.cancelled_at } : {}),
       ...(skipped.length && { skipped }) } }),
     // What a vote or answer names now (the item, or the owner's latest change that moved their event).
-    ...(ID_RE.test(item.version ?? "") && { version: item.version }) };
+    ...(isId(item.version) && { version: item.version }) };
   if (got.content?.type === "event" && !event) return null;
   const tally = cleanTally(item.tally);
-  const list = Number.isSafeInteger(item.list?.n) && item.list.n >= 1 && ID_RE.test(item.list.head ?? "") ? item.list : null;
+  const list = Number.isSafeInteger(item.list?.n) && item.list.n >= 1 && isId(item.list.head) ? item.list : null;
   // The copy as it's kept: its earlier versions and when it was last edited are the signed ones (signedNow), never its
   // host's word. Returned too, so what's shown without keeping it (groupcopies.js readOlder) is this very row.
   const row = { id: item.id, connection_id: connection, group_id: group, author: got.record.author, record: JSON.stringify(item.sent),
@@ -438,19 +437,19 @@ const commentCount = (n) => (Number.isSafeInteger(n) && n > 0 ? Math.min(n, 9999
 
 function cleanTally(t) {
   if (!t || typeof t !== "object") return null;
-  const entries = (o) => (o && typeof o === "object" ? Object.entries(o).slice(0, MAX_TALLY).filter(([p]) => ID_RE.test(p)) : []);
+  const entries = (o) => (o && typeof o === "object" ? Object.entries(o).slice(0, MAX_TALLY).filter(([p]) => isId(p)) : []);
   if (t.votes) {
     return { votes: Object.fromEntries(entries(t.votes).filter(([, m]) => Number.isSafeInteger(m) && m > 0 && m < 1024)),
       ended_at: Number.isSafeInteger(t.ended_at) ? t.ended_at : null };
   }
   if (t.answers) {
     const answers = (o) => Object.fromEntries(entries(o).filter(([, a]) => ANSWERS.includes(a?.answer))
-      .map(([p, a]) => [p, { answer: a.answer, version: ID_RE.test(a.version ?? "") ? a.version : null }]));
+      .map(([p, a]) => [p, { answer: a.answer, version: idOrNull(a.version) }]));
     // A repeating event's (a group's, step 6d): each date's answers, whether it's off, and where its list is up to.
     const dates = t.dates && typeof t.dates === "object" ? Object.fromEntries(Object.entries(t.dates).slice(0, 60)
       .filter(([d, x]) => DATE_RE.test(d) && x && typeof x === "object")
-      .map(([d, x]) => [d, { answers: answers(x.answers), off: x.off && ID_RE.test(x.off.by ?? "") && Number.isSafeInteger(x.off.at) ? { by: x.off.by, at: x.off.at } : null,
-        list: Number.isSafeInteger(x.list?.n) && x.list.n >= 1 && ID_RE.test(x.list.head ?? "") ? { n: x.list.n, head: x.list.head } : null }])) : null;
+      .map(([d, x]) => [d, { answers: answers(x.answers), off: x.off && isId(x.off.by) && Number.isSafeInteger(x.off.at) ? { by: x.off.by, at: x.off.at } : null,
+        list: Number.isSafeInteger(x.list?.n) && x.list.n >= 1 && isId(x.list.head) ? { n: x.list.n, head: x.list.head } : null }])) : null;
     return { answers: answers(t.answers), ...(dates && { dates }),
       invited: Number.isSafeInteger(t.invited) && t.invited >= 0 && t.invited <= 10_000 ? t.invited : null };
   }

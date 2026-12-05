@@ -13,11 +13,10 @@ import { fetchIdentity, hostingKeyFor, identityState, learnPeopleIn, signersIn }
 import { checkList } from "./lists.js";
 import { fitToKeep, keepThread, keptList } from "./threads.js";
 import { MemberRules } from "./members.js";
-import { ID_RE } from "./items.js";
 import { stampSent } from "./keys.js";
 import { parseRecord } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
-import { now, Refusal } from "./util.js";
+import { isId, now, Refusal } from "./util.js";
 import { keepSent as keepSentAs, TAKEN_SQL, willRetry } from "./sentchecks.js";
 import { admit } from "./allowances.js";
 import { ownHost, ownOrigin, ownerName } from "./owner.js";
@@ -27,7 +26,7 @@ const lastSent = async (db, list) => (await db.prepare(`SELECT fp FROM sent WHER
 
 /** What a `join` through an invite link says: the group (from what the link's group says), and where its list is up to. */
 export async function joinPoint(env, info) {
-  if (!ID_RE.test(info.person ?? "")) throw new Refusal("That group needs updating before you can join it.");
+  if (!isId(info.person)) throw new Refusal("That group needs updating before you can join it.");
   // name: as the owner here calls themselves, signed into their join, so the group and its members can name them.
   return { host: info.person, item: info.person, seen: info.members ?? null, prev: await lastSent(env.DB, info.person), name: await ownerName(env.DB) };
 }
@@ -143,7 +142,7 @@ export async function membersPoint(env, group, fetch) {
 export async function waitingPoint(env, group) {
   const row = await env.DB.prepare(`SELECT fp, receipt FROM sent WHERE item = ? AND ${TAKEN_SQL} ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(group.identity).first();
   const head = row?.receipt ? decode(fromB64url(JSON.parse(String(row.receipt)).bytes)) : null;
-  if (!head || !Number.isSafeInteger(head.n) || !ID_RE.test(head.head ?? "")) throw new Refusal("Your request to join can't be found. Remove the group, and ask again.");
+  if (!head || !Number.isSafeInteger(head.n) || !isId(head.head)) throw new Refusal("Your request to join can't be found. Remove the group, and ask again.");
   return { host: group.identity, item: group.identity, seen: { n: head.n, h: head.head }, prev: String(row.fp), role_at: null };
 }
 

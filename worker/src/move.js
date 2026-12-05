@@ -30,13 +30,13 @@ import { mediaStore } from "./objects.js";
 import { DATABASE } from "./migrate.js";
 import { siteOrigin } from "./sites.js";
 import { headerMe } from "./photos.js";
-import { html, json, now, pageData } from "./util.js";
+import { html, isId, json, now, pageData } from "./util.js";
 import { recountShared } from "./share.js";
 import { writesCheck } from "./importer.js";
 import { movePage } from "./views/import.js";
 import { handleMoveIdentity, identityStatements, moveIn, sentOk, verifyLists } from "./movein.js";
 import { b64url, utf8 } from "../public/static/signed.js";
-import { CHECK_RE, WRAPPED_RE } from "./diary.js";
+import { WRAPPED_RE } from "./diary.js";
 import { MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES } from "./groups.js";
 import { MAX_GROUP_LABELS, readLabels } from "../public/static/labels.js";
 
@@ -59,7 +59,6 @@ const IN_USE = [...MOVED.filter((t) => t !== "settings"), "connections", "groups
 // Checked again in the same transaction as the move itself, so nothing made in the meantime (in another tab) is lost.
 // (A chain of EXISTS, not one UNION: D1 allows only a few terms in a compound SELECT.)
 const STILL_NEW = `SELECT CASE WHEN ${IN_USE.map((t) => `EXISTS (SELECT 1 FROM ${t})`).join(" OR ")} THEN json('not new') END`;
-const ID_RE = /^[A-Za-z0-9_-]{43}$/;
 const MAX_TEXT = 1_000_000; // the Facebook archive's own text (its posts can be long)
 const MAX_NAME = 100;
 const MAX_ID = 1e12; // as the Facebook import's ids (importer.js): room to spare, far inside JavaScript's safe integers
@@ -246,18 +245,18 @@ const RULES = {
     "item_guests.person", "item_uninvited.item", "lists.id", "lists.owner", "lists.head", "list_pages.list", "sent.fp", "sent.host",
     "sent.item", "connections.identity", "known_delegations.key", "known_delegations.person", "identities.person", "media.item_id",
     "likes.item", "likes.person", "liked.item"]
-    .map((c) => [c, (v) => ID_RE.test(v)])),
+    .map((c) => [c, isId])),
   "items.type": (v) => v === "post" || v === "photo",
   "items.audience": (v) => v === "friends" || v === "invited",
   "connections.origin": isOrigin,
   // Only the diary's copy locked with the recovery code moves (export.js): the recovery code moves with the identity.
   "diary_keys.kind": (v) => v === "recovery",
-  "diary_keys.credential": (v) => CHECK_RE.test(v), // the recovery key's public half
+  "diary_keys.credential": isId, // the recovery key's public half
   "diary_keys.wrapped": (v) => WRAPPED_RE.test(v),
   // The owner's groups (each its own site, which they're a member of by their identity): where, who, and their part in it.
   "groups.origin": isOrigin,
-  "groups.identity": (v) => ID_RE.test(v),
-  "groups.closed_by": (v) => ID_RE.test(v),
+  "groups.identity": isId,
+  "groups.closed_by": isId,
   // Only their word, as the download has it, until the group's own says otherwise (membership.js refresh, at the first read).
   "groups.role": (v) => ["owner", "admin", "member"].includes(v),
   "groups.here_anyone": (v) => v === 0 || v === 1,
@@ -277,7 +276,7 @@ function settingOk({ key, value }) {
       && (b.day === null || (Number.isSafeInteger(b.day) && b.day >= 1 && b.day <= 31)) && (typeof b.zone === "string" && b.zone.length <= 64);
   }
   // The diary key's fingerprint (diary.js), which its copies must match.
-  if (key === "diary_check") return CHECK_RE.test(value);
+  if (key === "diary_check") return isId(value);
   return HASH_RE.test(value);
 }
 

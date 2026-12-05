@@ -1,5 +1,5 @@
 // Small helpers used all over: the answers a route gives, page data and refusals, time, text, hashing and encoding,
-// and cookies. A helper another file would need goes here, not in a copy of its own.
+// ids and cookies. A helper another file would need goes here, not in a copy of its own.
 // (Which version is newer is in version.js, and the check of the site's own key in objects.js.)
 
 // --- time -----------------------------------------------------------------------------------------------------------
@@ -164,6 +164,25 @@ export function toBase64Url(/** @type {Uint8Array} */ bytes) {
 export function fromBase64Url(/** @type {string} */ text) {
   return fromBase64(text.replace(/-/g, "+").replace(/_/g, "/"));
 }
+
+// --- ids ------------------------------------------------------------------------------------------------------------
+
+// A person's id, an item's id, a record's or a key's fingerprint and an Ed25519 public key are all one shape: 32 bytes in
+// base64url, 43 characters with no padding. Whatever arrives from someone else that should be one is tested with these
+// before it's kept or put in a query, so every such value is held to the same strictness. Don't write the pattern out
+// again. (public/static/records.js and signed.js, which the browser shares, have their own.)
+
+/** The 43 characters, to build a longer pattern from: ``new RegExp(String.raw`^/posts/(${ID_PATTERN})$`)``. */
+export const ID_PATTERN = "[A-Za-z0-9_-]{43}";
+
+/** Exactly an id, and nothing else. */
+const ID_RE = new RegExp(`^${ID_PATTERN}$`);
+
+/** Whether `value` is text that is exactly an id (a number, an array or a missing value is not). @returns {value is string} */
+export const isId = (/** @type {unknown} */ value) => typeof value === "string" && ID_RE.test(value);
+
+/** `value` if it is an id, else null. @returns {string | null} */
+export const idOrNull = (/** @type {unknown} */ value) => (isId(value) ? value : null);
 
 // --- cookies --------------------------------------------------------------------------------------------------------
 
