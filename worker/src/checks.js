@@ -21,7 +21,7 @@
 import pkg from "../package.json";
 import { FIX_SETTLED_SECONDS } from "./auto.js";
 import { testingHere } from "./cloudflare.js";
-import { API } from "./deploy.js";
+import { API, D1_BINDING, SITE_BINDINGS, SITE_SECRETS } from "./deploy.js";
 import { siteOrigin } from "./sites.js";
 import { isLaterVersion } from "./version.js";
 import { failureAway, laterChecks, letOff, lookAfterLater, pruneChecked, putAway, setCheckingFriends } from "./friendchecks.js";
@@ -33,14 +33,13 @@ const WORKERS_DEV = /^[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/;
 const VERSION_RE = /name: "afterwrd-worker",\s*version: "(\d+\.\d+\.\d+)"/;
 const OTHER_WORKERS = 8; // other Workers looked at (two calls each, within the free plan's 50 a request)
 const RETRY_MS = 1000; // how long a check waits before asking Cloudflare's API again after it stumbles
-// The bindings afterwrd gives a personal site (src/deploy.js deployVersion), and the secrets it may have.
-const BINDINGS = ["assets ASSETS", "d1 DB", "durable_object_namespace MEDIA MediaStore", "durable_object_namespace OUTBOX Outbox", "version_metadata VERSION"];
+// The bindings afterwrd gives a personal site, and the secrets it may have (src/deploy.js: what a site is made with).
+const BINDINGS = [...SITE_BINDINGS, D1_BINDING];
 // The D1 database the site used before it moved into its own object (0.57.0: sitecopy.js). Allowed, but no longer
 // needed: a site without it isn't missing anything, so a later release can stop connecting it.
-const NO_LONGER_NEEDED = new Set(["d1 DB"]);
-// OUTBOX_KEY: the key calls to its objects carry (sqlite.js). UPDATE_TOKEN: a token sites before 0.20 kept, which
-// updates removed until 2.7; harmless if any is left, so not a finding.
-const SECRETS = new Set(["SETUP_CODE", "UPDATE_TOKEN", "OUTBOX_KEY"]);
+const NO_LONGER_NEEDED = new Set([D1_BINDING]);
+// UPDATE_TOKEN, a token sites before 0.20 kept, which updates removed until 2.7, is harmless if any is left: not a finding.
+const SECRETS = SITE_SECRETS;
 
 // --- the owner's side -------------------------------------------------------------------------------------------
 

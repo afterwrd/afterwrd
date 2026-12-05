@@ -165,6 +165,62 @@ export function existingDatabase(settings) {
 }
 
 /**
+ * The database a deploy over this Worker must keep: its id, or null if it has none. A deploy sends the bindings afresh
+ * and Cloudflare keeps only secrets, so one that left out a database it has would drop it: if there's a database
+ * binding whose id can't be read, that's refused rather than taken for "no database".
+ */
+export function databaseToKeep(settings) {
+  const id = existingDatabase(settings);
+  if (!id && settings.bindings?.some((b) => b.type === "d1" && b.name === "DB")) {
+    throw new Error("This Worker has a database that couldn't be read from Cloudflare's answer, so it wasn't changed.");
+  }
+  return id;
+}
+
+// --- what an afterwrd Worker looks like ----------------------------------------------------------------------------------
+// Written once, here: what a site is given when it is made or updated (releaseMetadata), what a friend's check expects
+// to find (checks.js), and what the installer, an update and a group's deletion take for "this Worker is afterwrd's".
+
+/**
+ * The bindings a site's Worker has, as a friend's check writes them: "type NAME", or with the class for a store. (The
+ * D1 database, `D1_BINDING`, is apart: a site from before 0.57.0 still has one, and new ones are made without.)
+ */
+export const SITE_BINDINGS = ["assets ASSETS", "durable_object_namespace MEDIA MediaStore", "durable_object_namespace OUTBOX Outbox", "version_metadata VERSION"];
+export const D1_BINDING = "d1 DB";
+
+/**
+ * The secrets a site's Worker may have: the setup code; the key calls to its objects carry (sqlite.js); and a token
+ * sites before 0.20 kept (harmless if one is left). A group's site has its own key besides.
+ */
+export const SITE_SECRETS = new Set(["SETUP_CODE", "UPDATE_TOKEN", "OUTBOX_KEY"]);
+export const GROUP_SECRETS = new Set([...SITE_SECRETS, "GROUP_KEY"]);
+
+/**
+ * Whether a Worker's settings are afterwrd's: its site object (the `Outbox` class), and either the database sites had
+ * before they moved into it or the key afterwrd gives every Worker it makes. "group" for a group's site (it has a
+ * GROUP_KEY), "site" for a person's, or null.
+ * @param {any} settings
+ * @returns {"site" | "group" | null}
+ */
+export function workerKind(settings) {
+  const bindings = Array.isArray(settings?.bindings) ? settings.bindings : [];
+  const secret = (name) => bindings.some((b) => b?.type === "secret_text" && b?.name === name);
+  if (!bindings.some((b) => b?.type === "durable_object_namespace" && b?.class_name === "Outbox")) return null;
+  if (!existingDatabase({ bindings }) && !secret("OUTBOX_KEY")) return null;
+  return secret("GROUP_KEY") ? "group" : "site";
+}
+
+/** This site's Worker name and workers.dev subdomain, from its address; throws if it isn't on workers.dev. */
+export function whereAmI(url) {
+  if (!url.hostname.endsWith(".workers.dev")) throw new Error("This works from your site's workers.dev address.");
+  const [script, ...rest] = url.hostname.split(".");
+  return { script, domain: rest.join(".") };
+}
+
+/** Whether the Worker these are the settings of is still this group's: bound to the database made for it. */
+export const isGroupWorker = (settings, group) => Boolean(settings && group.database && existingDatabase(settings) === group.database);
+
+/**
  * Uploads the release's code as a new version of `script`. A fresh install gets `secrets` (the setup code); an
  * update keeps the Worker's existing secrets. The photo store's class is only created if the Worker hasn't got
  * it yet, so photos already stored are untouched.
@@ -216,8 +272,8 @@ export function ownSecrets(env) {
  * `own`: the site's own secrets (ownSecrets), when it updates itself: every other secret is dropped. Without it (the
  * installer, groups), the Worker's secrets are all kept.
  */
-/** @param {any} release @param {{ jwt: any, databaseId: any, settings: any, secrets?: Record<string, string>, own?: Record<string, string> | null }} options */
-function releaseMetadata(release, { jwt, databaseId, settings, secrets = {}, own = null }) {
+/** @param {any} release @param {{ jwt: any, databaseId?: any, settings: any, secrets?: Record<string, string>, own?: Record<string, string> | null }} options */
+export function releaseMetadata(release, { jwt, databaseId, settings, secrets = {}, own = null }) {
   const { manifest } = release;
   if (own) secrets = { ...own, ...secrets };
   // The key every call to the site's objects carries (objects.js): made at install, or
@@ -233,7 +289,7 @@ function releaseMetadata(release, { jwt, databaseId, settings, secrets = {}, own
     compatibility_date: manifest.compatibility_date,
     compatibility_flags: manifest.compatibility_flags,
     bindings: [
-      { type: "d1", name: "DB", id: databaseId },
+      ...(databaseId ? [{ type: "d1", name: "DB", id: databaseId }] : []),
       ...manifest.durable_objects.map((d) => ({ type: "durable_object_namespace", name: d.name, class_name: d.class_name })),
       { type: "assets", name: "ASSETS" },
       // The ID Cloudflare gives this upload, which the site says at /_version so a friend's check can tell it's

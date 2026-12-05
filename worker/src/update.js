@@ -23,12 +23,11 @@
 // the release's manifest; as with installing, trust rests on that repository.
 import pkg from "../package.json";
 import { connectedToken, testingHere, tokenFor } from "./cloudflare.js";
-import { api, deployVersion, existingDatabase, FILES_AT_ONCE, findWorker, loadRelease, ownSecrets, stageVersion, uploadAssets } from "./deploy.js";
+import { api, databaseToKeep, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, ownSecrets, stageVersion, uploadAssets, workerKind } from "./deploy.js";
 import { recovering } from "./recover.js";
 import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, healthCheck, laterAuto, listForward, runningSince, setEarly, startRunNow, switchCarefully, turnOff } from "./auto.js";
 import { checkNewer, PROBLEM_KEY } from "./migrate.js";
 import { releaseKey, signedList } from "./signing.js";
-import { GROUP_RELEASE, isGroupWorker } from "./groupsites.js";
 import { html, json, now, pageData, sha256Hex } from "./util.js";
 import { isLaterVersion, TAG_RE } from "./version.js";
 import { headerMe } from "./photos.js";
@@ -41,6 +40,8 @@ import { groupJoinedSql } from "./predicates.js";
 
 const VERSION = pkg.version;
 const REPO = pkg.afterwrd.releases;
+/** Where this release is published: the code a group this site made is updated to (groupsites.js makes them with it). */
+export const GROUP_RELEASE = `https://github.com/${pkg.afterwrd.releases}/releases/download/v${pkg.version}`;
 const CHECK_SECONDS = 900; // how often the dot on the picture (and "Update available") looks for a new release
 const REFRESH_WAIT_MS = 1500; // how long a page waits for GitHub's answer when it's the one asking
 const FRESH_SECONDS = 300; // how long the Update page trusts its last answer from GitHub
@@ -105,8 +106,8 @@ export async function handleUpdate(request, env, url, owner) {
     if (path === "/assets") return json({ jwt: await uploadAssets(token, body.account, script, await release(), { most: FILES_AT_ONCE }) });
     if (path === "/deploy") {
       const settings = await api(token, `/accounts/${body.account}/workers/scripts/${script}/settings`);
-      const databaseId = existingDatabase(settings);
-      if (!databaseId) throw new Error("This Worker doesn't look like afterwrd, so it wasn't updated.");
+      if (!workerKind(settings)) throw new Error("This Worker doesn't look like afterwrd, so it wasn't updated.");
+      const databaseId = databaseToKeep(settings);
       const loaded = await release();
       // Staged, then switched by this (the old) version, which puts itself back if the new one doesn't answer
       // healthily (auto.js switchCarefully). A release that adds a new kind of store can't be staged: deployed directly.

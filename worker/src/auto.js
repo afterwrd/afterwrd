@@ -31,8 +31,7 @@
 import { vault } from "./objects.js";
 import pkg from "../package.json";
 import { allowLink, allowPage, CLIENT_ID, exchangeCode, grantClient, oneRefresh, testingHere, CODE_RE, donePage } from "./cloudflare.js";
-import { existingDatabase, FILES_AT_ONCE, findWorker, liveVersion, loadRelease, ownSecrets, stageVersion, switchTo, uploadAssets, useApiBase, api } from "./deploy.js";
-import { isGroupWorker } from "./groupsites.js";
+import { databaseToKeep, FILES_AT_ONCE, findWorker, isGroupWorker, liveVersion, loadRelease, ownSecrets, stageVersion, switchTo, uploadAssets, useApiBase, workerKind, api } from "./deploy.js";
 import { checkNewer, ensureSchema } from "./migrate.js";
 import { releaseKey, signedList } from "./signing.js";
 import { askFriendsToCheckSoon, checkGrant, friendCheckStep } from "./friendchecks.js";
@@ -583,8 +582,8 @@ export async function handleAutoStep(request, env, url) {
     if (body.step === "assets") return json({ jwt: await uploadAssets(body.token, body.account, body.script, release, { most: FILES_AT_ONCE }) });
     if (body.step === "stage") {
       const settings = await api(body.token, `/accounts/${body.account}/workers/scripts/${body.script}/settings`);
-      const databaseId = existingDatabase(settings);
-      if (!databaseId) throw new Error("This Worker doesn't look like afterwrd.");
+      if (!workerKind(settings)) throw new Error("This Worker doesn't look like afterwrd.");
+      const databaseId = databaseToKeep(settings);
       try {
         return json({ versionId: await stageVersion(body.token, body.account, body.script, release, { jwt: body.jwt, databaseId, settings, own: ownSecrets(env) }) });
       } catch (error) {

@@ -17,8 +17,8 @@
 // (afterwrd.app/check/) and a friend's check (src/checks.js) are the second key.
 import pkg from "../package.json";
 import { CLIENT_ID, CODE_RE, exchangeCode, pkce, SCOPES, testingHere } from "../src/cloudflare.js";
-import { api, databaseInUse, deployVersion, existingDatabase, FILES_AT_ONCE, findOrCreateDatabase, loadRelease, uploadAssets, useApiBase,
-  workerSettings } from "../src/deploy.js";
+import { api, databaseInUse, databaseToKeep, deployVersion, FILES_AT_ONCE, findOrCreateDatabase, GROUP_SECRETS, loadRelease, SITE_SECRETS,
+  uploadAssets, useApiBase, workerKind, workerSettings } from "../src/deploy.js";
 import { signedList } from "../src/signing.js";
 import { randomHex, readCookie, withCookie } from "../src/util.js";
 import { isLaterVersion, VERSION_RE } from "../src/version.js";
@@ -40,9 +40,6 @@ const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 // Workers looked at for afterwrd sites in one request (repair's sites step): with an account's own two calls, never
 // near the 50 calls Cloudflare's free plan allows a request.
 const SITES_LOOKED = 25;
-// The secrets an afterwrd site has (src/checks.js SECRETS), and a group's site its own key besides: a repair removes any other.
-const SITE_SECRETS = new Set(["SETUP_CODE", "UPDATE_TOKEN", "OUTBOX_KEY"]);
-const GROUP_SECRETS = new Set([...SITE_SECRETS, "GROUP_KEY"]);
 // Planted secrets a repair removes in one request (each is a call to Cloudflare; a request may make 50).
 const SECRETS_AT_ONCE = 20;
 
@@ -274,7 +271,7 @@ const STEPS = {
       const scripts = await api(token, `/accounts/${a.id}/workers/scripts`).catch(() => []);
       for (const script of (Array.isArray(scripts) ? scripts : []).map((x) => String(x?.id ?? "")).filter((x) => NAME_RE.test(x))) {
         if (++looked > SITES_LOOKED) break;
-        const kind = afterwrdKind(await workerSettings(token, a.id, script).catch(() => null));
+        const kind = workerKind(await workerSettings(token, a.id, script).catch(() => null));
         if (kind) found.push({ account: a.id, script, group: kind === "group", site: siteAddress(here, script, domain), accountName: String(a.name ?? "").slice(0, 100) });
       }
     }
@@ -285,7 +282,7 @@ const STEPS = {
   async repaircheck(token, { account, name }, here) {
     await ownAccount(token, account);
     const script = siteName(name);
-    if (!afterwrdKind(await workerSettings(token, account, script))) throw new Error("That Worker doesn't look like an afterwrd site, so it can't be put back.");
+    if (!workerKind(await workerSettings(token, account, script))) throw new Error("That Worker doesn't look like an afterwrd site, so it can't be put back.");
     const domain = await workersDev(token, account);
     return { version: await latestVersion(here), site: siteAddress(here, script, domain) };
   },
@@ -302,7 +299,7 @@ const STEPS = {
     await ownAccount(token, account);
     const script = siteName(name);
     const settings = await workerSettings(token, account, script);
-    if (!afterwrdKind(settings)) throw new Error("That Worker doesn't look like an afterwrd site, so it wasn't changed.");
+    if (!workerKind(settings)) throw new Error("That Worker doesn't look like an afterwrd site, so it wasn't changed.");
     if (typeof jwt !== "string" || !jwt) throw new Error("The site files weren't uploaded. Try again.");
     const logging = (await api(token, `/accounts/${account}/workers/scripts/${script}/script-settings`)) ?? {};
     const elsewhere = [(logging.tail_consumers ?? []).length && "a tail Worker", logging.logpush && "Logpush",
@@ -318,23 +315,13 @@ const STEPS = {
     }
     if (planted.length > now_.length) return { ok: false, more: true, removed: now_ };
     const fresh = randomHex();
-    await deployVersion(token, account, script, await release(here, version), { jwt, databaseId: existingDatabase(settings),
+    await deployVersion(token, account, script, await release(here, version), { jwt, databaseId: databaseToKeep(settings),
       settings: { ...settings, bindings: settings.bindings.filter((b) => !planted.includes(b.name)) }, secrets: { OUTBOX_KEY: fresh } });
     return { ok: true, removed: now_ };
   },
 
   finish() {}, // handled in route: drops the token
 };
-
-/**
- * Whether a Worker's settings are afterwrd's: its database and its site object. "group" for a group's site (it has
- * a GROUP_KEY), "site" for a person's, or null.
- */
-function afterwrdKind(settings) {
-  const bindings = Array.isArray(settings?.bindings) ? settings.bindings : [];
-  if (!existingDatabase({ bindings }) || !bindings.some((b) => b.type === "durable_object_namespace" && b.class_name === "Outbox")) return null;
-  return bindings.some((b) => b.type === "secret_text" && b.name === "GROUP_KEY") ? "group" : "site";
-}
 
 // The newest signed release only: the version comes back from the page, so it's checked against the signed list again.
 async function latestVersion(here) {

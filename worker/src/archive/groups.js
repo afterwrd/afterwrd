@@ -11,7 +11,7 @@ import { workOut } from "../itemkinds.js";
 import { thread as itemComments } from "../items.js";
 import { datesOf, finishedAt, hasDate, icsFile, monthSpan, readDay, readMonth, readWeek, ruleDates, weekSpan } from "../calendar.js";
 import { MAX_GROUP_PHOTOS, maxMembers } from "../groups.js";
-import { whereAmI } from "../groupsites.js";
+import { whereAmI } from "../deploy.js";
 import * as groups from "../membership.js";
 import * as groups_ from "../groupcopies.js";
 import { selfHosted, serverCommand } from "../hosting.js";

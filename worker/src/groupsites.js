@@ -17,26 +17,18 @@
 // Updating groups to this site's version is on the Update page (update.js), with the same connection.
 import pkg from "../package.json";
 import { tokenFor } from "./cloudflare.js";
-import { api, deployVersion, existingDatabase, FILES_AT_ONCE, findWorker, loadRelease, uploadAssets, workerSettings } from "./deploy.js";
+import { api, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, uploadAssets, whereAmI, workerSettings } from "./deploy.js";
 import { claimGroup, forgetGroup, groupGoneHere } from "./membership.js";
 import { callFriend } from "./calls.js";
 import { MAX_GROUP_ABOUT, MAX_GROUP_NAME } from "./groups.js";
 import { siteOrigin } from "./sites.js";
 import { cleanText, json, now, randomToken } from "./util.js";
 import { selfHosted } from "./hosting.js";
-import { signedManifest } from "./update.js";
+import { GROUP_RELEASE, signedManifest } from "./update.js";
 import { ownerName } from "./owner.js";
 
-export const GROUP_RELEASE = `https://github.com/${pkg.afterwrd.releases}/releases/download/v${pkg.version}`;
 const SCRIPT_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const ACCOUNT_RE = /^[0-9a-f]{32}$/;
-
-/** This site's Worker name and workers.dev subdomain, from its address; throws if it isn't on workers.dev. */
-export function whereAmI(url) {
-  if (!url.hostname.endsWith(".workers.dev")) throw new Error("This works from your site's workers.dev address.");
-  const [script, ...rest] = url.hostname.split(".");
-  return { script, domain: rest.join(".") };
-}
 
 /** A Worker name for the group: this site's, then the group's, as letters, numbers and dashes. */
 function scriptName(own, name, n) {
@@ -147,9 +139,6 @@ async function waitingRow(db, { origin, setup, name, about, script = "", account
     cleanText(about).slice(0, MAX_GROUP_ABOUT) || null, now(), origin, await ownerName(db), setup, script, account, database).first();
   return row.id;
 }
-
-/** Whether the Worker these are the settings of is still this group's: bound to the database made for it. */
-export const isGroupWorker = (settings, group) => Boolean(settings && group.database && existingDatabase(settings) === group.database);
 
 /**
  * Deletes a group this site made: once it's closed and its 30 days are up (its members have been told, and had their

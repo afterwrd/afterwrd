@@ -2,7 +2,7 @@
 // for Cloudflare's runtime) into $OUT/bundle.mjs. (Friends' signed posts and comments are checked against their
 // signatures and lists: lists.mjs, and between real sites in feed.mjs.)
 import { pathToFileURL } from "node:url";
-const { linkify, photoDelete, callSite, icsFile, loadRelease, parseEvent, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, findOrCreateDatabase, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient, noteAddress, selfHosted, ownSecrets, ID_PATTERN, idOrNull, isId } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+const { linkify, photoDelete, callSite, icsFile, loadRelease, parseEvent, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, findOrCreateDatabase, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient, noteAddress, selfHosted, ownSecrets, D1_BINDING, databaseToKeep, GROUP_SECRETS, releaseMetadata, SITE_BINDINGS, SITE_SECRETS, workerKind, ID_PATTERN, idOrNull, isId } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 const B = "https://bob.example";
 const A = "https://ann.example";
 const hash = "a".repeat(64);
@@ -145,6 +145,38 @@ github.close();
   check("an answer in an unexpected shape counts as having things in it", await findOrCreateDatabase("t", "a", "afterwrd", odd.call).then(() => false, () => true));
   check("one with things in it is refused, and nothing is made or deleted", /already a database called "afterwrd"/.test(refused ?? "")
     && used.calls.every((c) => c.startsWith("GET ") || c.endsWith("/query")));
+}
+
+// What an afterwrd Worker looks like (deploy.js): what a deploy sends is what a friend's check expects, and what an update,
+// a repair and a group's deletion take for "this Worker is afterwrd's" is read one way.
+{
+  const release = { manifest: { main_module: "index.js", compatibility_date: "2026-01-01", compatibility_flags: [], assets_config: {},
+    durable_objects: [{ name: "MEDIA", class_name: "MediaStore" }, { name: "OUTBOX", class_name: "Outbox" }],
+    migrations: { new_tag: "v1", new_sqlite_classes: ["MediaStore", "Outbox"] } } };
+  const written = (b) => (b.type === "durable_object_namespace" ? `${b.type} ${b.name} ${b.class_name}` : `${b.type} ${b.name}`);
+  const sent = (databaseId, secrets = {}) => releaseMetadata(release, { jwt: "j", databaseId, settings: {}, secrets: { SETUP_CODE: "s", ...secrets } }).metadata.bindings;
+  const without = sent(null);
+  check("a new site's Worker is sent with exactly the bindings a friend's check expects, and no database",
+    JSON.stringify(without.filter((b) => b.type !== "secret_text").map(written).sort()) === JSON.stringify([...SITE_BINDINGS].sort()));
+  check("one that has a database keeps it", sent("db-id").some((b) => b.type === "d1" && b.name === "DB" && b.id === "db-id")
+    && written({ type: "d1", name: "DB" }) === D1_BINDING);
+  check("the secrets it is sent are ones a check allows", without.filter((b) => b.type === "secret_text").every((b) => SITE_SECRETS.has(b.name)));
+  check("a group's key is one of a group's secrets, not a site's", GROUP_SECRETS.has("GROUP_KEY") && !SITE_SECRETS.has("GROUP_KEY"));
+  const kind = (databaseId, secrets) => workerKind({ bindings: sent(databaseId, secrets) });
+  check("a Worker made now is recognised as a site, or a group with its key, with no database", kind(null) === "site" && kind(null, { GROUP_KEY: "g" }) === "group");
+  check("one made before is too, with its database", kind("db-id") === "site" && kind("db-id", { GROUP_KEY: "g" }) === "group");
+  check("a deploy keeps a readable database, and has none to keep without one", databaseToKeep({ bindings: [{ type: "d1", name: "DB", id: "x" }] }) === "x"
+    && databaseToKeep({ bindings: [{ type: "d1", name: "DB", database_id: "y" }] }) === "y" && databaseToKeep({ bindings: [] }) === null);
+  check("but never one that has a database binding it can't read an id from (it would be dropped)",
+    (() => { try { databaseToKeep({ bindings: [{ type: "d1", name: "DB" }] }); return false; } catch { return true; } })());
+  const bare = [{ type: "durable_object_namespace", name: "OUTBOX", class_name: "Outbox" }];
+  check("without the Outbox store it isn't afterwrd's, whatever else it has", workerKind({ bindings: sent("db-id").filter((b) => b.class_name !== "Outbox") }) === null);
+  check("with the store but neither the database nor the key it isn't either", workerKind({ bindings: bare }) === null
+    && workerKind({ bindings: [...bare, { type: "secret_text", name: "SETUP_CODE" }] }) === null);
+  check("nor is a database alone, or settings that aren't a list or are missing", workerKind({ bindings: [{ type: "d1", name: "DB", id: "x" }] }) === null
+    && workerKind({ bindings: "x" }) === null && workerKind(null) === null && workerKind(undefined) === null);
+  check("a database that isn't named DB, or a key that isn't a secret, doesn't count",
+    workerKind({ bindings: [...bare, { type: "d1", name: "OTHER", id: "x" }, { type: "plain_text", name: "OUTBOX_KEY", text: "k" }] }) === null);
 }
 
 // Updating finds the Worker that serves the site, not just one with the right name: two accounts allowed, each with
