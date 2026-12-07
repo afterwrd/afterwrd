@@ -7,46 +7,21 @@
 // from the owner only (Remove is for the group).
 //   POST /_admin/blocks                    form: person, name, back: block someone
 //   POST /_admin/blocks/<person>/unblock   form: back
-import { backPath } from "./auth.js";
 import { removeFriend } from "./connect.js";
-import { ID_PATTERN, isId, now } from "./util.js";
-import { ownPerson } from "./owner.js";
+import { personList, shownName } from "./peoplelists.js";
+import { now } from "./util.js";
 
-const UNBLOCK_RE = new RegExp(String.raw`^/_admin/blocks/(${ID_PATTERN})/unblock$`);
-
-/** Whether the owner here has blocked `person`. @param {D1Database} db @param {unknown} person */
-export async function isBlocked(db, person) {
-  return typeof person === "string" && Boolean(await db.prepare("SELECT 1 FROM blocks WHERE person = ?").bind(person).first());
-}
-
-/** Which of `people` the owner here has blocked. @param {D1Database} db @param {unknown[]} people */
-export async function blockedAmong(db, people) {
-  const list = [...new Set(people.filter((p) => typeof p === "string"))];
-  if (!list.length) return new Set();
-  const { results } = await db.prepare("SELECT person FROM blocks WHERE person IN (SELECT value FROM json_each(?))").bind(JSON.stringify(list)).all();
-  return new Set(results.map((r) => String(r.person)));
-}
-
-/** Everyone blocked, for Friends. @param {D1Database} db */
-export const blockedList = async (db) => (await db.prepare("SELECT person, name, created_at FROM blocks ORDER BY created_at DESC").all()).results;
+const blocks = personList("blocks");
+export const isBlocked = blocks.has;
+export const blockedAmong = blocks.among;
+export const blockedList = blocks.all;
 
 /** The owner's block and unblock. */
-export async function handleBlocks(request, env, url) {
-  const form = await request.formData().catch(() => new FormData());
-  const back = backPath(form, url, "/friend");
-  const unblock = UNBLOCK_RE.exec(url.pathname);
-  if (unblock) {
-    await env.DB.prepare("DELETE FROM blocks WHERE person = ?").bind(unblock[1]).run();
-    return Response.redirect(`${url.origin}${back}`, 303);
-  }
-  if (url.pathname !== "/_admin/blocks") return new Response("Not found", { status: 404 });
-  const person = String(form.get("person") ?? "");
-  const me = await ownPerson(env.DB);
-  if (!isId(person) || person === me) return Response.redirect(`${url.origin}${back}`, 303);
+export const handleBlocks = (request, env, url) => blocks.handle(request, env, url, async ({ person, form }) => {
   // A friend: the friendship ends first (they're told it ended, not why), under the name the owner knew them by. Someone
   // asking: their request goes, with nothing said (they see it waiting, as if declined).
   const friend = await env.DB.prepare("SELECT id, name, origin, approved_at FROM connections WHERE identity = ?").bind(person).first();
-  const name = String(friend?.name ?? form.get("name") ?? "Someone").slice(0, 100);
+  const name = shownName(friend, form);
   if (friend?.approved_at) await removeFriend(env, url.origin, Number(friend.id)).catch(() => null);
   else if (friend) {
     await env.DB.batch([
@@ -55,5 +30,5 @@ export async function handleBlocks(request, env, url) {
     ]);
   }
   await env.DB.prepare("INSERT OR REPLACE INTO blocks (person, name, created_at) VALUES (?, ?, ?)").bind(person, name, now()).run();
-  return Response.redirect(`${url.origin}${friend?.approved_at ? "/friend" : back}`, 303);
-}
+  return friend?.approved_at ? "/friend" : null;
+});

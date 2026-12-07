@@ -273,6 +273,10 @@ guards it again; `entryRecords(entries)` in `hosted.js` is the records of a list
 `readJson(request)` in `util.js` (an object, else `{}`), and a call's body bytes are `bodyJson(bytes)` in `calls.js`.
 Don't write `parseRecord(fromB64url(…))`, or `request.json().catch(…)`, out again.
 
+**A list of people set aside by key is one shape** (`peoplelists.js`): `personList("blocks")` and `personList("mutes")` give
+`has`, `among`, `all` and the add/remove form (POST only); `blocks.js` and `mutes.js` add only what is different (blocking
+ends a friendship first). A third list is a third `personList`, not a third copy.
+
 **Failing quietly has a rule** ([`src/errors.js`](../worker/src/errors.js)). Dropping an error with `catch {}` is fine for
 reading something that may not be there (a JSON parse, storage, a URL) and for a call to another site that may be down
 (the friend who "hasn't answered" is recorded by whoever asked). Work that is best-effort but is *this site's own* code

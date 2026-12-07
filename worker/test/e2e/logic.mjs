@@ -3,7 +3,7 @@
 // shape of like records, an audience's fingerprint, and birthday posts a site signs.
 import { pathToFileURL } from "node:url";
 const { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment, messageOf, placeOf, parseRecord,
-  ownerMain, TABS, attempt, background, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, recordOf, readJson, signed } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+  ownerMain, TABS, attempt, background, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, recordOf, readJson, handleBlocks, handleMutes, signed } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 let failed = 0;
 const check = (name, ok, extra = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && extra ? `  (${extra})` : ""}`); };
 const at = (zone, year, month, day, hour = 0, minute = 0) => zonedMoment({ year, month, day, hour, minute }, zone);
@@ -113,6 +113,13 @@ const bodied = (text) => new Request("https://site.example/x", { method: "POST",
 check("readJson reads an object", (await readJson(bodied('{"name":"Book club"}'))).name === "Book club");
 check("…and gives {} for nothing, text, null, a list or a number",
   (await Promise.all(["", "not json", "null", "[1,2]", "7", '"x"'].map((text) => readJson(bodied(text))))).every((body) => body && typeof body === "object" && !Array.isArray(body) && !Object.keys(body).length));
+
+// Blocking and muting change things, so only a POST does it (a link can't take someone off the list).
+const untouched = { DB: { prepare: () => { throw new Error("the database was touched"); }, batch: () => { throw new Error("the database was touched"); } } };
+for (const [name, handle, path] of [["unblock", handleBlocks, `/_admin/blocks/${"q".repeat(43)}/unblock`], ["unmute", handleMutes, `/_admin/mutes/${"q".repeat(43)}/unmute`]]) {
+  const answer = await handle(new Request(`https://site.example${path}`), untouched, new URL(`https://site.example${path}`)).catch((error) => error);
+  check(`a GET can't ${name} anyone`, answer instanceof Response && answer.status === 404, String(answer));
+}
 
 // --- the header's tabs ---------------------------------------------------------------------------------------------
 // onward.js TABS is what a tab-switch cookie may name (security review 2026-11 W4): it has to be the menu's own tabs.

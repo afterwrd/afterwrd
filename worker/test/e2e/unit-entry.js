@@ -10,6 +10,8 @@ export { photoDelete } from "../../src/views/items.js";
 export { ownerMain } from "../../src/views/nav.js";
 export { TABS } from "../../public/static/onward.js";
 export { attempt, background } from "../../src/errors.js";
+export { handleBlocks } from "../../src/blocks.js";
+export { handleMutes } from "../../src/mutes.js";
 export { CLIENT_ID, EARLIER_CLIENTS, grantClient } from "../../src/cloudflare.js";
 export { noteAddress, selfHosted } from "../../src/hosting.js";
 export { D1_BINDING, databaseToKeep, GROUP_SECRETS, ownSecrets, releaseMetadata, SITE_BINDINGS, SITE_SECRETS, workerKind } from "../../src/deploy.js";
