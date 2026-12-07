@@ -307,8 +307,7 @@ export async function handleConnections(request, env, url, owner) {
   const me = await headerMe(db, owner); // for the header (views/nav.js ownerHeader)
   const path = url.pathname.slice("/_admin/connections".length);
   if (request.method === "GET" && path === "") {
-    const { results } = await db.prepare(`SELECT id, origin, name, connected_at FROM connections WHERE ${friendSql()} ORDER BY name COLLATE NOCASE`).all();
-    return html(connectionsPage(pageData(env, { friends: results, me })));
+    return html(connectionsPage(pageData(env, { me })));
   }
   if (path === "/new") {
     const link = url.searchParams.get("link") ?? "";
@@ -396,9 +395,8 @@ export async function handleConnections(request, env, url, owner) {
   const disconnect = /^\/(\d+)\/disconnect$/.exec(path);
   if (request.method === "POST" && disconnect) {
     await removeFriend(env, url.origin, Number(disconnect[1]));
-    // From a form (Remove friend on their page, or on Friends), back to Friends; from this site's script, JSON.
-    const form = /form/.test(request.headers.get("Content-Type") ?? "");
-    return form ? Response.redirect(`${url.origin}/friend`, 303) : json({ ok: true });
+    // From Remove friend, on their page or on Friends: back to Friends.
+    return Response.redirect(`${url.origin}/friend`, 303);
   }
   return new Response("Not found", { status: 404 });
 }

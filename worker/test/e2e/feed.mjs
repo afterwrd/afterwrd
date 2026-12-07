@@ -204,8 +204,8 @@ check("…and her Friends page remembers it", Boolean(await ann.$(".friend-link 
 await ann.goto(`${A}/`);
 check("the photo loads straight from Bob's site, by a signed link", await ann.$eval("article.from-friend .collage img", (i, b) => i.naturalWidth > 0
   && i.getAttribute("src").startsWith(`${b}/files/`) && i.getAttribute("src").includes("&sig="), B));
-await ann.goto(`${A}/_admin/connections`);
-check("Ann's Connections lists Bob", (await ann.$eval(".friend-rows", (t) => t.textContent)).includes("Bob Example"));
+await ann.goto(`${A}/friend`);
+check("Ann's Friends lists Bob", (await ann.$eval(".friend-list", (t) => t.textContent)).includes("Bob Example"));
 
 // afterwrd 2: Ann comments on Bob's signed post from her Home. Her browser signs it; her site passes it on to Bob's in a
 // signed call, and keeps it, with Bob's site's receipt (friendcopies.js). Comments are behind the post's button.

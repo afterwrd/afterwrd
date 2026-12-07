@@ -51,8 +51,6 @@ export function introductionCard(i, back, tag = "li") {
   </${raw(tag === "li" ? "li" : "div")}>`;
 }
 
-const day = (ts) => new Date(ts * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-
 const POST_SCRIPT = raw(`
   async function post(path, body) {
     const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
@@ -62,7 +60,7 @@ const POST_SCRIPT = raw(`
   }
   const error = document.getElementById("error");`);
 
-export function connectionsPage({ friends: connections, me = null }) {
+export function connectionsPage({ me = null }) {
   return shell(me, "Add a friend", html`
 <p class="crumbs"><a href="/friend">Friends</a> /</p>
 <h1>Add a friend</h1>
@@ -90,15 +88,10 @@ them how to set one up first.</p>
   <button class="chip" id="share" hidden>Share…</button>
 </section>
 
-<h2>Your friends</h2>
-<p class="meta">Once you're friends, you'll each see the other's new posts on <a href="/">Home</a>, and can read each
-other's posts and photos (everything you've published) on your own site. Your comments are kept on their site.
-Removing a friend ends all of it at once.</p>
-${connections.length ? html`<ul class="member-list friend-rows">${connections.map((c) => html`<li class="card member">
-    <span class="what"><a href="/friend/${c.id}/posts"><strong>${c.name}</strong></a>
-      <span class="meta"><a href="${c.origin}" target="_blank" rel="noopener noreferrer">${host(c.origin)}</a> · since ${day(c.connected_at)}</span></span>
-    <button class="chip danger" data-disconnect="${c.id}" data-name="${c.name}">Remove friend</button>
-  </li>`)}</ul>` : html`<p class="empty">You're not connected with anyone yet.</p>`}`, html`${POST_SCRIPT}
+<h2>Once you're friends</h2>
+<p class="meta">You'll each see the other's new posts on <a href="/">Home</a>, and can read each other's posts and photos
+(everything you've published) on your own site. Your comments are kept on their site. Removing a friend ends all of it at
+once. Your friends, and removing one, are on <a href="/friend">Friends</a>.</p>`, html`${POST_SCRIPT}
   // Paste in one tap where the browser allows reading what was copied (it may ask first).
   const pasteClip = document.getElementById("paste-clip");
   if (navigator.clipboard?.readText) {
@@ -130,14 +123,7 @@ ${connections.length ? html`<ul class="member-list friend-rows">${connections.ma
     share.hidden = false;
     share.addEventListener("click", () => navigator.share({ text: document.getElementById("link-message").value }).catch(() => {}));
   }
-  document.querySelector("main").addEventListener("click", async (e) => {
-    const button = e.target.closest("button[data-disconnect]");
-    if (!button || !(await askFirst("Remove " + button.dataset.name + " as a friend? You'll stop seeing each other's posts and photos. Comments already made stay where they are.", { ok: "Remove" }))) return;
-    try {
-      await post("/_admin/connections/" + button.dataset.disconnect + "/disconnect");
-      location.reload();
-    } catch (err) { error.textContent = err.message; }
-  });`);
+`);
 }
 
 export function confirmPage({ name, origin, me = null }) {
