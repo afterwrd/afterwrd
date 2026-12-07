@@ -36,7 +36,7 @@ import { finishedAt } from "./calendar.js";
 import { delegationsFor, itemForFriend, keyOf, learntSince, peopleFor } from "./friendhost.js";
 import { signedLink } from "./friends.js";
 import { ALBUM_RE, closedGroup, copyPhotos, GROUP_BYTES, groupGone, groupObject, HERE_LIMITS, isAdmin, MAX_GROUP_PHOTOS, MAX_GROUP_TEXT, PHOTO_BYTES, POST_RATE, theGroup, THUMB_BYTES } from "./groups.js";
-import { groupOwner, groupSelf, membersAmong, membersNow, signedMember, theirs, waitingAnswer } from "./groupmembers.js";
+import { groupLabels, groupOwner, groupSelf, membersAmong, membersNow, signedMember, theirs, waitingAnswer } from "./groupmembers.js";
 import { DAILY_RECORDS_SAID, entryRecords, listEntries, overDailyRecords, readList, takeRecord, tombstone, tombstoneDates } from "./hosted.js";
 import { checkProfile, identityState, keepNewerProfile } from "./identities.js";
 import { eventTrouble, pollTrouble } from "./itemkinds.js";
@@ -76,12 +76,14 @@ export async function hostOf(env) {
   return self && own?.state.current.owner ? { ...self, owner: String(own.state.current.owner) } : null;
 }
 
+/** The group's side of GroupRules (lists.js) where no admin can act (anything but a remove or a calloff): only its owner. */
+const ownerOnlyRules = (self) => ({ owner: self.owner, admin: () => false });
+
 /**
- * The group's side of GroupRules (lists.js): its owner, and who's an admin at a point in its members list. Only a
- * remove or a calloff asks, so the members list is read only for those (`admins`).
+ * The group's side of GroupRules (lists.js) for a remove or a calloff: its owner, and who's an admin at a point in its
+ * members list (read here, so only these two ask).
  */
-export async function groupRules(env, self, admins) {
-  if (!admins) return { owner: self.owner, admin: () => false };
+async function adminRules(env, self) {
   const roles = await membersNow(env, self);
   return {
     owner: self.owner,
@@ -102,7 +104,7 @@ export async function clearUp(env, author, { limit = 300 } = {}) {
   const self = await hostOf(env);
   if (!self) return { removed: 0, more: false };
   const key = await hostingKey(env);
-  const rules = await groupRules(env, self, false);
+  const rules = ownerOnlyRules(self);
   const lookups = lookupsFor(env);
   const { results } = await db.prepare("SELECT DISTINCT list FROM authored WHERE author = ? LIMIT 2000").bind(author).all();
   let removed = 0;
@@ -366,7 +368,7 @@ export async function roleProofs(env, self, people) {
  * What's wrong with who a member's record mentions (`got`: {record, content}), or null: only members, as its words say,
  * and @here (content `here`) only if they may use it.
  */
-async function wrongMentions(env, got, text) {
+async function wrongMentions(env, got, text, self) {
   const listed = got.record.mentions ?? [];
   const shown = Array.isArray(got.content?.mentions) ? got.content.mentions : [];
   if (got.content?.here !== undefined && (got.content.here !== true || !says(text, "here"))) return "That says @here when its words don't.";
@@ -376,8 +378,7 @@ async function wrongMentions(env, got, text) {
   }
   const results = await membersAmong(env.DB, listed, "identity");
   const members = new Set(results.map((r) => String(r.identity)));
-  const own = await hostOf(env);
-  if (own) members.add(own.owner);
+  members.add(self.owner);
   members.delete(got.record.author);
   return listed.every((p) => members.has(p)) ? null : "You can only mention people in this group.";
 }
@@ -398,15 +399,13 @@ async function takeHere(env, group, member) {
 }
 
 /** A new post's words and what it is, checked: a message saying what's wrong, or null. */
-function postTrouble(self, member, post, photos, files, group = null) {
+function postTrouble(self, member, post, photos, files, labels) {
   const type = post?.content?.type;
   if (!post?.record || post.record.kind !== "item" || post.record.host !== self.person || post.record.author !== member.identity
     || post.record.audience || (type !== "post" && type !== "event")) return "That isn't a post for this group.";
-  // Labels: only the group's own, as its admins set them (groups.js about).
-  if (post.content.labels !== undefined) {
-    let allowed = [];
-    try { allowed = JSON.parse(String(group?.labels ?? "[]")); } catch {}
-    if (!labelsOk(post.content.labels) || post.content.labels.some((l) => !allowed.includes(l))) return "Use the group's own labels.";
+  // Labels: only the group's own (`labels`, as its admins set them: groups.js about).
+  if (post.content.labels !== undefined && (!labelsOk(post.content.labels) || post.content.labels.some((l) => !labels.includes(l)))) {
+    return "Use the group's own labels.";
   }
   const text = typeof post.content.text === "string" ? post.content.text : "";
   if (text !== cleanText(text)) return "That post's words aren't as written.";
@@ -427,46 +426,44 @@ function postTrouble(self, member, post, photos, files, group = null) {
   return null;
 }
 
-/** A member's new post (POST /_p/items). */
-async function newPost(env, url, self, group, member, body) {
-  const db = env.DB;
-  const mine = await theirs(env, String(member.identity), { sent: body?.sent, delegation: body?.delegation });
-  if (mine.error) return json({ error: mine.error }, 400);
-  const post = sentRecord(body.sent);
-  const photosSent = Array.isArray(body.photos) ? body.photos.slice(0, MAX_GROUP_PHOTOS + 1) : [];
-  const photos = photosSent.map(sentRecord);
-  const files = Array.isArray(body.files) ? body.files.slice(0, MAX_GROUP_PHOTOS + 1) : [];
-  const trouble = postTrouble(self, member, post, photos, files, group);
-  if (trouble) return json({ error: trouble }, 400);
-  const text = String(post.content.text ?? "");
+/**
+ * Each photo of a new post (`post`'s content lists them): the member's own item, as listed, and a signed link to its
+ * file (and thumbnail) on their own site. Returns {copies: [{hash, thumb_hash, src, thumbSrc, size}]} to copy, or {error}.
+ */
+async function checkPhotos(post, photos, files, self, member) {
   const listed = Array.isArray(post.content.photos) ? post.content.photos : [];
-  // Each photo: the member's own item, as listed, and a signed link to its file (and thumbnail) on their own site.
   const copies = [];
   for (let i = 0; i < photos.length; i++) {
     const p = photos[i];
     if (!p?.record || p.record.kind !== "item" || p.record.author !== member.identity || p.record.host !== self.person || p.content?.type !== "photo") {
-      return json({ error: "That isn't a photo of yours." }, 400);
+      return { error: "That isn't a photo of yours." };
     }
     if (listed[i]?.item !== (await fingerprintOf("record", p.bytes)) || PHOTO_FIELDS.some((f) => listed[i][f] !== p.content[f])) {
-      return json({ error: "That post's photos aren't the ones sent." }, 400);
+      return { error: "That post's photos aren't the ones sent." };
     }
     const { hash, thumb_hash, size, width, height } = p.content;
     const side = (n) => Number.isSafeInteger(n) && n > 0 && n <= 20_000;
     const src = /^[0-9a-f]{64}$/.test(hash ?? "") && signedLink(String(member.origin), files[i]?.src, hash);
     const thumbSrc = /^[0-9a-f]{64}$/.test(thumb_hash ?? "") && signedLink(String(member.origin), files[i]?.thumbSrc, thumb_hash);
-    if (!src || !thumbSrc || !side(width) || !side(height) || !Number.isSafeInteger(size) || size <= 0) return json({ error: "Unexpected photo details." }, 400);
-    if (size > PHOTO_BYTES) return json({ error: "That photo is too big for a group." }, 400);
+    if (!src || !thumbSrc || !side(width) || !side(height) || !Number.isSafeInteger(size) || size <= 0) return { error: "Unexpected photo details." };
+    if (size > PHOTO_BYTES) return { error: "That photo is too big for a group." };
     copies.push({ hash, thumb_hash, src, thumbSrc, size });
   }
-  const wrong = await wrongMentions(env, post, text);
-  if (wrong) return json({ error: wrong }, 400);
-  // Into one of the group's albums (section 10.16): photos only, and the album has to be here.
-  if (post.content.album !== undefined) {
-    if (typeof post.content.album !== "string" || !ALBUM_RE.test(post.content.album) || post.content.type !== "post") return json({ error: "That isn't one of the group's albums." }, 400);
-    if (!(await db.prepare("SELECT 1 FROM group_albums WHERE id = ?").bind(post.content.album).first())) return json({ error: "That album isn't there any more." }, 404);
-    if (!listed.length || post.content.poll) return json({ error: "An album takes photos: add some, and leave the poll for another post." }, 400);
-  }
-  // The member's limits (posts, photos a day), and the group's room for photos.
+  return { copies };
+}
+
+/**
+ * Whether the member may add this post now: their posts and photos so far (in ten minutes, today), the group's room for
+ * photos, their records a day, and the failed photo copies a day. Returns {day} (today's number, for the photo-failure
+ * count) or {error} (always a 429).
+ *
+ * These are limits read first and written later (takeGroupPost), not one statement. That holds only because the
+ * group's object takes one request at a time and nothing between the reading here and the writing there waits for
+ * another site (copyPhotos comes after, which is why a post whose photos fail is counted, then taken back): so two
+ * posts can't both pass. Don't call another site between this and takeGroupPost; if that must change, the counts go in
+ * the insert's WHERE, as takeHere's do.
+ */
+async function checkRoom(db, self, member, copies) {
   const at = now();
   const [recent, daily, photosToday, bytes] = await db.batch([
     db.prepare("SELECT COUNT(*) AS n FROM items WHERE author = ? AND type = 'post' AND created_at > ?").bind(member.identity, at - rateWindow(POST_RATE.seconds)),
@@ -477,15 +474,63 @@ async function newPost(env, url, self, group, member, body) {
   const n = (r) => Number(r.results[0]?.n ?? 0);
   const adding = copies.reduce((sum, f) => sum + f.size + THUMB_BYTES, 0);
   if (n(recent) >= POST_RATE.count || n(daily) >= POST_RATE.daily || n(photosToday) + copies.length > POST_RATE.photos || n(bytes) + adding > GROUP_BYTES) {
-    return json({ error: "That's a lot of posts or photos for now, or the group is full of photos. Try again later." }, 429);
+    return { error: "That's a lot of posts or photos for now, or the group is full of photos. Try again later." };
   }
   // A post is a record too (and each photo with it): within the member's records a day (hosted.js).
-  if (await overDailyRecords(db, String(member.identity), "item", self.list)) return json({ error: DAILY_RECORDS_SAID }, 429);
+  if (await overDailyRecords(db, String(member.identity), "item", self.list)) return { error: DAILY_RECORDS_SAID };
   // Posts whose photos couldn't be copied are taken back, with everything the limits above count, so those are counted
   // too: a few a day (security review 2026-11 M8).
   const day = Math.floor(at / 86400);
   const tries = copies.length ? Number((await db.prepare("SELECT n FROM photo_tries WHERE identity = ? AND day = ?").bind(member.identity, day).first())?.n ?? 0) : 0;
-  if (tries >= PHOTO_TRIES) return json({ error: "Your photos couldn't be fetched from your site several times today. Try again tomorrow." }, 429);
+  if (tries >= PHOTO_TRIES) return { error: "Your photos couldn't be fetched from your site several times today. Try again tomorrow." };
+  return { day };
+}
+
+/**
+ * Copies a new post's files from the member's site. If that goes wrong, the post and its photos are taken back (`made`:
+ * takeGroupPost's), `release` gives back the @here it used, and the failure is counted against the member for the day.
+ * Returns an error message, or null.
+ */
+async function copyOrUndo(env, copies, { made, release, member, day }) {
+  try {
+    await copyPhotos(env, copies);
+    return null;
+  } catch (error) {
+    await made.undo();
+    await release();
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO photo_tries (identity, day, n) VALUES (?, ?, 1) ON CONFLICT(identity, day) DO UPDATE SET n = n + 1`).bind(member.identity, day),
+      env.DB.prepare("DELETE FROM photo_tries WHERE day < ?").bind(day - 1),
+    ]);
+    return error.message;
+  }
+}
+
+/** A member's new post (POST /_p/items). */
+async function newPost(env, url, self, group, member, body) {
+  const db = env.DB;
+  const mine = await theirs(env, String(member.identity), { sent: body?.sent, delegation: body?.delegation });
+  if (mine.error) return json({ error: mine.error }, 400);
+  const post = sentRecord(body.sent);
+  const photosSent = Array.isArray(body.photos) ? body.photos.slice(0, MAX_GROUP_PHOTOS + 1) : [];
+  const photos = photosSent.map(sentRecord);
+  const files = Array.isArray(body.files) ? body.files.slice(0, MAX_GROUP_PHOTOS + 1) : [];
+  const trouble = postTrouble(self, member, post, photos, files, groupLabels(group));
+  if (trouble) return json({ error: trouble }, 400);
+  const text = String(post.content.text ?? "");
+  const listed = Array.isArray(post.content.photos) ? post.content.photos : [];
+  const { copies, error: photoError } = await checkPhotos(post, photos, files, self, member);
+  if (photoError) return json({ error: photoError }, 400);
+  const wrong = await wrongMentions(env, post, text, self);
+  if (wrong) return json({ error: wrong }, 400);
+  // Into one of the group's albums (section 10.16): photos only, and the album has to be here.
+  if (post.content.album !== undefined) {
+    if (typeof post.content.album !== "string" || !ALBUM_RE.test(post.content.album) || post.content.type !== "post") return json({ error: "That isn't one of the group's albums." }, 400);
+    if (!(await db.prepare("SELECT 1 FROM group_albums WHERE id = ?").bind(post.content.album).first())) return json({ error: "That album isn't there any more." }, 404);
+    if (!listed.length || post.content.poll) return json({ error: "An album takes photos: add some, and leave the poll for another post." }, 400);
+  }
+  const room = await checkRoom(db, self, member, copies);
+  if (room.error) return json({ error: room.error }, 429);
   let release = async () => {};
   if (post.content.here === true) {
     const here = await takeHere(env, group, member);
@@ -496,18 +541,8 @@ async function newPost(env, url, self, group, member, body) {
   const made = await takeGroupPost(env, self, String(member.identity), { sent: body.sent, post, photosSent, photos }, { delegation: mine.delegation });
   if (made.error) { await release(); return json({ error: made.error }, 400); }
   const id = made.id;
-  // The files, copied from the member's site; if that goes wrong, the post and its photos go again.
-  try {
-    await copyPhotos(env, copies);
-  } catch (error) {
-    await made.undo();
-    await release();
-    await db.batch([
-      db.prepare(`INSERT INTO photo_tries (identity, day, n) VALUES (?, ?, 1) ON CONFLICT(identity, day) DO UPDATE SET n = n + 1`).bind(member.identity, day),
-      db.prepare("DELETE FROM photo_tries WHERE day < ?").bind(day - 1),
-    ]);
-    return json({ error: error.message }, 400);
-  }
+  const copyError = await copyOrUndo(env, copies, { made, release, member, day: room.day });
+  if (copyError) return json({ error: copyError }, 400);
   // Those it mentions are told; @here tells everyone.
   if (post.content.here === true) await outbox(env).sendNote({ origin: url.origin, kind: "here", item: id, audience: "members" });
   else await queueToPeople(env, url.origin, { kind: "item", item: id, people: post.record.mentions ?? [], except: String(member.identity) });
@@ -524,10 +559,11 @@ async function newPost(env, url, self, group, member, body) {
 async function takeGroupPost(env, self, author, { sent, post, photosSent, photos }, { delegation = null } = {}) {
   const db = env.DB;
   const lookups = withDelegation(lookupsFor(env), delegation);
-  const rules = await groupRules(env, self, false);
-  const taken = [];
+  const rules = ownerOnlyRules(self);
+  const taken = []; // the photos taken so far
+  let postId = null; // the post, once it's taken
   const undo = async () => {
-    for (const t of taken) { await tombstone(db, t.id); await itemGone(env, t.id); }
+    for (const id of [...taken.map((t) => t.id), ...(postId ? [postId] : [])]) { await tombstone(db, id); await itemGone(env, id); }
   };
   for (let i = 0; i < photos.length; i++) {
     const answer = await takeRecord(db, { sent: photosSent[i], host: self, lookups, group: rules });
@@ -542,14 +578,13 @@ async function takeGroupPost(env, self, author, { sent, post, photosSent, photos
   const event = post.content.type === "event";
   // The post's row, its photos' rows and files' rows, referenced before any files arrive, so none is cleared away
   // meanwhile.
-  const photoItems = taken.map((t) => t.id);
-  taken.push({ id });
+  postId = id;
   try {
     await db.batch([
       db.prepare(`INSERT INTO items (id, author, type, content, created_at, changed_at, author_last, audience, version, tally)
         VALUES (?, ?, 'post', ?, ?, ?, ?, 'group', ?, ?)`).bind(id, author, JSON.stringify(post.content), written, answer.entry.taken, id, id,
         post.content.poll ? JSON.stringify({ votes: {}, ended_at: null }) : event ? JSON.stringify({ answers: {} }) : null),
-      ...taken.slice(0, -1).flatMap((t, i) => [
+      ...taken.flatMap((t, i) => [
         db.prepare("INSERT INTO items (id, author, type, content, created_at, changed_at, author_last, audience) VALUES (?, ?, 'photo', ?, ?, ?, ?, 'group')")
           .bind(t.id, author, JSON.stringify(t.content), t.at, t.at, t.id),
         db.prepare("INSERT INTO item_photos (photo, post, position) VALUES (?, ?, ?)").bind(t.id, id, i),
@@ -562,7 +597,7 @@ async function takeGroupPost(env, self, author, { sent, post, photosSent, photos
     await undo();
     return { error: error.message };
   }
-  return { id, receipt: answer.receipt, photos: photoItems, undo };
+  return { id, receipt: answer.receipt, photos: taken.map((t) => t.id), undo };
 }
 
 /** A member's record on a post here (POST /_p/records). Once the group's closed (`shut`), only their own deletes. */
@@ -589,7 +624,7 @@ async function memberRecord(env, url, self, member, body, { shut = false } = {})
       return json({ error: now_.poll ? "A poll needs its question." : "A post with no photos needs words." }, 400);
     }
     if (record.kind === "comment" || record.kind === "edit") {
-      const wrong = await wrongMentions(env, got, text);
+      const wrong = await wrongMentions(env, got, text, self);
       if (wrong) return json({ error: wrong }, 400);
     }
   }
@@ -603,7 +638,7 @@ async function memberRecord(env, url, self, member, body, { shut = false } = {})
   const plan = await kindPlan(env, item, now_, got, { guestIds: null, salt: null, isGuest: async () => true });
   if (plan.refused) return json({ error: plan.refused }, 409);
   await keepProfile(env, String(member.identity), body.profile);
-  const rules = await groupRules(env, self, record.kind === "remove" || record.kind === "calloff");
+  const rules = record.kind === "remove" || record.kind === "calloff" ? await adminRules(env, self) : ownerOnlyRules(self);
   // One date of a repeating event (step 6d): its own list, started by the first answer to it, the event's writer's.
   const answer = await takeRecord(db, { sent: body.sent, host: self, lookups: mine.lookups, group: rules, owner: String(item.author) });
   if (answer.refused) {
@@ -685,12 +720,11 @@ async function queueComment(env, origin, id, item, record, fp) {
  * Names for `people` as this group's members list has them (the name each signed into their join, or the owner's), for
  * members' sites that have no signed name or friend's name for someone (groupcopies.js).
  */
-async function memberNames(env, people) {
+async function memberNames(env, people, host) {
   const results = await membersAmong(env.DB, people, "identity, name");
   const own = await groupOwner(env.DB);
-  const self = await hostOf(env);
   const out = Object.fromEntries(results.map((r) => [String(r.identity), String(r.name)]));
-  if (self && own && people.includes(self.owner)) out[self.owner] = String(own.name);
+  if (host && own && people.includes(host.owner)) out[host.owner] = String(own.name);
   return out;
 }
 
@@ -714,6 +748,11 @@ export async function groupNoteFor(env, note, member, shared = new Map()) {
     if (!shared.has(key)) shared.set(key, work());
     return shared.get(key);
   };
+  // The group as host (its chain is checked, so it's read once a run, not for each note): it names the owner.
+  const host = () => {
+    if (!shared.has("\nhost")) shared.set("\nhost", hostOf(env));
+    return shared.get("\nhost");
+  };
   if (note.kind === "item" || note.kind === "here") {
     const base = await once("item", async () => {
       const row = await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
@@ -722,18 +761,18 @@ export async function groupNoteFor(env, note, member, shared = new Map()) {
       const entries = await listEntries(db, note.item);
       const sample = await memberItem(env, String(note.origin), row, member, entries);
       return { row, entries, records: sample.records, delegations: await delegationsFor(db, [keyOf(sample.sent)]),
-        people: await peopleFor(db, [String(row.author)]), names: await memberNames(env, [String(row.author)]) };
+        people: await peopleFor(db, [String(row.author)]), names: await memberNames(env, [String(row.author)], await host()) };
     });
     if (!base) return null;
     // Only the photo links are each member's.
     const item = { ...(await itemForFriend(env, String(note.origin), base.row, Number(member.id), base.entries)), records: base.records };
     return { v: 2, kind: "item", item, here: note.kind === "here", delegations: base.delegations, people: base.people, names: base.names };
   }
-  return once("body", () => sameForMembers(env, note));
+  return once("body", async () => sameForMembers(env, note, await host()));
 }
 
 /** A note's body that's the same for every member it goes to: a comment, a change, an answer, the group closing. */
-async function sameForMembers(env, note) {
+async function sameForMembers(env, note, host) {
   const db = env.DB;
   // The owner closed the group (step 6e): their `close` on the members list, with the group's receipt for it.
   if (note.kind === "closed") {
@@ -764,6 +803,6 @@ async function sameForMembers(env, note) {
     ...(photo && { photo: { post: String(photo.post), index: Number(photo.position) + 1 } }),
     entry: { n: entry.n, fp: entry.fp, taken: entry.taken, prev: at > 0 ? entries[at - 1].head : "", sent: entry.sent },
     receipt, delegations: await delegationsFor(db, [record.key]), people: await peopleFor(db, [record.author]),
-    names: await memberNames(env, [record.author]),
+    names: await memberNames(env, [record.author], host),
   };
 }

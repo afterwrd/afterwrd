@@ -25,6 +25,14 @@ import { attempt, logError } from "./errors.js";
 
 const TIMEOUT_MS = 8000;
 
+/** The labels members may put on posts here, as the group's admins set them (`group.labels`, JSON): a list of words. */
+export function groupLabels(group) {
+  try {
+    const labels = JSON.parse(String(group?.labels ?? "[]"));
+    return Array.isArray(labels) ? labels : [];
+  } catch { return []; }
+}
+
 /** The group's own identity, and its members list's id (the same): null before it has one. */
 export async function groupSelf(env) {
   const host = await ownHost(env);
@@ -174,17 +182,16 @@ export async function takeJoin(env, group, caller, body, { maxWaiting }) {
 /**
  * A member's decision, their leaving, or the owner closing the group: `member` (their row) sent `body` ({sent,
  * delegation}). Taken onto the members list if its rules allow, then group_members brought into line. `tell(member, proof)`: a
- * removed member's site, told. Once the group's `closed`, nothing more is taken (members.js); `onClose(entry)`: the
- * owner's close, just taken.
+ * removed member's site, told. `onClose(entry)`: the owner's close, just taken. (A group that has closed takes nothing
+ * more: its caller says so before asking.)
  */
-export async function takeMemberRecord(env, group, member, body, { maxMembers, tell, closed = false, onClose, onRemoved = async (_target, _body, _record) => {} }) {
+export async function takeMemberRecord(env, group, member, body, { maxMembers, tell, onClose, onRemoved = async (_target, _body, _record) => {} }) {
   const self = await groupSelf(env);
   if (!self) return json({ error: "This group isn't ready yet." }, 409);
   const got = await theirs(env, String(member.identity), body);
   if (got.error) return json({ error: got.error }, 400);
   const { record } = got;
   if (!["approve", "remove", "role", "leave", "close"].includes(record.kind) || record.item !== self.list) return json({ error: "That isn't about this group's members." }, 400);
-  if (closed) return json({ error: "This group has closed." }, 409);
   if (record.kind === "close" && member.role !== "owner") return json({ error: "Only the group's owner can close it." }, 403);
   const target = record.kind === "leave" || record.kind === "close" ? member
     : await env.DB.prepare("SELECT * FROM group_members WHERE join_fp = ?").bind(record.about).first();

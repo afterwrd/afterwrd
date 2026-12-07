@@ -327,7 +327,9 @@ both pass a count that was read first). For the log tables (`ask_log`, `introduc
 `here_log`: one row per thing a sender did, one sender's limit and everyone's) that statement is `takeLog` in
 `src/counted.js`; a new one is added to its list of tables, and `test/counted.mjs` is its test. Limits of another shape (a
 table's size, a count of things in a state, `likes_taken`'s per-person day) are written by hand as one `INSERT … SELECT …
-WHERE (count) < limit`, with a comment saying which limit is in which clause.
+WHERE (count) < limit`, with a comment saying which limit is in which clause. One exception is written where it is: a
+group's new post reads its member's counts first and writes after (`checkRoom` in `groupposts.js`), which holds only while
+nothing between the two waits for another site.
 
 ## Comments
 

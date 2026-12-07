@@ -52,7 +52,7 @@ import { cleanText, DAY, html, json, now, randomToken, sameSecret, sha256Hex, to
 import { signedFile } from "./share.js";
 import { hostingKey } from "./keys.js";
 import { groupNewKey, setGroupIdentity } from "./groupidentity.js";
-import { callMember, groupOwner, groupSelf, identityAgain, ownerQuery, signedMember, signedMembers, takeJoin, takeMemberRecord, waitingAnswer } from "./groupmembers.js";
+import { callMember, groupLabels, groupOwner, groupSelf, identityAgain, ownerQuery, signedMember, signedMembers, takeJoin, takeMemberRecord, waitingAnswer } from "./groupmembers.js";
 import { outbox } from "./objects.js";
 import { leaveIt, raised } from "./reports.js";
 import { bodyBytes, bodyJson, siteCalling } from "./calls.js";
@@ -152,7 +152,7 @@ export async function groupObject(db, site, group, member) {
     // @mentions: who's in it, with who they are, to mention, and who may use @here.
     "afterwrd:people": members.results.map((m) => ({ type: "Person", id: actorId(m.origin), name: m.name, ...(m.identity && { "afterwrd:person": m.identity }) })),
     // The labels members may put on posts here (public/static/labels.js), as its admins set them.
-    "afterwrd:labels": (() => { try { return JSON.parse(String(group.labels ?? "[]")); } catch { return []; } })(),
+    "afterwrd:labels": groupLabels(group),
     "afterwrd:hereAnyone": Boolean(group.here_anyone), "afterwrd:mayHere": isAdmin(member) || Boolean(group.here_anyone),
     // Posts its admins have pinned to the top of its page, newest pin first: only those still here.
     "afterwrd:pinned": pinned.results.map((r) => String(r.id)),
@@ -466,7 +466,8 @@ export async function handleGroupApi(request, env, url) {
   if (gone) return json({ error: "This group has closed." }, 410);
   if (!member || !group) return json({ error: "Not a member of this group." }, 401);
   const shut = closedGroup(group);
-  const record = (body) => takeMemberRecord(env, group, member, body, { maxMembers: maxMembers(env), closed: Boolean(shut),
+  // A group that has closed (its last 30 days) takes no more members' decisions.
+  const record = (body) => shut ? json({ error: "This group has closed." }, 409) : takeMemberRecord(env, group, member, body, { maxMembers: maxMembers(env),
     tell: (m, proof) => tellRemoved(env, m, proof), onClose: (entry) => closed(env, url.origin, group, entry),
     // "Remove and clear up" (docs/safety-plan.md 3.4): everything they wrote here goes too, removed by the group itself.
     onRemoved: async (target, body) => { if (body?.clear === true) await clearing(env, String(target.identity)); } });
