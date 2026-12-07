@@ -92,6 +92,8 @@ export class Rules {
     this.emptied = new Set(); // fps a delete or removal here has already acted on
     this.closed = false;
     this.ended = false; // a poll's voting, ended by its owner (`end`)
+    /** Whether `add` wants each entry's decoded content (a members list's roles are in it): decoding costs a hash, so only these ask. */
+    this.readsContent = false;
     this.n = 0;
     this.from = 0; // the points up to here can't be checked: they were before what this reader started from
   }
@@ -247,6 +249,7 @@ export class Rules {
    * fingerprint), from the first or a checkpoint, so what's new is checked against all of them.
    */
   async carryOn(kept) {
+    if (!kept.length) return this;
     const first = kept[0].n;
     // Kept from a checkpoint: its running fingerprint wasn't kept, so a `seen` naming it can't be checked either.
     if (first > 1) { this.n = first - 1; this.from = first; }
@@ -293,32 +296,36 @@ export class GroupRules extends Rules {
 }
 
 /**
- * Checks a list as a host shows it. `entries` run from just after `from` (a checkpoint; none for the start), or after
- * `rules` already worked out from what this reader checked before, or after `kept` (those entries themselves), to the
- * end; `signedHead` is the host's signature on the end.
- * Returns {entries: [{n, fp, taken, state, record, content}], upTo, head, problem}: everything up to `upTo` checked; a
+ * Checks a list as a host shows it, by `rules` (members.js makeRules: the rules for this kind of list, fresh, or carried
+ * on with `carryOn` from entries this reader checked before and kept). `entries` run from just after `from` (a checkpoint;
+ * none for the start), or after what `rules` already worked out, to the end; `signedHead` is the host's signature on the end.
+ * Returns {entries: [{n, fp, taken, state, record, content}], upTo, head, problem, rules}: everything up to `upTo` checked; a
  * `problem` says why the rest isn't shown ("broken": the running fingerprint doesn't add up, or the head isn't signed;
  * "unexpected": an entry no honest host would have taken or sent: one changed on the way, an act on another record
  * without its delegation, a kind that carries words without them). Each entry's state is "ok", "deleted", "removed",
  * "left-out" (gone, with nothing signed saying why) or "failed" (its writer can't be judged here: hidden).
  */
-export async function checkList({ host, hostingKey, list, owner = null, entries, signedHead, from = null, lookups, Kind = Rules, group = null, rules: built = null, kept = null }) {
-  // `built`: rules already worked out from entries this reader checked before and kept (as a members list is:
-  // groupjoin.js), carried on from where they got to; or `kept`, those entries themselves (threads.js), to work them out.
-  const rules = built ?? (group ? new GroupRules({ host, list, owner, group }) : new Kind({ host, list, owner }));
-  if (!built && kept?.length) await rules.carryOn(kept);
-  if (built || kept?.length) from = { n: rules.n, head: rules.heads.get(rules.n) };
+export async function checkList({ host, hostingKey, list, entries, signedHead, from = null, lookups, rules }) {
+  if (rules.n > 0) from = { n: rules.n, head: rules.heads.get(rules.n) };
   else if (from) rules.startAt(from.n, from.head);
+  const { shown, problem: found } = await checkEntries(rules, entries, lookups);
+  let problem = found;
+  // The end must be what the host signed.
+  const end = shown.length ? { n: shown.at(-1).n, head: rules.heads.get(shown.at(-1).n) } : from;
+  const signed = await checkHead(signedHead, { hostingKey, host, list });
+  if (!problem && (!signed || !end || signed.n !== end.n || signed.head !== end.head)) problem = "broken";
+  problem = settleGone(shown, problem);
+  return { entries: shown, upTo: end?.n ?? 0, head: end?.head ?? "", problem, rules };
+}
+
+/** Each entry in turn against `rules`: what's shown of them, and the problem that stopped it (null if none). */
+async function checkEntries(rules, entries, lookups) {
   const shown = [];
-  const checked = [];
   let problem = null;
   // More than the list could ever hold: refused before any of it is checked, as it would be at the entry past the
   // most, so a host can't make this site spend seconds on a list no honest host has (and the site answers nobody
   // meanwhile).
-  if (rules.n + entries.length > rules.most) {
-    problem = "broken";
-    entries = [];
-  }
+  if (rules.n + entries.length > rules.most) return { shown, problem: "broken" };
   for (const e of entries) {
     if (!e || e.n !== rules.n + 1 || !isId(e.fp) || !Number.isSafeInteger(e.taken)) { problem = "broken"; break; }
     // The record sent must be the one the list names, whether or not it checks: otherwise the host put another in.
@@ -337,19 +344,22 @@ export async function checkList({ host, hostingKey, list, owner = null, entries,
     }
     const head = await rules.add({ fp: e.fp, taken: e.taken, record: got?.record ?? null, byHost: got?.byHost ?? false, content: got?.content });
     if (e.head !== head) { problem = "broken"; break; }
-    checked.push(e);
     shown.push({ n: e.n, fp: e.fp, taken: e.taken, state: got ? "ok" : e.sent ? "failed" : "gone", record: got?.record ?? null, content: got?.content, by: got?.record.author ?? null,
       ...(got?.byHost && { byHost: true }), ...(!got && e.sent && { claimed: claimedAct(e.sent) }) });
   }
-  // The end must be what the host signed.
-  const end = shown.length ? { n: shown.at(-1).n, head: rules.heads.get(shown.at(-1).n) } : from;
-  const signed = await checkHead(signedHead, { hostingKey, host, list });
-  if (!problem && (!signed || !end || signed.n !== end.n || signed.head !== end.head)) problem = "broken";
-  // What became of each record that's gone: a signed delete by its writer, or a removal. A host only ever empties an
-  // entry when one names it (hosted.js), and sends everything from where a reader starts to the list's end, so the act
-  // is always in what's read. One emptied with nothing that names it is the host's doing (it could bring back deleted
-  // words, or undo an edit or a removal, by leaving the act out), unless the act is there but its writer can't be
-  // judged here (`claimed`): then the words are gone either way.
+  return { shown, problem };
+}
+
+/**
+ * What became of each record that's gone, written into `shown`: a signed delete by its writer, or a removal. A host only
+ * ever empties an entry when one names it (hosted.js), and sends everything from where a reader starts to the list's
+ * end, so the act is always in what's read. One emptied with nothing that names it is the host's doing (it could bring
+ * back deleted words, or undo an edit or a removal, by leaving the act out), unless the act is there but its writer
+ * can't be judged here (`claimed`): then the words are gone either way. Returns the problem to go with it: `problem`
+ * if there is one already, else "unexpected" for either of those.
+ * @param {any[]} shown @param {string | null} problem @returns {string | null}
+ */
+function settleGone(shown, problem) {
   // (Each act found by what it names, once: not by looking through every entry for every gone one.)
   const acts = new Map();
   const claimed = new Set();
@@ -369,5 +379,5 @@ export async function checkList({ host, hostingKey, list, owner = null, entries,
   const showing = new Set(shown.filter((t) => t.state === "ok").map((t) => t.fp));
   if (!problem && shown.some((o) => ["delete", "remove"].includes(o.claimed?.kind) && showing.has(o.claimed.about))) problem = "unexpected";
   for (const s of shown) delete s.claimed;
-  return { entries: shown, upTo: end?.n ?? 0, head: end?.head ?? "", problem, rules };
+  return problem;
 }

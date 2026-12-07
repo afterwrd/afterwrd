@@ -17,6 +17,7 @@
 //                             {people: {kind, after}} -> {rows, more}: its friends, groups, who each post is for, and
 //                             likes, which the download can't prove: only those it gives come.
 import { checkList, CHECKPOINT, signHead } from "./lists.js";
+import { makeRules } from "./members.js";
 import { checkPasskeyProof, moveOf } from "./identity.js";
 import { checkProfile, confirmFrom, fetchServed, identityState, learnIdentity, noteSeen, parseChain, readChain, seenTimes } from "./identities.js";
 import { hostingKey, proofFrom } from "./keys.js";
@@ -313,7 +314,7 @@ export async function verifyLists(env, url, mi, after) {
     // The end is this site's own signature on the length and running fingerprint the download gives: the list must
     // add up to exactly that, entry by entry, from the start.
     const signedHead = await signHead(key.privateKey, { host: mi.person, list: id, n, head });
-    const checked = await checkList({ host: mi.person, hostingKey: key.publicKey, list: id, owner, entries, signedHead, lookups });
+    const checked = await checkList({ host: mi.person, hostingKey: key.publicKey, list: id, rules: makeRules({ host: mi.person, list: id, owner }), entries, signedHead, lookups });
     if (checked.problem || checked.upTo !== n || checked.head !== head || entries.length !== n) return { problem: id };
     const item = await db.prepare("SELECT author, content, audience, type FROM items_move WHERE id = ?").bind(id).first();
     if (item) {

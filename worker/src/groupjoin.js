@@ -86,8 +86,8 @@ async function checkMembers(env, group, data, { rules = null } = {}) {
     if (data.owner !== state.current.owner) throw new Refusal("The group's members list doesn't check.");
     return { entries: [], upTo: 0, head: "", problem: null, rules: new MemberRules({ host: person, list: person, owner: String(data.owner) }) };
   }
-  const checked = await checkList({ host: person, hostingKey: state.current.hosting, list: person, owner: String(data.owner ?? ""), Kind: MemberRules,
-    entries, signedHead: data.signedHead, rules,
+  const checked = await checkList({ host: person, hostingKey: state.current.hosting, list: person,
+    rules: rules ?? new MemberRules({ host: person, list: person, owner: String(data.owner ?? "") }), entries, signedHead: data.signedHead,
     lookups: { identityOf: (p) => identityState(env, p), delegationOf: async (key) => data.delegations?.[key] ?? null } });
   if (checked.problem || data.owner !== state.current.owner) throw new Refusal("The group's members list doesn't check.");
   return checked;

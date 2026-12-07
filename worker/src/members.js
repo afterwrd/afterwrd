@@ -11,7 +11,10 @@
 // point in this list at which they held the role, and is refused if their role has changed since (so an admin whose
 // role was taken away can't act on what they saw before). The same rules decide what the group takes and what a reader
 // accepts (lists.js).
-import { Rules } from "./lists.js";
+//
+// This file also says which rules judge which list (makeRules): the host taking a record, a site reading a list back,
+// and a site moving in all ask it, so they can't choose differently.
+import { GroupRules, Rules } from "./lists.js";
 
 const MAX_MEMBER_ENTRIES = 20_000;
 const MEMBER_ENDINGS = 2_000; // leaves, removals and a close a full list still takes
@@ -23,6 +26,7 @@ export class MemberRules extends Rules {
   constructor({ host, list, owner }) {
     super({ host, list, owner });
     this.most = MAX_MEMBER_ENTRIES + MEMBER_ENDINGS;
+    this.readsContent = true; // a role is in its record's content
     /** @type {Map<string, { person: string, state: "waiting" | "in" | "out", n: number, counted?: boolean }>} join fp -> what became of it (counted: towards asking too often) */
     this.joins = new Map();
     /** @type {Map<string, { join: string, role: "admin" | "member" }>} person -> their newest join, and role */
@@ -122,4 +126,14 @@ export class MemberRules extends Rules {
     }
     return head;
   }
+}
+
+/**
+ * The rules that judge `list`, hosted by `host`: a group's members list (its id is the host's own) goes by MemberRules,
+ * a post in a group (`group`: lists.js GroupRules) by GroupRules, anything else by Rules. `owner`: the list's writer.
+ * The one place this is decided, so a host can't take what a reader would refuse.
+ */
+export function makeRules({ host, list, owner = null, group = null }) {
+  if (list === host) return new MemberRules({ host, list, owner });
+  return group ? new GroupRules({ host, list, owner, group }) : new Rules({ host, list, owner });
 }

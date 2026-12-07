@@ -25,6 +25,7 @@ import { cleanLikes, copyAllowance, copyFromRow, countCopies, eventMayFall, grou
 import { identityState, learnPeopleIn, signersIn } from "./identities.js";
 import { keepKnown, namesFor } from "./items.js";
 import { checkHead, checkList, dateList, headOf } from "./lists.js";
+import { makeRules } from "./members.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./threads.js";
 import { CLOSE_SECONDS, MAX_GROUP_PHOTOS } from "./groups.js";
 import { groupGoneHere, isAdmin, membersAgain, parseGroup, refresh, signedRole } from "./membership.js";
@@ -452,8 +453,8 @@ export async function groupThread(env, from, group, id, people = []) {
   const me = await ownHost(env);
   let signed = await learnPeople(env, data.people, data, group);
   let admins = await checkRoles(env, group, owner, data.roles, data.delegations);
-  const check = (entries, from, kept = null) => checkList({ host, hostingKey: state.current.hosting, list: id, owner: copy ? String(copy.author) : String(data.owner ?? ""),
-    entries, signedHead: data.signedHead, from, kept, lookups: lookupsWith(env, data.delegations), group: { owner, admin: (p) => admins.has(p) } });
+  const check = async (entries, from, kept = null) => checkList({ host, hostingKey: state.current.hosting, list: id,
+    rules: await makeRules({ host, list: id, owner: copy ? String(copy.author) : String(data.owner ?? ""), group: { owner, admin: (p) => admins.has(p) } }).carryOn(kept ?? []), entries, signedHead: data.signedHead, from, lookups: lookupsWith(env, data.delegations) });
   // A removal by an admin says so, worked out from the owner's signed roles while they're at hand (and kept so).
   const flagged = (list) => list.map((e) => (e.removedBy ? { ...e, removedByAdmin: Boolean(e.removedByAdmin || (e.removedBy !== owner && admins.has(e.removedBy))) } : e));
   let result = null;
@@ -875,9 +876,9 @@ export async function groupDate(env, from, group, id, date, admins = new Set()) 
   const dateAdmins = await checkRoles(env, group, String(state.current.owner), data.roles, data.delegations);
   const entries = Array.isArray(data.entries) ? data.entries : [];
   const from0 = data.checkpoint && (await checkHead(data.checkpoint, { hostingKey: state.current.hosting, host, list }));
-  const result = await checkList({ host, hostingKey: state.current.hosting, list, owner: copy ? String(copy.author) : "", entries,
-    signedHead: data.signedHead, from: from0 ? { n: from0.n, head: from0.head } : null, lookups: lookupsWith(env, data.delegations),
-    group: { owner: String(state.current.owner), admin: (p) => admins.has(p) || dateAdmins.has(p) } });
+  const rules = makeRules({ host, list, owner: copy ? String(copy.author) : "", group: { owner: String(state.current.owner), admin: (p) => admins.has(p) || dateAdmins.has(p) } });
+  const result = await checkList({ host, hostingKey: state.current.hosting, list, rules, entries,
+    signedHead: data.signedHead, from: from0 ? { n: from0.n, head: from0.head } : null, lookups: lookupsWith(env, data.delegations) });
   const day = dateTally(result.entries.map((e) => ({ e, r: e.record ? { record: e.record, content: e.content } : null })));
   const last = entries.find((e) => e.n === result.upTo);
   return { ...day, seen: last ? { n: last.n, h: last.head } : null, mine, problem: result.problem };

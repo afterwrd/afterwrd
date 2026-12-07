@@ -3,7 +3,7 @@
 // their browsers (real browser keys, allowed by software passkeys). Then bad writers try their luck with the host, and a
 // bad host tries its luck with readers.
 import { pathToFileURL } from "node:url";
-const { signed, readIdentity, makeRecord, checkRecord, recordTrouble, makeStamp, testStampsFrom, stampKeys, answerStamps, Rules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord, readList, local, MemberRules,
+const { makeRules, signed, readIdentity, makeRecord, checkRecord, recordTrouble, makeStamp, testStampsFrom, stampKeys, answerStamps, Rules, GroupRules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord, readList, local, MemberRules,
   forgetPeople, learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed, trimCopies, copyAllowance, countCopies, friendCopies, groupCopies,
   signedMember, withWork, sharePosts, shareAlbum, sharePhoto, shareAlbums, writesCheck, ARCHIVE, chargedTo, LIMITS, testLimits, measure, measured }
   = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
@@ -108,7 +108,7 @@ async function writeAndTake(who, host, fields, content, opts = {}, taken = NOW) 
   return { ...answer, fp: made.fp };
 }
 const read = async (host, { entries = host.entries, signedHead, from = null, hostingKey = host.owner.state.current.hosting } = {}) =>
-  checkList({ host: host.owner.id, hostingKey, list: host.list, owner: host.owner.id, entries: structuredClone(entries),
+  checkList({ host: host.owner.id, hostingKey, list: host.list, rules: makeRules({ host: host.owner.id, list: host.list, owner: host.owner.id }), entries: structuredClone(entries),
     signedHead: signedHead ?? (await host.signed()), from, lookups });
 
 // --- an honest conversation -----------------------------------------------------------------------------------------
@@ -268,7 +268,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
     }
     return entries;
   };
-  const checkAll = async (entries) => checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list, owner: ann.id, entries, lookups,
+  const checkAll = async (entries) => checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list, rules: makeRules({ host: ann.id, list, owner: ann.id }), entries, lookups,
     signedHead: await signHead(ann.hosting.privateKey, { host: ann.id, list, n: entries.length, head: entries.at(-1).head }) });
   const full = await build(2010);
   let started = Date.now();
@@ -305,7 +305,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   check("…nor is deleting the delete", (await writeAndTake(bob, shed, { kind: "delete", about: unsaid.fp }, undefined)).refused === "That's already gone.");
   const withWords = structuredClone(shed.entries);
   withWords[1].sent = words;
-  const noKey = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: shed.list, owner: ann.id, entries: withWords,
+  const noKey = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: shed.list, rules: makeRules({ host: ann.id, list: shed.list, owner: ann.id }), entries: withWords,
     signedHead: await shed.signed(), lookups: { ...lookups, delegationOf: async (k) => (k === bob.browser.publicKey ? null : delegations.get(k) ?? null) } });
   check("…nor one sent without its delegation", noKey.problem === "unexpected", noKey.problem);
   // …nor one simply left out: the words back, the delete's entry emptied (its fingerprint, time and head kept).
@@ -323,11 +323,11 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   await writeAndTake(ann, removable, { kind: "remove", about: rude.fp }, undefined);
   const unremoved = structuredClone(removable.entries);
   unremoved[1].sent = words2;
-  const annUnknown = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: removable.list, owner: ann.id, entries: unremoved,
+  const annUnknown = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: removable.list, rules: makeRules({ host: ann.id, list: removable.list, owner: ann.id }), entries: unremoved,
     signedHead: await removable.signed(), lookups: { ...lookups, identityOf: async (p) => (p === ann.id ? null : states.get(p) ?? null) } });
   check("…nor a removal by someone the host left unknown, with what it removed shown again", annUnknown.problem === "unexpected", annUnknown.problem);
   // A comment (not a delete or removal) whose delegation the host leaves out: an honest host always has it.
-  const hidden = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: post.list, owner: ann.id, entries: post.entries,
+  const hidden = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: post.list, rules: makeRules({ host: ann.id, list: post.list, owner: ann.id }), entries: post.entries,
     signedHead: await post.signed(), lookups: { ...lookups, delegationOf: async (k) => (k === bob.browser.publicKey ? null : delegations.get(k) ?? null) } });
   check("…nor a comment sent without its delegation, to hide it quietly", hidden.problem === "unexpected", hidden.problem);
 }
@@ -362,9 +362,9 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   const head = await headOf({ host: ann.id, list: chat.list, prev: chat.entries.at(-1).head, n: 3, fp: hersFp, taken: NOW });
   const fresh = [{ n: 3, fp: hersFp, taken: NOW, head, sent: hers.sent }];
   const signedHead = await signHead(ann.hosting.privateKey, { host: ann.id, list: chat.list, n: 3, head });
-  const onward = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: chat.list, owner: ann.id, entries: fresh, signedHead, kept, lookups });
+  const onward = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: chat.list, rules: await makeRules({ host: ann.id, list: chat.list, owner: ann.id }).carryOn(kept), entries: fresh, signedHead, lookups });
   check("reading on from what was kept, a delete of someone else's words is spotted", onward.problem === "unexpected", onward.problem);
-  const fromStart = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: chat.list, owner: ann.id,
+  const fromStart = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: chat.list, rules: makeRules({ host: ann.id, list: chat.list, owner: ann.id }),
     entries: [...structuredClone(chat.entries), ...fresh], signedHead, lookups });
   check("…as it is reading from the start", fromStart.problem === "unexpected", fromStart.problem);
 }
@@ -505,7 +505,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
     prev: first.entry.fp, about: first.entry.fp }, undefined, writer.browser);
   check("a delete on the second page", !(await takeRecord(db, { sent: del.sent, host, lookups, taken: NOW + 2 })).refused);
   const back = await readList(db, itemRecord.fp, { host });
-  const seen = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: itemRecord.fp, owner: ann.id, entries: back.entries, signedHead: back.signedHead, lookups });
+  const seen = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: itemRecord.fp, rules: makeRules({ host: ann.id, list: itemRecord.fp, owner: ann.id }), entries: back.entries, signedHead: back.signedHead, lookups });
   check("…reaches back to the first: the whole list, read back, checks, with it deleted and its words gone",
     !seen.problem && seen.entries.length === 62 && seen.entries[1].state === "deleted" && seen.entries.filter((e) => e.state === "ok").length === 61
     && !JSON.stringify(back.entries).includes(b64url(encode({ text: `hello from ${writer.origin}` }))), seen.problem);
@@ -523,7 +523,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
     (await answerStamps({ DB: db }, laterBy.id, { stamps: [theirs] }, { lookups })).stamped.join() === later.fp && entryOf(later.fp).sent.stamp?.at === NOW + 1);
   testStampsFrom(Number.MAX_SAFE_INTEGER, 0);
   const afterCut = await readList(db, itemRecord.fp, { host });
-  const readAfter = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: itemRecord.fp, owner: ann.id, entries: afterCut.entries, signedHead: afterCut.signedHead, lookups });
+  const readAfter = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: itemRecord.fp, rules: makeRules({ host: ann.id, list: itemRecord.fp, owner: ann.id }), entries: afterCut.entries, signedHead: afterCut.signedHead, lookups });
   check("…so past the cut-over it still shows, and the list still checks, while one nobody stamped doesn't show",
     !readAfter.problem && readAfter.entries.find((e) => e.n === 30)?.state === "ok" && readAfter.entries.find((e) => e.n === 31)?.state === "failed", readAfter.problem);
   testStampsFrom(Number.MAX_SAFE_INTEGER);
@@ -553,7 +553,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   check("a long list fills: 521 entries", point.n === 521, `${point.n}`);
   const fresh = await readList(db, longItem.fp, { host });
   const fromCp = fresh.checkpoint && await checkHead(fresh.checkpoint, { hostingKey: ann.state.current.hosting, host: ann.id, list: longItem.fp });
-  const longRead = fromCp && await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: longItem.fp, owner: ann.id,
+  const longRead = fromCp && await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: longItem.fp, rules: makeRules({ host: ann.id, list: longItem.fp, owner: ann.id }),
     entries: fresh.entries, signedHead: fresh.signedHead, from: fromCp, lookups });
   check("a new reader of it starts from the signed checkpoint at 500, and checks the rest", fromCp?.n === 500 && fresh.entries.length === 21
     && !longRead?.problem && longRead.upTo === 521, longRead?.problem);
@@ -583,7 +583,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   const out = await makeRecord({ kind: "remove", author: ann.id, host: group.id, item: group.id, seen: await memberAt(), prev: letIn.fp, about: joined.fp }, undefined, ann.browser);
   const tookOut = await takeRecord(db, { sent: out.sent, host: gHost, lookups, taken: NOW + 7 });
   const members = await readList(db, group.id, { host: gHost });
-  const read = await checkList({ host: group.id, hostingKey: group.state.current.hosting, list: group.id, owner: ann.id, Kind: MemberRules,
+  const read = await checkList({ host: group.id, hostingKey: group.state.current.hosting, list: group.id, rules: makeRules({ host: group.id, list: group.id, owner: ann.id }),
     entries: members.entries, signedHead: members.signedHead, lookups });
   check("removing someone from a group keeps their join on its members list, which still checks", !tookJoin.refused && !tookIn.refused && !tookOut.refused
     && members.entries[0].sent && !read.problem && read.rules.roleOf(cat.id) === null, `${tookJoin.refused} ${tookIn.refused} ${tookOut.refused} ${read.problem}`);
@@ -647,6 +647,20 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   check("…and these kinds belong only in a members list", new Rules({ host: G, list: "i".repeat(43), owner: ann.id })
     .refuse({ ...(await sign(bob, "join", {}, { name: "Bob" })).got, record: { ...(await sign(bob, "join", {}, { name: "Bob" })).got.record, item: "i".repeat(43) } }, NOW)
     === "That belongs in a group's members list.");
+}
+
+// --- which rules judge which list (members.js makeRules): one choice for the host and every reader ---------------------
+
+{
+  const H = "h".repeat(43), L = "l".repeat(43), who = "w".repeat(43);
+  const group = { owner: who, admin: () => false };
+  const kindOf = (rules) => (rules instanceof MemberRules ? "members" : rules instanceof GroupRules ? "group" : rules instanceof Rules ? "item" : "?");
+  check("a list whose id is the host's own is a members list, in a group or not",
+    kindOf(makeRules({ host: H, list: H, owner: who })) === "members" && kindOf(makeRules({ host: H, list: H, owner: who, group })) === "members");
+  check("a post in a group goes by the group's rules; any other list, by an item's",
+    kindOf(makeRules({ host: H, list: L, owner: who, group })) === "group" && kindOf(makeRules({ host: H, list: L, owner: who })) === "item");
+  check("only a members list asks for each entry's words (the cost of reading them is only worth it for its roles)",
+    makeRules({ host: H, list: H }).readsContent === true && makeRules({ host: H, list: L, group }).readsContent === false && makeRules({ host: H, list: L }).readsContent === false);
 }
 
 // --- an item's list: whose it is, and closing (lists.js Rules) -------------------------------------------------------

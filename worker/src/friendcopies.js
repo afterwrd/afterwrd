@@ -18,6 +18,7 @@ import { checkReceipts, queueReceipts } from "./receipts.js";
 import { compareMine, compareThread, keepSent, TAKEN_SQL, willRetry } from "./sentchecks.js";
 import { checkRecord } from "./records.js";
 import { checkHead, checkList } from "./lists.js";
+import { makeRules } from "./members.js";
 import { friendPicture, signedLink } from "./friends.js";
 import { DATE_RE, writtenAt, recordOf } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
@@ -700,8 +701,8 @@ export async function friendThread(env, from, connection, id) {
   await learn(data);
   const hostState = await identityState(env, person);
   if (!hostState) return { error: "Their site's identity couldn't be checked." };
-  const check = (entries, from, kept = null) => checkList({ host: person, hostingKey: hostState.current.hosting, list: id, owner: copy ? String(copy.author) : String(data.owner ?? person),
-    entries, signedHead: data.signedHead, from, kept, lookups: lookupsWith(env, data.delegations) });
+  const check = async (entries, from, kept = null) => checkList({ host: person, hostingKey: hostState.current.hosting, list: id,
+    rules: await makeRules({ host: person, list: id, owner: copy ? String(copy.author) : String(data.owner ?? person) }).carryOn(kept ?? []), entries, signedHead: data.signedHead, from, lookups: lookupsWith(env, data.delegations) });
   let result = null;
   let changed = false;
   if (kept) {

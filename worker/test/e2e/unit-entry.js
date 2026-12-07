@@ -26,9 +26,9 @@ export { ownIdentity } from "../../src/owner.js";
 // What lists.mjs tests (afterwrd 2).
 export { makeRecord, parseRecord, recordOf } from "../../public/static/records.js";
 export { checkRecord, recordTrouble, makeStamp, testStampsFrom, stampKeys, stampKept } from "../../src/records.js";
-export { Rules, checkList, signHead, checkHead, headOf, PER_AUTHOR, EDIT_SECONDS, MAX_ENTRIES } from "../../src/lists.js";
+export { Rules, GroupRules, checkList, signHead, checkHead, headOf, PER_AUTHOR, EDIT_SECONDS, MAX_ENTRIES } from "../../src/lists.js";
 export { takeRecord, readList, listEntries } from "../../src/hosted.js";
-export { MemberRules } from "../../src/members.js";
+export { MemberRules, makeRules } from "../../src/members.js";
 export { local } from "../../src/sqlite.js";
 // Names as the owner knows people (step 7b).
 export { fold } from "../../src/names.js";

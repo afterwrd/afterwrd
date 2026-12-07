@@ -10,9 +10,9 @@ import { checkCall, signCall } from "./signedcalls.js";
 import { markMemberRemoved } from "./reports.js";
 import { fetchIdentity, hostingKeyFor, identityState, mayRefetch, checkProfile, keepNewerProfile } from "./identities.js";
 import { keepKnown, lookupsFor, sentDelegationOf, withDelegation } from "./items.js";
-import { entryRecords, listEntries, readList, takeRecord } from "./hosted.js";
-import { PAGE } from "./lists.js";
+import { entryRecords, readList, replay, takeRecord } from "./hosted.js";
 import { MemberRules } from "./members.js";
+import { PAGE } from "./lists.js";
 import { delegationsFor, peopleFor } from "./friendhost.js";
 import { contentOf, recordOf } from "../public/static/records.js";
 
@@ -181,11 +181,12 @@ export async function takeJoin(env, group, caller, body, { maxWaiting }) {
 
 /**
  * A member's decision, their leaving, or the owner closing the group: `member` (their row) sent `body` ({sent,
- * delegation}). Taken onto the members list if its rules allow, then group_members brought into line. `tell(member, proof)`: a
- * removed member's site, told. `onClose(entry)`: the owner's close, just taken. (A group that has closed takes nothing
- * more: its caller says so before asking.)
+ * delegation}). Taken onto the members list if its rules allow, then group_members brought into line, one block a kind.
+ * `tell(member, proof)`: a removed member's site, told. `onRemoved(member, body, record)`: what's cleared up once a member
+ * (not someone only asking) is out. `onClose(entry)`: the owner's close, just taken. (A group that has closed takes
+ * nothing more: its caller says so before asking.)
  */
-export async function takeMemberRecord(env, group, member, body, { maxMembers, tell, onClose, onRemoved = async (_target, _body, _record) => {} }) {
+export async function takeMemberRecord(env, group, member, body, { maxMembers, tell, onRemoved, onClose }) {
   const self = await groupSelf(env);
   if (!self) return json({ error: "This group isn't ready yet." }, 409);
   const got = await theirs(env, String(member.identity), body);
@@ -205,34 +206,43 @@ export async function takeMemberRecord(env, group, member, body, { maxMembers, t
   await keepKnown(env.DB, got.delegation);
   const db = env.DB;
   if (record.kind === "approve") await db.prepare("UPDATE group_members SET approved_at = ? WHERE id = ?").bind(now(), target.id).run();
-  if (record.kind === "role") {
-    const role = (await contentOf(record, body.sent.content, body.sent.salt))?.role;
-    if (role === "admin" || role === "member") await db.prepare("UPDATE group_members SET role = ? WHERE id = ?").bind(role, target.id).run();
-  }
-  if (record.kind === "remove" || record.kind === "leave") {
-    // The removal as signed, and where the group took it, so their site needn't take the group's word for it.
-    // Out first, in the same breath as the list takes it: they lose access at once, and for good even if what follows
-    // (telling their site, which may be slow on purpose) is cut off (security review 2026-11 L11).
-    await db.prepare("DELETE FROM group_members WHERE id = ?").bind(target.id).run();
-    if (record.kind === "remove") {
-      // Anything reported about what they wrote here is dealt with (reports.js); and a member (not someone only asking)
-      // can't ask to join again until an admin lets them (docs/safety-plan.md 3.4).
-      if (target.identity) await markMemberRemoved(db, String(target.identity), record.author);
-      if (target.identity && target.approved_at) {
-        await db.prepare("INSERT OR REPLACE INTO group_removed (person, name, removed_at) VALUES (?, ?, ?)").bind(String(target.identity), String(target.name ?? "Someone"), now()).run();
-      }
-      const { n, fp, taken } = answer.entry;
-      const proof = { sent: body.sent, entry: { n, fp, taken, prev: await headAt(db, self.list, n - 1) }, receipt: answer.receipt };
-      const told = attempt(env, "Telling a removed member", Promise.resolve().then(() => tell(target, proof)));
-      if (!later(told)) await told;
-    }
-    // Only once they're out: anything more (clearing up what they wrote) mustn't leave them in if it goes wrong.
-    if (record.kind === "remove" && target.identity && target.approved_at) {
-      try { await onRemoved(target, body, record); } catch (error) { logError("After removing a member", error); }
-    }
-  }
-  if (record.kind === "close") await onClose(answer.entry);
+  else if (record.kind === "role") await setRole(db, target, record, body);
+  else if (record.kind === "leave") await db.prepare("DELETE FROM group_members WHERE id = ?").bind(target.id).run();
+  else if (record.kind === "remove") await removeMember(env, self, target, { record, body, answer, tell, onRemoved });
+  else await onClose(answer.entry);
   return json({ ok: true, receipt: answer.receipt, n: answer.entry?.n ?? null });
+}
+
+/** The owner's `role` record: the role in its content, if it is one. */
+async function setRole(db, target, record, body) {
+  const role = (await contentOf(record, body.sent.content, body.sent.salt))?.role;
+  if (role === "admin" || role === "member") await db.prepare("UPDATE group_members SET role = ? WHERE id = ?").bind(role, target.id).run();
+}
+
+/**
+ * An admin's `remove` of `target` (a member, or someone only asking), taken as `answer`. Out first, in the same breath as
+ * the list takes it: they lose access at once, and for good even if what follows (telling their site, which may be slow
+ * on purpose) is cut off (security review 2026-11 L11). Only once they're out is anything more done: it mustn't leave
+ * them in if it goes wrong.
+ */
+async function removeMember(env, self, target, { record, body, answer, tell, onRemoved }) {
+  const db = env.DB;
+  await db.prepare("DELETE FROM group_members WHERE id = ?").bind(target.id).run();
+  const wasMember = Boolean(target.identity && target.approved_at);
+  // Anything reported about what they wrote here is dealt with (reports.js); and a member (not someone only asking)
+  // can't ask to join again until an admin lets them (docs/safety-plan.md 3.4).
+  if (target.identity) await markMemberRemoved(db, String(target.identity), record.author);
+  if (wasMember) {
+    await db.prepare("INSERT OR REPLACE INTO group_removed (person, name, removed_at) VALUES (?, ?, ?)").bind(String(target.identity), String(target.name ?? "Someone"), now()).run();
+  }
+  // The removal as signed, and where the group took it, so their site needn't take the group's word for it.
+  const { n, fp, taken } = answer.entry;
+  const proof = { sent: body.sent, entry: { n, fp, taken, prev: await headAt(db, self.list, n - 1) }, receipt: answer.receipt };
+  const told = attempt(env, "Telling a removed member", Promise.resolve().then(() => tell(target, proof)));
+  if (!later(told)) await told;
+  if (wasMember) {
+    try { await onRemoved(target, body, record); } catch (error) { logError("After removing a member", error); }
+  }
 }
 
 /** A list's running fingerprint at entry `n` ("" before the first), from its stored pages; null if it isn't there. */
@@ -273,11 +283,7 @@ export async function membersAmong(db, people, columns) {
 export async function membersNow(env, self) {
   const row = await env.DB.prepare("SELECT owner FROM lists WHERE id = ?").bind(self.list).first();
   const rules = new MemberRules({ host: self.person, list: self.list, owner: row ? String(row.owner) : null });
-  for (const e of await listEntries(env.DB, self.list)) {
-    const record = recordOf(e.sent);
-    const content = record && e.sent.content ? await contentOf(record, e.sent.content, e.sent.salt) : undefined;
-    await rules.add({ fp: e.fp, taken: e.taken, record, head: e.head, content });
-  }
+  await replay(env.DB, rules);
   return rules;
 }
 

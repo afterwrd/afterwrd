@@ -9,9 +9,9 @@
 // (a restart, another copy of the code). So two records never get the same number, and none is lost.
 import { contentOf, parseRecord, recordOf } from "../public/static/records.js";
 import { fingerprintOf, fromB64url } from "../public/static/signed.js";
-import { MemberRules } from "./members.js";
+import { makeRules } from "./members.js";
 import { checkRecord, makeStamp } from "./records.js";
-import { CHECKPOINT, GroupRules, listOf, PAGE, Rules, signHead } from "./lists.js";
+import { CHECKPOINT, listOf, PAGE, signHead } from "./lists.js";
 import { daySecondsNow, LIMITS } from "./limits.js";
 
 const TRIES = 8;
@@ -37,26 +37,25 @@ export async function listEntries(db, list, after = 0) {
   return results.flatMap((r) => JSON.parse(String(r.entries))).filter((e) => e.n > after);
 }
 
-/** The rules a list follows: a group's members list (its id is the group's own: members.js), or an item's. */
-const rulesKind = (list, host) => (list === host ? MemberRules : Rules);
-
 /**
- * The rules as they stand after a list's entries (this site's own, already checked: their records are only parsed).
- * `group`: on a group's site, a post's (lists.js GroupRules).
+ * The rules as they stand after a list's entries (this site's own, already checked: their records are only parsed),
+ * and those entries. The rules are members.js makeRules's; `group`: on a group's site, for a post's.
  */
-async function rulesFor(db, list, owner, host, group = null) {
-  const Kind = rulesKind(list, host);
-  const rules = group && Kind !== MemberRules ? new GroupRules({ host, list, owner, group }) : new Kind({ host, list, owner });
-  const entries = await listEntries(db, list);
-  for (const e of entries) {
-    const record = recordOf(e.sent);
-    // A members list's roles are in its records' content.
-    const content = record && Kind === MemberRules && e.sent.content ? await contentOf(record, e.sent.content, e.sent.salt) : undefined;
-    await rules.add({ fp: e.fp, taken: e.taken, record, byHost: Boolean(e.by_host), head: e.head, content });
-  }
-  return { rules, entries };
+export async function rulesFor(db, list, owner, host, group = null) {
+  const rules = makeRules({ host, list, owner, group });
+  return { rules, entries: await replay(db, rules) };
 }
 
+/** `rules` (fresh, for the list they're for) taken through that list's entries as stored; the entries. */
+export async function replay(db, rules) {
+  const entries = await listEntries(db, rules.list);
+  for (const e of entries) {
+    const record = recordOf(e.sent);
+    const content = record && rules.readsContent && e.sent.content ? await contentOf(record, e.sent.content, e.sent.salt) : undefined;
+    await rules.add({ fp: e.fp, taken: e.taken, record, byHost: Boolean(e.by_host), head: e.head, content });
+  }
+  return entries;
+}
 
 // Records that never count towards a writer's daily cap: taking back what's theirs, and an admin's clear-up (removing,
 // calling off), which mustn't stop half way.
@@ -107,78 +106,104 @@ export async function takeRecord(db, { sent, host, lookups, taken = Math.floor(D
   return inTurn(list, () => take(db, got, { sent, host, taken, list, group, dateOwner: got.record.date ? owner : null }));
 }
 
+const pageOf = (n) => Math.floor((n - 1) / PAGE);
+
+/** SQL that holds only while the list is still where it was read (entry `n`, running fingerprint `head`); its three values are `here.binds`. */
+const stillAt = (list, n, head) => ({
+  sql: `(SELECT n FROM lists WHERE id = ?) = ${n} AND (SELECT head FROM lists WHERE id = ?) = ?`,
+  binds: [list, list, head],
+});
+
+/** One page of a list's entries written, only if the list is still where it was read. */
+const writePage = (db, list, page, entries, here) => db.prepare(`INSERT INTO list_pages (list, page, entries) SELECT ?, ?, ? WHERE ${here.sql}
+  ON CONFLICT(list, page) DO UPDATE SET entries = excluded.entries`).bind(list, page, JSON.stringify(entries), ...here.binds);
+
+/**
+ * Its owner deleting the whole item (or, in a group, an admin removing it): everything on it goes, for good; the list's
+ * row stays as a tombstone. The first statement says whether this one won.
+ */
+const wholeItemGone = (db, list, { n, head, row, taken }, here) => [
+  db.prepare("UPDATE lists SET n = ?, head = ?, deleted_at = ? WHERE id = ? AND n = ?").bind(n, head, taken, list, Number(row.n)),
+  db.prepare(`DELETE FROM list_pages WHERE list = ? AND ${here.sql}`).bind(list, ...here.binds),
+  db.prepare(`DELETE FROM checkpoints WHERE list = ? AND ${here.sql}`).bind(list, ...here.binds),
+  db.prepare(`DELETE FROM authored WHERE list = ? AND ${here.sql}`).bind(list, ...here.binds),
+];
+
+/**
+ * A delete or removal (`got`, entry `n`) of a record on this list: the record it names keeps only its fingerprint, from
+ * now on, everywhere this site sends it, keeping which entry emptied it (`by`, `by_n`) so its writer's site, asking what
+ * became of it, is shown the signed delete or removal from the same row (sentchecks.js). `target`: its entry. Returns the
+ * new entries of the page being written (`pageEntries`: changed if the target is on it) and the statements for the rest.
+ */
+function emptiedTarget(db, list, { got, n, target, entries, page, pageEntries }, here) {
+  const targetPage = pageOf(target.n);
+  const empty = (some) => some.map((e) => (e.fp === target.fp ? { n: e.n, fp: e.fp, taken: e.taken, head: e.head, by: got.fp, by_n: n } : e));
+  const statements = [
+    // Nothing kept says whose it was (decision 7): only where it was, for its writer's check.
+    db.prepare(`UPDATE authored SET author = NULL WHERE fp = ? AND ${here.sql}`).bind(target.fp, ...here.binds),
+    // …and its words go from Notifications too, as from the conversation (security review 2026-11 L16).
+    db.prepare("UPDATE notices SET text = NULL WHERE fp = ? AND text IS NOT NULL").bind(target.fp),
+  ];
+  if (targetPage === page) return { pageEntries: empty(pageEntries), statements };
+  const onThatPage = entries.filter((e) => pageOf(e.n) === targetPage);
+  statements.unshift(db.prepare(`UPDATE list_pages SET entries = ? WHERE list = ? AND page = ? AND ${here.sql}`)
+    .bind(JSON.stringify(empty(onThatPage)), list, targetPage, ...here.binds));
+  return { pageEntries, statements };
+}
+
 async function take(db, got, { sent, host, taken, list, group, dateOwner }) {
+  const { record } = got;
+  const ends = record.kind === "delete" || record.kind === "remove";
   for (let attempt = 0; attempt < TRIES; attempt++) {
     const row = await db.prepare("SELECT owner, n, head, deleted_at FROM lists WHERE id = ?").bind(list).first();
     if (row?.deleted_at) return { refused: "That's been deleted." };
-    const starts = got.record.kind === "item" || Boolean(dateOwner);
-    if (got.record.kind === "item" ? row : !row && !starts) return { refused: got.record.kind === "item" ? "duplicate" : "That isn't here." };
-    const owner = row ? String(row.owner) : dateOwner ?? got.record.author;
-    const { rules, entries } = row ? await rulesFor(db, list, owner, host.person, group)
-      : { rules: group ? new GroupRules({ host: host.person, list, owner, group }) : new Rules({ host: host.person, list, owner }), entries: [] };
+    // An item starts its list (one that's there already is a duplicate); a record for one date of a repeating event
+    // starts that date's; nothing else can start one.
+    if (record.kind === "item" && row) return { refused: "duplicate" };
+    if (record.kind !== "item" && !row && !dateOwner) return { refused: "That isn't here." };
+    const owner = row ? String(row.owner) : dateOwner ?? record.author;
+    const { rules, entries } = row ? await rulesFor(db, list, owner, host.person, group) : { rules: makeRules({ host: host.person, list, owner, group }), entries: [] };
     const why = rules.refuse(got, taken);
     if (why) return { refused: why };
-    const head = await rules.add({ fp: got.fp, taken, record: got.record, byHost: got.byHost, content: got.content });
+    const head = await rules.add({ fp: got.fp, taken, record, byHost: got.byHost, content: got.content });
     const n = rules.n;
     const entry = { n, fp: got.fp, taken, head, sent, ...(got.byHost ? { by_host: 1 } : {}) };
-    const page = Math.floor((n - 1) / PAGE);
-    const pageEntries = [...entries.filter((e) => Math.floor((e.n - 1) / PAGE) === page), entry];
-    // Only if the list is still where it was read: the first statement says whether this one won.
-    const moved = `(SELECT n FROM lists WHERE id = ?) = ${n} AND (SELECT head FROM lists WHERE id = ?) = ?`;
-    const statements = [
-      row ? db.prepare("UPDATE lists SET n = ?, head = ? WHERE id = ? AND n = ?").bind(n, head, list, Number(row.n))
-        : db.prepare("INSERT OR IGNORE INTO lists (id, owner, n, head, created_at) VALUES (?, ?, ?, ?, ?)").bind(list, owner, n, head, taken),
-      db.prepare(`INSERT INTO list_pages (list, page, entries) SELECT ?, ?, ? WHERE ${moved}
-        ON CONFLICT(list, page) DO UPDATE SET entries = excluded.entries`).bind(list, page, JSON.stringify(pageEntries), list, list, head),
-    ];
-    // Its owner deleting the whole item (or, in a group, an admin removing it): everything on it goes, for good; the
-    // list's row stays as a tombstone.
-    if ((got.record.kind === "delete" || got.record.kind === "remove") && got.record.about === list) {
-      const [won] = await db.batch([
-        db.prepare("UPDATE lists SET n = ?, head = ?, deleted_at = ? WHERE id = ? AND n = ?").bind(n, head, taken, list, Number(row.n)),
-        db.prepare(`DELETE FROM list_pages WHERE list = ? AND ${moved}`).bind(list, list, list, head),
-        db.prepare(`DELETE FROM checkpoints WHERE list = ? AND ${moved}`).bind(list, list, list, head),
-        db.prepare(`DELETE FROM authored WHERE list = ? AND ${moved}`).bind(list, list, list, head),
-      ]);
-      if (won.meta.changes === 1) {
-        // Its words, and any comments' on it, out of Notifications too (security review 2026-11 L16).
-        await db.prepare("UPDATE notices SET text = NULL WHERE item = ? AND text IS NOT NULL").bind(list).run();
-        return { entry: { n, fp: got.fp, taken, head }, deleted: true, removed: got.record.kind === "remove" };
-      }
-      continue;
+    // Everything is written only if the list is still where it was read: the first statement says whether this one won.
+    const here = stillAt(list, n, head);
+    if (ends && record.about === list) {
+      const [won] = await db.batch(wholeItemGone(db, list, { n, head, row, taken }, here));
+      if (won.meta.changes !== 1) continue;
+      // Its words, and any comments' on it, out of Notifications too (security review 2026-11 L16).
+      await db.prepare("UPDATE notices SET text = NULL WHERE item = ? AND text IS NOT NULL").bind(list).run();
+      return { entry: { n, fp: got.fp, taken, head }, deleted: true, removed: record.kind === "remove" };
     }
-    // A delete or removal: the record it names keeps only its fingerprint, from now on, everywhere this site sends it.
+    const page = pageOf(n);
+    let pageEntries = [...entries.filter((e) => pageOf(e.n) === page), entry];
+    const more = [];
     // Not on a group's members list (its id is the host's own), where removing someone is about their `join`, which
     // stays: without it nobody could check the list (who was let in, or removed) again.
-    if ((got.record.kind === "delete" || got.record.kind === "remove") && list !== host.person) {
-      const target = entries.find((e) => e.fp === got.record.about);
-      if (target) {
-        const targetPage = Math.floor((target.n - 1) / PAGE);
-        const source = targetPage === page ? pageEntries : entries.filter((e) => Math.floor((e.n - 1) / PAGE) === targetPage);
-        // Keeping which entry emptied it (`by`, `by_n`), so its writer's site, asking what became of it, is shown the
-        // signed delete or removal from the same row (sentchecks.js).
-        const emptied = source.map((e) => (e.fp === target.fp ? { n: e.n, fp: e.fp, taken: e.taken, head: e.head, by: got.fp, by_n: n } : e));
-        if (targetPage === page) statements[1] = db.prepare(`INSERT INTO list_pages (list, page, entries) SELECT ?, ?, ? WHERE ${moved}
-          ON CONFLICT(list, page) DO UPDATE SET entries = excluded.entries`).bind(list, page, JSON.stringify(emptied), list, list, head);
-        else statements.push(db.prepare(`UPDATE list_pages SET entries = ? WHERE list = ? AND page = ? AND ${moved}`)
-          .bind(JSON.stringify(emptied), list, targetPage, list, list, head));
-        // Nothing kept says whose it was (decision 7): only where it was, for its writer's check.
-        statements.push(db.prepare(`UPDATE authored SET author = NULL WHERE fp = ? AND ${moved}`).bind(target.fp, list, list, head));
-        // …and its words go from Notifications too, as from the conversation (security review 2026-11 L16).
-        statements.push(db.prepare("UPDATE notices SET text = NULL WHERE fp = ? AND text IS NOT NULL").bind(target.fp));
-      }
+    const target = ends && list !== host.person ? entries.find((e) => e.fp === record.about) : null;
+    if (target) {
+      const emptied = emptiedTarget(db, list, { got, n, target, entries, page, pageEntries }, here);
+      pageEntries = emptied.pageEntries;
+      more.push(...emptied.statements);
     }
     // Indexed by fingerprint and writer (sentchecks.js): not the owner's own records on their own site.
-    if (got.record.author !== host.person) {
-      statements.push(db.prepare(`INSERT OR IGNORE INTO authored (fp, author, list, n, taken) SELECT ?, ?, ?, ?, ? WHERE ${moved}`)
-        .bind(got.fp, got.record.author, list, n, taken, list, list, head));
+    if (record.author !== host.person) {
+      more.push(db.prepare(`INSERT OR IGNORE INTO authored (fp, author, list, n, taken) SELECT ?, ?, ?, ?, ? WHERE ${here.sql}`)
+        .bind(got.fp, record.author, list, n, taken, ...here.binds));
     }
     const receipt = await signHead(host.privateKey, { host: host.person, list, n, head });
     if (n % CHECKPOINT === 0) {
-      statements.push(db.prepare(`INSERT OR IGNORE INTO checkpoints (list, n, signed) SELECT ?, ?, ? WHERE ${moved}`)
-        .bind(list, n, JSON.stringify(receipt), list, list, head));
+      more.push(db.prepare(`INSERT OR IGNORE INTO checkpoints (list, n, signed) SELECT ?, ?, ? WHERE ${here.sql}`)
+        .bind(list, n, JSON.stringify(receipt), ...here.binds));
     }
-    const [won] = await db.batch(statements);
+    const [won] = await db.batch([
+      row ? db.prepare("UPDATE lists SET n = ?, head = ? WHERE id = ? AND n = ?").bind(n, head, list, Number(row.n))
+        : db.prepare("INSERT OR IGNORE INTO lists (id, owner, n, head, created_at) VALUES (?, ?, ?, ?, ?)").bind(list, owner, n, head, taken),
+      writePage(db, list, page, pageEntries, here),
+      ...more,
+    ]);
     if (won.meta.changes === 1) return { entry, receipt };
   }
   return { refused: "This is busy. Try again." };
