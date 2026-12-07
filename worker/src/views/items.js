@@ -149,6 +149,40 @@ const commentsSwitch = (id, off, back) => html`<form method="post" action="/_adm
     <button>${off ? "Turn comments on" : "Turn comments off"}</button></form>`;
 
 /**
+ * The top of a post's card, the same for all three: its writer's face, who it is by (`what`, drawn by the card), when
+ * (a link to the post's page) and its V menu (`menu`: moreMenu's, or nothing).
+ */
+const cardHeader = ({ face, what, href, at, menu }) => html`<header>
+    ${face}
+    <span class="what">${what}</span>
+    <a class="when" href="${href}" title="${fmtDatetime(at)}"><time>${fmtAgo(at)}</time></a>
+    ${menu}
+  </header>`;
+
+/**
+ * A post's comments behind their button, the same for all three cards. `drawn`: the thread, if it was read for this page;
+ * otherwise an empty section, which pressing the button fills in place (ui/threads.js, from `href`).
+ */
+const commentsBlock = (item, { href, open, drawn }) => html`<details class="comments"${open && raw(" open")} data-thread="${href}">
+    ${commentsButton(item.comments)}
+    ${drawn || html`<section class="thread" id="t-${item.id}" aria-label="Comments"></section>`}
+  </details>`;
+
+/**
+ * The first four photos of a friend's or a group's signed post, each leading to its page in the post (`base`); ✕ there
+ * comes back to `back`. (The owner's own are parts.js collage: they are on this site.)
+ */
+function signedCollage(photos, { base, back }) {
+  const n = photos.length;
+  if (!n) return "";
+  const stay = `?${new URLSearchParams({ in: "post", back })}`;
+  return html`<div class="collage collage-${Math.min(n, 4)}">
+    ${photos.slice(0, 4).map((m, i) => html`<a href="${base}/photos/${i + 1}${stay}" class="tile"><img src="${m.thumbSrc}" alt="" loading="lazy"${m.width && html` width="${Number(m.width)}" height="${Number(m.height)}"`}>
+      ${i === 3 && n > 4 && html`<span class="more">+${n - 4}</span>`}</a>`)}
+  </div>`;
+}
+
+/**
  * A diary entry (static/diary.js): locked, as the site has it, until the owner's browser opens it in place. Its script
  * comes with it (a module runs once, however many entries a page has).
  */
@@ -182,14 +216,12 @@ export function itemCard(ctx, item, { thread = null, list = item.list ?? null, o
   const action = `/_admin/items/${item.id}/records`;
   return html`<article class="card social own" id="i-${item.id}" data-region="/posts/${item.id}" data-own-page${item.audience
     && html` data-mention-only="${JSON.stringify(item.audience.people)}"`}>
-  <header>
-    ${ownerFace(ctx)}
-    <span class="what"><strong>You</strong>${item.sealed ? html`<a class="meta audience" href="/diary">🔒 Diary</a>`
-      : item.audience && html`<a class="meta audience" href="/posts/${item.id}#who">${audienceLabel(item.audience)}</a>`}</span>
-    <a class="when" href="/posts/${item.id}" title="${fmtDatetime(item.created_at)}"><time>${fmtAgo(item.created_at)}</time></a>
-    ${list && moreMenu([item.editable && !item.event && !item.birthday && !item.sealed && menuEdit(`edit-i-${item.id}`), !item.sealed && commentsSwitch(item.id, Boolean(list?.commentsOff), back),
-      deleteButton(action, "Delete this post, its photos and its comments? This can’t be undone.", { back, inplace: "remove", sign: signAttrs("delete", list, item.id, { about: item.id }) })], "More")}
-  </header>
+  ${cardHeader({ face: ownerFace(ctx),
+    what: html`<strong>You</strong>${item.sealed ? html`<a class="meta audience" href="/diary">🔒 Diary</a>`
+      : item.audience && html`<a class="meta audience" href="/posts/${item.id}#who">${audienceLabel(item.audience)}</a>`}`,
+    href: `/posts/${item.id}`, at: item.created_at,
+    menu: list && moreMenu([item.editable && !item.event && !item.birthday && !item.sealed && menuEdit(`edit-i-${item.id}`), !item.sealed && commentsSwitch(item.id, Boolean(list?.commentsOff), back),
+      deleteButton(action, "Delete this post, its photos and its comments? This can’t be undone.", { back, inplace: "remove", sign: signAttrs("delete", list, item.id, { about: item.id }) })], "More") })}
   ${item.birthday && html`<div class="text birthday">🎂 It's your birthday! Your friends can write on this post.</div>`}
   ${item.sealed && sealedText(item.sealed)}
   ${item.text && html`<div class="text">${linkify(item.text, item.mentions)}</div>`}
@@ -206,10 +238,7 @@ export function itemCard(ctx, item, { thread = null, list = item.list ?? null, o
   ${item.event && open && list && guestsSigned(ctx, item, list)}
   ${item.audience && open && item.audience.who && whoSees(item.audience)}
   ${likesFor(item.likes)}
-  ${!item.sealed && html`<details class="comments"${open && raw(" open")} data-thread="/posts/${item.id}">
-    ${commentsButton(item.comments)}
-    ${thread && list ? itemThread(ctx, item, thread, list, { moderate: OWN }) : html`<section class="thread" id="t-${item.id}" aria-label="Comments"></section>`}
-  </details>`}
+  ${!item.sealed && commentsBlock(item, { href: `/posts/${item.id}`, open, drawn: thread && list && itemThread(ctx, item, thread, list, { moderate: OWN }) })}
 </article>`;
 }
 
@@ -240,29 +269,21 @@ export function photoDelete(photoItem, post) {
 export function friendItemCard(ctx, item, { thread = null, list = null, open = false, problem = null, back = null } = {}) {
   const c = item.connection;
   const page = `/friend/${c.id}/posts/${item.id}`;
-  const n = item.photos.length;
   // Votes and answers are signed here and passed on by this site (friendcopies.js relayRecord), from where its list is
   // up to: as its thread was just read, or as its site last sent it.
   const relay = `/_admin/friend/${c.id}/items/${item.id}/records`;
   const signing_ = list ?? item.list ?? null;
-  // A photo opened from here pages through this post's photos, and ✕ comes back here.
-  const stay = `?${new URLSearchParams({ in: "post", back: back ?? `${ctx.url.pathname}${ctx.url.search}#fi${c.id}-${item.id}` })}`;
   return html`<article class="card social from-friend" id="fi${c.id}-${item.id}" data-region="${page}" data-own-page data-who="${c.origin}" data-name="${c.name}">
-  <header>
-    ${friendFace(ctx, c)}
-    <span class="what"><a href="/friend/${c.id}/posts"><strong>${c.name}</strong></a>${item.toMe ? html`<span class="meta audience">Wrote to you</span>`
-      : item.limited && !item.event && html`<span class="meta audience">Shared with some of ${c.name}'s friends</span>`}</span>
-    <a class="when" href="${page}" title="${fmtDatetime(item.created_at)}"><time>${fmtAgo(item.created_at)}</time></a>
-    ${!item.muted && moreMenu([muteButton({ person: item.author, name: c.name, back: `${ctx.url.pathname}${ctx.url.search}` })], "More")}
-  </header>
+  ${cardHeader({ face: friendFace(ctx, c),
+    what: html`<a href="/friend/${c.id}/posts"><strong>${c.name}</strong></a>${item.toMe ? html`<span class="meta audience">Wrote to you</span>`
+      : item.limited && !item.event && html`<span class="meta audience">Shared with some of ${c.name}'s friends</span>`}`,
+    href: page, at: item.created_at,
+    menu: !item.muted && moreMenu([muteButton({ person: item.author, name: c.name, back: `${ctx.url.pathname}${ctx.url.search}` })], "More") })}
   ${item.birthday && html`<div class="text birthday">🎂 It's ${c.name}'s birthday!</div>`}
   ${item.text && html`<div class="text">${linkify(item.text, item.mentions)}</div>`}
   ${labelChips(item.labels, `/friend/${c.id}/posts`)}
   ${edited(item)}
-  ${n > 0 && html`<div class="collage collage-${Math.min(n, 4)}">
-    ${item.photos.slice(0, 4).map((m, i) => html`<a href="${page}/photos/${i + 1}${stay}" class="tile"><img src="${m.thumbSrc}" alt="" loading="lazy"${m.width && html` width="${Number(m.width)}" height="${Number(m.height)}"`}>
-      ${i === 3 && n > 4 && html`<span class="more">+${n - 4}</span>`}</a>`)}
-  </div>`}
+  ${signedCollage(item.photos, { base: page, back: back ?? `${ctx.url.pathname}${ctx.url.search}#fi${c.id}-${item.id}` })}
   ${item.poll && pollBlock(ctx, item.poll, { id: `poll-${item.id}`, action: relay, whoNote: PUBLIC_POLL,
     sign: signing_ ? signAttrs("vote", signing_, item.id, { version: item.version }) : "" })}
   ${item.event && eventBlock(ctx, item.event, { href: page, full: open, ics: `${page}/event.ics`,
@@ -270,12 +291,8 @@ export function friendItemCard(ctx, item, { thread = null, list = null, open = f
     note: `${c.name}'s event. Only the people ${c.name} invited can see it.` })}
   ${problem && html`<p class="notice alert">${problem}</p>`}
   ${likeButton({ action: `/_admin/friend/${c.id}/items/${item.id}/like`, item: item.id, host: item.author, liked: Boolean(item.liked), back: `${ctx.url.pathname}${ctx.url.search}` })}
-  <details class="comments"${open && raw(" open")} data-thread="${page}">
-    ${commentsButton(item.comments)}
-    ${thread && list ? itemThread(ctx, item, thread, list, { action: `/_admin/friend/${c.id}/items/${item.id}/records`, owner: { name: c.name, person: item.author },
-      report: { href: `/friend/${c.id}/report`, label: `Tell ${c.name}`, post: item.id } })
-      : html`<section class="thread" id="t-${item.id}" aria-label="Comments"></section>`}
-  </details>
+  ${commentsBlock(item, { href: page, open, drawn: thread && list && itemThread(ctx, item, thread, list, { action: relay, owner: { name: c.name, person: item.author },
+    report: { href: `/friend/${c.id}/report`, label: `Tell ${c.name}`, post: item.id } }) })}
 </article>`;
 }
 
@@ -396,7 +413,6 @@ export function groupItemCard(ctx, g, item, { thread = null, list = null, open =
   const n = item.photos.length;
   const may = mayModerate(g, ownerPerson, signing_?.me ?? null);
   const editable = item.mine && !item.event && Date.now() / 1000 - item.created_at < EDIT_SECONDS && !item.comments && !(item.poll?.voters > 0);
-  const stay = `?${new URLSearchParams({ in: "post", back: `${here}#gi-${item.id}` })}`;
   // From someone the owner's blocked (blocks.js): folded away.
   if (item.blocked && !item.mine) return html`<p class="card meta blocked" id="gi-${item.id}">Hidden: a post from someone you've blocked.</p>`;
   // From someone the owner's muted (mutes.js): one line, except on the post's own page, where it's what they came for.
@@ -404,29 +420,24 @@ export function groupItemCard(ctx, g, item, { thread = null, list = null, open =
     return html`<p class="card meta muted" id="gi-${item.id}">A post from ${item.name}, whom you've muted${showGroup && html`, in ${g.name}`}. <a href="${base}">Show it</a></p>`;
   }
   return html`<article class="card social in-group" id="gi-${item.id}" data-region="${base}" data-own-page data-person="${item.author}" data-name="${item.mine ? ctx.ownerName : item.name}">
-  <header>
-    ${item.mine ? ownerFace(ctx) : personFace(ctx, item.author, item.name, item.created_at)}
-    <span class="what"><strong>${item.mine ? "You" : item.name}</strong>${showGroup && html`<a class="meta in-group-name" href="/groups/${g.id}">in ${g.name}</a>`}${!showGroup && pinned && html`<span class="meta pin-mark">Pinned</span>`}${album
-      && html`<span class="meta in-album">added ${n === 1 ? "a photo" : `${n} photos`} to <a href="/groups/${g.id}/albums/${album.id}">${album.name}</a></span>`}</span>
-    <a class="when" href="${base}" title="${fmtDatetime(item.created_at)}"><time>${fmtAgo(item.created_at)}</time></a>
-    ${signing_ && moreMenu([editable && menuEdit(`edit-gi-${item.id}`),
+  ${cardHeader({ face: item.mine ? ownerFace(ctx) : personFace(ctx, item.author, item.name, item.created_at),
+    what: html`<strong>${item.mine ? "You" : item.name}</strong>${showGroup && html`<a class="meta in-group-name" href="/groups/${g.id}">in ${g.name}</a>`}${!showGroup && pinned && html`<span class="meta pin-mark">Pinned</span>`}${album
+      && html`<span class="meta in-album">added ${n === 1 ? "a photo" : `${n} photos`} to <a href="/groups/${g.id}/albums/${album.id}">${album.name}</a></span>`}`,
+    href: base, at: item.created_at,
+    menu: signing_ && moreMenu([editable && menuEdit(`edit-gi-${item.id}`),
       item.mine && deleteButton(relay, "Delete this post, its photos and its comments? This can’t be undone.",
         { back: `/groups/${g.id}`, inplace: "remove", sign: signAttrs("delete", signing_, item.id, { about: item.id }) }),
       !item.mine && may(item.author) && removeButton(relay, "Remove this post, its photos and its comments from the group? This can’t be undone.",
         { back: `/groups/${g.id}`, inplace: "remove", sign: signAttrs("remove", signing_, item.id, { about: item.id, group: g.id }) }),
       ROLE_RUNS.has(g.role) && !g.closed_at && pinForm(g, item, pinned, here),
       !item.mine && html`<a href="/groups/${g.id}/report?${new URLSearchParams({ item: item.id, about: item.id, post: item.id, back: here })}">Tell the admins</a>`,
-      !item.mine && muteButton({ person: item.author, name: item.name, back: open ? here : `/groups/${g.id}`, muted: item.muted })], "More")}
-  </header>
+      !item.mine && muteButton({ person: item.author, name: item.name, back: open ? here : `/groups/${g.id}`, muted: item.muted })], "More") })}
   ${item.text && html`<div class="text">${linkify(item.text, item.here ? [...item.mentions, { name: "here" }] : item.mentions)}</div>`}
   ${labelChips(item.labels, `/groups/${g.id}`)}
   ${edited(item)}
   ${signing_ && editable && editBox({ id: `edit-gi-${item.id}`, home: `gi-${item.id}`, action: relay, text: item.text, back: here, max: MAX_POST_TEXT,
     about: item.id, sign: signAttrs("edit", signing_, item.id, { about: item.id }), required: !n || Boolean(item.poll) })}
-  ${n > 0 && html`<div class="collage collage-${Math.min(n, 4)}">
-    ${item.photos.slice(0, 4).map((m, i) => html`<a href="${base}/photos/${i + 1}${stay}" class="tile"><img src="${m.thumbSrc}" alt="" loading="lazy"${m.width && html` width="${Number(m.width)}" height="${Number(m.height)}"`}>
-      ${i === 3 && n > 4 && html`<span class="more">+${n - 4}</span>`}</a>`)}
-  </div>`}
+  ${signedCollage(item.photos, { base, back: `${here}#gi-${item.id}` })}
   ${item.poll && pollBlock(ctx, item.poll, { id: `poll-${item.id}`, action: relay, whoNote: "Everyone in the group can see who chose what.",
     sign: signing_ ? signAttrs("vote", signing_, item.id, { version: item.version }) : "",
     closeAction: item.mine && signing_ ? relay : null, closeSign: item.mine && signing_ ? signAttrs("end", signing_, item.id) : "" })}
@@ -449,12 +460,8 @@ export function groupItemCard(ctx, g, item, { thread = null, list = null, open =
   ${problem && html`<p class="notice alert">${problem}</p>`}
   ${item.mine ? likesFor(item.likes) : signing_ && likeButton({ action: `/_groups/${g.id}/items/${item.id}/like`, item: item.id, host: signing_.host,
     liked: Boolean(item.liked), back: here })}
-  <details class="comments"${open && raw(" open")} data-thread="${base}">
-    ${commentsButton(item.comments)}
-    ${thread && list ? itemThread(ctx, item, thread, list, { action: relay, moderate: { group: g.id, may },
-      report: { href: `/groups/${g.id}/report`, label: "Tell the admins", post: item.id } })
-      : html`<section class="thread" id="t-${item.id}" aria-label="Comments"></section>`}
-  </details>
+  ${commentsBlock(item, { href: base, open, drawn: thread && list && itemThread(ctx, item, thread, list, { action: relay, moderate: { group: g.id, may },
+    report: { href: `/groups/${g.id}/report`, label: "Tell the admins", post: item.id } }) })}
 </article>`;
 }
 
