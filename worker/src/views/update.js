@@ -3,10 +3,9 @@
 import { nonce } from "../nonce.js";
 import { connectLink } from "../cloudflare.js";
 import { checkedWords, resultHtml } from "./checks.js";
-import { html } from "./html.js";
-import { mentionData } from "./layout.js";
+import { dataScript, html } from "./html.js";
 import { asset } from "./assets.js";
-import { favicon, ownerHeader } from "./nav.js";
+import { headParts, ownerHeader } from "./nav.js";
 
 /** The Connect button for a step, or a note that it's done. */
 function connectPart(connected, back, what, background = false) {
@@ -277,7 +276,7 @@ ${byHand && html`${connectPart(connected, "/_admin/update?go=update", "to update
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Update · afterwrd</title>
 <link rel="stylesheet" href="${asset("/static/style.css")}">
-${favicon()}
+${headParts()}
 <style>
   /* This page's buttons are afterwrd's primary button (style.css .chip.primary). */
   .button, #go, #groups-go, button.go { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0.35rem 1.05rem; border: 0; border-radius: 999px;
@@ -317,7 +316,7 @@ ${historyPart(history)}
 </section>
 ${groupsPart}
 </main>
-${mentionData("update-data", scriptData)}
+${dataScript("update-data", scriptData)}
 <script nonce="${nonce()}">
   // A link to something folded away (Home's "See what it found", say) opens the fold it's in.
   const openFold = () => {
@@ -477,7 +476,7 @@ docker compose up -d</pre>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Update · afterwrd</title>
 <link rel="stylesheet" href="${asset("/static/style.css")}">
-${favicon()}
+${headParts()}
 <style>
   .security { padding: 0.6rem 0.9rem; border-left: 3px solid var(--danger); border-radius: 10px; background: var(--tint-4); }
   .notes h2, #check h2 { margin: 0 0 0.4rem; font-size: 1rem; }

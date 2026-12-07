@@ -50,6 +50,12 @@ export const attrs = (pairs) => new Html(Object.entries(pairs)
  */
 export const scriptJson = (value) => new Html(JSON.stringify(value).replace(/</g, "\\u003c"));
 
+/**
+ * Data for the browser's scripts, in the page: `value` as JSON in a <script type="application/json">, which never
+ * runs. "<" is written as \u003c, so nothing in it (friends' names come from their sites) can end the script early.
+ */
+export const dataScript = (id, value) => html`<script type="application/json" id="${id}">${scriptJson(value)}</script>`;
+
 export function html(strings, ...values) {
   let out = strings[0];
   values.forEach((value, i) => {

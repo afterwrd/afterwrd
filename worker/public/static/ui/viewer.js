@@ -1,4 +1,4 @@
-// The photo viewer (body.viewer): moving to the next or previous photo takes the place of the one you were on, rather
+// The photo viewer (body.viewer; views/parts.js viewer): moving to the next or previous photo takes the place of the one you were on, rather
 // than adding to the page's history, so back (or ✕) returns to wherever you opened it from, not through every photo.
 // ✕ goes back the same way when that's where it leads; opened from a link elsewhere, it goes where it says.
 
@@ -26,6 +26,15 @@ if (document.body?.classList.contains("viewer")) {
     }
     store(PAGING, "1");
     location.replace(link.href);
+  });
+
+  // ← and → go to the previous and next photo, and Esc to where ✕ leads: the page's own links, clicked (so the paging
+  // above applies). Not while typing in a comment box.
+  /** @type {Record<string, string>} */
+  const KEYS = { ArrowLeft: "prev", ArrowRight: "next", Escape: "close" };
+  document.addEventListener("keydown", (e) => {
+    if (/** @type {Element} */ (e.target).matches("input, textarea, select") || e.metaKey || e.ctrlKey) return;
+    document.getElementById(KEYS[e.key] ?? "")?.click();
   });
 
   // On a touch screen, swiping the photo left or right goes to the next or previous one, as ‹ and › do. Only a clear

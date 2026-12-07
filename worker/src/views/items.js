@@ -3,56 +3,40 @@
 // behind a button: "Comments" when there are some, "Comment" when there are none. Every form that changes something
 // is signed in the browser before it's sent (ui/sign.js, from the form's data-sign-* attributes): the comment box, Edit
 // and Delete on a comment, and Edit and Delete on the post itself.
-import { nonce } from "../nonce.js";
 import { MAX_COMMENT } from "../archive/comments.js";
 import { MAX_POST_TEXT } from "../edits.js";
-import { fmtAgo, fmtDatetime, linkify } from "./format.js";
+import { count, fmtAgo, fmtDatetime, linkify } from "./format.js";
 import { asset, integrity } from "./assets.js";
 import { icon } from "./icons.js";
-import { attrs, html, raw } from "./html.js";
-import { layout, mentionData, page } from "./layout.js";
-import { friendFace, personFace } from "./friends.js";
-import { blockButton, collage, composer, edited, feed, labelChips, likeButton, likesFor, moreMenu, menuEdit, muteButton, ownerFace, pollBlock } from "./parts.js";
-import { eventBlock, eventForm, guestPicker, repeatingSigned } from "./events.js";
+import { dataScript, html, raw } from "./html.js";
+import { signAttrs } from "./sign.js";
+import { page } from "./layout.js";
+import { blockButton, collage, composer, edited, feed, friendFace, friendPicker, labelChips, likeButton, likesFor, moreMenu, menuEdit, muteButton, ownerFace, personFace, pollBlock, viewer, whoTags } from "./parts.js";
+import { eventBlock, eventForm, repeatingSigned } from "./events.js";
 import { eventFormValues, finishedAt } from "../calendar.js";
-
-/**
- * The data-sign-* attributes for a record of `kind` on item `item`, from where its list is up to (`list`: {host, seen,
- * mine}): for a poll's or an event's forms (pollBlock, eventBlock), and the event forms (ui/sign.js). One date of a
- * repeating event (`date`, step 6d) is signed on that date's own list, which may have nothing yet (no `seen`). Each
- * value escaped (attrs): what a friend's or a group's site said can reach any of them (its item, host, or where its list is up to).
- */
-const signAttrs = (kind, list, item, { version = null, about = null, group = null, date = null } = {}) => attrs({
-  "data-sign": kind, "data-sign-item": item, "data-sign-host": list.host, "data-sign-seen-n": list.seen?.n ?? "",
-  "data-sign-seen-h": list.seen?.h ?? "", "data-sign-prev": list.mine ?? "", "data-sign-version": version || null,
-  "data-sign-about": about || null, "data-sign-group": group || null, "data-sign-date": date || null });
 
 const PUBLIC_POLL = "Everyone who can see this poll can see who chose what.";
 
-/** The data-sign-* attributes a signed form carries: what its record says besides its words. */
-const signing = (kind, { item, host, seen, prev, about = null }) => attrs({ "data-sign": kind, "data-sign-item": item,
-  "data-sign-host": host, "data-sign-seen-n": String(seen.n), "data-sign-seen-h": String(seen.h), "data-sign-prev": prev ?? "",
-  "data-sign-about": about || null });
-
-/** A Delete in the V menu, signed. `inplace`: "remove" (a post) or "refresh" (a comment: its post is drawn again). */
-const signedDelete = (action, confirm, sign, { back, inplace }) => html`<form method="post" action="${action}" data-confirm="${confirm}" data-confirm-ok="Delete"${raw(inplace === "remove" ? ' data-inplace="remove"' : " data-inplace")}${signing("delete", sign)}>
+/** A Delete in the V menu. `sign`: its attributes (sign.js). `inplace`: "remove" (a post) or "refresh" (a comment: its post is drawn again). */
+const deleteButton = (action, confirm, { back, inplace, sign }) => html`<form method="post" action="${action}" data-confirm="${confirm}" data-confirm-ok="Delete"${raw(inplace === "remove" ? ' data-inplace="remove"' : " data-inplace")}${sign}>
     <input type="hidden" name="back" value="${back}"><button class="delete">Delete</button></form>`;
 
 /**
- * A Remove in the V menu, signed: in a signed group (step 6c), what an admin (or the group's owner) takes down. The
- * browser asks this site where the group's members list is up to first (ui/sign.js role_at).
+ * A Remove in the V menu: in a signed group (step 6c), what an admin (or the group's owner) takes down. The browser
+ * asks this site where the group's members list is up to first (ui/sign.js role_at).
  */
-const signedRemove = (action, confirm, sign, { back, inplace, group }) => html`<form method="post" action="${action}" data-confirm="${confirm}" data-confirm-ok="Remove"${raw(inplace === "remove" ? ' data-inplace="remove"' : " data-inplace")}${signing("remove", sign)}${group && html` data-sign-group="${group}"`}>
+const removeButton = (action, confirm, { back, inplace, sign }) => html`<form method="post" action="${action}" data-confirm="${confirm}" data-confirm-ok="Remove"${raw(inplace === "remove" ? ' data-inplace="remove"' : " data-inplace")}${sign}>
     <input type="hidden" name="back" value="${back}"><button class="delete">Remove</button></form>`;
 
 /**
- * A way to change words that can still be changed (src/edits.js), signed: the words, ready to edit. Hidden until the
- * menu's Edit makes it the page's #target; Cancel goes back to `home`, the post or comment itself.
+ * A way to change words that can still be changed (src/edits.js): the words, ready to edit. Hidden until the menu's
+ * Edit makes it the page's #target; Cancel goes back to `home`, the post or comment itself. `about`: what it changes
+ * (its draft's name); `sign`: the form's attributes (sign.js "edit").
  */
-const signedEdit = (id, home, action, text, back, max, sign, { required = true } = {}) => html`<div class="edit" id="${id}">
-  <form method="post" action="${action}" data-inplace${signing("edit", sign)}>
+const editBox = ({ id, home, action, text, back, max, about, sign, required = true }) => html`<div class="edit" id="${id}">
+  <form method="post" action="${action}" data-inplace${sign}>
     <input type="hidden" name="back" value="${back}">
-    <textarea name="text" data-draft="${action}:${sign.about}" rows="3" maxlength="${max}" ${required && "required"} aria-label="New words">${text ?? ""}</textarea>
+    <textarea name="text" data-draft="${action}:${about}" rows="3" maxlength="${max}" ${required && "required"} aria-label="New words">${text ?? ""}</textarea>
     <div class="edit-buttons"><button class="chip primary">Save</button><a class="chip" href="#${home}">Cancel</a></div>
     <span class="meta">Anyone who can see it can see what it said before.</span>
   </form>
@@ -92,17 +76,10 @@ export function photoComments(ctx, { post, photo, thread, list, postThread, acti
  * What opens a post's comments: a speech bubble and how many there are (just the bubble when there are none). Screen
  * readers hear "Comment" or "3 comments".
  */
-function commentsButton(count) {
-  const n = Number(count) || 0;
-  return html`<summary class="comments-button" aria-label="${n > 0 ? `${n} comment${n === 1 ? "" : "s"}` : "Comment"}">${icon("comments")}${n > 0 && html`<span class="n">${n}</span>`}</summary>`;
+function commentsButton(comments) {
+  const n = Number(comments) || 0;
+  return html`<summary class="comments-button" aria-label="${n > 0 ? count(n, "comment") : "Comment"}">${icon("comments")}${n > 0 && html`<span class="n">${n}</span>`}</summary>`;
 }
-
-/**
- * How someone is known to the owner here, beside their name (names.js): "friend of Ann" or "your friend", "not your
- * friend Bob" (a look-alike), and a friend's new name.
- */
-export const whoTags = (p) => html`${p.label && html`<span class="from">${p.label}</span>`}${p.warn && html`<span class="from warn">${p.warn}</span>`}${p.renamed
-  && html`<span class="from">now calling themselves ${p.renamed}</span>`}`;
 
 /**
  * A commenter's name (not the owner's own). A friend's leads to their page. Anyone else's, where the owner here could
@@ -132,7 +109,7 @@ function itemThread(ctx, item, comments, list, { region = false, action = `/_adm
   // Telling whoever runs it about a comment (reports.js): a group's admins, or the friend whose post it is (not about
   // their own comments).
   const tell = (c) => report && c.author !== owner?.person && html`<a href="${report.href}?${new URLSearchParams({ item: item.id, about: c.fp, post: report.post, back })}">${report.label}</a>`;
-  const sign = { item: item.id, host: list.host, seen: list.seen, prev: list.mine };
+  const sign = (kind, more = {}) => signAttrs(kind, list, item.id, more);
   // Where the conversation is up to is what a comment is signed on: without it (a site that sent none), no box.
   if (!list.seen) say = false;
   const name = (c) => (c.author === list.me ? ctx.ownerName : c.name ?? "Someone");
@@ -144,18 +121,18 @@ function itemThread(ctx, item, comments, list, { region = false, action = `/_adm
     <div class="under">
       <time title="${fmtDatetime(c.taken)}">${fmtAgo(c.taken)}</time>
       ${c.author === list.me && moreMenu([c.editable && menuEdit(`edit-c-${c.fp}`),
-        signedDelete(action, "Delete this comment?", { ...sign, about: c.fp }, { back, inplace: "refresh" })])}
-      ${c.author !== list.me && c.author && moreMenu([moderate?.may(c.author) && signedRemove(action, moderate.group ? "Remove this comment? Everyone in the group will see it was removed by you."
+        deleteButton(action, "Delete this comment?", { back, inplace: "refresh", sign: sign("delete", { about: c.fp }) })])}
+      ${c.author !== list.me && c.author && moreMenu([moderate?.may(c.author) && removeButton(action, moderate.group ? "Remove this comment? Everyone in the group will see it was removed by you."
         : "Remove this comment? Everyone who can see the post will see you removed it.",
-        { ...sign, about: c.fp }, { back, inplace: "refresh", group: moderate.group }), tell(c), c.author !== owner?.person && blockButton({ person: c.author, name: name(c), back })])}
+        { back, inplace: "refresh", sign: sign("remove", { about: c.fp, group: moderate.group }) }), tell(c), c.author !== owner?.person && blockButton({ person: c.author, name: name(c), back })])}
     </div>
     ${edited(c)}
-    ${c.author === list.me && c.editable && signedEdit(`edit-c-${c.fp}`, `c-${c.fp}`, action, c.text, back, MAX_COMMENT, { ...sign, about: c.fp })}
+    ${c.author === list.me && c.editable && editBox({ id: `edit-c-${c.fp}`, home: `c-${c.fp}`, action, text: c.text, back, max: MAX_COMMENT, about: c.fp, sign: sign("edit", { about: c.fp }) })}
   </div>` : html`<p class="comment gone meta" id="c-${c.fp}">${c.state === "deleted" ? "A comment was deleted."
       : c.state === "removed" ? (c.removedBy === list.me ? "You removed a comment." : c.removedByName ? `A comment was removed by ${c.removedByName}.` : "A comment was removed.")
         : c.state === "failed" ? "A comment here didn't pass its check, so it isn't shown." : "A comment here was left out."}</p>`))}
   ${!say ? "" : list.commentsOff && item.author !== list.me ? html`<p class="meta comments-off">Comments are turned off.</p>`
-    : html`${list.commentsOff && html`<p class="meta comments-off">You've turned comments off: only you can comment now.</p>`}<form class="say" method="post" action="${action}" data-inplace data-me="${ctx.ownerName}"${signing("comment", sign)}${owner && html` data-owner-person="${owner.person}" data-owner-name="${owner.name}"`}>
+    : html`${list.commentsOff && html`<p class="meta comments-off">You've turned comments off: only you can comment now.</p>`}<form class="say" method="post" action="${action}" data-inplace data-me="${ctx.ownerName}"${sign("comment")}${owner && html` data-owner-person="${owner.person}" data-owner-name="${owner.name}"`}>
     <input type="hidden" name="back" value="${back}">
     <textarea name="text" data-draft="comment:${item.id}" rows="1" maxlength="${MAX_COMMENT}" required placeholder="Write a comment…" aria-label="Write a comment"></textarea>
     <button>Post</button>
@@ -203,7 +180,6 @@ const whoSees = (a) => html`<details class="who-sees" id="who">
 export function itemCard(ctx, item, { thread = null, list = item.list ?? null, open = false } = {}) {
   const back = ctx.url.pathname + ctx.url.search;
   const action = `/_admin/items/${item.id}/records`;
-  const sign = list && { item: item.id, host: list.host, seen: list.seen, prev: list.mine, about: item.id };
   return html`<article class="card social own" id="i-${item.id}" data-region="/posts/${item.id}" data-own-page${item.audience
     && html` data-mention-only="${JSON.stringify(item.audience.people)}"`}>
   <header>
@@ -211,16 +187,16 @@ export function itemCard(ctx, item, { thread = null, list = item.list ?? null, o
     <span class="what"><strong>You</strong>${item.sealed ? html`<a class="meta audience" href="/diary">🔒 Diary</a>`
       : item.audience && html`<a class="meta audience" href="/posts/${item.id}#who">${audienceLabel(item.audience)}</a>`}</span>
     <a class="when" href="/posts/${item.id}" title="${fmtDatetime(item.created_at)}"><time>${fmtAgo(item.created_at)}</time></a>
-    ${sign && moreMenu([item.editable && !item.event && !item.birthday && !item.sealed && menuEdit(`edit-i-${item.id}`), !item.sealed && commentsSwitch(item.id, Boolean(list?.commentsOff), back),
-      signedDelete(action, "Delete this post, its photos and its comments? This can’t be undone.", sign, { back, inplace: "remove" })], "More")}
+    ${list && moreMenu([item.editable && !item.event && !item.birthday && !item.sealed && menuEdit(`edit-i-${item.id}`), !item.sealed && commentsSwitch(item.id, Boolean(list?.commentsOff), back),
+      deleteButton(action, "Delete this post, its photos and its comments? This can’t be undone.", { back, inplace: "remove", sign: signAttrs("delete", list, item.id, { about: item.id }) })], "More")}
   </header>
   ${item.birthday && html`<div class="text birthday">🎂 It's your birthday! Your friends can write on this post.</div>`}
   ${item.sealed && sealedText(item.sealed)}
   ${item.text && html`<div class="text">${linkify(item.text, item.mentions)}</div>`}
   ${labelChips(item.labels, "/posts")}
   ${edited(item)}
-  ${sign && item.editable && !item.event && !item.birthday && !item.sealed && signedEdit(`edit-i-${item.id}`, `i-${item.id}`, action, item.text, back, MAX_POST_TEXT, sign,
-    { required: !item.media?.length || Boolean(item.poll) })}
+  ${list && item.editable && !item.event && !item.birthday && !item.sealed && editBox({ id: `edit-i-${item.id}`, home: `i-${item.id}`, action, text: item.text, back,
+    max: MAX_POST_TEXT, about: item.id, sign: signAttrs("edit", list, item.id, { about: item.id }), required: !item.media?.length || Boolean(item.poll) })}
   ${collage(item.media, { back: `${back}#i-${item.id}` })}
   ${item.poll && pollBlock(ctx, item.poll, { id: `poll-${item.id}`, action, whoNote: PUBLIC_POLL,
     sign: list ? signAttrs("vote", list, item.id, { version: item.version }) : "", closeAction: list ? action : null, closeSign: list ? signAttrs("end", list, item.id) : "" })}
@@ -251,10 +227,7 @@ export function itemPage(ctx, { item, thread, list }) {
 export function photoDelete(photoItem, post) {
   const photo = photoItem.photo;
   const left = post.photos.filter((p) => p.item !== photo.id);
-  const signed = attrs({ "data-sign": "photo-delete", "data-sign-item": photo.id, "data-sign-host": photo.list.host,
-    "data-sign-seen-n": String(photoItem.list.seen.n), "data-sign-seen-h": String(photoItem.list.seen.h), "data-sign-prev": String(photo.list.mine),
-    "data-sign-about": photo.id, "data-sign-post-item": post.id, "data-sign-post-host": post.list.host,
-    "data-sign-post-seen-n": String(post.list.seen.n), "data-sign-post-seen-h": String(post.list.seen.h), "data-sign-post-prev": String(post.list.mine) });
+  const signed = signAttrs("photo-delete", photoItem.list, photo.id, { about: photo.id, post: { item: post.id, list: post.list } });
   return html`<form method="post" action="/_admin/items/${photo.id}/remove-photo" data-confirm="Delete this photo and its comments? This can’t be undone." data-confirm-ok="Delete"${signed}
     data-sign-post-photos="${JSON.stringify(left)}"><button class="chip danger">Delete photo</button></form>`;
 }
@@ -323,16 +296,11 @@ export function friendItemPhotoPage(ctx, { item, index, back, thread, list, prob
   const m = item.photos[index - 1];
   const stay = `?${new URLSearchParams({ in: "post", back })}`;
   const base = `/friend/${c.id}/posts/${item.id}/photos`;
-  const main = html`
-<main class="theatre">
-  <section class="stage">
-    <img src="${m.src}" style="background-image: url('${m.thumbSrc}')" alt=""${m.width && html` width="${Number(m.width)}" height="${Number(m.height)}"`}>
-    <a class="close" id="close" href="${back}" title="Back (Esc)" aria-label="Back to the post">✕</a>
-    ${item.photos.length > 1 && html`<span class="counter">${index} / ${item.photos.length}</span>`}
-    ${index > 1 && html`<a class="nav prev" id="prev" href="${base}/${index - 1}${stay}" title="Previous (←)" aria-label="Previous"></a>`}
-    ${index < item.photos.length && html`<a class="nav next" id="next" href="${base}/${index + 1}${stay}" title="Next (→)" aria-label="Next"></a>`}
-  </section>
-  <aside class="info">
+  const count = item.photos.length;
+  return viewer(ctx, { title: c.name, close: { href: back, label: "Back to the post" }, position: { index, total: count },
+    picture: html`<img src="${m.src}" style="background-image: url('${m.thumbSrc}')" alt=""${m.width && html` width="${Number(m.width)}" height="${Number(m.height)}"`}>`,
+    prev: index > 1 && `${base}/${index - 1}${stay}`, next: index < count && `${base}/${index + 1}${stay}`,
+    aside: html`
     <a class="album-link" href="/friend/${c.id}/posts/${item.id}">${c.name}'s post</a>
     <time class="when">${fmtDatetime(item.created_at)}</time>
     <p class="meta"><a href="/friend/${c.id}/posts">${c.name}</a></p>
@@ -342,17 +310,7 @@ export function friendItemPhotoPage(ctx, { item, index, back, thread, list, prob
     ${photoComments(ctx, { post: item, photo: { id: m.item }, thread, list, postThread, action: `/_admin/friend/${c.id}/items/${m.item}/records`,
       postAction: `/_admin/friend/${c.id}/items/${item.id}/records`, opts: { owner: { name: c.name, person: item.author },
         report: { href: `/friend/${c.id}/report`, label: `Tell ${c.name}`, post: item.id } } })}
-    ${!postThread && fromPost(`/friend/${c.id}/posts/${item.id}`, `${c.name}'s`, item.text)}
-  </aside>
-</main>
-<script nonce="${nonce()}">
-  document.addEventListener('keydown', e => {
-    if (e.target.matches('input, textarea, select') || e.metaKey || e.ctrlKey) return;
-    const link = document.getElementById({ ArrowLeft: 'prev', ArrowRight: 'next', Escape: 'close' }[e.key]);
-    if (link) link.click();
-  });
-</script>`;
-  return layout(ctx, { title: c.name, bodyClass: "viewer", main });
+    ${!postThread && fromPost(`/friend/${c.id}/posts/${item.id}`, `${c.name}'s`, item.text)}` });
 }
 
 /**
@@ -379,7 +337,7 @@ function guestsSigned(ctx, item, list) {
   </li>`)}</ul>` : html`<p class="meta">Nobody yet.</p>`}
   ${!over && html`<form method="post" action="${action}" class="stack invite-more"${signAttrs("event-invite", list, item.id)}>
     <input type="hidden" name="back" value="${back}">
-    ${guestPicker(item.invitable ?? [], { none: e.guests.length ? "You've invited all your friends." : "You have no friends on afterwrd to invite yet." })}
+    ${friendPicker(item.invitable ?? [], { none: e.guests.length ? "You've invited all your friends." : "You have no friends on afterwrd to invite yet." })}
     ${item.invitable?.length > 0 && html`<div class="actions-row"><button class="chip primary">Invite them</button></div>`}
   </form>`}
 </details>`;
@@ -437,7 +395,6 @@ export function groupItemCard(ctx, g, item, { thread = null, list = null, open =
   const here = back ?? `${ctx.url.pathname}${ctx.url.search}`;
   const n = item.photos.length;
   const may = mayModerate(g, ownerPerson, signing_?.me ?? null);
-  const sign = signing_ && { item: item.id, host: signing_.host, seen: signing_.seen, prev: signing_.mine, about: item.id };
   const editable = item.mine && !item.event && Date.now() / 1000 - item.created_at < EDIT_SECONDS && !item.comments && !(item.poll?.voters > 0);
   const stay = `?${new URLSearchParams({ in: "post", back: `${here}#gi-${item.id}` })}`;
   // From someone the owner's blocked (blocks.js): folded away.
@@ -452,10 +409,11 @@ export function groupItemCard(ctx, g, item, { thread = null, list = null, open =
     <span class="what"><strong>${item.mine ? "You" : item.name}</strong>${showGroup && html`<a class="meta in-group-name" href="/groups/${g.id}">in ${g.name}</a>`}${!showGroup && pinned && html`<span class="meta pin-mark">Pinned</span>`}${album
       && html`<span class="meta in-album">added ${n === 1 ? "a photo" : `${n} photos`} to <a href="/groups/${g.id}/albums/${album.id}">${album.name}</a></span>`}</span>
     <a class="when" href="${base}" title="${fmtDatetime(item.created_at)}"><time>${fmtAgo(item.created_at)}</time></a>
-    ${sign && moreMenu([editable && menuEdit(`edit-gi-${item.id}`),
-      item.mine && signedDelete(relay, "Delete this post, its photos and its comments? This can’t be undone.", sign, { back: `/groups/${g.id}`, inplace: "remove" }),
-      !item.mine && may(item.author) && signedRemove(relay, "Remove this post, its photos and its comments from the group? This can’t be undone.", sign,
-        { back: `/groups/${g.id}`, inplace: "remove", group: g.id }),
+    ${signing_ && moreMenu([editable && menuEdit(`edit-gi-${item.id}`),
+      item.mine && deleteButton(relay, "Delete this post, its photos and its comments? This can’t be undone.",
+        { back: `/groups/${g.id}`, inplace: "remove", sign: signAttrs("delete", signing_, item.id, { about: item.id }) }),
+      !item.mine && may(item.author) && removeButton(relay, "Remove this post, its photos and its comments from the group? This can’t be undone.",
+        { back: `/groups/${g.id}`, inplace: "remove", sign: signAttrs("remove", signing_, item.id, { about: item.id, group: g.id }) }),
       ROLE_RUNS.has(g.role) && !g.closed_at && pinForm(g, item, pinned, here),
       !item.mine && html`<a href="/groups/${g.id}/report?${new URLSearchParams({ item: item.id, about: item.id, post: item.id, back: here })}">Tell the admins</a>`,
       !item.mine && muteButton({ person: item.author, name: item.name, back: open ? here : `/groups/${g.id}`, muted: item.muted })], "More")}
@@ -463,7 +421,8 @@ export function groupItemCard(ctx, g, item, { thread = null, list = null, open =
   ${item.text && html`<div class="text">${linkify(item.text, item.here ? [...item.mentions, { name: "here" }] : item.mentions)}</div>`}
   ${labelChips(item.labels, `/groups/${g.id}`)}
   ${edited(item)}
-  ${sign && editable && signedEdit(`edit-gi-${item.id}`, `gi-${item.id}`, relay, item.text, here, MAX_POST_TEXT, sign, { required: !n || Boolean(item.poll) })}
+  ${signing_ && editable && editBox({ id: `edit-gi-${item.id}`, home: `gi-${item.id}`, action: relay, text: item.text, back: here, max: MAX_POST_TEXT,
+    about: item.id, sign: signAttrs("edit", signing_, item.id, { about: item.id }), required: !n || Boolean(item.poll) })}
   ${n > 0 && html`<div class="collage collage-${Math.min(n, 4)}">
     ${item.photos.slice(0, 4).map((m, i) => html`<a href="${base}/photos/${i + 1}${stay}" class="tile"><img src="${m.thumbSrc}" alt="" loading="lazy"${m.width && html` width="${Number(m.width)}" height="${Number(m.height)}"`}>
       ${i === 3 && n > 4 && html`<span class="more">+${n - 4}</span>`}</a>`)}
@@ -508,16 +467,11 @@ export function signedGroupPhoto(ctx, { membership: g, group: info, item, index,
   const m = item.photos[index - 1];
   const stay = `?${new URLSearchParams({ in: "post", back })}`;
   const base = `/groups/${g.id}/posts/${item.id}/photos`;
-  const main = html`
-<main class="theatre">
-  <section class="stage">
-    <img src="${m.src}" style="background-image: url('${m.thumbSrc}')" alt=""${m.width && html` width="${Number(m.width)}" height="${Number(m.height)}"`}>
-    <a class="close" id="close" href="${back}" title="Back (Esc)" aria-label="Back to the post">✕</a>
-    ${item.photos.length > 1 && html`<span class="counter">${index} / ${item.photos.length}</span>`}
-    ${index > 1 && html`<a class="nav prev" id="prev" href="${base}/${index - 1}${stay}" title="Previous (←)" aria-label="Previous"></a>`}
-    ${index < item.photos.length && html`<a class="nav next" id="next" href="${base}/${index + 1}${stay}" title="Next (→)" aria-label="Next"></a>`}
-  </section>
-  <aside class="info">
+  const count = item.photos.length;
+  return viewer(ctx, { title: info?.name ?? g.name, close: { href: back, label: "Back to the post" }, position: { index, total: count },
+    picture: html`<img src="${m.src}" style="background-image: url('${m.thumbSrc}')" alt=""${m.width && html` width="${Number(m.width)}" height="${Number(m.height)}"`}>`,
+    prev: index > 1 && `${base}/${index - 1}${stay}`, next: index < count && `${base}/${index + 1}${stay}`,
+    aside: html`
     <a class="album-link" href="/groups/${g.id}">${info?.name ?? g.name}</a>
     <time class="when">${fmtDatetime(item.created_at)}</time>
     ${postWords(item, postThread)}
@@ -527,17 +481,7 @@ export function signedGroupPhoto(ctx, { membership: g, group: info, item, index,
     ${photoComments(ctx, { post: item, photo: { id: m.item }, thread, list, postThread, action: `/_groups/${g.id}/items/${m.item}/records`,
       postAction: `/_groups/${g.id}/items/${item.id}/records`, opts: { moderate: { group: g.id, may: mayModerate(g, ownerPerson, (postThread?.list ?? list)?.me) },
         report: { href: `/groups/${g.id}/report`, label: "Tell the admins", post: item.id } } })}
-    ${!postThread && fromPost(`/groups/${g.id}/posts/${item.id}`, item.mine ? "your" : item.name ? `${item.name}'s` : "the", item.text)}
-  </aside>
-</main>
-<script nonce="${nonce()}">
-  document.addEventListener('keydown', e => {
-    if (e.target.matches('input, textarea, select') || e.metaKey || e.ctrlKey) return;
-    const link = document.getElementById({ ArrowLeft: 'prev', ArrowRight: 'next', Escape: 'close' }[e.key]);
-    if (link) link.click();
-  });
-</script>`;
-  return layout(ctx, { title: info?.name ?? g.name, bodyClass: "viewer", main });
+    ${!postThread && fromPost(`/groups/${g.id}/posts/${item.id}`, item.mine ? "your" : item.name ? `${item.name}'s` : "the", item.text)}` });
 }
 
 /** Changing an event the owner here added to a signed group: the form, signed as a change (ui/sign.js event-change). */
@@ -582,9 +526,9 @@ recovery code always can.</p>
   </div>
   <p class="error" id="diary-error" role="alert"></p>
 </section>
-<div id="diary-write" hidden>${composer({ diary: true, knownLabels: [], placeholder: "Write in your diary" })}</div>
+<div id="diary-write" hidden>${composer("diary", { knownLabels: [], placeholder: "Write in your diary" })}</div>
 <p class="labels diary-labels" id="diary-labels"></p>
 ${feed(entries.map((e) => itemCard(ctx, e)), (c) => c, "Nothing in your diary yet.")}
-${mentionData("diary-data", diary)}
+${dataScript("diary-data", diary)}
 <script type="module" src="${asset("/static/diarypage.js")}" integrity="${integrity("/static/diarypage.js")}"></script>`);
 }

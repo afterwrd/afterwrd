@@ -1,9 +1,12 @@
 // Telling whoever runs a space about something (reports.js; docs/safety-plan.md 3.3): the form, and what's been raised,
 // for those who look after it (the owner's own posts at /reports; a group's admins at /groups/<id>/reports).
 import { REASONS, MAX_NOTE, MAX_WORD } from "../reports.js";
-import { fmtAgo, fmtDatetime } from "./format.js";
+import { count, fmtAgo, fmtDatetime } from "./format.js";
 import { html } from "./html.js";
 import { page } from "./layout.js";
+
+/** What was written, for whoever is told about it: its words, or how many photos, or nothing. */
+const reportedText = (what) => what.text || (what.photos ? count(what.photos, "photo") : "(nothing)");
 
 /** "Tell the admins" or "Tell Ann": what's wrong, anything to add, and whether to be named. */
 export function reportFormPage(ctx, { where, place, to, placeName, item, about, post, back, what }) {
@@ -12,7 +15,7 @@ export function reportFormPage(ctx, { where, place, to, placeName, item, about, 
 <h1>Tell ${them}</h1>
 <p class="meta">${where === "group" ? html`Only the admins of ${placeName} see this.` : html`Only ${to} sees this.`} Whoever wrote it isn't told.</p>
 <blockquote class="reported"><strong>${what.name}</strong> wrote${what.post ? " a post" : ""}:
-  ${what.text || (what.photos ? `${what.photos} photo${what.photos === 1 ? "" : "s"}` : "(nothing)")}</blockquote>
+  ${reportedText(what)}</blockquote>
 <form method="post" action="/_admin/reports/send" class="report" data-stay
   data-said="Thanks. ${where === "group" ? `The admins of ${placeName} have` : `${to} has`} been told. You'll see in Notifications what's done about it.">
   <input type="hidden" name="where" value="${where}"><input type="hidden" name="place" value="${place}">
@@ -51,7 +54,7 @@ ${open.length === 0 && html`<p class="empty">Nothing waiting.</p>`}
 <ul class="reports">
 ${reports.map((r) => html`<li class="card report${r.open ? " open" : ""}" id="r-${r.about}">
   <p><strong>${r.authorName}</strong> wrote${r.copy.kind === "item" ? " a post" : ""}:</p>
-  <blockquote>${r.copy.text || (r.copy.photos ? `${r.copy.photos} photo${r.copy.photos === 1 ? "" : "s"}` : "(nothing)")}</blockquote>
+  <blockquote>${reportedText(r.copy)}</blockquote>
   <p>${r.reasons.join(" · ")}<span class="meta"> · raised ${by(r)} · <time title="${fmtDatetime(r.first)}">${fmtAgo(r.first)}</time></span></p>
   ${r.notes.map((n) => html`<p class="note">“${n}”</p>`)}
   ${r.open ? html`<p><a class="chip" href="${link(r)}">Go to it</a> <span class="meta">to remove it${where === "group" ? ", or remove its writer from Members" : ""}.</span></p>

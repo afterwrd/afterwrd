@@ -3,21 +3,20 @@
 // this: home.js, friends.js, groups.js, events.js; layout.js and parts.js are what they share. Each view is given `ctx`,
 // the page's frame (routes.js frame(): who's signed in, the request URL, their picture, the published sections and the
 // menu's counts), and the data its loader gathered. Views only draw: they read nothing and change nothing.
-import { nonce } from "../nonce.js";
 import { fromPost, itemCard, OWN, photoComments, photoDelete, postWords } from "./items.js";
 import {
   dateRange, EMOJI, fmtAgo, fmtDate, fmtDatetime, linkify, mediaUrl, number, safeUrl, summary, thumbUrl } from "./format.js";
 
 import { icon } from "./icons.js";
+import { tabLink } from "./nav.js";
 import { html, raw } from "./html.js";
-import { layout, page } from "./layout.js";
-import { commentCard, composer, feed, has, justified, labelShown, likesFor, options, ownerPhrase, pager, personLink, postCard, reactionRow, yearSelect } from "./parts.js";
-import { olderLink } from "./friends.js";
+import { page } from "./layout.js";
+import { commentCard, composer, feed, published, justified, labelShown, likesFor, olderLink, options, ownerPhrase, pager, personLink, postCard, reactionRow, viewer, yearSelect } from "./parts.js";
 
 // --- pages -------------------------------------------------------------------
 
 export function overviewPage(ctx, { counts, byYear, topPeople }) {
-  const link = (section, href, content) => (has(ctx, section) ? html`<a href="${href}">${content}</a>` : content);
+  const link = (section, href, content) => (published(ctx, section) ? html`<a href="${href}">${content}</a>` : content);
   const me = ctx.me;
   return page(ctx, "Overview", html`
 <section class="profile">
@@ -61,7 +60,7 @@ export function overviewPage(ctx, { counts, byYear, topPeople }) {
       <thead><tr><th>Person</th><th>Comments</th><th>Likes</th></tr></thead>
       <tbody>
         ${topPeople.map((p) => html`<tr>
-          <th>${personLink(ctx, p.id, p.name)}${!p.friend_since && has(ctx, "friends") && raw(' <span class="meta">not a friend</span>')}</th>
+          <th>${personLink(ctx, p.id, p.name)}${!p.friend_since && published(ctx, "friends") && raw(' <span class="meta">not a friend</span>')}</th>
           <td>${p.comments}</td>
           <td>${p.reactions}</td>
         </tr>`)}
@@ -117,7 +116,7 @@ export function postsPage(ctx, { posts, items = [], paging, next = null, q, year
   return page(ctx, "Posts", html`
 ${fresh && profileHeader(ctx)}
 <h1>Posts</h1>
-${fresh && composer({ audience, knownLabels })}
+${fresh && composer("own", { audience, knownLabels })}
 ${labelShown(label, "/posts")}
 ${!older && html`<form class="filters">
   <input type="search" name="q" value="${q}" placeholder="Search posts">
@@ -254,22 +253,43 @@ export function taggedPage(ctx, { tagged, paging }) {
 ${pager(ctx, paging)}`);
 }
 
-export function photoPage(ctx, { m, setKey, setTitle, prev, next, index, total, albumPage, post, comment, back: from = null, stay = "", itemPost = null, photoItem = null }) {
-  const back = from ?? `/photos/album/${setKey}${albumPage > 1 ? `?page=${albumPage}` : ""}`;
-  const main = html`
-<main class="theatre">
-  <section class="stage">
-    ${m.kind === "video" ? html`<video src="${mediaUrl(m)}" controls autoplay playsinline preload="metadata"></video>`
+/** What the owner can do with a photo, beside it: open the original, make it their profile picture or cover, and delete it (as the kind of photo it is). */
+function photoTools(ctx, m, signed) {
+  return html`<div class="photo-tools">
+      <a class="chip" href="${mediaUrl(m)}" target="_blank">Open original ↗</a>
+      ${m.hash && m.kind === "photo" && ["profile", "cover"].map((role) => html`<form method="post" action="/_admin/profile">
+        <input type="hidden" name="role" value="${role}"><input type="hidden" name="hash" value="${m.hash}">
+        <input type="hidden" name="back" value="${ctx.url.pathname}">
+        <button class="chip">${role === "profile" ? "Make profile picture" : "Make cover"}</button>
+      </form>`)}
+      ${m.source === "afterwrd" && !signed && html`<form method="post" action="/_admin/photos/${m.id}/delete"
+        data-confirm="Delete this photo? This can’t be undone." data-confirm-ok="Delete"><button class="chip danger">Delete photo</button></form>`}
+      ${m.source === "facebook" && html`<form method="post" action="/_admin/photos/${m.id}/delete"
+        data-confirm="${`Delete this ${m.kind === "video" ? "video" : "photo"} from your Facebook download, wherever it’s shown here? Importing the download again won’t bring it back. This can’t be undone.`}"
+        data-confirm-ok="Delete"><button class="chip danger">Delete ${m.kind === "video" ? "video" : "photo"}</button></form>`}
+      ${signed && photoDelete(signed.item, signed.post)}
+</div>`;
+}
+
+/**
+ * A photo's page (the photo loader in archive/facebook.js): `photo` among its `set` ({key, title, prev, next, index, total,
+ * albumPage, back, stay}: an album, or the photos of the post it was opened from, `back` being where ✕ goes then); the
+ * Facebook `post` or `comment` it came with, if it did; and, for a photo in a signed post, `signed` ({post, item}: that
+ * post, and the photo's own item with its comments).
+ */
+export function photoPage(ctx, { photo: m, set, post, comment, signed = null }) {
+  const { title: setTitle, prev, next, index, total, stay } = set;
+  const from = set.back ?? null;
+  const back = from ?? `/photos/album/${set.key}${set.albumPage > 1 ? `?page=${set.albumPage}` : ""}`;
+  const itemPost = signed?.post ?? null, photoItem = signed?.item ?? null;
+  return viewer(ctx, { title: setTitle, close: { href: back, title: `Back to ${setTitle} (Esc)`, label: `Back to ${from ? "the post" : "album"}` },
+    position: { index, total }, prev: prev && `/photos/${prev.id}${stay}`, next: next && `/photos/${next.id}${stay}`,
+    picture: m.kind === "video" ? html`<video src="${mediaUrl(m)}" controls autoplay playsinline preload="metadata"></video>`
       : html`<img src="${mediaUrl(m)}" alt="${m.description || ""}" ${m.width && html`width="${Number(m.width)}" height="${Number(m.height)}"`}
-           style="background-image: url('${thumbUrl(m)}')">`}
-
-    <a class="close" id="close" href="${back}" title="Back to ${setTitle} (Esc)" aria-label="Back to ${from ? "the post" : "album"}">✕</a>
-    ${total > 1 && html`<span class="counter">${index} / ${total}</span>`}
-    ${prev && html`<a class="nav prev" id="prev" href="/photos/${prev.id}${stay}" title="Previous (←)" aria-label="Previous"></a>`}
-    ${next && html`<a class="nav next" id="next" href="/photos/${next.id}${stay}" title="Next (→)" aria-label="Next"></a>`}
-  </section>
-
-  <aside class="info">
+           style="background-image: url('${thumbUrl(m)}')">`,
+    after: html`
+${[next, prev].filter((n) => n && n.kind === "photo").map((n) => html`<link rel="prefetch" href="${mediaUrl(n)}">`)}`,
+    aside: html`
     <a class="album-link" href="${back}">${setTitle}</a>
     <time class="when">${fmtDatetime(m.taken_at || m.created_at)}</time>
 
@@ -285,38 +305,13 @@ export function photoPage(ctx, { m, setKey, setTitle, prev, next, index, total, 
         <dd><a href="https://www.openstreetmap.org/?mlat=${m.latitude}&amp;mlon=${m.longitude}#map=15/${m.latitude}/${m.longitude}" target="_blank" rel="noopener noreferrer">View on map ↗</a></dd>`}
     </dl>
 
-    <div class="photo-tools">
-      <a class="chip" href="${mediaUrl(m)}" target="_blank">Open original ↗</a>
-      ${m.hash && m.kind === "photo" && ["profile", "cover"].map((role) => html`<form method="post" action="/_admin/profile">
-        <input type="hidden" name="role" value="${role}"><input type="hidden" name="hash" value="${m.hash}">
-        <input type="hidden" name="back" value="${ctx.url.pathname}">
-        <button class="chip">${role === "profile" ? "Make profile picture" : "Make cover"}</button>
-      </form>`)}
-      ${m.source === "afterwrd" && !photoItem && html`<form method="post" action="/_admin/photos/${m.id}/delete"
-        data-confirm="Delete this photo? This can’t be undone." data-confirm-ok="Delete"><button class="chip danger">Delete photo</button></form>`}
-      ${m.source === "facebook" && html`<form method="post" action="/_admin/photos/${m.id}/delete"
-        data-confirm="${`Delete this ${m.kind === "video" ? "video" : "photo"} from your Facebook download, wherever it’s shown here? Importing the download again won’t bring it back. This can’t be undone.`}"
-        data-confirm-ok="Delete"><button class="chip danger">Delete ${m.kind === "video" ? "video" : "photo"}</button></form>`}
-      ${photoItem && photoDelete(photoItem, itemPost)}
-    </div>
+    ${photoTools(ctx, m, signed)}
     ${photoItem && likesFor(photoItem.photo.likes)}
     ${photoItem && photoComments(ctx, { post: itemPost, photo: photoItem.photo, thread: photoItem.thread, list: photoItem.list, postThread: photoItem.postThread,
       opts: { moderate: OWN } })}
     ${post && html`<h2>Posted with</h2>${postCard(ctx, post)}`}
     ${itemPost && !photoItem?.postThread && fromPost(`/posts/${itemPost.id}`, "your", itemPost.text)}
-    ${comment && html`<h2>Attached to your comment</h2>${commentCard(ctx, comment)}`}
-  </aside>
-</main>
-
-${[next, prev].filter((n) => n && n.kind === "photo").map((n) => html`<link rel="prefetch" href="${mediaUrl(n)}">`)}
-<script nonce="${nonce()}">
-  document.addEventListener('keydown', e => {
-    if (e.target.matches('input, textarea, select') || e.metaKey || e.ctrlKey) return;
-    const link = document.getElementById({ ArrowLeft: 'prev', ArrowRight: 'next', Escape: 'close' }[e.key]);
-    if (link) link.click();
-  });
-</script>`;
-  return layout(ctx, { title: setTitle, bodyClass: "viewer", main });
+    ${comment && html`<h2>Attached to your comment</h2>${commentCard(ctx, comment)}`}` });
 }
 
 export function friendsPage(ctx, { people, q, show, sort }) {
@@ -377,7 +372,7 @@ export function personPage(ctx, { person, tabs, counts, tab, rows, paging }) {
 
 <nav class="tabs">
   ${Object.entries(tabs).map(([key, label]) =>
-    html`<a href="?tab=${key}" ${key === tab && raw('aria-current="page"')}>${label} <span class="meta">${counts[key]}</span></a>`)}
+    tabLink(`?tab=${key}`, key === tab, html`${label} <span class="meta">${counts[key]}</span>`))}
 </nav>
 ${body}
 ${pager(ctx, paging)}`);
@@ -386,7 +381,7 @@ ${pager(ctx, paging)}`);
 export function postPage(ctx, { post: p }) {
   const things = p.media?.length ? (p.media.some((m) => m.kind === "video") ? " and its photos and videos" : " and its photos") : "";
   return page(ctx, summary(p.title, ctx.me.name) || "Post", html`
-${has(ctx, "posts") && html`<p class="crumbs"><a href="/posts">Posts</a> /</p>`}
+${published(ctx, "posts") && html`<p class="crumbs"><a href="/posts">Posts</a> /</p>`}
 <div class="feed">${postCard(ctx, p)}</div>
 ${p.source === "facebook" && html`<form class="photo-tools" method="post" action="/_admin/facebook/posts/${p.key}/delete"
   data-confirm="${`Delete this post from your Facebook download${things}? Importing the download again won’t bring it back. This can’t be undone.`}"

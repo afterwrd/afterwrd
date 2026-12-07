@@ -113,3 +113,6 @@ export function aspect(m) {
 }
 
 export const number = (n) => Number(n).toLocaleString("en-GB");
+
+/** "1 photo", "3 photos": `word` in the plural by adding an s (the one case that needs more is written out where it's said). */
+export const count = (n, word) => `${number(n)} ${word}${Number(n) === 1 ? "" : "s"}`;

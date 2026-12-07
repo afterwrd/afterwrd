@@ -3,7 +3,7 @@ import { nonce } from "../nonce.js";
 import { host } from "../sites.js";
 import { html, raw } from "./html.js";
 import { asset } from "./assets.js";
-import { favicon, ownerHeader } from "./nav.js";
+import { headParts, ownerHeader } from "./nav.js";
 
 /** The page around each of these: `body` is html, and `script` (html too, or nothing) the page's own script. */
 function shell(me, title, body, script = null) {
@@ -14,7 +14,7 @@ function shell(me, title, body, script = null) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title} · afterwrd</title>
 <link rel="stylesheet" href="${asset("/static/style.css")}">
-${favicon()}
+${headParts()}
 </head>
 <body>
 ${ownerHeader("connections", me)}
@@ -24,6 +24,31 @@ ${body}
 ${script && html`<script nonce="${nonce()}">${script}</script>`}
 </body>
 </html>`;
+}
+
+/**
+ * Why someone's asking to be friends: a group they're both in, a friend in common (they asked through them), a
+ * friend's introduction, or a link the owner made.
+ */
+export function askedBecause(r) {
+  if (r.via_kind === "group") return html`They're in <strong>${r.via_name}</strong> with you.`;
+  if (r.via_kind === "friend") return html`You're both friends with <strong>${r.via_name}</strong>.`;
+  if (r.via_kind === "introduction") return html`Introduced by <strong>${r.via_name}</strong>.`;
+  return r.invited_as ? html`Used the invite you made for <strong>${r.invited_as}</strong>.` : "Used a friend link you made.";
+}
+
+/** A friend introducing the owner to someone, with a way to ask them (or not), landing back on `back`. */
+export function introductionCard(i, back, tag = "li") {
+  return html`<${raw(tag === "li" ? "li" : "div")} class="${tag === "li" ? "card" : "notice introduction"}">
+    <span><strong>${i.by_name}</strong> introduced you to <strong>${host(i.origin)}</strong>, who they call ${i.name}${i.note && html`:
+      “${i.note}”`}</span>
+    <form method="post" class="row actions-row">
+      <input type="hidden" name="origin" value="${i.origin}"><input type="hidden" name="introduction" value="1">
+      <input type="hidden" name="back" value="${back}">
+      <button class="chip primary" formaction="/_admin/connections/ask">Ask to be friends</button>
+      <button class="chip" formaction="/_admin/connections/introductions/${i.id}/dismiss${back === "/" ? "?back=home" : ""}">Not now</button>
+    </form>
+  </${raw(tag === "li" ? "li" : "div")}>`;
 }
 
 const day = (ts) => new Date(ts * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });

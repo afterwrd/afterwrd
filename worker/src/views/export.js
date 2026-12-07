@@ -1,7 +1,7 @@
 // Download everything (export.js): the page; the zip is made in the browser (public/static/export/main.js).
 import { html } from "./html.js";
 import { asset, integrity } from "./assets.js";
-import { favicon, ownerHeader } from "./nav.js";
+import { headParts, ownerHeader } from "./nav.js";
 
 export function exportPage({ me = null } = {}) {
   return html`<!doctype html>
@@ -11,7 +11,7 @@ export function exportPage({ me = null } = {}) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Download everything · afterwrd</title>
 <link rel="stylesheet" href="${asset("/static/style.css")}">
-${favicon()}
+${headParts()}
 </head>
 <body>
 ${ownerHeader("export", me)}

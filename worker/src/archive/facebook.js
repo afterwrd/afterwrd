@@ -251,10 +251,11 @@ export async function photo(ctx, params, id) {
   if (item) {
     const inItem = params.get("in") === "post";
     const back = inItem ? (params.get("back") ? safeNext(params.get("back"), ctx.url) : `/posts/${item.post.id}`) : null;
-    const album = { m, setKey, setTitle, prev: prev.results[0], next: next.results[0], index: before + 1,
+    const album = { key: setKey, title: setTitle, prev: prev.results[0], next: next.results[0], index: before + 1,
       total: (await setStats(db, where, setParams)).count, albumPage: Math.floor(before / PHOTO_PAGE_SIZE) + 1, back: null, stay: "" };
-    return { ...album, ...(inItem ? { prev: item.prev, next: item.next, index: item.index, total: item.total, setTitle: "Your post", back,
-      stay: `?${new URLSearchParams({ in: "post", back })}` } : {}), post: null, comment: null, key: null, thread: null, itemPost: item.post, photoItem: item };
+    const set = inItem ? { ...album, prev: item.prev, next: item.next, index: item.index, total: item.total, title: "Your post", back,
+      stay: `?${new URLSearchParams({ in: "post", back })}` } : album;
+    return { photo: m, set, post: null, comment: null, signed: { post: item.post, item } };
   }
   // The post a photo came with is shown for context; comments here are on the photo itself.
   const post = m.post_id
@@ -264,11 +265,10 @@ export async function photo(ctx, params, id) {
   // From a post: back where it was, and the post's other photos keep to the post too.
   const postPage = post && /^post-\d+-[0-9a-f]{8}$/.test(post.key) ? `/posts/${post.key}` : "/posts";
   const back = inPost ? (params.get("back") ? safeNext(params.get("back"), ctx.url) : postPage) : null;
-  return {
-    m, setKey, setTitle: inPost && post?.source === "afterwrd" ? "Your post" : setTitle, prev: prev.results[0], next: next.results[0],
+  const set = { key: setKey, title: inPost && post?.source === "afterwrd" ? "Your post" : setTitle, prev: prev.results[0], next: next.results[0],
     index: before + 1, total: (await setStats(db, where, setParams)).count, albumPage: Math.floor(before / PHOTO_PAGE_SIZE) + 1,
-    post, comment, back, stay: inPost ? `?${new URLSearchParams({ in: "post", back })}` : "",
-  };
+    back, stay: inPost ? `?${new URLSearchParams({ in: "post", back })}` : "" };
+  return { photo: m, set, post, comment, signed: null };
 }
 
 export async function friends(ctx, params) {

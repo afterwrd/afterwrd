@@ -1,7 +1,7 @@
 // The owner's birthday choices (birthdays.js): whether friends may know it, and a birthday post on the day.
 import { html } from "./html.js";
 import { asset, integrity } from "./assets.js";
-import { favicon, ownerHeader } from "./nav.js";
+import { headParts, ownerHeader } from "./nav.js";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 /** "14 March". */
@@ -17,7 +17,7 @@ export function birthdayPage({ choice, signed, me = null }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Your birthday · afterwrd</title>
 <link rel="stylesheet" href="${asset("/static/style.css")}">
-${favicon()}
+${headParts()}
 </head>
 <body>
 ${ownerHeader("profile", me)}

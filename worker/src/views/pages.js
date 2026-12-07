@@ -2,9 +2,8 @@
 // behind the login too (apart from the fonts, which are public: see index.js).
 import { nonce } from "../nonce.js";
 import { asset, importMap } from "./assets.js";
-import { favicon, LOGO } from "./nav.js";
-import { html, raw, unescaped } from "./html.js";
-import { mentionData } from "./layout.js";
+import { headParts, LOGO } from "./nav.js";
+import { dataScript, html, raw, unescaped } from "./html.js";
 
 const STYLE = `
   @font-face { font-family: "Nunito"; src: url("/static/fonts/nunito.woff2") format("woff2"); font-weight: 200 1000; font-display: swap; }
@@ -109,7 +108,7 @@ const SIGNING = `
 /**
  * A page for someone who isn't signed in. `body` is html; `script`, the page's own script, is our own words and goes in
  * as it is, so it's always a constant (npm run check refuses anything else): anything it needs from the page comes as
- * data (mentionData) or data- attributes.
+ * data (dataScript) or data- attributes.
  * @template {string} S
  * @param {string} title
  * @param {any} body
@@ -122,7 +121,7 @@ function page(title, body, script) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-${favicon()}
+${headParts()}
 ${importMap()}
 <title>${title} · afterwrd</title>
 <style>${raw(STYLE)}</style>
@@ -151,7 +150,7 @@ ${recoverCommand ? html`<details class="small" id="recover"><summary>Lost your d
 <p>On your server, run <code>${recoverCommand}</code> and open the link it gives you on this phone or computer.
 Every device is signed out, and you make a new passkey here.</p></details>`
   : html`<p class="small"><a href="/_auth/recover">Lost your device?</a></p>`}
-${mentionData("next", next)}`, `
+${dataScript("next", next)}`, `
   // Words kept on this device while they were being written (ui/drafts.js) go once it's signed out, however that happened:
   // Sign out here, from another device, or the session running out. This may be a shared phone or computer.
   try { Object.keys(localStorage).filter((k) => k.startsWith("afterwrd-draft:")).forEach((k) => localStorage.removeItem(k)); } catch {}
@@ -245,7 +244,7 @@ what it was later.</p>
 <p id="error" role="alert"></p>
 <p class="small" id="moving">Moving here from another afterwrd site? <a href="/_admin/import/move">Bring yourself over</a>
 instead, and keep your recovery code, friends and posts.</p>
-${mentionData("next", next)}`, `
+${dataScript("next", next)}`, `
   const next = JSON.parse(document.getElementById("next").textContent);
   const fromSetup = location.hash === "#setup";
   (async () => {

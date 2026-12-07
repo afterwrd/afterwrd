@@ -3,10 +3,9 @@
 import { nonce } from "../nonce.js";
 import pkg from "../../package.json";
 import { now } from "../util.js";
-import { html, scriptJson } from "./html.js";
+import { dataScript, html, raw, scriptJson } from "./html.js";
 import { asset, importMap, integrity, UI_PRELOAD } from "./assets.js";
 import { icon } from "./icons.js";
-import { mentionData } from "./layout.js";
 import { ONWARD_COOKIE, TABS } from "../../public/static/onward.js";
 
 // Prefetch on tap (Chrome, Edge; others ignore it): a link to one of the owner's own pages starts loading when the
@@ -67,16 +66,19 @@ const onward = () => html`<script nonce="${nonce()}">
 })();
 </script>`;
 
-// The icon in the browser's tab, and the home-screen app's manifest and icon (public/static/app/), for every page;
-// with them, the look (look()), as every page's head has this. Drawn for each page, as the look script carries the
+// What every page's head shares: the icon in the browser's tab, the home-screen app's manifest and icon (public/static/app/),
+// the look (look()) and the onward script. Drawn for each page, as the look script carries the
 // page's nonce (nonce.js).
-export const favicon = () => html`${look()}${onward()}
+export const headParts = () => html`${look()}${onward()}
 <link rel="manifest" href="/static/app/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/app/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="afterwrd">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#ff8a3d"/><path d="${BUBBLE}" transform="translate(2.4 2.2) scale(0.8)" fill="none" stroke="#16201b" stroke-width="3.6" stroke-linejoin="round"/></svg>`,
 )}">`;
+
+/** One link in a row of tabs: the page it leads to is marked (`current`) for screen readers, and looks it. */
+export const tabLink = (href, current, content) => html`<a href="${href}"${current && raw(' aria-current="page"')}>${content}</a>`;
 
 /**
  * The header. `main`: [{ key, label, href, badge? }] (badge: a count, or true for a dot); `menu`: the same, shown
@@ -88,7 +90,7 @@ export function siteHeader({ main, menu, current, face = {}, updateKnown = true 
   const badge = (b) => (b === true ? html`<span class="dot" aria-hidden="true"></span>`
     : b ? html`<span class="count">${Number(b) >= 100 ? "99+" : Number(b)}<span class="hidden"> new</span></span>` : null); // archive/comments.js NEW_COUNT_MAX
   const link = ({ key, label, href, badge: b }) =>
-    html`<a href="${href}"${key === current && html` aria-current="page"`}>${icon(key)}<span>${label}</span>${badge(b)}</a>`;
+    tabLink(href, key === current, html`${icon(key)}<span>${label}</span>${badge(b)}`);
   const waiting = menu.some((i) => i.badge);
   const picture = face.picture
     ? html`<img src="${face.picture}" alt="">`
@@ -166,8 +168,8 @@ export function ownerHeader(current, me = null) {
   // profile reaches the script as data; the script's address is ours, written in as JSON (escaped, it wouldn't be).
   // Likewise the owner's birthday say-so (birthdays.js birthdayToSign).
   return html`${header}${me?.signProfile && html`
-${mentionData("sign-profile", me.signProfile)}
+${dataScript("sign-profile", me.signProfile)}
 <script type="module" nonce="${nonce()}">import(${scriptJson(asset("/static/signprofile.js"))}).then((m) => m.signProfile(JSON.parse(document.getElementById("sign-profile").textContent))).catch(() => {});</script>`}${me?.signBirthday && html`
-${mentionData("sign-birthday", me.signBirthday)}
+${dataScript("sign-birthday", me.signBirthday)}
 <script type="module" nonce="${nonce()}">import(${scriptJson(asset("/static/signprofile.js"))}).then((m) => m.signBirthday(JSON.parse(document.getElementById("sign-birthday").textContent))).catch(() => {});</script>`}`;
 }

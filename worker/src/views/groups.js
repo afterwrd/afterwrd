@@ -3,32 +3,23 @@
 import { nonce } from "../nonce.js";
 import { connectLink } from "../cloudflare.js";
 import { closedGroup } from "../groups.js";
-import { fmtDate } from "./format.js";
 
+import { count } from "./format.js";
 import { asset } from "./assets.js";
 import { icon } from "./icons.js";
 import { host } from "../sites.js";
 import { html, raw, scriptJson } from "./html.js";
-import { faceFor } from "./friends.js";
-import { mentionData, page } from "./layout.js";
-import { blockButton, composer, feed, labelShown } from "./parts.js";
-import { groupItemCard, groupItemEventForm, whoTags, signedGroupPhoto as itemPhotoPage } from "./items.js";
+import { page } from "./layout.js";
+import { blockButton, composer, faceFor, feed, labelShown, whoTags } from "./parts.js";
+import { groupBase, groupHead, groupWhere, runs } from "./grouphead.js";
+import { groupItemCard, groupItemEventForm, signedGroupPhoto as itemPhotoPage } from "./items.js";
 
 // --- groups, each its own Worker, read from there (membership.js) -----------------------------------------------------
 
-export const groupBase = (g) => `/groups/${g.id}`;
-const runs = (g) => g.role === "owner" || g.role === "admin";
 const ROLE_NAMES = { owner: "Owner", admin: "Admin" };
 
-/**
- * Whose group it is, in a few words; and whether it's closed, or not on afterwrd 2 yet. Not its site's address: Help
- * says each group is a site of its own, and joining one shows where it is.
- */
-function groupWhere(g) {
-  const shut = closedGroup(g);
-  const where = g.role === "owner" ? "Your group" : html`${g.host_name}'s group`;
-  return html`${where}${!g.identity ? " · not on afterwrd 2 yet" : shut ? ` · closed${shut.goes > Date.now() / 1000 ? `, goes ${fmtDate(shut.goes)}` : ""}` : ""}`;
-}
+/** Take a group off the owner's list (groups.js forget), for one that is gone or isn't theirs to run; `confirm`: asking first. */
+const forgetGroup = (g, confirm = false) => html`<form method="post" action="/_groups/${g.id}/forget"${confirm && raw(' data-confirm="Take this group off your list?" data-confirm-ok="Take it off"')}><button class="chip">Take it off your list</button></form>`;
 
 /** The owner's groups, starting one, and joining one with an invite link. */
 export function groupsIndexPage(ctx, { groups, unfinished = [], connected = false }) {
@@ -280,38 +271,6 @@ whenever you like, and joining shares nothing else of yours.</p>
 </div>`);
 }
 
-export function groupHead(ctx, g, info, tab) {
-  const waiting = runs(g) ? info?.waiting ?? 0 : 0;
-  return html`
-<p class="crumbs"><a href="/groups">Groups</a> /</p>
-<div class="feed-head">
-  <h1>${info?.name ?? g.name}</h1>
-</div>
-${(info?.about ?? g.about) && html`<p>${info?.about ?? g.about}</p>`}
-${info?.rules && html`<details class="rules"><summary>The group's rules</summary><p>${info.rules}</p></details>`}
-<p class="meta">${groupWhere(g)}${info && ` · ${info.members} ${info.members === 1 ? "member" : "members"}`}. Only its members see it.</p>
-${closedNotice(g)}
-${info && mentionData("mention-group", { people: info.people ?? [], here: Boolean(info.mayHere) })}
-<nav class="tabs">
-  <a href="${groupBase(g)}" ${tab === "posts" && raw('aria-current="page"')}>Posts</a>
-  <a href="${groupBase(g)}/photos" ${tab === "photos" && raw('aria-current="page"')}>Photos</a>
-  <a href="${groupBase(g)}/calendar" ${tab === "calendar" && raw('aria-current="page"')}>Calendar</a>
-  <a href="${groupBase(g)}/members" ${tab === "members" && raw('aria-current="page"')}>${g.role === "owner" ? "Members & settings" : "Members"}${waiting > 0 && html` <span class="count">${waiting}<span class="hidden"> asking to join</span></span>`}</a>
-</nav>`;
-}
-
-/**
- * A group its owner has closed (step 6e: groups.js): read-only, and when it goes. Nothing new can be posted or said;
- * members can still delete what they wrote.
- */
-function closedNotice(g) {
-  const shut = closedGroup(g);
-  if (!shut) return "";
-  const gone = shut.goes <= Date.now() / 1000;
-  return html`<p class="notice">${gone ? "This group has closed, and gone." : html`This group is closed. You can read it, and delete what you wrote,
-    until ${fmtDate(shut.goes)}, when it goes.`}</p>`;
-}
-
 /** The group's owner's identity (step 6c), from those its site lists: who admins may not remove things of. */
 const ownerPersonOf = (info) => info?.people?.find((p) => p.origin === info.ownerFrom)?.person ?? null;
 
@@ -324,7 +283,7 @@ function signedGroupPage(ctx, { membership: g, group: info, posts, pinned = [], 
   const ownerPerson = ownerPersonOf(info);
   return page(ctx, info.name, html`
 ${groupHead(ctx, g, info, "posts")}
-${!before && !label && !closedGroup(g) && composer({ action: `/_groups/${g.id}/items`, max: info.maxPhotos ?? maxPhotos, placeholder: `Write something for ${info.name}`, host: g.identity,
+${!before && !label && !closedGroup(g) && composer("group", { action: `/_groups/${g.id}/items`, max: info.maxPhotos ?? maxPhotos, placeholder: `Write something for ${info.name}`, host: g.identity,
     groupLabels: info.labels ?? [] })}
 ${pinned.length > 0 && html`<section class="pinned-posts" aria-label="Pinned posts">${pinned.map((p) => groupItemCard(ctx, g, p, { ownerPerson }))}</section>`}
 ${labelShown(label, groupBase(g))}
@@ -335,7 +294,6 @@ ${(before || next) && html`<nav class="pager">${before ? html`<a class="chip" hr
 
 // --- photos and albums (PROTOCOL.md 10.16) ---------------------------------------------------------------------------------
 
-const photoCount = (n) => `${n.toLocaleString("en-GB")} ${n === 1 ? "photo" : "photos"}`;
 const megabytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
 
 /**
@@ -372,10 +330,10 @@ ${!before && html`<section class="group-albums">
   ${albums.behind ? html`<p class="meta">${albums.behind}</p>` : albums.albums.length ? html`<div class="albums">${albums.albums.map((a) => html`
   <a class="album" href="${groupBase(g)}/albums/${a.id}">
     <div class="cover">${a.cover && html`<img src="${a.cover}" loading="lazy" alt="">`}</div>
-    <div class="label"><strong>${a.name}</strong><span>${photoCount(a.photos)}</span></div>
+    <div class="label"><strong>${a.name}</strong><span>${count(a.photos, "photo")}</span></div>
   </a>`)}</div>` : html`<p class="meta">No albums yet. Start one for a day out, and anyone in the group can add their photos to it.</p>`}
 </section>`}
-<h2>${before ? "Older photos" : "All photos"}${!before && albums.photos !== null && html` <span class="meta">${photoCount(albums.photos)}</span>`}</h2>
+<h2>${before ? "Older photos" : "All photos"}${!before && albums.photos !== null && html` <span class="meta">${count(albums.photos, "photo")}</span>`}</h2>
 ${!before && albums.room && html`<p class="meta">The group's photos take ${megabytes(albums.bytes)} of its ${megabytes(albums.room)}. Only admins see this.</p>`}
 ${photoTiles(g, posts, `${base}${before ? `?before=${before}` : ""}`) || html`<p class="empty">${before ? "Nothing older." : albums.behind ? "No photos in its newest posts." : "No photos yet."}</p>`}
 ${pagerFor(base, before, next)}`, "wide");
@@ -392,7 +350,7 @@ ${groupHead(ctx, g, info, "photos")}
 <p class="crumbs"><a href="${groupBase(g)}/photos">Photos</a> /</p>
 <header class="album-head">
   <h2>${album.name}</h2>
-  <p class="meta">${photoCount(album.photos)} · started by ${starter}. Anyone in the group can add theirs.</p>
+  <p class="meta">${count(album.photos, "photo")} · started by ${starter}. Anyone in the group can add theirs.</p>
   ${mayChange && html`<div class="album-tools">
     <details class="edit-album"><summary class="chip">Rename</summary>
       <form class="card" method="post" action="/_groups/${g.id}/albums/${album.id}">
@@ -407,7 +365,7 @@ ${groupHead(ctx, g, info, "photos")}
     </form>
   </div>`}
 </header>
-${!before && open && composer({ action: `/_groups/${g.id}/items`, max: info.maxPhotos, placeholder: `Add photos to ${album.name}, and say something if you like`,
+${!before && open && composer("group", { action: `/_groups/${g.id}/items`, max: info.maxPhotos, placeholder: `Add photos to ${album.name}, and say something if you like`,
     host: g.identity, album: album.id })}
 ${photoTiles(g, posts, `${base}${before ? `?before=${before}` : ""}`) || html`<p class="empty">${before ? "Nothing older." : "No photos in it yet. Add the first above."}</p>`}
 ${pagerFor(base, before, next)}`, "wide");
@@ -440,8 +398,7 @@ ${g.role === "owner" && g.origin ? html`<section class="card stack" id="finish-g
     }
   });
 </script>` : html`<p class="notice">This group isn't set up, so there's nothing to see.</p>`}
-${g.role !== "owner" || !g.script ? html`<form method="post" action="/_groups/${g.id}/forget" data-confirm="Take this group off your list?"
-  data-confirm-ok="Take it off"><button class="chip">Take it off your list</button></form>` : ""}`);
+${g.role !== "owner" || !g.script ? forgetGroup(g, true) : ""}`);
 }
 
 /** A group that's closed, and whose 30 days are up. */
@@ -449,7 +406,7 @@ function goneGroupPage(ctx, { membership: g }) {
   return page(ctx, g.name, html`
 ${groupHead(ctx, g, null, "")}
 ${g.role === "owner" ? html`<p class="meta">You can delete its site now, from <a href="${groupBase(g)}/members">Members & settings</a>.</p>`
-    : html`<form method="post" action="/_groups/${g.id}/forget"><button class="chip">Take it off your list</button></form>`}`);
+    : forgetGroup(g)}`);
 }
 
 /** A post in a signed group, its comments open (read from the group and checked). */
@@ -621,7 +578,7 @@ ${owner && !shut ? html`<section class="card" id="close">
   <div class="actions-row"><button class="chip danger" id="delete-go">Delete the group's site</button></div>
   <ol id="log"></ol>
   <p id="error" role="alert"></p>
-</section>` : !owner && gone ? html`<form method="post" action="/_groups/${g.id}/forget"><button class="chip">Take it off your list</button></form>`
+</section>` : !owner && gone ? forgetGroup(g)
   : !owner && !shut ? html`<section class="card" id="leave"><h2>Leave the group</h2>
   <p class="meta">What you posted in it stays there.</p>
   <p id="error" role="alert"></p><div class="actions-row"><button class="chip danger" data-group-record="leave" data-group="${g.id}"
@@ -684,5 +641,5 @@ ${groupHead(ctx, g, null, "")}
     : html`Couldn't load this from ${host(g.origin)}: ${message}`}</p>
 ${g.role !== "owner" && (g.identity && !gone ? html`<p id="error" role="alert"></p><div class="actions-row"><button class="chip" data-group-record="leave"
   data-group="${g.id}">${waiting ? "Cancel the request" : "Leave the group"}</button></div>`
-  : html`<form method="post" action="/_groups/${g.id}/forget"><button class="chip">Take it off your list</button></form>`)}`);
+  : forgetGroup(g))}`);
 }

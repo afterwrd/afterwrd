@@ -9,12 +9,12 @@ import { asset, integrity } from "./assets.js";
 import { icon } from "./icons.js";
 import { host } from "../sites.js";
 import { html, raw } from "./html.js";
-import { askedBecause, friendFace, introductionCard, olderLink } from "./friends.js";
+import { askedBecause, introductionCard } from "./connections.js";
 import { gone, waitingFor } from "../friendcopies.js";
 import { MEMORIES, page } from "./layout.js";
 import { helpBody } from "./help.js";
 import pkg from "../../package.json";
-import { blockButton, composer } from "./parts.js";
+import { blockButton, composer, friendFace, olderLink } from "./parts.js";
 
 // --- Home and Memories ----------------------------------------------------------------------------------------------
 
@@ -188,7 +188,7 @@ export function homePage(ctx, { own, friendOwn = [], groupOwn = [], next = null,
       <span class="notify-said" role="status"></span>
     </div>
     <script src="${asset("/static/notifications.js")}" integrity="${integrity("/static/notifications.js")}" type="module"></script>`}
-    ${composer({ audience, knownLabels })}
+    ${composer("own", { audience, knownLabels })}
     ${friendsStatus(unreachable, unmoved, statusAway)}
     ${waiting.map((c) => html`<p class="notice">Waiting for ${c.name} to approve you as a friend.</p>`)}
     ${stream.length ? stream.map((s) => s.card) : html`<div class="empty"><p>Nothing here yet. Write your first post above.</p></div>`}

@@ -4,10 +4,13 @@ import { nonce } from "../nonce.js";
 
 import { dateKey, datesOf, dayName, eventDay, eventDays, eventTime, eventWhen, finishedAt, monthAround, monthWeeks, repeatChoices, repeatWords, today, weekAround } from "../calendar.js";
 import { icon } from "./icons.js";
-import { attrs, html, raw } from "./html.js";
-import { groupBase, groupHead } from "./groups.js";
+import { tabLink } from "./nav.js";
+import { html, raw } from "./html.js";
+import { signAttrs, signPlain } from "./sign.js";
+import { groupBase, groupHead } from "./grouphead.js";
 import { groupItemCard } from "./items.js";
 import { page } from "./layout.js";
+import { friendPicker } from "./parts.js";
 
 // --- events in groups (calendar.js) ---------------------------------------------------------------------------------
 
@@ -60,35 +63,6 @@ export function eventBlock(ctx, e, { href, full = false, answer = null, ics = nu
       <input type="hidden" name="back" value="${back}"><button class="chip danger">Call it off</button></form>`}
   </div>`}
 </div>`;
-}
-
-/**
- * Friends to tick, to invite to an event (or, with `legend` and `note`, for a post or a list), with a box to find one by
- * name when there are many. `none`: what to say if there's nobody to pick. `checked`: ids ticked already. `extra`: more
- * inside the box, after the note. `waiting`: friends who can't be picked yet (their sites aren't set up), shown greyed.
- * @param {{ id: number, name: string }[]} friends
- * @param {{ none?: string, legend?: string, checked?: number[], extra?: any, hidden?: boolean, note?: string, waiting?: { id: number, name: string }[] }} [options]
- */
-export function guestPicker(friends, { none = "", legend = "Who's invited", checked = [], extra = "", hidden = false, waiting = [],
-  note = "Only the friends you invite see the event. Everyone invited sees who's going and who might." } = {}) {
-  if (!friends.length && !waiting.length) return none && html`<p class="meta">${none}</p>`;
-  return html`<fieldset class="guest-picker"${hidden && raw(" hidden")}>
-  <legend>${legend}</legend>
-  ${friends.length > 8 && html`<input type="search" class="guest-filter" placeholder="Find a friend" aria-label="Find a friend">`}
-  <div class="guest-options">${friends.map((f) => html`<label><input type="checkbox" name="guest" value="${f.id}"${checked.includes(f.id) && raw(" checked")}><span>${f.name}</span></label>`)}
-  ${waiting.map((f) => html`<label class="waiting" title="Their site isn't set up yet"><input type="checkbox" disabled><span>${f.name} <span class="meta">(not set up yet)</span></span></label>`)}</div>
-  ${waiting.length > 0 && html`<p class="meta">Greyed out: their sites aren't set up yet, so they can't be chosen. They can once they are.</p>`}
-  ${note && html`<p class="meta">${note}</p>`}
-  ${extra}
-</fieldset>
-<script nonce="${nonce()}">
-  for (const box of document.querySelectorAll(".guest-filter")) {
-    box.addEventListener("input", () => {
-      const want = box.value.trim().toLowerCase();
-      for (const label of box.parentElement.querySelectorAll(".guest-options label")) label.hidden = !label.textContent.toLowerCase().includes(want);
-    });
-  }
-</script>`;
 }
 
 /**
@@ -268,7 +242,7 @@ function calendarGrid(ctx, items, { month, day, base }) {
 function calendarSwitch(base, view) {
   return html`<nav class="tabs cal-views" aria-label="Show the calendar by">
   ${[["month", "Month"], ["week", "Week"], ["list", "List"]].map(([key, label]) =>
-    html`<a href="${key === "month" ? base : `${base}?view=${key}`}" ${key === view && raw('aria-current="page"')}>${label}</a>`)}
+    tabLink(key === "month" ? base : `${base}?view=${key}`, key === view, label))}
 </nav>`;
 }
 
@@ -336,8 +310,7 @@ function calendarList(ctx, items, { month, day }) {
 /** An invitation still to answer, with the three answers right there. */
 function invitationCard(ctx, e) {
   // Its answer is signed here (views/items.js), and passed on by this site.
-  const signed = attrs({ "data-sign": "answer", "data-sign-item": e.key, "data-sign-host": e.list.host, "data-sign-seen-n": String(e.list.seen.n),
-    "data-sign-seen-h": String(e.list.seen.h), "data-sign-prev": e.list.mine ?? "", "data-sign-version": String(e.version) });
+  const signed = signAttrs("answer", e.list, e.key, { version: e.version });
   return html`<li class="card invitation" id="inv-${e.connection}-${e.key}" data-region="">
   <a class="what" href="${e.href}">${dateTile(e)}<span><strong>${e.title}</strong>
     <span class="meta">${eventWhen(e, ctx.zone)}${e.place && ` · ${e.place}`}</span>
@@ -359,8 +332,8 @@ export function eventsPage(ctx, { view, month, day, week, items, invitations, fr
   <div class="card">
   <p class="meta">Only the friends you invite see it, on their own sites. They're told you've invited them, and those who
   haven't said no are told if it changes or is called off. Nothing else is sent.</p>
-  ${eventForm({ action: "/_admin/items", back: "/events", submit: "Make the event", sign: attrs({ "data-sign": "event-new" }),
-    guests: guestPicker(friends, { none: "You have no friends on afterwrd to invite yet. You can still make it, and invite people later." }) })}
+  ${eventForm({ action: "/_admin/items", back: "/events", submit: "Make the event", sign: signPlain("event-new"),
+    guests: friendPicker(friends, { none: "You have no friends on afterwrd to invite yet. You can still make it, and invite people later." }) })}
   </div>
 </details>
 ${invitations.length > 0 && html`<section class="invitations">
@@ -415,7 +388,7 @@ ${!g.closed_at && html`<details class="add-event" ${!upcoming.length && raw("ope
   <p class="meta">Everyone in the group will see it here. No one is sent anything about it; those who say they're
   going, or might, are told if it changes or is called off.</p>
   ${eventForm({ action: `/_groups/${g.id}/items`, back: base, submit: "Add the event", repeats: true,
-    sign: attrs({ "data-sign": "event-new", "data-sign-host": g.identity, "data-sign-group": g.id, "data-sign-to": `/_groups/${g.id}/items` }) })}
+    sign: signPlain("event-new", { host: g.identity, group: g.id, to: `/_groups/${g.id}/items` }) })}
   </div>
 </details>`}
 ${calendarSwitch(base, view)}

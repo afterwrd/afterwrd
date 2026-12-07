@@ -175,6 +175,9 @@ check("…and ✕ goes back to the post on Home", /^\/#fi\d+-[\w-]{43}$/.test(fr
 await Promise.all([ann.waitForNavigation(), ann.click("#prev")]);
 check("…and stays with the post going back a photo", (await ann.$eval(".counter", (c) => c.textContent)) === "1 / 2"
   && (await ann.$eval("#close", (a) => a.getAttribute("href"))) === friendInPost.close);
+// The arrow keys do what the links do (ui/viewer.js): → on the first photo goes to the second.
+await Promise.all([ann.waitForNavigation(), ann.keyboard.press("ArrowRight")]);
+check("…and the → key goes on to the next photo", (await ann.$eval(".counter", (c) => c.textContent)) === "2 / 2");
 await ann.goto(`${A}${friendInPost.prev.replace(/back=[^&]*/, `back=${encodeURIComponent("//evil.example/")}`)}`);
 check("…but never back to another site", (await ann.$eval("#close", (a) => a.getAttribute("href"))) === "/");
 await ann.goto(`${A}/`);

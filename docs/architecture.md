@@ -109,9 +109,16 @@ Views live in [`src/views/`](../worker/src/views/), one file per area:
 | `layout.js` | the page frame (`page`, `layout`) |
 | `nav.js` | the header and menus |
 | `assets.js`, `icons.js` | a script's or stylesheet's fingerprinted address, integrity value and the import map; the icons |
-| `parts.js` | pieces used everywhere: cards, threads, menus, edit boxes, polls, the composer |
-| `html.js` | the `html` template tag |
-| `format.js` | dates, summaries, picture addresses |
+| `parts.js` | pieces used everywhere: cards, threads, menus, polls, faces, the friend picker, the pager, the photo viewer (`viewer`), the composer (`composer(kind, …)`) |
+| `sign.js` | the `data-sign-*` attributes of a form the browser signs (`signAttrs`, `signPlain`): the only place they are spelled out |
+| `grouphead.js` | the head and tabs every page of a group has |
+| `html.js` | the `html` template tag, `attrs`, `scriptJson`, and `dataScript` (data in the page for the browser's scripts) |
+| `format.js` | dates, summaries, picture addresses, `count(n, "photo")` |
+
+**A piece used by more than one area lives in `parts.js`** (or `nav.js`, for the tab marks), not in whichever area wrote it first:
+a face, a pager, the friend picker. A form that is signed takes its `data-sign-*` from `sign.js`, never by hand: the
+attribute names are the contract with `ui/sign.js`. A photo's page is `viewer(…)`; its keys and swipe are `ui/viewer.js`,
+not a script in the page.
 
 A view is a function `(frame, data) → html`. **It does no I/O.** It doesn't read the database, call another site,
 or change anything. Views may import each other freely (the imports are

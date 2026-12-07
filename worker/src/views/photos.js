@@ -3,7 +3,7 @@
 import { html } from "./html.js";
 import { asset, integrity } from "./assets.js";
 import { icon } from "./icons.js";
-import { favicon, ownerHeader } from "./nav.js";
+import { headParts, ownerHeader } from "./nav.js";
 
 export function addPage({ albums, chosen, role, max, me = null }) {
   const title = role === "profile" ? "Choose a profile picture" : role === "cover" ? "Choose a cover photo" : "Add photos";
@@ -14,7 +14,7 @@ export function addPage({ albums, chosen, role, max, me = null }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title} · afterwrd</title>
 <link rel="stylesheet" href="${asset("/static/style.css")}">
-${favicon()}
+${headParts()}
 </head>
 <body>
 ${ownerHeader("photos", me)}

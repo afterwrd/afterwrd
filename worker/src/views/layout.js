@@ -3,8 +3,8 @@
 
 
 import { asset } from "./assets.js";
-import { favicon, initial, ownerMain, ownerMenu, siteHeader } from "./nav.js";
-import { html, raw, scriptJson } from "./html.js";
+import { headParts, initial, ownerMain, ownerMenu, siteHeader, tabLink } from "./nav.js";
+import { html, dataScript } from "./html.js";
 
 // Memories: everything from the Facebook download, each shown if the owner published that section.
 export const MEMORIES = [
@@ -47,21 +47,15 @@ export function layout(ctx, { title, bodyClass = "", main }) {
   <meta name="theme-color" content="#16201b">
   <title>${title} · afterwrd</title>
   <link rel="stylesheet" href="${asset("/static/style.css")}">
-  ${favicon()}
+  ${headParts()}
 </head>
 <body class="${bodyClass}">
   ${header(ctx)}
   ${main}
-  ${mentionData("mention-people", ctx.people ?? [])}
+  ${dataScript("mention-people", ctx.people ?? [])}
 </body>
 </html>`;
 }
-
-/**
- * Data for the browser's scripts, in the page: `value` as JSON in a <script type="application/json">, which never
- * runs. "<" is written as \u003c, so nothing in it (friends' names come from their sites) can end the script early.
- */
-export const mentionData = (id, value) => html`<script type="application/json" id="${id}">${scriptJson(value)}</script>`;
 
 /** On the Facebook sections' pages, tabs between them and back to Memories. */
 function memoriesTabs(ctx) {
@@ -70,7 +64,7 @@ function memoriesTabs(ctx) {
   return html`<nav class="tabs" aria-label="Memories">
   <a href="/memories">All memories</a>
   ${MEMORIES.filter(([s]) => ctx.chosen.includes(s)).map(([s, label]) =>
-    html`<a href="/${s}" ${s === top && raw('aria-current="page"')}>${label}</a>`)}
+    tabLink(`/${s}`, s === top, label))}
 </nav>`;
 }
 

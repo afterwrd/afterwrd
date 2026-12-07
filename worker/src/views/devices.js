@@ -1,10 +1,10 @@
 // Your devices (admin.js): the owner's passkeys, adding a device with a one-hour link, signing out everywhere, and
 // notifications: turning them on for this device, and the devices that have them.
 import { nonce } from "../nonce.js";
-import { html, scriptJson } from "./html.js";
-import { mentionData } from "./layout.js";
+import { dataScript, html, scriptJson } from "./html.js";
 import { asset, integrity } from "./assets.js";
-import { favicon, ownerHeader } from "./nav.js";
+import { count } from "./format.js";
+import { headParts, ownerHeader } from "./nav.js";
 
 function day(ts) {
   return ts ? new Date(ts * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
@@ -15,10 +15,9 @@ export function identityChange(pending) {
   // A move (keys.js): the passkeys change too, but the address is what matters.
   if (pending.moving) return `you're moving to ${new URL(pending.moving).host}, and your new site's passkey will sign for you instead`
     + (pending.byRecovery ? " (asked with your recovery code)" : "");
-  const n = (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`;
   const parts = [
-    pending.removed.length && `${n(pending.removed.length, "passkey")} will stop signing for you`,
-    pending.added.length && `${n(pending.added.length, "passkey")} will start signing for you`,
+    pending.removed.length && `${count(pending.removed.length, "passkey")} will stop signing for you`,
+    pending.added.length && `${count(pending.added.length, "passkey")} will start signing for you`,
     pending.recovery && "your recovery code will change",
     pending.hosting === "other" && "a key that isn't this site's will sign for your site",
     pending.hosting === "back" && "your site's own key will sign for it again",
@@ -71,7 +70,7 @@ export function devicesPage({ owner, passkeys, openLinks, sessions, notifying = 
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Your devices · afterwrd</title>
 <link rel="stylesheet" href="${asset("/static/style.css")}">
-${favicon()}
+${headParts()}
 <style>
   .devices { list-style: none; margin: 0 0 1.25rem; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
   .devices li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
@@ -113,7 +112,7 @@ ${elsewhere.length > 0 && html`<section class="card" id="elsewhere"><strong>${el
 </section>`}
 ${canLet && html`<div class="row" id="let-sign"${!notSigning && html` hidden`}><button class="chip primary" data-sign="allow">${notSigning > 1 ? "Let them sign for you" : "Let it sign for you"}</button></div>`}
 <div class="row">
-  ${openLinks ? html`<button class="chip" data-action="cancel-links">Cancel ${openLinks} unused link${openLinks === 1 ? "" : "s"}</button>` : null}
+  ${openLinks ? html`<button class="chip" data-action="cancel-links">Cancel ${count(openLinks, "unused link")}</button>` : null}
   ${sessions ? html`<button class="chip" data-action="sign-out">Sign out everywhere</button>` : null}
 </div>
 <h2>Signing</h2>
@@ -211,7 +210,7 @@ ${notifying.length ? html`<ul class="devices" id="notifying">
     share.addEventListener("click", () => navigator.share({ title: "Add a device to afterwrd", url: linkUrl.value }).catch(() => {}));
   }
 </script>
-${identity && html`${mentionData("signing-data", { identity, thisSigns, passkeys: passkeys.map((k) => k.id) })}
+${identity && html`${dataScript("signing-data", { identity, thisSigns, passkeys: passkeys.map((k) => k.id) })}
 <script type="module" nonce="${nonce()}">
   // Changing the owner's identity (keys.js): a passkey that signs for them, or their recovery code, signs each change.
   // (The scripts' addresses are ours, written in as JSON: escaped, they wouldn't be.)

@@ -5,13 +5,13 @@ import { friendItemCard } from "./items.js";
 import { aspect, dateRange, fmtAgo, fmtDate, fmtDatetime, linkify, number, safeUrl, summary } from "./format.js";
 
 import { icon } from "./icons.js";
-import { initial } from "./nav.js";
+import { initial, tabLink } from "./nav.js";
 import { gone } from "../friendcopies.js";
 import { host } from "../sites.js";
-import { html, raw } from "./html.js";
-import { layout, page } from "./layout.js";
-import { blockButton, composer, feed, has, labelShown, moreMenu, muteButton, pager } from "./parts.js";
-import { guestPicker } from "./events.js";
+import { html } from "./html.js";
+import { page } from "./layout.js";
+import { blockButton, composer, feed, friendFace, friendPicker, published, labelShown, moreMenu, muteButton, olderLink, pager, viewer } from "./parts.js";
+import { askedBecause, introductionCard } from "./connections.js";
 
 // --- a friend's shared Facebook archive and albums, read from their site (friends.js) ----------------------------
 
@@ -25,26 +25,6 @@ function remoteMedia(m, { full = false } = {}) {
   }
   return html`<img src="${full ? m.src : m.thumbSrc}" ${full && html`style="background-image: url('${m.thumbSrc}')"`} loading="${full ? "eager" : "lazy"}"
     alt="${m.description || ""}" ${m.width && html`width="${m.width}" height="${m.height}"`}>`;
-}
-
-/**
- * Someone known by their identity (a group member, a commenter): their picture if they're a friend here (as every page
- * knows friends: ctx.people, ctx.friendFaces), otherwise the first letter of their name. Nobody's picture is passed on
- * through a group: only friends' sites hand them over.
- */
-export function personFace(ctx, person, name, n) {
-  const origin = person ? ctx.people?.find((p) => p.person === person)?.origin : null;
-  return faceFor(ctx, origin ?? "", name, n);
-}
-
-/** A friend's profile picture, or the first letter of their name. */
-export const friendFace = (ctx, c) => faceFor(ctx, c.origin, c.name, c.id, c.avatar?.thumbSrc);
-
-/** Someone from another site: the picture their site gave (just now, or remembered), or their initial. */
-export function faceFor(ctx, origin, name, n, fresh = null) {
-  const picture = fresh ?? ctx.friendFaces?.[origin];
-  return picture ? html`<img class="who" src="${picture}" alt="" aria-hidden="true">`
-    : html`<span class="who who-${n % 6}" aria-hidden="true">${initial(name)}</span>`;
 }
 
 /**
@@ -77,34 +57,9 @@ export function remoteCard(ctx, c, p, { back = `${ctx.url.pathname}${ctx.url.sea
 </article>`;
 }
 
-/**
- * Why someone's asking to be friends: a group they're both in, a friend in common (they asked through them), a
- * friend's introduction, or a link the owner made.
- */
-export function askedBecause(r) {
-  if (r.via_kind === "group") return html`They're in <strong>${r.via_name}</strong> with you.`;
-  if (r.via_kind === "friend") return html`You're both friends with <strong>${r.via_name}</strong>.`;
-  if (r.via_kind === "introduction") return html`Introduced by <strong>${r.via_name}</strong>.`;
-  return r.invited_as ? html`Used the invite you made for <strong>${r.invited_as}</strong>.` : "Used a friend link you made.";
-}
-
-/** A friend introducing the owner to someone, with a way to ask them (or not), landing back on `back`. */
-export function introductionCard(i, back, tag = "li") {
-  return html`<${raw(tag === "li" ? "li" : "div")} class="${tag === "li" ? "card" : "notice introduction"}">
-    <span><strong>${i.by_name}</strong> introduced you to <strong>${host(i.origin)}</strong>, who they call ${i.name}${i.note && html`:
-      “${i.note}”`}</span>
-    <form method="post" class="row actions-row">
-      <input type="hidden" name="origin" value="${i.origin}"><input type="hidden" name="introduction" value="1">
-      <input type="hidden" name="back" value="${back}">
-      <button class="chip primary" formaction="/_admin/connections/ask">Ask to be friends</button>
-      <button class="chip" formaction="/_admin/connections/introductions/${i.id}/dismiss${back === "/" ? "?back=home" : ""}">Not now</button>
-    </form>
-  </${raw(tag === "li" ? "li" : "div")}>`;
-}
-
 /** The owner's Friends: friends on afterwrd first, then everyone from the Facebook download, in one list. */
 export function friendsIndexPage(ctx, { friends, facebook, requests = [], introductions = [], blocked = [], muted = [] }) {
-  const people = has(ctx, "friends"); // Facebook people have pages only if the friends list is published
+  const people = published(ctx, "friends"); // Facebook people have pages only if the friends list is published
   const fbLink = (p) => (people && p.id ? html`<a href="/people/${p.id}">${p.name}</a>` : p.name);
   const linkForm = (c, body) => html`<form method="post" action="/_admin/connections/${c.id}/facebook" class="fb-link">${body}</form>`;
   return page(ctx, "Friends", html`
@@ -275,7 +230,7 @@ function friendHead(ctx, c, tab) {
 ${c.cover && html`<section class="profile"><div class="cover"><img src="${c.cover.src}" alt=""></div></section>`}
 <div class="feed-head">
   <h1 class="friend-name">${c.avatar && html`<img class="avatar-small" src="${c.avatar.thumbSrc}" alt="">`}${c.name}</h1>
-  <span class="head-tools">${c.facebook && has(ctx, "friends") && html`<a class="chip" href="/people/${c.facebook.id}">${icon("friends")}<span>Your Facebook history together</span></a>`}
+  <span class="head-tools">${c.facebook && published(ctx, "friends") && html`<a class="chip" href="/people/${c.facebook.id}">${icon("friends")}<span>Your Facebook history together</span></a>`}
   ${moreMenu([
     // Where their site is, out of the way (it was a line under their name): first in the menu, not something to press.
     html`<p class="menu-info">Their site: ${host(c.origin)}${c.selfHosted && html` <span class="self-hosted" title="It runs on their own server, so friends' sites can't check it">(self-hosted, can't be checked)</span>`}</p>`,
@@ -288,7 +243,7 @@ ${c.renamed && html`<form class="notice" method="post" action="/_admin/connectio
   <button class="link">Call them ${c.renamed}</button></form>`}
 <nav class="tabs">
   ${[["posts", "Posts"], ["photos", "Photos"]].map(([key, label]) =>
-    html`<a href="${friendBase(c)}/${key}" ${key === tab && raw('aria-current="page"')}>${label}</a>`)}
+    tabLink(`${friendBase(c)}/${key}`, key === tab, label))}
 </nav>`;
 }
 
@@ -309,24 +264,12 @@ export function friendPostsPage(ctx, { friend: c, posts, paging, items = [], old
   const writeTo = !before && !label && (!paging || paging.page === 1) && c.identity && { id: c.id, person: c.identity, name: c.name };
   return page(ctx, c.name, html`
 ${friendHead(ctx, c, "posts")}
-${writeTo && composer({ to: writeTo, placeholder: `Write to ${String(c.name ?? "").replace(/\s+/g, " ").trim()}` })}
+${writeTo && composer("friend", { to: writeTo, placeholder: `Write to ${String(c.name ?? "").replace(/\s+/g, " ").trim()}` })}
 ${labelShown(label, `${friendBase(c)}/posts`)}
 ${feed(cards, (x) => x.card, before ? "Nothing older." : "Nothing posted yet.")}
 ${older.said && html`<p class="notice">${older.said}</p>`}
 ${olderLink(ctx, older.next, before)}
 ${paging && (paging.page > 1 || paging.hasNext) && pager(ctx, paging)}`);
-}
-
-/** "Older posts", carrying on from `next` (a time), and back to the newest once further back than the first page. */
-export function olderLink(ctx, next, back) {
-  if (!next && !back) return "";
-  const url = new URL(ctx.url);
-  url.searchParams.delete("page");
-  url.searchParams.set("before", String(next));
-  return html`<nav class="pager older">
-  ${back ? html`<a href="${ctx.url.pathname}">← Newest</a>` : raw("<span></span>")}
-  ${next ? html`<a href="${url.pathname}${url.search}" rel="next">Older posts →</a>` : html`<span class="meta">That's everything.</span>`}
-</nav>`;
 }
 
 export function friendPhotosPage(ctx, { friend: c, albums }) {
@@ -364,31 +307,15 @@ ${(album.paging.page > 1 || album.paging.hasNext) && pager(ctx, album.paging)}`,
 export function friendPhotoPage(ctx, { friend: c, photo: m }) {
   const album = m.album ? `${friendBase(c)}/photos/album/${m.album.key}` : `${friendBase(c)}/photos`;
   const set = m.inPost ?? { ...m.album, prev: m.prev, next: m.next, back: album, stay: "" };
-  const main = html`
-<main class="theatre">
-  <section class="stage">
-    ${remoteMedia(m, { full: true })}
-    <a class="close" id="close" href="${set.back}" title="Back (Esc)" aria-label="${m.inPost ? "Back to the post" : "Back to album"}">✕</a>
-    ${set.total > 1 && html`<span class="counter">${set.index} / ${set.total}</span>`}
-    ${set.prev && html`<a class="nav prev" id="prev" href="${friendBase(c)}/photos/${set.prev}${set.stay}" title="Previous (←)" aria-label="Previous"></a>`}
-    ${set.next && html`<a class="nav next" id="next" href="${friendBase(c)}/photos/${set.next}${set.stay}" title="Next (→)" aria-label="Next"></a>`}
-  </section>
-  <aside class="info">
+  return viewer(ctx, { title: m.album?.name ?? c.name, picture: remoteMedia(m, { full: true }), position: { index: set.index, total: set.total },
+    close: { href: set.back, label: m.inPost ? "Back to the post" : "Back to album" },
+    prev: set.prev && `${friendBase(c)}/photos/${set.prev}${set.stay}`, next: set.next && `${friendBase(c)}/photos/${set.next}${set.stay}`,
+    aside: html`
     <a class="album-link" href="${album}">${m.album?.name ?? `${c.name}'s photos`}</a>
     <time class="when">${fmtDatetime(m.created_at)}</time>
     <p class="meta"><a href="${friendBase(c)}/posts">${c.name}</a></p>
     ${m.description && !(m.post && m.post.text === m.description) && html`<div class="caption">${linkify(m.description)}</div>`}
-    ${m.post && html`<h2>Posted with</h2>${remoteCard(ctx, c, m.post, { back: m.inPost?.back ?? `${friendBase(c)}/posts#f${c.id}-${m.post.key}` })}`}
-  </aside>
-</main>
-<script nonce="${nonce()}">
-  document.addEventListener('keydown', e => {
-    if (e.target.matches('input, textarea, select') || e.metaKey || e.ctrlKey) return;
-    const link = document.getElementById({ ArrowLeft: 'prev', ArrowRight: 'next', Escape: 'close' }[e.key]);
-    if (link) link.click();
-  });
-</script>`;
-  return layout(ctx, { title: m.album?.name ?? c.name, bodyClass: "viewer", main });
+    ${m.post && html`<h2>Posted with</h2>${remoteCard(ctx, c, m.post, { back: m.inPost?.back ?? `${friendBase(c)}/posts#f${c.id}-${m.post.key}` })}`}` });
 }
 
 export function friendProblem(ctx, { friend: c, message }) {
@@ -418,7 +345,7 @@ ${lists.length ? html`<ul class="friend-list friend-lists">${lists.map((l) => ht
 <h2>New list</h2>
 ${friends.length ? html`<form method="post" action="/_admin/lists" class="stack list-form">
   <label><span>Its name</span><input name="name" required maxlength="60" placeholder="Family" autocomplete="off"></label>
-  ${guestPicker(friends, { legend: "Who's on it", note: "", waiting })}
+  ${friendPicker(friends, { legend: "Who's on it", note: "", waiting })}
   <div class="actions-row"><button class="chip primary">Make the list</button></div>
 </form>` : html`<p class="meta">When you have friends on afterwrd, you can put them on lists here.</p>`}`);
 }
@@ -434,7 +361,7 @@ export function friendListPage(ctx, { list, friends, waiting }) {
 <form method="post" action="/_admin/lists/${list.id}" class="stack list-form">
   <input type="hidden" name="back" value="/friend/lists/${list.id}">
   <label><span>Its name</span><input name="name" required maxlength="60" value="${list.name}" autocomplete="off"></label>
-  ${guestPicker(friends, { legend: "Who's on it", checked: list.members, waiting,
+  ${friendPicker(friends, { legend: "Who's on it", checked: list.members, waiting,
     note: "Anyone you add sees posts shared with this list from now on, not earlier ones." })}
   <label class="tick"><input type="checkbox" name="earlier" value="1" checked> Also hide earlier ${list.name} posts from anyone you take off</label>
   <div class="actions-row"><button class="chip primary">Save</button><a class="chip" href="/friend/lists">Not now</a></div>
