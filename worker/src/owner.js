@@ -2,13 +2,14 @@
 // `own_identity` (id 1; written only by keys.js, which holds the flows that change it): their person id, their chain of
 // signed identity documents, the profile a browser that signs for them last signed, and where they're moving to. Each
 // reader takes only the columns it needs, as the chain can be 200 documents.
-// Also: the owner's name, as the users table has it (ownerName), and what a browser that signs for the owner should sign
-// next (profileToSign).
+// Also: the owner's signed profile (ownProfile), the owner's name, as the users table has it (ownerName), and what a
+// browser that signs for the owner should sign next (profileToSign).
 // (ownHost needs the hosting key, kept in keys.js for now, so this file and keys.js import each other; they only call
 // each other's functions, never at start-up.)
 import { b64url, decode, encode, fromB64url } from "../public/static/signed.js";
 import { readChain, seenTimes } from "./identities.js";
 import { hostingKey } from "./keys.js";
+import { callError } from "./sites.js";
 import { now } from "./util.js";
 
 /**
@@ -23,6 +24,16 @@ export async function ownIdentity(db) {
   // documents' times are read: identity_seen holds every identity this site has met, thousands of rows on a big site.)
   const state = await readChain(db, chain, await seenTimes(db, chain), now(), { own: true });
   return state ? { person: String(row.person), chain, state } : null;
+}
+
+/**
+ * The owner's signed profile as this site keeps it (their name, signed by a browser that signs for them, and the
+ * delegation behind it), as it goes beside a call that names them; null before a browser has signed one.
+ * @param {D1Database} db
+ */
+export async function ownProfile(db) {
+  const row = await db.prepare("SELECT profile FROM own_identity WHERE id = 1").first();
+  return row?.profile ? JSON.parse(String(row.profile)) : null;
 }
 
 /** The owner's person id, or null before they've set up signing. @param {D1Database} db @returns {Promise<string | null>} */
@@ -48,7 +59,7 @@ export async function hasIdentity(db) {
  */
 export async function ownOrigin(db) {
   const row = await db.prepare("SELECT chain, moving_to, moving_at FROM own_identity WHERE id = 1").first();
-  if (!row) throw Object.assign(new Error("Set up signing first, in Your devices."), { status: 0 });
+  if (!row) throw callError("Set up signing first, in Your devices.", 0);
   const origins = JSON.parse(String(row.chain)).map((d) => decode(fromB64url(d.bytes))?.origin);
   // A move not yet in effect: the address before it.
   if (row.moving_to && Number(row.moving_at) > now()) return origins.filter((o) => o !== row.moving_to).at(-1);

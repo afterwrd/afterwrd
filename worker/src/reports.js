@@ -20,7 +20,7 @@
 // On the reporter's own site: reports_sent, asked about hourly (checkSentReports), with a quiet notice when one's dealt
 // with, and, for "might be illegal" left a few days, where else to turn (Help: Staying safe).
 import { backPath } from "./auth.js";
-import { callFriend } from "./calls.js";
+import { callFriend, isBehind } from "./calls.js";
 import { listEntries } from "./hosted.js";
 import { readLimited } from "./sites.js";
 import { keepNotice } from "./notes.js";
@@ -254,7 +254,7 @@ export async function sendReport(env, from, host, where, { item, post, about, re
     answer = await callFriend(env, from, host, "/_p/report", { body: { item, about, reason, note: String(note ?? "").slice(0, MAX_NOTE), named: Boolean(named) } });
   } catch (error) {
     // A site from before reports answers "Not found." to the call.
-    return { error: error.status === 404 && /^Not found\.?$/.test(String(error.message)) ? "Their site needs updating before it can take this. Try again in a few days."
+    return { error: isBehind(error) ? "Their site needs updating before it can take this. Try again in a few days."
       : String(error.message) };
   }
   if (typeof answer?.id !== "string" || !REPORT_ID_RE.test(answer.id)) return { error: "That didn't work. Try again." };

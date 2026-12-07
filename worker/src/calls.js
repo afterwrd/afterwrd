@@ -5,12 +5,9 @@
 // friendship is made (connect.js), or the first time it's needed (friendPerson).
 import { checkCall, signCall } from "./signedcalls.js";
 import { fetchIdentity, hostingKeyFor, identityState, knownHostingKey } from "./identities.js";
-import { host, readBytesLimited, readLimited } from "./sites.js";
+import { callError, fetchAnswer, readBytesLimited } from "./sites.js";
 import { admit } from "./allowances.js";
 import { ownHost, ownMove, ownerName } from "./owner.js";
-
-const TIMEOUT_MS = 8000;
-const MAX_REPLY = 2_000_000;
 
 /**
  * The identity a friend's site signs for, tied to them here the first time it's needed: their site's own
@@ -26,7 +23,8 @@ export async function friendPerson(env, connection) {
 
 /**
  * Calls another site, signed by this one (`from`: this site's address). Returns what it answered (JSON), or throws
- * an Error fit to show the owner, with `status`: what their site answered (0: couldn't reach it).
+ * an Error fit to show the owner, with `status`: what their site answered (0: couldn't reach it), as sites.js
+ * fetchAnswer reads it. Callers ask what the error says with `isDuplicate`, `isBehind` and `busyUntil`/`busyText`.
  * @param {Env} env
  * @param {string} from
  * @param {string} origin
@@ -34,32 +32,14 @@ export async function friendPerson(env, connection) {
  * @param {{ body?: object | null, timeout?: number, maxReply?: number }} [options]
  * @returns {Promise<Record<string, any>>}
  */
-export async function callFriend(env, from, origin, path, { body = null, timeout = TIMEOUT_MS, maxReply = MAX_REPLY } = {}) {
+export async function callFriend(env, from, origin, path, { body = null, timeout, maxReply } = {}) {
   const me = await ownHost(env);
-  if (!me) throw Object.assign(new Error("Set up signing first, in Your devices."), { status: 0 });
+  if (!me) throw callError("Set up signing first, in Your devices.", 0);
   const text = body === null ? null : JSON.stringify(body);
   const method = body === null ? "GET" : "POST";
   const headers = await signCall({ method, url: origin + path, body: text, person: me.person, from, privateKey: me.privateKey });
-  let response;
-  try {
-    response = await fetch(origin + path, { method, redirect: "manual", signal: AbortSignal.timeout(timeout),
-      headers: { ...headers, ...(text !== null && { "Content-Type": "application/json" }) }, body: text });
-  } catch {
-    throw Object.assign(new Error(`Couldn't reach ${host(origin)}.`), { status: 0 });
-  }
-  let data = {};
-  try { data = JSON.parse(await readLimited(response, maxReply)); } catch (error) {
-    // More than a site ever sends isn't an answer: as if it hadn't answered at all.
-    if (/** @type {any} */ (error)?.tooBig) throw Object.assign(new Error(`${host(origin)} sent too much.`), { status: 0 });
-  }
-  if (!data || typeof data !== "object" || Array.isArray(data)) data = {};
-  if (!response.ok) {
-    // retry: a site saying this one has had its allowance there today, and when to try again (allowances.js).
-    throw Object.assign(new Error(typeof data.error === "string" ? data.error.slice(0, 300) : `${host(origin)} answered ${response.status}.`),
-      { status: response.status, ...(response.status === 429 && Number.isSafeInteger(data.retry) && { retry: data.retry }),
-        ...(data.final === true && { final: true }) });
-  }
-  return data;
+  return fetchAnswer(origin, path, { method, body: text, timeout, maxReply,
+    headers: { ...headers, ...(text !== null && { "Content-Type": "application/json" }) } });
 }
 
 /**
@@ -167,6 +147,23 @@ export async function knownCalling(request, env, url, body) {
 
 /** When a site that refused a call (callFriend's error) says to try again, if it said this site had had its allowance. */
 export const busyUntil = (error) => (error?.status === 429 && Number.isSafeInteger(error.retry) ? error.retry : null);
+
+/** What to tell the owner when `who`'s site refused a call: that it has had a lot from this site today (busyUntil), else its own words. */
+export const busyText = (who, error) => (busyUntil(error) ? `${who}'s site has had a lot of requests from you today. Try tomorrow.` : error.message);
+
+/**
+ * Whether a site refused a record because it already has it (409, "duplicate": the one answer whose words callers may
+ * read, PROTOCOL.md 2.5): a record sent again, which counts as taken.
+ */
+export const isDuplicate = (error) => error?.status === 409 && error.message === "duplicate";
+
+/**
+ * Whether a call's error is a site on an older afterwrd, asked for a route it hasn't got yet: the "Not found." an unknown
+ * path gets, or a 404 with nothing of its own to say (`bare`: a plain "Not found", not JSON). A 404 with words of its own
+ * is about a thing that isn't there ("That post isn't here any more."), not a route. PROTOCOL.md 2.5 gives both the same
+ * status, so, like `isDuplicate`, this reads what the site said.
+ */
+export const isBehind = (error) => error?.status === 404 && (error.bare === true || error.message === "Not found.");
 
 /** A call's body as bytes, read once; null if it's bigger than `limit`. */
 export async function bodyBytes(request, limit = 64 * 1024) {

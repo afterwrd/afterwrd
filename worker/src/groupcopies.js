@@ -12,12 +12,12 @@
 //     POST /_groups/<id>/items/<item>/records   form: sent (JSON), back: a comment, edit, delete, vote, answer, end,
 //                                               change, or (an admin) remove or calloff
 // - notes from the group (POST /_p/notes, notes.js): receiveGroupNote.
-import { stampSent } from "./keys.js";
+import { ownDelegation, stampSent } from "./keys.js";
 import { likedHere } from "./likes.js";
 import { rateWindow } from "./limits.js";
 import { blockedAmong, isBlocked } from "./blocks.js";
 import { mutedAmong } from "./mutes.js";
-import { busyUntil, callFriend } from "./calls.js";
+import { busyText, busyUntil, callFriend, isDuplicate } from "./calls.js";
 import { ANSWERS, cleanEvent, eventChanged, eventWhen, hasDate, onDate } from "./calendar.js";
 import { dateTally } from "./itemkinds.js";
 import { cleanLikes, copyAllowance, copyFromRow, countCopies, eventMayFall, groupCopies, keepCopy, LINKS_AGAIN, linksRunningOut, lookupsWith,
@@ -43,7 +43,7 @@ import { DATE_RE, parseRecord } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
 import { html, isId, json, now, Refusal, withoutKeys } from "./util.js";
 import { chargedTo, keepGroupUsage } from "./allowances.js";
-import { ownHost } from "./owner.js";
+import { ownHost, ownProfile } from "./owner.js";
 import { groupSignedSql } from "./predicates.js";
 
 const REPORT_NOTICES = 20; // a day from one group: things raised with its admins (reports.js)
@@ -62,9 +62,6 @@ const snippet = (text) => (typeof text === "string" ? text.replace(/\s+/g, " ").
  * note), learnt and checked here, with their signed names (identities.js learnPeopleIn).
  */
 const learnPeople = (env, people, sent, group) => learnPeopleIn(env, people, signersIn(sent), { delegations: sent?.delegations, by: group.identity ? String(group.identity) : "", kind: "group" });
-
-/** What to say when a group's site refused a call: if it's had a lot from this one today (allowances.js), that. */
-const busyMessage = (group, error) => (busyUntil(error) ? `${group.name}'s site has had a lot of requests from you today. Try tomorrow.` : error.message);
 
 /** A call to a group's site, signed by this one. Throws as callFriend does. */
 const ask = async (env, from, group, path, body = null) => callFriend(env, from, String(group.origin), path, { ...(body !== null && { body }), timeout: 25_000 });
@@ -445,7 +442,7 @@ export async function groupThread(env, from, group, id, people = []) {
   const askedAt = now();
   let data;
   try { data = await ask(env, from, group, kept ? `/_p/items/${id}?after=${Number(copy.checked_n)}` : `/_p/items/${id}`); } catch (error) {
-    return { error: busyMessage(group, error), status: error.status };
+    return { error: busyText(group.name, error), status: error.status };
   }
   const state = await identityState(env, String(group.identity));
   if (!state || !state.current.owner) return { error: "The group's identity couldn't be checked." };
@@ -472,7 +469,7 @@ export async function groupThread(env, from, group, id, people = []) {
       else if (fresh.length) await db.prepare("DELETE FROM thread_cache WHERE list = ?").bind(id).run(); // read whole next time
     } else {
       // Doesn't follow on from where this site got to: the whole conversation, as before, to show what it is now.
-      try { data = await ask(env, from, group, `/_p/items/${id}`); } catch (error) { return { error: busyMessage(group, error), status: error.status }; }
+      try { data = await ask(env, from, group, `/_p/items/${id}`); } catch (error) { return { error: busyText(group.name, error), status: error.status }; }
       signed = new Map([...signed, ...(await learnPeople(env, data.people, data, group))]);
       admins = await checkRoles(env, group, owner, data.roles, data.delegations);
     }
@@ -510,12 +507,11 @@ async function ready(env, group, sent, check) {
   const me = await ownHost(env);
   const record = typeof sent?.record === "string" ? parseRecord(fromB64url(sent.record)) : null;
   if (!me || !record || record.author !== me.person || record.host !== group.identity || !check(record)) throw new Refusal("That didn't work. Try again.");
-  const delegation = await env.DB.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(record.key, now()).first();
+  const delegation = await ownDelegation(env.DB, record.key);
   if (!delegation) throw new Refusal("This browser can't sign for you any more. Sign out and sign in again.");
-  const own = await env.DB.prepare("SELECT profile FROM own_identity WHERE id = 1").first();
+  const profile = await ownProfile(env.DB);
   // `sent` as it goes: stamped by this site (keys.js stampSent).
-  return { record, sent: await stampSent(env, sent), delegation: { bytes: String(delegation.bytes), proof: JSON.parse(String(delegation.proof)) },
-    ...(own?.profile && { profile: JSON.parse(String(own.profile)) }) };
+  return { record, sent: await stampSent(env, sent), delegation, ...(profile && { profile }) };
 }
 
 /**
@@ -578,7 +574,7 @@ export async function relayToGroup(request, env, url, group, id) {
   } catch (error) {
     // Kept if it may have been taken, or is a delete to send again (sentchecks.js).
     await keepSent(env, record, sent, null, error);
-    if (error.status === 409 && error.message === "duplicate") answer = {};
+    if (isDuplicate(error)) answer = {};
     else return refused(`Couldn't send it: ${String(error.message).replace(/\.$/, "")}.${willRetry(record)}`);
   }
   const fp = await keepSent(env, record, sent, answer.receipt ?? null);
@@ -865,7 +861,7 @@ async function dateCalledOff(env, url, work, { group, me, copy, was, item, date,
  */
 export async function groupDate(env, from, group, id, date, admins = new Set()) {
   let data;
-  try { data = await ask(env, from, group, `/_p/items/${id}/dates/${date}`); } catch (error) { return { error: busyMessage(group, error) }; }
+  try { data = await ask(env, from, group, `/_p/items/${id}/dates/${date}`); } catch (error) { return { error: busyText(group.name, error) }; }
   const mine = (await env.DB.prepare(`SELECT fp FROM sent WHERE item = ? AND ${TAKEN_SQL} ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(dateList(id, date)).first())?.fp ?? null;
   if (data?.empty === true) return { answers: {}, off: null, seen: null, mine, problem: null };
   await learnPeople(env, data.people, data, group);

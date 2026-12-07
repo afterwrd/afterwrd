@@ -18,7 +18,7 @@
 //                            on its entry here (answerStamps). Until a later release takes back-stamping away.
 // (`/_p/check-*` and `/_p/checked` are the checks of a site's code: checks.js, friendchecks.js.)
 import { rateWindow } from "./limits.js";
-import { callFriend } from "./calls.js";
+import { callFriend, isDuplicate } from "./calls.js";
 import { delegationsFor, peopleFor } from "./friendhost.js";
 import { identityState, learnPeopleIn, signersIn } from "./identities.js";
 import { lookupsFor } from "./items.js";
@@ -28,10 +28,10 @@ import { checkRoles } from "./groupcopies.js";
 import { contentOf, parseRecord } from "../public/static/records.js";
 import { checkAs, decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { checkDelegation } from "./identity.js";
-import { stampSent } from "./keys.js";
+import { heldDelegation, ownDelegation, stampSent } from "./keys.js";
 import { isId, now } from "./util.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
-import { ownHost, ownIdentity } from "./owner.js";
+import { ownHost, ownIdentity, ownProfile } from "./owner.js";
 import { friendSql, groupJoinedSql } from "./predicates.js";
 
 const MAX_POINTS = 200; // in one check (section 9)
@@ -71,7 +71,7 @@ function nextAt(env, created, at) {
 export async function keepSent(env, { record, sent, list = null, receipt = null, error = null }) {
   const fp = await fingerprintOf("record", fromB64url(sent.record));
   list ??= listOf(record, fp);
-  const again = error && error.status === 409 && error.message === "duplicate"; // taken before: a resend
+  const again = isDuplicate(error); // taken before: a resend
   const retry = record.kind === "delete" || record.kind === "leave";
   if (error && !again && !retry && error.status >= 400 && error.status < 500) return fp;
   const state = !error || again ? null : retry ? "waiting" : "unsure";
@@ -329,12 +329,11 @@ async function removersAt(env, host, where, data) {
 async function resend(env, from, where, row) {
   const kept = JSON.parse(String(row.record));
   const record = parseRecord(fromB64url(kept.record));
-  const delegation = record && (await env.DB.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(record.key, now()).first());
+  const delegation = record && (await ownDelegation(env.DB, record.key));
   if (!delegation) return false; // signed by a browser that can't sign any more: the owner deletes it again
   const sent = await stampSent(env, kept);
-  const own = await env.DB.prepare("SELECT profile FROM own_identity WHERE id = 1").first();
-  const body = { sent, delegation: { bytes: String(delegation.bytes), proof: JSON.parse(String(delegation.proof)) },
-    ...(own?.profile && { profile: JSON.parse(String(own.profile)) }) };
+  const profile = await ownProfile(env.DB);
+  const body = { sent, delegation, ...(profile && { profile }) };
   // A group's members list (leaving) is the group's own id; everything else is on a post.
   const path = record.item === record.host ? "/_group/records" : "/_p/records";
   const origin = String((where.connection ?? where.group).origin);
@@ -343,7 +342,7 @@ async function resend(env, from, where, row) {
     await keepSent(env, { record, sent, list: String(row.item), receipt: answer.receipt ?? null });
     return true;
   } catch (error) {
-    if (error.status === 409 && error.message === "duplicate") {
+    if (isDuplicate(error)) {
       await keepSent(env, { record, sent, list: String(row.item), error });
       return true;
     }
@@ -482,9 +481,7 @@ async function signedAsOwner(env, own, r, delegations) {
     const bytes = typeof r.sent?.record === "string" ? fromB64url(r.sent.record) : null;
     const record = bytes && parseRecord(bytes);
     if (!record || record.author !== own.person || (await fingerprintOf("record", bytes)) !== r.fp || typeof r.sent.sig !== "string") return false;
-    const kept = await env.DB.prepare("SELECT bytes, proof FROM delegations WHERE key = ?1 UNION ALL SELECT bytes, proof FROM known_delegations WHERE key = ?1 LIMIT 1")
-      .bind(record.key).first();
-    const d = kept ? { bytes: String(kept.bytes), proof: JSON.parse(String(kept.proof)) } : delegations?.[record.key];
+    const d = (await heldDelegation(env.DB, record.key)) ?? delegations?.[record.key];
     const dBytes = typeof d?.bytes === "string" ? fromB64url(d.bytes) : null;
     if (!dBytes || (await checkDelegation(dBytes, d.proof, own.state, r.taken)) !== record.key) return false;
     return checkAs("record", record.key, bytes, r.sent.sig);

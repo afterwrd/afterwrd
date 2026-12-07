@@ -2,7 +2,7 @@
 // for Cloudflare's runtime) into $OUT/bundle.mjs. (Friends' signed posts and comments are checked against their
 // signatures and lists: lists.mjs, and between real sites in feed.mjs.)
 import { pathToFileURL } from "node:url";
-const { linkify, photoDelete, callSite, icsFile, loadRelease, parseEvent, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, findOrCreateDatabase, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient, noteAddress, selfHosted, ownSecrets, D1_BINDING, databaseToKeep, GROUP_SECRETS, releaseMetadata, SITE_BINDINGS, SITE_SECRETS, workerKind, ID_PATTERN, idOrNull, isId } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+const { linkify, photoDelete, callSite, busyText, busyUntil, isBehind, isDuplicate, icsFile, loadRelease, parseEvent, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, findOrCreateDatabase, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient, noteAddress, selfHosted, ownSecrets, D1_BINDING, databaseToKeep, GROUP_SECRETS, releaseMetadata, SITE_BINDINGS, SITE_SECRETS, workerKind, ID_PATTERN, idOrNull, isId } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 const B = "https://bob.example";
 const A = "https://ann.example";
 const hash = "a".repeat(64);
@@ -59,6 +59,31 @@ globalThis.fetch = async () => new Response("null", { status: 200 });
 check("a site answering null counts as saying nothing", JSON.stringify(await callSite(B, "/x")) === "{}");
 globalThis.fetch = async () => new Response("[1]", { status: 500 });
 check("…and an error answer that isn't an object doesn't crash", await callSite(B, "/x").then(() => false, (e) => /answered 500/.test(e.message)));
+// What a caller makes of a site's refusal (calls.js), as every call to another site reads it (sites.js fetchAnswer).
+const refusal = async (status, body) => {
+  globalThis.fetch = async () => new Response(body, { status });
+  return callSite(B, "/x").then(() => null, (e) => e);
+};
+const plain404 = await refusal(404, "Not found");
+const route404 = await refusal(404, JSON.stringify({ error: "Not found." }));
+const thing404 = await refusal(404, JSON.stringify({ error: "That post isn't here any more." }));
+check("a plain 404, or the 'Not found.' an unknown path gets, is a site that hasn't got the route (older afterwrd)",
+  plain404.status === 404 && isBehind(plain404) && isBehind(route404));
+check("…but a 404 with words of its own is about a thing, not a route", !isBehind(thing404) && thing404.message === "That post isn't here any more.");
+check("…and other statuses never are", !isBehind(await refusal(500, "Not found")) && !isBehind(await refusal(400, JSON.stringify({ error: "Not found." }))) && !isBehind(null));
+check("409 'duplicate' is the one refusal read by its words", isDuplicate(await refusal(409, JSON.stringify({ error: "duplicate" })))
+  && !isDuplicate(await refusal(409, JSON.stringify({ error: "You've already asked." }))) && !isDuplicate(await refusal(400, JSON.stringify({ error: "duplicate" }))) && !isDuplicate(null));
+const busy = await refusal(429, JSON.stringify({ error: "A lot today.", retry: 1_900_000_000 }));
+check("a site that's had a lot from this one says when to try again, and callers say so", busyUntil(busy) === 1_900_000_000
+  && busyText("Bob", busy) === "Bob's site has had a lot of requests from you today. Try tomorrow."
+  && busyUntil(await refusal(429, JSON.stringify({ error: "A lot today.", retry: "tomorrow" }))) === null
+  && busyUntil(await refusal(500, JSON.stringify({ retry: 1_900_000_000 }))) === null);
+check("any other refusal is shown in its own words, cut short, or by its status when it has none", busyText("Bob", thing404) === "That post isn't here any more."
+  && (await refusal(403, JSON.stringify({ error: "x".repeat(500) }))).message.length === 300 && (await refusal(503, "<html>")).message === "bob.example answered 503.");
+globalThis.fetch = async () => new Response("x".repeat(2_000_001), { status: 200 });
+check("more than a site ever sends isn't an answer: as if it hadn't answered", await callSite(B, "/x").then(() => null, (e) => e).then((e) => e?.status === 0 && /sent too much/.test(e.message)));
+globalThis.fetch = async () => { throw new Error("no route"); };
+check("a site that can't be reached has status 0", await callSite(B, "/x").then(() => null, (e) => e).then((e) => e?.status === 0 && /Couldn't reach bob.example/.test(e.message)));
 globalThis.fetch = realFetch;
 
 // Events, as a group (or a member's site) might send them.

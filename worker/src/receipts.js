@@ -11,10 +11,11 @@
 // owner is friends with. The writer's identity is
 // fetched from their own address only once that much has checked.
 import { isBlocked } from "./blocks.js";
-import { callFriend, knownCalling } from "./calls.js";
+import { bodyJson, callFriend, knownCalling } from "./calls.js";
 import { friendThread } from "./friendcopies.js";
 import { groupThread } from "./groupcopies.js";
 import { checkProfile, identityState } from "./identities.js";
+import { heldDelegation } from "./keys.js";
 import { checkHead, headOf } from "./lists.js";
 import { keepNotice, tellMention } from "./notes.js";
 import { outbox } from "./objects.js";
@@ -57,8 +58,7 @@ async function receiptFor(env, fp) {
   const sent = JSON.parse(String(row.record));
   if (!sent.content) return null; // its words deleted since: nothing to tell anyone
   const record = parseRecord(fromB64url(sent.record));
-  const delegation = record && (await db.prepare("SELECT bytes, proof FROM delegations WHERE key = ?1 UNION ALL SELECT bytes, proof FROM known_delegations WHERE key = ?1 LIMIT 1")
-    .bind(record.key).first());
+  const delegation = record && (await heldDelegation(db, record.key));
   const own = await db.prepare("SELECT person, chain, profile FROM own_identity WHERE id = 1").first();
   if (!record || !delegation || !own) return null;
   // A photo in a post: which post, and where, so the note can say where to look (as this site's copy of the post has it).
@@ -70,7 +70,7 @@ async function receiptFor(env, fp) {
     if (index >= 0) photo = { post: String(c.id), index: index + 1 };
   }
   return { v: 2, kind: "receipt", host: String(row.host), item, ...(photo && { photo }), sent, receipt: JSON.parse(String(row.receipt)),
-    delegation: { bytes: String(delegation.bytes), proof: JSON.parse(String(delegation.proof)) },
+    delegation,
     people: { [String(own.person)]: { chain: JSON.parse(String(own.chain)), ...(own.profile ? { profile: JSON.parse(String(own.profile)) } : {}) } } };
 }
 
@@ -90,12 +90,11 @@ export async function receiveReceipt(request, env, url, work) {
   const quiet = () => json({ ok: true }, 202);
   const bytes = new Uint8Array(await request.arrayBuffer().catch(() => new ArrayBuffer(0)));
   if (bytes.length > MAX_BODY) return quiet();
-  let note = null;
-  try { note = JSON.parse(new TextDecoder().decode(bytes)); } catch {}
+  const note = bodyJson(bytes);
   const me = await ownHost(env);
-  const host = String(note?.host ?? "");
-  const item = String(note?.item ?? "");
-  if (!me || note?.v !== 2 || note.kind !== "receipt" || !isId(host) || !isId(item)) return quiet();
+  const host = String(note.host ?? "");
+  const item = String(note.item ?? "");
+  if (!me || note.v !== 2 || note.kind !== "receipt" || !isId(host) || !isId(item)) return quiet();
   // Only about a friend's post, or a post in a group the owner's in (step 6c): nothing is fetched or kept for anything else.
   const connection = await env.DB.prepare(`SELECT * FROM connections WHERE identity = ? AND ${friendSql()}`)
     .bind(host).first();

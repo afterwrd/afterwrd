@@ -12,7 +12,7 @@ import { b64url, checkAs, decode, encode, fromB64url } from "../public/static/si
 import { makeRecord } from "../public/static/records.js";
 import { checkDelegation } from "./identity.js";
 import { keptStamp, stampKept } from "./records.js";
-import { hostingKey } from "./keys.js";
+import { hostingKey, ownDelegation } from "./keys.js";
 import { today } from "./calendar.js";
 import { isId, json, now, pageData, Refusal } from "./util.js";
 import { messagePage } from "./views/pages.js";
@@ -82,10 +82,10 @@ export async function keepBirthday(env, { bytes: text, key, signature }) {
     || !Number.isSafeInteger(said.at) || Math.abs(said.at - now()) > AHEAD || !isId(key)) {
     return { error: "That didn't work.", status: 400 };
   }
-  const allowed = await db.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(key, now()).first();
+  const allowed = await ownDelegation(db, key);
   if (!allowed || !(await checkAs("birthday", key, bytes, String(signature ?? "")))) return { error: "That didn't work.", status: 400 };
   // Stamped by this site as it keeps it: readers check the browser key at that time (security review 2026-12 A3).
-  await put(db, SETTING.birthdaySigned, { bytes: text, key, signature, delegation: { bytes: String(allowed.bytes), proof: JSON.parse(String(allowed.proof)) },
+  await put(db, SETTING.birthdaySigned, { bytes: text, key, signature, delegation: allowed,
     stamp: await stampKept((await hostingKey(env)).privateKey, "birthday", bytes, now()) }).run();
   return { ok: true };
 }

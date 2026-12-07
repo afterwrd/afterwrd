@@ -253,6 +253,12 @@ Which version is newer, and what a version looks like, is [`src/version.js`](../
 `central/` and `scripts/release.mjs`). The check of the site's own key is `objects.js` `checkKey`. Files in
 `selfhost/` are copied, not bundled, so they can't import any of this.
 
+A call to another site (`callFriend`, signed, in `calls.js`; `callSite`, unsigned, in `sites.js`) has its answer read in
+one place, `fetchAnswer` in `sites.js`, which throws an error with the `status` the site answered (0: no answer). What an
+error means is asked of `calls.js`, never worked out again from the status or the words: `isDuplicate` (409 "duplicate":
+already taken, which counts as sent), `isBehind` (the site is on an older afterwrd and hasn't got the route), and
+`busyUntil` / `busyText` (it has had a lot from this site today). Any other refusal is shown in its own words.
+
 ## The database
 
 - SQLite, in the site's own object (`src/sqlite.js` gives it D1's interface, so the code reads `env.DB` as before).

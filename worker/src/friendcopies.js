@@ -11,9 +11,9 @@ import { birthdayPostFits, checkBirthday, keepFriendBirthday } from "./birthdays
 import { likedHere } from "./likes.js";
 import { rateWindow } from "./limits.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./threads.js";
-import { busyUntil, callFriend, friendPerson, switchConnection } from "./calls.js";
+import { busyText, busyUntil, callFriend, friendPerson, isDuplicate, switchConnection } from "./calls.js";
 import { answersAsAfterwrd, fetchIdentity, identityState, keepNewerProfile, learnPeopleIn, checkProfile, signersIn } from "./identities.js";
-import { stampSent } from "./keys.js";
+import { ownDelegation, stampSent } from "./keys.js";
 import { checkReceipts, queueReceipts } from "./receipts.js";
 import { compareMine, compareThread, keepSent, TAKEN_SQL, willRetry } from "./sentchecks.js";
 import { checkRecord } from "./records.js";
@@ -31,7 +31,7 @@ import { backTo } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { html, idOrNull, isId, now } from "./util.js";
 import { chargedTo } from "./allowances.js";
-import { ownHost, ownMove, ownPerson } from "./owner.js";
+import { ownHost, ownMove, ownPerson, ownProfile } from "./owner.js";
 import { friendSql } from "./predicates.js";
 
 export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/signed-conversations.md decision 12)
@@ -683,7 +683,7 @@ export async function friendThread(env, from, connection, id) {
   const askedAt = now();
   const fetchList = async (after) => {
     try { return await callFriend(env, from, String(connection.origin), after ? `/_p/items/${id}?after=${after}` : `/_p/items/${id}`); } catch (error) {
-      return { error: busyUntil(error) ? `${connection.name}'s site has had a lot of requests from you today. Try tomorrow.` : error.message };
+      return { error: busyText(connection.name, error) };
     }
   };
   let data = await fetchList(kept ? Number(copy.checked_n) : 0);
@@ -759,20 +759,19 @@ export async function relayRecord(request, env, url, connectionId, id) {
   const record = typeof sent.record === "string" ? parseRecord(fromB64url(sent.record)) : null;
   if (!connection || !me || !record || record.author !== me.person || record.item !== id) return refused("That didn't work. Try again.");
   // This site passes on only what its owner's browsers signed: the delegation behind it, kept here.
-  const delegation = await env.DB.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(record.key, now()).first();
+  const delegation = await ownDelegation(env.DB, record.key);
   if (!delegation) return refused("This browser can't sign for you any more. Sign out and sign in again.");
   sent = await stampSent(env, sent);
   // With the owner's signed name, so the host can name them to everyone else in the thread, friends of theirs or not.
-  const own = await env.DB.prepare("SELECT profile FROM own_identity WHERE id = 1").first();
+  const profile = await ownProfile(env.DB);
   let answer;
   try {
     answer = await callFriend(env, url.origin, String(connection.origin), "/_p/records",
-      { body: { sent, delegation: { bytes: String(delegation.bytes), proof: JSON.parse(String(delegation.proof)) },
-        ...(own?.profile && { profile: JSON.parse(String(own.profile)) }) } });
+      { body: { sent, delegation, ...(profile && { profile }) } });
   } catch (error) {
     // Kept if it may have been taken, or is a delete to send again (sentchecks.js).
     await keepSent(env, { record, sent, list: id, error });
-    if (error.status === 409 && error.message === "duplicate") answer = {};
+    if (isDuplicate(error)) answer = {};
     else return refused(`Couldn't send it: ${String(error.message).replace(/\.$/, "")}.${willRetry(record)}`);
   }
   const fp = await keepSent(env, { record, sent, list: id, receipt: answer.receipt ?? null });

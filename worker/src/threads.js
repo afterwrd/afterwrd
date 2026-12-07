@@ -14,6 +14,15 @@ import { PAGE } from "./lists.js";
 const KEPT = ["n", "fp", "taken", "head", "state", "record", "content", "by", "byHost", "removedBy", "removedByAdmin"];
 const keep = (e) => Object.fromEntries(KEPT.filter((k) => e[k] !== undefined).map((k) => [k, e[k]]));
 
+/** Every entry kept for `list`, page by page, as checked. @param {D1Database} db @param {string} list */
+async function keptEntries(db, list) {
+  const { results } = await db.prepare("SELECT entries FROM thread_cache WHERE list = ? ORDER BY page").bind(list).all();
+  return results.flatMap((r) => JSON.parse(String(r.entries)));
+}
+
+/** Whether each entry follows the one before it by one (no gap in what's kept). */
+const unbroken = (entries) => entries.every((e, i) => i === 0 || e.n === entries[i - 1].n + 1);
+
 /**
  * The entries of `list` this site checked, up to `n` (whose running fingerprint was `head`), as checked; null unless
  * it has them all, from the first or a checkpoint, without a gap.
@@ -21,20 +30,16 @@ const keep = (e) => Object.fromEntries(KEPT.filter((k) => e[k] !== undefined).ma
  */
 export async function keptThread(db, list, n, head) {
   if (!Number.isSafeInteger(n) || n < 1) return null;
-  const { results } = await db.prepare("SELECT entries FROM thread_cache WHERE list = ? ORDER BY page").bind(list).all();
-  const entries = results.flatMap((r) => JSON.parse(String(r.entries)));
+  const entries = await keptEntries(db, list);
   if (!entries.length || entries.at(-1).n !== n || entries.at(-1).head !== head) return null;
-  for (let i = 1; i < entries.length; i++) if (entries[i].n !== entries[i - 1].n + 1) return null;
-  return entries;
+  return unbroken(entries) ? entries : null;
 }
 
 /** All the entries of `list` this site keeps, from its first, without a gap; null if it keeps none or they've a gap. */
 export async function keptList(db, list) {
-  const { results } = await db.prepare("SELECT entries FROM thread_cache WHERE list = ? ORDER BY page").bind(list).all();
-  const entries = results.flatMap((r) => JSON.parse(String(r.entries)));
+  const entries = await keptEntries(db, list);
   if (!entries.length || entries[0].n !== 1) return null;
-  for (let i = 1; i < entries.length; i++) if (entries[i].n !== entries[i - 1].n + 1) return null;
-  return entries;
+  return unbroken(entries) ? entries : null;
 }
 
 /**

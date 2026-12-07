@@ -1090,7 +1090,7 @@ with a note if their signed name has since changed. Anyone else is shown by thei
 looks like a friend's (or, in a group, the owner's or an admin's) once case, accents, spaces and look-alike letters are
 folded.
 
-Source: `src/identities.js` `checkProfile`, `handleIdentity`; `src/keys.js` `keepProfile`; `src/ownprofile.js`
+Source: `src/identities.js` `checkProfile`, `handleIdentity`; `src/keys.js` `keepProfile`; `src/owner.js` `profileToSign`
 `profileToSign`; `public/static/signprofile.js`; `src/names.js` `peopleShown`.
 
 ### 4.13 Moving to a new address
@@ -1152,7 +1152,7 @@ check):
 
 If the old site doesn't answer, nothing is brought over: it must stay up, on 2.11.0 or later, until it's done.
 
-Source: `src/keys.js` `moveRequest`, `moveCheck`, `changeStart`, `ownMove`, `ownOrigin`; `src/movein.js` `start`, `finish`,
+Source: `src/keys.js` `moveRequest`, `moveCheck`, `changeStart`; `src/owner.js` `ownMove`, `ownOrigin`; `src/movein.js` `start`, `finish`,
 `fetchMove`, `answerNewSite`, `verifyLists`, `identityStatements`; `src/identity.js` `moveOf`; `src/calls.js` `friendCalling`;
 `src/friendcopies.js`.
 

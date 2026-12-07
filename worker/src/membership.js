@@ -30,7 +30,7 @@ import { backTo } from "./auth.js";
 import { ALBUM_RE, cleanName, closedGroup, MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_PHOTOS, MAX_GROUP_RULES, MAX_PINNED } from "./groups.js";
 import { handleGroupSites } from "./groupsites.js";
 import { handleGroupIdentity } from "./groupidentity.js";
-import { callFriend } from "./calls.js";
+import { callFriend, isBehind } from "./calls.js";
 import { outbox } from "./objects.js";
 import { checkedMembers, joinPoint, joinSigned, membersPoint, relayGroupRecord, signedGroup, waitingPoint } from "./groupjoin.js";
 import { keptList } from "./threads.js";
@@ -307,7 +307,7 @@ export async function albumsOf(env, group) {
     data = await call(env, group, "/_group/albums");
   } catch (error) {
     // A group's site from before albums (2.6.0): its photos are still shown, without them, and why.
-    if (behind(error)) return { photos: null, albums: [], behind: groupBehind(group, "it has no albums") };
+    if (isBehind(error)) return { photos: null, albums: [], behind: groupBehind(group, "it has no albums") };
     throw new Refusal(error.message);
   }
   const files = `${String(group.origin)}/files/`;
@@ -327,13 +327,10 @@ export async function albumsOf(env, group) {
 export const admin = (env, group, path, body = {}) => groupCall(env, group, `/_group/admin/${path}`, body);
 
 /**
- * Whether a call's error is a group's site on an older afterwrd, asked for something it hasn't got yet: its own plain
- * "Not found." for a path it doesn't know (groups.js, groupposts.js). A group's site is brought up to its owner's
- * version from the owner's Update page (update.js), so until they do, a member's newer site can ask for more than it has.
+ * What's said when a group's site hasn't been updated to do what was asked (`so`: what that means). A group's site is
+ * brought up to its owner's version from the owner's Update page (update.js), so until they do, a member's newer site can
+ * ask for more than it has (calls.js isBehind).
  */
-const behind = (error) => error?.status === 404 && error.message === "Not found.";
-
-/** What's said when a group's site hasn't been updated to do what was asked (`so`: what that means). */
 const groupBehind = (group, so = "it can't do that") => `${String(group.name ?? "This group")} hasn't been updated to the newest afterwrd yet, so ${so}. `
   + `${group.host_name ? `${String(group.host_name)} can` : "Whoever runs it can"} update it from their site's Update page.`;
 
@@ -343,7 +340,7 @@ async function groupCall(env, group, path, body = {}) {
   try {
     reply = await call(env, group, path, body);
   } catch (error) {
-    throw new Refusal(behind(error) ? groupBehind(group) : error.message);
+    throw new Refusal(isBehind(error) ? groupBehind(group) : error.message);
   }
   // A group saying no in its answer, rather than with its status, is a no too.
   if (reply?.error) throw new Refusal(reply.error);

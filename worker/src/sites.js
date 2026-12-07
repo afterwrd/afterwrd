@@ -1,7 +1,17 @@
-// Helpers for talking to other sites: their addresses, and unsigned calls (for what isn't about anyone: a friend link's
-// name, groups until step 6). Calls between friends' sites are signed (calls.js).
+// Helpers for talking to other sites: their addresses, reading what a site answers (`fetchAnswer`, for every call to
+// another site), and unsigned calls (for what isn't about anyone: a friend link's name, a group's invite link and ping).
+// Calls between friends' sites are signed (calls.js), and are answered and read the same way.
 const TIMEOUT_MS = 8000;
 const MAX_REPLY = 2_000_000;
+
+/**
+ * An error fit to show the owner, for what another site answered (or didn't): `status` is what it answered (0: nothing at
+ * all), and `more` is anything else about the answer that a caller may read (`retry`, `bare`).
+ * @param {string} message @param {number} status @param {Record<string, any>} [more]
+ */
+export function callError(message, status, more = {}) {
+  return Object.assign(new Error(message), { status, ...more });
+}
 
 /** An https site address as an origin, or null. http on this computer only when testing (ALLOW_LOCAL_SITES). */
 export function siteOrigin(text, env) {
@@ -38,37 +48,48 @@ export function linkTarget(link, url, env, pattern) {
 }
 
 /**
- * Calls another site, JSON both ways; throws with a message fit to show the owner, and `status`: what their site
- * answered (0: no answer).
+ * Calls the site at `origin` (`init`: how, as fetch takes it) and reads its answer: the one place another site's answer
+ * is read. JSON; whatever else a site answers (null, a list, a number) counts as saying nothing. Throws a callError
+ * fit to show the owner: status 0 if the site couldn't be reached, or sent more than `maxReply` (not an answer, so as
+ * if it hadn't answered at all); otherwise its refusal's own words (cut short), or "<site> answered <status>." when it
+ * had none of its own (`bare`), with `retry` from a 429 that says when to try again (allowances.js).
+ * @param {string} origin
+ * @param {string} path
+ * @param {{ method?: string, headers?: Record<string, string>, body?: string | null, timeout?: number, maxReply?: number }} [options]
+ * @returns {Promise<Record<string, any>>}
+ */
+export async function fetchAnswer(origin, path, { timeout = TIMEOUT_MS, maxReply = MAX_REPLY, ...init } = {}) {
+  let response;
+  try {
+    response = await fetch(origin + path, { ...init, redirect: "manual", signal: AbortSignal.timeout(timeout) });
+  } catch {
+    throw callError(`Couldn't reach ${host(origin)}.`, 0);
+  }
+  let data = {};
+  try {
+    data = JSON.parse(await readLimited(response, maxReply));
+  } catch (error) {
+    if (/** @type {any} */ (error)?.tooBig) throw callError(`${host(origin)} sent too much.`, 0);
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) data = {};
+  if (!response.ok) {
+    const said = typeof data.error === "string";
+    throw callError(said ? data.error.slice(0, 300) : `${host(origin)} answered ${response.status}.`, response.status,
+      { ...(!said && { bare: true }), ...(response.status === 429 && Number.isSafeInteger(data.retry) && { retry: data.retry }) });
+  }
+  return data;
+}
+
+/**
+ * Calls another site, unsigned, JSON both ways (the answer is read as `fetchAnswer` does); throws with a message fit to
+ * show the owner, and `status`: what their site answered (0: no answer).
  * @param {string} origin
  * @param {string} path
  * @param {{ timeout?: number }} [options]
  * @returns {Promise<Record<string, any>>}
  */
-export async function callSite(origin, path, { timeout = TIMEOUT_MS } = {}) {
-  let response;
-  try {
-    response = await fetch(origin + path, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(timeout),
-    });
-  } catch {
-    throw Object.assign(new Error(`Couldn't reach ${host(origin)}.`), { status: 0 }); // status: what their site answered
-  }
-  let data = {};
-  try {
-    data = JSON.parse(await readLimited(response, MAX_REPLY));
-  } catch (error) {
-    // More than a site ever sends isn't an answer: as if it hadn't answered at all.
-    if (/** @type {any} */ (error)?.tooBig) throw Object.assign(new Error(`${host(origin)} sent too much.`), { status: 0 });
-  }
-  // Whatever else a site answers (null, a list, a number) counts as saying nothing.
-  if (!data || typeof data !== "object" || Array.isArray(data)) data = {};
-  if (!response.ok) {
-    throw Object.assign(new Error(typeof data.error === "string" ? data.error.slice(0, 300) : `${host(origin)} answered ${response.status}.`),
-      { status: response.status });
-  }
-  return data;
+export function callSite(origin, path, { timeout } = {}) {
+  return fetchAnswer(origin, path, { timeout });
 }
 
 export async function readLimited(response, limit) {

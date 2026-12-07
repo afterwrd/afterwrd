@@ -18,7 +18,7 @@
 //                              unsigned: app.js, reports.js handleReportCheck.)
 // (And POST /_p/notes, a friend's site telling this one about something new: notes.js.)
 import { isBlocked } from "./blocks.js";
-import { friendCalling } from "./calls.js";
+import { bodyJson, friendCalling } from "./calls.js";
 import { DAILY_RECORDS_SAID, listEntries, overDailyRecords, readList } from "./hosted.js";
 import { checkProfile, identityState, keepNewerProfile } from "./identities.js";
 import { recordOn, sentDelegationOf } from "./items.js";
@@ -209,8 +209,7 @@ export async function handleFriendItems(request, env, url, work) {
       delegations: await delegationsFor(db, records.map((r) => r.key)), people: await peopleFor(db, [...new Set(records.map((r) => r.author))]) });
   }
   if (request.method === "POST" && url.pathname === "/_p/records/check") {
-    let asked = null;
-    try { asked = JSON.parse(new TextDecoder().decode(body)); } catch {}
+    const asked = bodyJson(body);
     const host = await ownHost(env);
     if (!host) return json({ error: "Not found." }, 404);
     const answer = await answerCheck(env, caller.person, asked, { host: host.person, mayRead: (id) => mayCallerSee(db, id, caller.connection.id) });
@@ -218,16 +217,13 @@ export async function handleFriendItems(request, env, url, work) {
   }
   // Stamps for the caller's owner's records here from before stamps (sentchecks.js answerStamps).
   if (request.method === "POST" && url.pathname === "/_p/records/stamp") {
-    let asked = null;
-    try { asked = JSON.parse(new TextDecoder().decode(body)); } catch {}
-    const answer = await answerStamps(env, caller.person, asked);
+    const answer = await answerStamps(env, caller.person, bodyJson(body));
     return json(answer, answer.status ?? 200);
   }
   // Telling the owner here about someone else's comment on one of their posts (reports.js): never about the owner's own.
   if (request.method === "POST" && url.pathname === "/_p/report") {
-    let asked = null;
-    try { asked = JSON.parse(new TextDecoder().decode(body)); } catch {}
-    if (!isId(asked?.item) || !(await mayCallerSee(db, asked.item, caller.connection.id))) return json({ error: "That post isn't here any more." }, 404);
+    const asked = bodyJson(body);
+    if (!isId(asked.item) || !(await mayCallerSee(db, asked.item, caller.connection.id))) return json({ error: "That post isn't here any more." }, 404);
     const owner = (await ownHost(env))?.person;
     const taken = await takeReport(env, { reporter: caller.person, reporterName: String(caller.connection.name), body: asked,
       refuse: async (record) => (record.kind === "comment" && record.author !== owner ? null : "That can't be reported here.") });
@@ -241,8 +237,7 @@ export async function handleFriendItems(request, env, url, work) {
   }
   // A friend liking one of the owner's posts or photos, or taking it back (likes.js): kept apart, for the owner alone.
   if (request.method === "POST" && url.pathname === "/_p/like") {
-    let parsed = null;
-    try { parsed = JSON.parse(new TextDecoder().decode(body)); } catch {}
+    const parsed = bodyJson(body);
     if (await isBlocked(db, caller.person)) return json({ error: "That wasn't taken." }, 409);
     const host = await ownHost(env);
     if (!host) return json({ error: "Not found." }, 404);
@@ -251,8 +246,7 @@ export async function handleFriendItems(request, env, url, work) {
     return taken.error ? json({ error: taken.error }, taken.status) : json({ ok: true, liked: taken.liked });
   }
   if (request.method === "POST" && url.pathname === "/_p/records") {
-    let sent = null, delegation = null, profile = null;
-    try { ({ sent, delegation, profile = null } = JSON.parse(new TextDecoder().decode(body))); } catch {}
+    const { sent, delegation, profile = null } = bodyJson(body);
     const record = typeof sent?.record === "string" ? parseRecord(fromB64url(sent.record)) : null;
     if (!record || !isId(record.item)) return json({ error: "That didn't work." }, 400);
     // A site passes on only its own owner's records, allowed by a delegation from their identity, on what they may see.

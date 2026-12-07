@@ -351,6 +351,27 @@ export async function stampSent(env, sent) {
   return { ...sent, stamp: await makeStamp(privateKey, await fingerprintOf("record", fromB64url(sent.record)), now()) };
 }
 
+/**
+ * The delegation allowing browser key `key` to sign for the owner here now, as it goes beside what that key signed
+ * ({bytes, proof}); null if there is none, or it has run out (signing out ends one at once).
+ * @param {D1Database} db @param {string} key
+ */
+export async function ownDelegation(db, key) {
+  const row = await db.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(key, now()).first();
+  return row ? { bytes: String(row.bytes), proof: JSON.parse(String(row.proof)) } : null;
+}
+
+/**
+ * The delegation for browser key `key` as this site holds it, to pass on with what that key signed: the owner's, even one
+ * that has stopped signing (rememberOwn keeps it), or one another site sent (items.js keepKnown). null if neither.
+ * @param {D1Database} db @param {string} key
+ */
+export async function heldDelegation(db, key) {
+  const row = await db.prepare("SELECT bytes, proof FROM delegations WHERE key = ?1 UNION ALL SELECT bytes, proof FROM known_delegations WHERE key = ?1 LIMIT 1")
+    .bind(key).first();
+  return row ? { bytes: String(row.bytes), proof: JSON.parse(String(row.proof)) } : null;
+}
+
 const waiting = (own) => own.state.pending
   ? json({ error: `Your identity is already changing, until ${new Date(own.state.effectiveAt * 1000).toUTCString().slice(0, 16)}. Cancel that first, or wait.` }, 409)
   : null;
@@ -570,11 +591,11 @@ async function keepProfile(env, owner, { bytes: text, key, signature }) {
     return json({ error: "That didn't work." }, 400);
   }
   // Only a browser key that signs for the owner here now, and its own signature.
-  const allowed = await env.DB.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(key, now()).first();
+  const allowed = await ownDelegation(env.DB, key);
   if (!allowed || !(await checkAs("profile", key, bytes, String(signature ?? "")))) return json({ error: "That didn't work." }, 400);
   // Stamped by this site as it keeps it: readers check the browser key at that time (security review 2026-12 A3).
   await env.DB.prepare("UPDATE own_identity SET profile = ? WHERE id = 1").bind(JSON.stringify({ bytes: text, key, signature,
-    delegation: { bytes: String(allowed.bytes), proof: JSON.parse(String(allowed.proof)) },
+    delegation: allowed,
     stamp: await stampKept((await hostingKey(env)).privateKey, "profile", bytes, now()) })).run();
   return json({ ok: true });
 }

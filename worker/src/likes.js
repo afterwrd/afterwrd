@@ -5,10 +5,10 @@
 // that's its owner, who reads them here; in a group, the group tells the writer's site alone (memberItem, `likes`).
 // Nobody else sees a count, or who. The liker's own site remembers what they've liked (`liked`), to fill in the heart.
 // A like is never news: no notification, no notice, no note.
-import { stampSent } from "./keys.js";
+import { ownDelegation, stampSent } from "./keys.js";
 import { checkRecord } from "./records.js";
 import { lookupsFor, namesFor, sentDelegationOf, withDelegation } from "./items.js";
-import { callFriend } from "./calls.js";
+import { callFriend, isBehind } from "./calls.js";
 import { backTo } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { parseRecord } from "../public/static/records.js";
@@ -123,9 +123,9 @@ export async function relayLike(request, env, url, { id, connectionId = null, gr
   if (!me || !record || record.author !== me.person || record.item !== id || (record.kind !== "like" && record.kind !== "unlike")) {
     return refused("That didn't work. Try again.");
   }
-  const delegation = await db.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(record.key, now()).first();
+  const delegation = await ownDelegation(db, record.key);
   if (!delegation) return refused("This browser can't sign for you any more. Sign out and sign in again.");
-  const body = { sent: await stampSent(env, sent), delegation: { bytes: String(delegation.bytes), proof: JSON.parse(String(delegation.proof)) } };
+  const body = { sent: await stampSent(env, sent), delegation };
   const there = connectionId !== null
     ? await db.prepare(`SELECT origin, name FROM connections WHERE id = ? AND ${friendSql()}`).bind(connectionId).first()
     : group && { origin: group.origin, name: group.name };
@@ -135,7 +135,7 @@ export async function relayLike(request, env, url, { id, connectionId = null, gr
     answer = await callFriend(env, url.origin, String(there.origin), "/_p/like", { body, ...(group && { timeout: 25_000 }) });
   } catch (error) {
     // A site from before likes doesn't know the call.
-    if (error.status === 404 && /^Not found/.test(String(error.message))) return refused(`${there.name}'s site needs updating before you can like things there.`);
+    if (isBehind(error)) return refused(`${there.name}'s site needs updating before you can like things there.`);
     return refused(`Couldn't send it: ${String(error.message).replace(/\.$/, "")}.`);
   }
   await rememberLiked(db, id, answer.liked === true);

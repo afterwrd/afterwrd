@@ -19,7 +19,7 @@
 //
 // A group's site (step 6c) sends notes to the same address, about its members' posts: groupcopies.js receiveGroupNote.
 import { isBlocked } from "./blocks.js";
-import { friendCalling } from "./calls.js";
+import { bodyJson, friendCalling } from "./calls.js";
 import { signedGroup } from "./groupjoin.js";
 import { receiveGroupNote } from "./groupcopies.js";
 import { delegationsFor, itemForFriend, keyOf, peopleFor } from "./friendhost.js";
@@ -205,10 +205,9 @@ export async function receiveNotes(request, env, url, work) {
   const body = new Uint8Array(await request.arrayBuffer());
   const caller = group ?? (await friendCalling(request, env, url, body));
   if (caller instanceof Response) return caller;
-  let note = null;
-  try { note = JSON.parse(new TextDecoder().decode(body)); } catch {}
+  const note = bodyJson(body);
   const me = await ownHost(env);
-  if (!me || note?.v !== 2) return json({ error: "That didn't work." }, 400);
+  if (!me || note.v !== 2) return json({ error: "That didn't work." }, 400);
   if (group) return receiveGroupNote(env, url, work, group, me, note);
   if (note.kind === "item") return receiveItem(env, url, work, caller, me, note);
   if (note.kind === "comment" || note.kind === "change") return receiveComment(env, url, work, caller, me, note);

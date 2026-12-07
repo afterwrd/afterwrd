@@ -7,19 +7,19 @@
 //                                saw, from the list as this site has checked it
 //   POST /_groups/<id>/records   {sent}: an approve, remove, role, leave or (its owner) close, passed on
 // And a group calls this site's /_member/… with signed calls (signedGroup).
-import { callFriend } from "./calls.js";
+import { callFriend, isDuplicate } from "./calls.js";
 import { checkCall } from "./signedcalls.js";
 import { fetchIdentity, hostingKeyFor, identityState, learnPeopleIn, signersIn } from "./identities.js";
 import { checkList } from "./lists.js";
 import { fitToKeep, keepThread, keptList } from "./threads.js";
 import { MemberRules } from "./members.js";
-import { stampSent } from "./keys.js";
+import { ownDelegation, stampSent } from "./keys.js";
 import { parseRecord } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
 import { isId, now, Refusal } from "./util.js";
 import { keepSent as keepSentAs, TAKEN_SQL, willRetry } from "./sentchecks.js";
 import { admit } from "./allowances.js";
-import { ownHost, ownOrigin, ownerName } from "./owner.js";
+import { ownHost, ownOrigin, ownerName, ownProfile } from "./owner.js";
 import { groupSignedSql } from "./predicates.js";
 
 /** The owner's newest record on a group's members list that this site sent (what their next one follows). */
@@ -39,13 +39,12 @@ async function ready(env, sent, kinds, list) {
   if (!me || !record || record.author !== me.person || !kinds.includes(record.kind) || record.item !== list || record.host !== list) {
     throw new Refusal("That didn't work. Try again.");
   }
-  const delegation = await env.DB.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(record.key, now()).first();
+  const delegation = await ownDelegation(env.DB, record.key);
   if (!delegation) throw new Refusal("This browser can't sign for you any more. Sign out and sign in again.");
-  const own = await env.DB.prepare("SELECT profile FROM own_identity WHERE id = 1").first();
+  const profile = await ownProfile(env.DB);
   // `sent` as it goes: stamped by this site (keys.js stampSent).
   const stamped = await stampSent(env, sent);
-  return { record, sent: stamped, body: { sent: stamped, delegation: { bytes: String(delegation.bytes), proof: JSON.parse(String(delegation.proof)) },
-    ...(own?.profile && { profile: JSON.parse(String(own.profile)) }) } };
+  return { record, sent: stamped, body: { sent: stamped, delegation, ...(profile && { profile }) } };
 }
 
 /** Keeps the owner's own copy of what they sent a group, with its receipt; returns its fingerprint. */
@@ -154,7 +153,7 @@ export async function relayGroupRecord(env, group, sent, send, { clear = false }
   try { reply = await send("/_group/records", { ...body, ...(clear && record.kind === "remove" && { clear: true }) }); } catch (error) {
     // A leave is kept to send again (sentchecks.js).
     await keepSent(env, record, stamped, null, error);
-    if (!(error.status === 409 && error.message === "duplicate")) throw new Refusal(`${String(error.message).replace(/\.$/, "")}.${willRetry(record)}`);
+    if (!isDuplicate(error)) throw new Refusal(`${String(error.message).replace(/\.$/, "")}.${willRetry(record)}`);
     reply = {};
   }
   return { record, fp: await keepSent(env, record, stamped, reply.receipt ?? null) };

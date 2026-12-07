@@ -37,10 +37,10 @@ import { headerMe } from "./photos.js";
 import { confirmPage, connectionsMessage, connectionsPage, introducedPage, introducePage, togetherPage } from "./views/connections.js";
 import { rateWindow } from "./limits.js";
 import { later } from "./later.js";
-import { bodyBytes, bodyJson, callFriend, siteCalling } from "./calls.js";
+import { bodyBytes, bodyJson, callFriend, isBehind, siteCalling } from "./calls.js";
 import { checkProfile, fetchIdentity, identityState } from "./identities.js";
 import { pullItems } from "./friendcopies.js";
-import { ownerName } from "./owner.js";
+import { ownerName, ownProfile } from "./owner.js";
 import { friendAskingSql, friendReachedSql, friendSql, groupJoinedSql } from "./predicates.js";
 
 // A friend link lasts 30 days, enough for someone new to set up their own site first (and wait for Facebook's
@@ -87,12 +87,6 @@ export async function handleConnectLink(request, env, url) {
   if (request.method === "GET" && action === "/info") return json({ name: await ownerName(db) });
   if (request.method === "POST" && action === "/accept") return accept(request, env, url, token);
   return new Response("Not found", { status: 404 });
-}
-
-/** This site's owner's signed profile (their name), as sent to someone asking to be friends, or null. */
-async function ownProfile(db) {
-  const row = await db.prepare("SELECT profile FROM own_identity WHERE id = 1").first();
-  return row?.profile ? JSON.parse(String(row.profile)) : null;
 }
 
 /**
@@ -565,7 +559,9 @@ function parseLink(link, url, env) {
 /**
  * Asks the site at `origin` to be friends, at `path` there (a link's accept, or /_connect/ask with `extra`): a signed
  * call with the owner's signed name. Their identity is learnt first, at their own address, so this site knows who it's
- * asking; their answer (their signed name) comes from that address too. Returns { name } or { error, status }.
+ * asking; their answer (their signed name) comes from that address too. Returns { name } or { error, status }: `status`
+ * is what this site tells the owner; `gone` that their site is older (isBehind); `theirs` what their site answered, when
+ * it did (0: nothing).
  */
 async function handshake(env, url, origin, path, extra = {}, expect = null) {
   const db = env.DB;
@@ -579,7 +575,7 @@ async function handshake(env, url, origin, path, extra = {}, expect = null) {
     reply = await callFriend(env, url.origin, origin, path,
       { body: { name: await ownerName(db), profile: await ownProfile(db), ...extra }, timeout: 25_000 });
   } catch (error) {
-    return { error: error.message, status: 400, gone: error.status === 404 };
+    return { error: error.message, status: 400, gone: isBehind(error), theirs: error.status };
   }
   const name = await signedName(env, identity.id, reply.profile, reply.name);
   // This side asked, so it's approved here; theirs waits for their owner.
@@ -626,6 +622,33 @@ async function approve(env, connection) {
 }
 
 /**
+ * handshake with `/_connect/ask`, again if their site says no (403: it only ever says that for want of a reason it can
+ * check yet). Their site learns who's asking (this site's identity) only after answering, checks a group reason against
+ * the member list it keeps (asking the group for it again only after answering: reasonFor), and, when the ask came through
+ * a friend, hears of it from that friend's site only after that has answered this one: so up to twice more, a few
+ * seconds apart, in case that's what it was waiting for (security review 2026-12 C1).
+ */
+async function askWithRetry(env, url, origin, extra, expect = null) {
+  let done = await handshake(env, url, origin, "/_connect/ask", extra, expect);
+  for (let again = 0; again < 2 && done.theirs === 403; again++) {
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    done = await handshake(env, url, origin, "/_connect/ask", extra, expect);
+  }
+  return done;
+}
+
+/**
+ * What the owner is told when asking `name` to be friends didn't go (`done`: askWithRetry's answer): that their site is
+ * older; or the words of whoever said why, when that's worth showing (already friends or asked, busy, or the site
+ * isn't theirs: 409 and 429, and this site's own); otherwise `otherwise`, when there is one, for their site not taking it.
+ */
+function notAsked(name, done, otherwise = null) {
+  if (done.gone) return new Refusal(`${name}'s site needs a newer afterwrd before you can ask this way. Send them a friend link instead.`);
+  const said = !otherwise || done.theirs === undefined || done.theirs === 409 || done.theirs === 429;
+  return new Refusal(said ? `Couldn't ask ${name}: ${done.error}` : otherwise);
+}
+
+/**
  * The owner asks someone to be friends without a link: someone (`origin`) in one of their groups (`group`, its id
  * here), or else someone a friend introduced. If they've already asked, asking back is saying yes, apart from a
  * request from an invite, which is decided on Friends: then { decideOnFriends: true }.
@@ -648,24 +671,17 @@ export async function askToBeFriends(env, here, { origin: asked, group: groupId,
     try {
       await callFriend(env, url.origin, String(friend.origin), "/_p/ask-through", { body: { origin } });
     } catch (error) {
-      throw new Refusal(error.status === 404 ? `${friend.name}'s site needs a newer afterwrd before it can pass this on. Ask ${friend.name} to introduce you instead.`
+      throw new Refusal(isBehind(error) ? `${friend.name}'s site needs a newer afterwrd before it can pass this on. Ask ${friend.name} to introduce you instead.`
         : `Couldn't ask through ${friend.name}: ${error.message}`);
     }
     via = { introduction: true };
     // The commenter's own site, as its address says now: only if it's theirs (whoever wrote the comment), so a name that
     // claims someone else's address can't send this request to that someone else.
     const expect = typeof person === "string" ? person : null;
-    let done = await handshake(env, url, origin, "/_connect/ask", { via }, expect);
-    // Their friend's site tells theirs after answering this one, and theirs learns who's asking only after answering
-    // (C1): up to twice more, a few seconds apart, while they hadn't yet.
-    for (let again = 0; again < 2 && done.error?.startsWith("Without a friend link"); again++) {
-      await new Promise((resolve) => setTimeout(resolve, 4000));
-      done = await handshake(env, url, origin, "/_connect/ask", { via }, expect);
-    }
+    const done = await askWithRetry(env, url, origin, { via }, expect);
     if (done.error) {
-      throw new Refusal(done.gone ? `${name}'s site needs a newer afterwrd before you can ask this way. Send them a friend link instead.`
-        : /already|try again later|isn't theirs/i.test(done.error) ? `Couldn't ask ${name}: ${done.error}`
-        : `${name}'s site didn't take the request. Perhaps they're no longer friends with ${friend.name}, or their site needs a newer afterwrd. You could ask ${friend.name} to introduce you, or send ${name} a friend link.`);
+      throw notAsked(name, done, `${name}'s site didn't take the request. Perhaps they're no longer friends with ${friend.name}, or their site needs a newer afterwrd. `
+        + `You could ask ${friend.name} to introduce you, or send ${name} a friend link.`);
     }
     await db.prepare("DELETE FROM introductions WHERE origin = ?").bind(origin).run();
     return {};
@@ -680,18 +696,8 @@ export async function askToBeFriends(env, here, { origin: asked, group: groupId,
     via = { introduction: true };
     name = made.name;
   }
-  let done = await handshake(env, url, origin, "/_connect/ask", { via });
-  // Their site learns who's asking (this site's identity) only after answering, and checks a group reason against the
-  // group's member list it keeps, asking the group for it again only after answering (reasonFor): once more, a few
-  // seconds later, in case that's what it was waiting for.
-  for (let again = 0; again < 2 && done.error?.startsWith("Without a friend link"); again++) {
-    await new Promise((resolve) => setTimeout(resolve, 4000));
-    done = await handshake(env, url, origin, "/_connect/ask", { via });
-  }
-  if (done.error) {
-    throw new Refusal(done.gone ? `${name}'s site needs a newer afterwrd before you can ask this way. Send them a friend link instead.`
-      : `Couldn't ask ${name}: ${done.error}`);
-  }
+  const done = await askWithRetry(env, url, origin, { via });
+  if (done.error) throw notAsked(name, done);
   // Asking someone answers any introduction to them (and, in handshake, takes back having turned them down).
   await db.prepare("DELETE FROM introductions WHERE origin = ?").bind(origin).run();
   return {};
@@ -715,7 +721,7 @@ async function introduceFriend(env, origin, id, { to, note }) {
   const tell = (whom, about) => callFriend(env, origin, whom.origin, "/_p/introduce",
     { body: { type: "Introduce", origin: about.origin, name: about.name, ...(note && { content: note }) } });
   const told = await Promise.allSettled([tell(friend, other), tell(other, friend)]);
-  const trouble = told.map((t, i) => t.status === "rejected" && `${[friend, other][i].name}'s site: ${t.reason.status === 404
+  const trouble = told.map((t, i) => t.status === "rejected" && `${[friend, other][i].name}'s site: ${isBehind(t.reason)
     ? "it needs a newer afterwrd first" : t.reason.message}`).filter(Boolean);
   return { friend, other, trouble };
 }
@@ -743,6 +749,6 @@ async function introduceTogether(env, origin, body) {
     { body: { type: "Introduce", origin: about.origin, name: about.name, ...(note && { content: note }) } })));
   const failed = told.find((t) => t.status === "rejected")?.reason;
   if (!failed) return;
-  throw new Refusal(failed.status === 404 ? "their site needs a newer afterwrd first"
+  throw new Refusal(isBehind(failed) ? "their site needs a newer afterwrd first"
     : failed.status === 429 ? "their site has had a lot of introductions today; try tomorrow" : failed.message, 502);
 }
