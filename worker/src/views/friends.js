@@ -50,21 +50,8 @@ export function remoteCard(ctx, c, p, { back = `${ctx.url.pathname}${ctx.url.sea
 </article>`;
 }
 
-/** The owner's Friends: friends on afterwrd first, then everyone from the Facebook download, in one list. */
-export function friendsIndexPage(ctx, { friends, facebook, requests = [], introductions = [], blocked = [], muted = [] }) {
-  const people = published(ctx, "friends"); // Facebook people have pages only if the friends list is published
-  const fbLink = (p) => (people && p.id ? html`<a href="/people/${p.id}">${p.name}</a>` : p.name);
-  const linkForm = (c, body) => html`<form method="post" action="/_admin/connections/${c.id}/facebook" class="fb-link">${body}</form>`;
-  return page(ctx, "Friends", html`
-<div class="feed-head">
-  <h1>Friends</h1>
-  <span class="actions-row"><a class="chip" href="/friend/lists">Lists</a>
-  <a class="chip primary" href="/_admin/connections">${icon("connections")}<span>Add a friend</span></a></span>
-</div>
-<p class="meta">Only you see this page.${friends.filter((f) => f.reached_at).length >= 3
-  ? html` <a href="/_admin/connections/together">Introduce friends to each other</a>.` : ""}</p>
-
-${requests.length > 0 && html`
+/** Someone asking to be friends: where from, why, and Approve or Decline. */
+const requestsSection = (requests) => html`
 <h2>Asking to be friends</h2>
 <p class="meta">Nothing is shared until you approve. Links can be passed on, and anyone can call their site anything,
 so check the address is one you expect; if not, decline.</p>
@@ -80,33 +67,30 @@ so check the address is one you expect; if not, decline.</p>
     </form>
     ${r.identity && blockButton({ person: r.identity, name: r.name, back: "/friend", look: "link" })}
   </li>`)}
-</ul>`}
+</ul>`;
 
-${muted.length > 0 && html`<section id="muted">
-<h2>Muted</h2>
-<p class="meta">Their posts don't show on Home, and in groups they're folded away. You can still see everything on their page, and their comments. They haven't been told.</p>
+/**
+ * Someone the owner has set aside (`route`: "mutes" or "blocks"), with the one button that undoes it (`undo`, "unmute" or
+ * "unblock": its label too). `words` says what it means to them.
+ */
+const setAsideSection = ({ id, heading, words, rows, route, undo }) => html`<section id="${id}">
+<h2>${heading}</h2>
+<p class="meta">${words}</p>
 <ul class="friend-list">
-  ${muted.map((m) => html`<li class="card"><span class="what"><strong>${m.name}</strong><span class="meta">since ${fmtDate(m.created_at)}</span></span>
-    <form method="post" action="/_admin/mutes/${m.person}/unmute" data-stay><input type="hidden" name="back" value="/friend#muted"><button class="chip">Unmute</button></form></li>`)}
-</ul></section>`}
+  ${rows.map((m) => html`<li class="card"><span class="what"><strong>${m.name}</strong><span class="meta">since ${fmtDate(m.created_at)}</span></span>
+    <form method="post" action="/_admin/${route}/${m.person}/${undo}" data-stay><input type="hidden" name="back" value="/friend#${id}"><button class="chip">${undo === "unmute" ? "Unmute" : "Unblock"}</button></form></li>`)}
+</ul></section>`;
 
-${blocked.length > 0 && html`<section id="blocked">
-<h2>Blocked</h2>
-<p class="meta">You don't see what they write, or hear from them, and they can't ask to be friends. They haven't been told.</p>
-<ul class="friend-list">
-  ${blocked.map((b) => html`<li class="card"><span class="what"><strong>${b.name}</strong><span class="meta">since ${fmtDate(b.created_at)}</span></span>
-    <form method="post" action="/_admin/blocks/${b.person}/unblock" data-stay><input type="hidden" name="back" value="/friend#blocked"><button class="chip">Unblock</button></form></li>`)}
-</ul></section>`}
-
-${introductions.length > 0 && html`<section id="introductions">
+/** Friends who suggest the owner might like to know someone. */
+const introductionsSection = (introductions) => html`<section id="introductions">
 <h2>Introductions</h2>
 <p class="meta">Friends who think you'd like to know someone. Only you see these, and the other person can't ask
 you to be friends unless you ask them first or they were introduced to you too.</p>
 <ul class="friend-list">${introductions.map((i) => introductionCard(i, "/friend"))}</ul>
-</section>`}
+</section>`;
 
-<h2>On afterwrd</h2>
-${friends.length ? html`<ul class="friend-list">
+/** Friends on afterwrd, each with their tabs, how their site is doing, and which Facebook person they are. */
+const friendsList = (ctx, { friends, facebook, fbLink, linkForm }) => friends.length ? html`<ul class="friend-list">
   ${friends.map((c) => html`<li class="card">
     <a class="friend-link" href="${friendBase(c)}/posts">
       ${friendFace(ctx, c)}
@@ -127,9 +111,10 @@ ${friends.length ? html`<ul class="friend-list">
 </ul>` : html`<div class="empty">
   <p>No friends on afterwrd yet. When a friend has their own afterwrd site, connect with them to see each other's posts and photos.</p>
   <a class="chip primary" href="/_admin/connections">${icon("connections")}<span>Add a friend</span></a>
-</div>`}
+</div>`;
 
-${facebook.length > 0 && html`
+/** Everyone from the Facebook download, who's on afterwrd, and inviting them (its script is the page's own). */
+const facebookTable = (facebook, fbLink) => html`
 <h2>From your Facebook download</h2>
 <form class="filters" id="fb-filter-form">
   <input type="search" id="fb-filter" placeholder="Search names" aria-label="Search names">
@@ -199,7 +184,36 @@ ${facebook.length > 0 && html`
     share.addEventListener("click", () => navigator.share({ text: message.value }).catch(() => {}));
   }
   document.getElementById("invite-done").addEventListener("click", () => location.reload());
-</script>`}`);
+</script>`;
+
+/** The owner's Friends: friends on afterwrd first, then everyone from the Facebook download, in one list. */
+export function friendsIndexPage(ctx, { friends, facebook, requests = [], introductions = [], blocked = [], muted = [] }) {
+  const people = published(ctx, "friends"); // Facebook people have pages only if the friends list is published
+  const fbLink = (p) => (people && p.id ? html`<a href="/people/${p.id}">${p.name}</a>` : p.name);
+  const linkForm = (c, body) => html`<form method="post" action="/_admin/connections/${c.id}/facebook" class="fb-link">${body}</form>`;
+  return page(ctx, "Friends", html`
+<div class="feed-head">
+  <h1>Friends</h1>
+  <span class="actions-row"><a class="chip" href="/friend/lists">Lists</a>
+  <a class="chip primary" href="/_admin/connections">${icon("connections")}<span>Add a friend</span></a></span>
+</div>
+<p class="meta">Only you see this page.${friends.filter((f) => f.reached_at).length >= 3
+  ? html` <a href="/_admin/connections/together">Introduce friends to each other</a>.` : ""}</p>
+
+${requests.length > 0 && requestsSection(requests)}
+
+${muted.length > 0 && setAsideSection({ id: "muted", heading: "Muted", rows: muted, route: "mutes", undo: "unmute",
+  words: html`Their posts don't show on Home, and in groups they're folded away. You can still see everything on their page, and their comments. They haven't been told.` })}
+
+${blocked.length > 0 && setAsideSection({ id: "blocked", heading: "Blocked", rows: blocked, route: "blocks", undo: "unblock",
+  words: html`You don't see what they write, or hear from them, and they can't ask to be friends. They haven't been told.` })}
+
+${introductions.length > 0 && introductionsSection(introductions)}
+
+<h2>On afterwrd</h2>
+${friendsList(ctx, { friends, facebook, fbLink, linkForm })}
+
+${facebook.length > 0 && facebookTable(facebook, fbLink)}`);
 }
 
 /** Remove a friend: both sites forget each other (connect.js). `look` is the button's class. */

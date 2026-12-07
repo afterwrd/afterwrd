@@ -432,65 +432,8 @@ export function groupPage(ctx, data) {
   return signedGroupPage(ctx, data);
 }
 
-/** Who's in a group. For its admins: requests to join, the invite link, roles, and (its owner) deleting it. */
-export function groupMembersPage(ctx, { membership: g, group: info, members, removed = [], max, connected, friends = [], deleteCommand = null, gone = false }) {
-  const owner = g.role === "owner";
-  const shut = closedGroup(g);
-  const here = `/groups/${g.id}/members`;
-  // Friends with them, asked them, asked by them, or a button to ask: everyone in a group can see who's in it.
-  const friendship = (m) => {
-    if (!m.from || m.waiting || m.from === ctx.url.origin) return "";
-    const c = friends.find((f) => f.origin === m.from);
-    // Friends already: their name leads to their posts (below), so no button.
-    if (c?.approved_at) return c.reached_at ? "" : html`<span class="friendship meta">Asked</span>`;
-    if (c?.invited_as) return html`<span class="friendship"><a class="chip primary" href="/friend">Asking to be friends</a></span>`;
-    if (c) {
-      return html`<form method="post" class="friendship"><button class="chip primary"
-        formaction="/_admin/connections/${c.id}/approve?back=${encodeURIComponent(here)}">Approve friend request</button></form>`;
-    }
-    return html`<form method="post" action="/_admin/connections/ask" class="friendship">
-      <input type="hidden" name="origin" value="${m.from}"><input type="hidden" name="group" value="${g.id}">
-      <input type="hidden" name="back" value="${here}"><button class="chip">Ask to be friends</button></form>`;
-  };
-  const friendOf = (m) => m.from && friends.find((f) => f.origin === m.from && f.approved_at && f.reached_at);
-  // Who they are on one line (face, name, role), then everything you can do about them on the next.
-  const person = (m, actions) => {
-    const friend = friendOf(m);
-    const doing = [friendship(m), actions,
-      m.person && m.from !== ctx.url.origin && m.role !== "owner" && blockButton({ person: m.person, name: m.name, back: here, look: "chip danger" })].filter(Boolean);
-    return html`<li class="card member" data-from="${m.from ?? ""}">
-    <div class="member-top">
-      ${faceFor(ctx, m.from, m.name, m.id ?? 0)}
-      <span class="what">${friend ? html`<a href="/friend/${friend.id}/posts"><strong>${m.name}</strong></a>` : html`<strong>${m.name}</strong>`}${m.from && html`<span class="meta">${host(m.from)}</span>`}${whoTags(m)}</span>
-      ${ROLE_NAMES[m.role] && html`<span class="badge as-written">${ROLE_NAMES[m.role]}</span>`}
-    </div>
-    ${doing.length > 0 && html`<div class="actions-row">${doing}</div>`}
-  </li>`;
-  };
-  // Buttons for an admin: what they can do about someone (only the owner deals with admins).
-  const choices = (m) => {
-    if (!runs(g) || shut || m.id === null || m.role === "owner" || m.from === ctx.url.origin) return [];
-    if (m.waiting) return [["approve", "Let in", true], ["decline", "Decline"]];
-    if (m.role === "admin") return owner ? [["member", "Stop being admin"], ["remove", "Remove"], ["clear", "Remove and clear up"]] : [];
-    return [...(owner ? [["admin", "Make admin"]] : []), ["remove", "Remove"], ["clear", "Remove and clear up"]];
-  };
-  // Each decision is a record signed in this browser (ui/groupsign.js).
-  const SIGNED = { approve: ["approve"], decline: ["remove"], remove: ["remove"], clear: ["remove"], admin: ["role", "admin"], member: ["role", "member"] };
-  const decide = (m) => {
-    const list = m.join ? choices(m) : [];
-    return list.length > 0 && html`${list.map(([action, label, primary]) => html`<button class="chip${primary ? " primary" : action === "remove" || action === "clear" ? " danger" : ""}" data-group-record="${SIGNED[action][0]}"
-        data-group="${g.id}" data-about="${m.join}" ${SIGNED[action][1] ? html`data-role="${SIGNED[action][1]}"` : ""}
-        ${action === "remove" && raw(`data-ask="Remove them from the group? What they posted stays. They can't ask to join again unless you let them." data-ask-ok="Remove"`)}
-        ${action === "clear" && raw(`data-clear="1" data-ask="Remove them, and everything they've posted or commented here? Everyone will see it was removed by the group. This can't be undone." data-ask-ok="Remove all of it"`)}>${label}</button>`)}`;
-  };
-  const waiting = members.filter((m) => m.waiting);
-  const inGroup = members.filter((m) => !m.waiting);
-  const name = info?.name ?? g.name;
-  return page(ctx, `${name}: members`, html`
-${groupHead(ctx, g, info, "members")}
-${owner && !shut && html`<p class="meta jump">You started this group: <a href="#about">change its name or description</a> ·
-  <a href="#close">close it</a>.</p>`}
-${runs(g) && !shut && html`<section class="card" id="invite">
+/** Invite people: make a link, and send it (its script is membersScript's). */
+const invitePanel = () => html`<section class="card" id="invite">
   <h2>Invite people</h2>
   <p class="meta">Make a link and send it to people who have an afterwrd site: they paste it into <b>Groups</b> on their
   own site. Anyone with it can ask to join for the next 14 days, and the group's admins decide who's in. Making a new
@@ -501,21 +444,19 @@ ${runs(g) && !shut && html`<section class="card" id="invite">
     <div class="actions-row"><button class="chip primary" id="copy">Copy link</button></div>
   </div>
   <p id="invite-error" role="alert"></p>
-</section>`}
-${waiting.length > 0 && html`<section class="requests">
-  <h2>Asking to join</h2>
-  <ul class="member-list">${waiting.map((m) => person(m, decide(m)))}</ul>
-</section>`}
-${!gone && html`<h2>Members <span class="meta">${inGroup.length}${runs(g) && ` of up to ${max + 1}`}</span></h2>
-<ul class="member-list">${inGroup.map((m) => person(m, decide(m)))}</ul>`}
-${runs(g) && !shut && removed.length > 0 && html`<section id="removed">
+</section>`;
+
+/** Those removed, who can't ask to join again until an admin lets them. */
+const removedPanel = (g, removed, here) => html`<section id="removed">
   <h2>Removed</h2>
   <p class="meta">They can't ask to join again, even with an invite link, unless an admin lets them.</p>
   <ul class="member-list">${removed.map((r) => html`<li class="card member"><div class="member-top"><span class="what"><strong>${r.name}</strong></span></div>
     <div class="actions-row"><form method="post" action="/_groups/${g.id}/unremove" data-stay><input type="hidden" name="person" value="${r.person}">
       <input type="hidden" name="back" value="${here}#removed"><button class="chip">Let them ask again</button></form></div></li>`)}</ul>
-</section>`}
-${runs(g) && !shut && html`<section class="card" id="about">
+</section>`;
+
+/** What its admins can change about the group: its name, words, rules and labels, and who may use @here. */
+const settingsPanels = (g, info, name) => html`<section class="card" id="about">
   <h2>Name, description, rules and labels</h2>
   <form class="stack" method="post" action="/_groups/${g.id}/about" data-stay>
     <input name="name" required maxlength="100" value="${name}" aria-label="Group name">
@@ -536,23 +477,29 @@ ${runs(g) && !shut && html`<section class="card" id="about">
       (otherwise only you${g.role === "owner" ? " and the admins" : ", the owner and the other admins"})</label>
     <div class="actions-row"><button class="chip">Save</button></div>
   </form>
-</section>`}
-${g.identity && !gone && html`<section class="card" id="on-home">
+</section>`;
+
+/** Whether the group's posts show on the owner's Home. */
+const homePanel = (g) => html`<section class="card" id="on-home">
   <h2>On your Home</h2>
   <p class="meta">${g.off_home ? "Its posts are only here, on its own page." : "Its posts show on your Home, with your friends'. They're always here too."}</p>
   <form method="post" action="/_groups/${g.id}/home" data-stay><input type="hidden" name="on" value="${g.off_home ? "1" : "0"}">
     <input type="hidden" name="back" value="/groups/${g.id}/members#on-home">
     <div class="actions-row"><button class="chip">${g.off_home ? "Show its posts on Home" : "Keep its posts off Home"}</button></div></form>
-</section>`}
-${owner && !shut && g.identity && html`<details class="card" id="group-key"><summary><strong>The group's key</strong></summary>
+</section>`;
+
+/** A new key for the group's site, for its owner (groupidentity.js; its script is membersScript's). */
+const keyPanel = () => html`<details class="card" id="group-key"><summary><strong>The group's key</strong></summary>
   <p class="meta">The group's site has a key of its own, which members' sites go by to know it's the group. If someone else
   may have got into your Cloudflare account, give it a new key once it's put right: whoever got in may have kept a copy,
   and could go on acting as the group with it. The new key takes over after 7 days.</p>
   <p id="group-key-said" class="meta" role="status"></p>
   <p id="group-key-error" role="alert"></p>
   <div class="actions-row"><button class="chip" id="group-key-go">Give the group's site a new key</button></div>
-</details>`}
-${owner && !shut ? html`<section class="card" id="close">
+</details>`;
+
+/** How the owner here is done with the group: close it (its owner), delete its site once it has gone, leave, or forget it. */
+const endOfGroup = (g, { owner, shut, gone, connected, deleteCommand }) => owner && !shut ? html`<section class="card" id="close">
   <h2>Close the group</h2>
   <p class="meta">Everyone in it is told. For 30 days it stays as it is, to read, and for people to delete what they wrote,
   but nothing new can be posted, said or answered; then it goes, for everyone, and you can delete its site. This can't be
@@ -573,8 +520,10 @@ ${owner && !shut ? html`<section class="card" id="close">
   : !owner && !shut ? html`<section class="card" id="leave"><h2>Leave the group</h2>
   <p class="meta">What you posted in it stays there.</p>
   <p id="error" role="alert"></p><div class="actions-row"><button class="chip danger" data-group-record="leave" data-group="${g.id}"
-  data-ask="Leave this group? What you posted in it stays there." data-ask-ok="Leave">Leave the group</button></div></section>` : ""}
-<script nonce="${nonce()}">${STEP_SCRIPT}
+  data-ask="Leave this group? What you posted in it stays there." data-ask-ok="Leave">Leave the group</button></div></section>` : "";
+
+/** The members page's own script: the invite link, the new key, deleting the group's site. */
+const membersScript = (g) => html`<script nonce="${nonce()}">${STEP_SCRIPT}
   const linkUrl = document.getElementById("link-url");
   document.getElementById("make")?.addEventListener("click", async () => {
     const problem = document.getElementById("invite-error");
@@ -620,7 +569,96 @@ ${owner && !shut ? html`<section class="card" id="close">
       e.target.disabled = false;
     }
   });
-</script>`);
+</script>`;
+
+/**
+ * One member as a card: who they are on one line (face, name, role), then everything the owner here can do about them on
+ * the next: whether they're friends, `actions` (what an admin can decide: decisionButtons), and blocking.
+ */
+function memberCard(ctx, g, friends, here) {
+  // Friends with them, asked them, asked by them, or a button to ask: everyone in a group can see who's in it.
+  const friendship = (m) => {
+    if (!m.from || m.waiting || m.from === ctx.url.origin) return "";
+    const c = friends.find((f) => f.origin === m.from);
+    // Friends already: their name leads to their posts (below), so no button.
+    if (c?.approved_at) return c.reached_at ? "" : html`<span class="friendship meta">Asked</span>`;
+    if (c?.invited_as) return html`<span class="friendship"><a class="chip primary" href="/friend">Asking to be friends</a></span>`;
+    if (c) {
+      return html`<form method="post" class="friendship"><button class="chip primary"
+        formaction="/_admin/connections/${c.id}/approve?back=${encodeURIComponent(here)}">Approve friend request</button></form>`;
+    }
+    return html`<form method="post" action="/_admin/connections/ask" class="friendship">
+      <input type="hidden" name="origin" value="${m.from}"><input type="hidden" name="group" value="${g.id}">
+      <input type="hidden" name="back" value="${here}"><button class="chip">Ask to be friends</button></form>`;
+  };
+  const friendOf = (m) => m.from && friends.find((f) => f.origin === m.from && f.approved_at && f.reached_at);
+  // Who they are on one line (face, name, role), then everything you can do about them on the next.
+  const person = (m, actions) => {
+    const friend = friendOf(m);
+    const doing = [friendship(m), actions,
+      m.person && m.from !== ctx.url.origin && m.role !== "owner" && blockButton({ person: m.person, name: m.name, back: here, look: "chip danger" })].filter(Boolean);
+    return html`<li class="card member" data-from="${m.from ?? ""}">
+    <div class="member-top">
+      ${faceFor(ctx, m.from, m.name, m.id ?? 0)}
+      <span class="what">${friend ? html`<a href="/friend/${friend.id}/posts"><strong>${m.name}</strong></a>` : html`<strong>${m.name}</strong>`}${m.from && html`<span class="meta">${host(m.from)}</span>`}${whoTags(m)}</span>
+      ${ROLE_NAMES[m.role] && html`<span class="badge as-written">${ROLE_NAMES[m.role]}</span>`}
+    </div>
+    ${doing.length > 0 && html`<div class="actions-row">${doing}</div>`}
+  </li>`;
+  };
+  return person;
+}
+
+/**
+ * What an admin can do about someone (only the owner deals with admins), as buttons: each decision is a record signed in
+ * this browser (ui/groupsign.js).
+ */
+function decisionButtons(ctx, g, owner, shut) {
+  const choices = (m) => {
+    if (!runs(g) || shut || m.id === null || m.role === "owner" || m.from === ctx.url.origin) return [];
+    if (m.waiting) return [["approve", "Let in", true], ["decline", "Decline"]];
+    if (m.role === "admin") return owner ? [["member", "Stop being admin"], ["remove", "Remove"], ["clear", "Remove and clear up"]] : [];
+    return [...(owner ? [["admin", "Make admin"]] : []), ["remove", "Remove"], ["clear", "Remove and clear up"]];
+  };
+  // Each decision is a record signed in this browser (ui/groupsign.js).
+  const SIGNED = { approve: ["approve"], decline: ["remove"], remove: ["remove"], clear: ["remove"], admin: ["role", "admin"], member: ["role", "member"] };
+  const decide = (m) => {
+    const list = m.join ? choices(m) : [];
+    return list.length > 0 && html`${list.map(([action, label, primary]) => html`<button class="chip${primary ? " primary" : action === "remove" || action === "clear" ? " danger" : ""}" data-group-record="${SIGNED[action][0]}"
+        data-group="${g.id}" data-about="${m.join}" ${SIGNED[action][1] ? html`data-role="${SIGNED[action][1]}"` : ""}
+        ${action === "remove" && raw(`data-ask="Remove them from the group? What they posted stays. They can't ask to join again unless you let them." data-ask-ok="Remove"`)}
+        ${action === "clear" && raw(`data-clear="1" data-ask="Remove them, and everything they've posted or commented here? Everyone will see it was removed by the group. This can't be undone." data-ask-ok="Remove all of it"`)}>${label}</button>`)}`;
+  };
+  return decide;
+}
+
+/** Who's in a group. For its admins: requests to join, the invite link, roles, and (its owner) deleting it. */
+export function groupMembersPage(ctx, { membership: g, group: info, members, removed = [], max, connected, friends = [], deleteCommand = null, gone = false }) {
+  const owner = g.role === "owner";
+  const shut = closedGroup(g);
+  const here = `/groups/${g.id}/members`;
+  const person = memberCard(ctx, g, friends, here);
+  const decide = decisionButtons(ctx, g, owner, shut);
+  const waiting = members.filter((m) => m.waiting);
+  const inGroup = members.filter((m) => !m.waiting);
+  const name = info?.name ?? g.name;
+  return page(ctx, `${name}: members`, html`
+${groupHead(ctx, g, info, "members")}
+${owner && !shut && html`<p class="meta jump">You started this group: <a href="#about">change its name or description</a> ·
+  <a href="#close">close it</a>.</p>`}
+${runs(g) && !shut && invitePanel()}
+${waiting.length > 0 && html`<section class="requests">
+  <h2>Asking to join</h2>
+  <ul class="member-list">${waiting.map((m) => person(m, decide(m)))}</ul>
+</section>`}
+${!gone && html`<h2>Members <span class="meta">${inGroup.length}${runs(g) && ` of up to ${max + 1}`}</span></h2>
+<ul class="member-list">${inGroup.map((m) => person(m, decide(m)))}</ul>`}
+${runs(g) && !shut && removed.length > 0 && removedPanel(g, removed, here)}
+${runs(g) && !shut && settingsPanels(g, info, name)}
+${g.identity && !gone && homePanel(g)}
+${owner && !shut && g.identity && keyPanel()}
+${endOfGroup(g, { owner, shut, gone, connected, deleteCommand })}
+${membersScript(g)}`);
 }
 
 /** Why a group's page couldn't be drawn. `kind`: "waiting" (not let in yet) or "gone" (not in it any more, or it has closed), from archive/groups.js problemKind; otherwise the site just couldn't be read. */

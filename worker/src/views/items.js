@@ -103,18 +103,11 @@ function commenterName(c, name, list, back) {
   return html`<details class="more who"><summary title="${name}"><strong>${name}</strong></summary><div class="menu">${what}</div></details>`;
 }
 
-function itemThread(ctx, item, comments, list, { region = false, action = `/_admin/items/${item.id}/records`, owner = null, moderate = null, say = true, report = null } = {}) {
-  const back = ctx.url.pathname + ctx.url.search;
-  // Telling whoever runs it about a comment (reports.js): a group's admins, or the friend whose post it is (not about
-  // their own comments).
-  const tell = (c) => report && c.author !== owner?.person && html`<a href="${report.href}?${new URLSearchParams({ item: item.id, about: c.fp, post: report.post, back })}">${report.label}</a>`;
-  const sign = (kind, more = {}) => signAttrs(kind, list, item.id, more);
-  // Where the conversation is up to is what a comment is signed on: without it (a site that sent none), no box.
-  if (!list.seen) say = false;
-  const name = (c) => (c.author === list.me ? ctx.ownerName : c.name ?? "Someone");
-  return html`<section class="thread" id="t-${item.id}" aria-label="Comments"${region && raw(' data-region=""')}>
-  ${comments.map((c) => (c.state === "ok" && c.blocked ? html`<p class="comment gone meta" id="c-${c.fp}">Hidden: someone you've blocked.</p>`
-    : c.state === "ok" ? html`<div class="comment" id="c-${c.fp}"${c.author !== list.me && html` data-person="${c.author}"`}${c.author !== list.me && html` data-name="${name(c)}"`}>
+/** A comment that is shown: its writer's face and name, the words, when, and the menu for what the owner here may do with it. */
+function commentRow(c, { ctx, list, action, owner, moderate, back, tell, sign, name }) {
+  if (c.state === "ok" && c.blocked) return html`<p class="comment gone meta" id="c-${c.fp}">Hidden: someone you've blocked.</p>`;
+  if (c.state !== "ok") return goneRow(c, list);
+  return html`<div class="comment" id="c-${c.fp}"${c.author !== list.me && html` data-person="${c.author}"`}${c.author !== list.me && html` data-name="${name(c)}"`}>
     ${c.author === list.me ? ownerFace(ctx) : personFace(ctx, c.author, name(c), c.n)}
     <div class="bubble">${c.author === list.me ? html`<strong>${name(c)}</strong>` : commenterName(c, name(c), list, back)}${c.author !== list.me && whoTags(c)}<span class="said">${linkify(c.text, c.mentions)}</span></div>
     <div class="under">
@@ -127,15 +120,37 @@ function itemThread(ctx, item, comments, list, { region = false, action = `/_adm
     </div>
     ${edited(c)}
     ${c.author === list.me && c.editable && editBox({ id: `edit-c-${c.fp}`, home: `c-${c.fp}`, action, text: c.text, back, max: MAX_COMMENT, about: c.fp, sign: sign("edit", { about: c.fp }) })}
-  </div>` : html`<p class="comment gone meta" id="c-${c.fp}">${c.state === "deleted" ? "A comment was deleted."
+  </div>`;
+}
+
+/** What stands where a comment was that isn't shown: deleted, removed (and by whom), failed its check, or left out. */
+const goneRow = (c, list) => html`<p class="comment gone meta" id="c-${c.fp}">${c.state === "deleted" ? "A comment was deleted."
       : c.state === "removed" ? (c.removedBy === list.me ? "You removed a comment." : c.removedByName ? `A comment was removed by ${c.removedByName}.` : "A comment was removed.")
-        : c.state === "failed" ? "A comment here didn't pass its check, so it isn't shown." : "A comment here was left out."}</p>`))}
-  ${!say ? "" : list.commentsOff && item.author !== list.me ? html`<p class="meta comments-off">Comments are turned off.</p>`
+        : c.state === "failed" ? "A comment here didn't pass its check, so it isn't shown." : "A comment here was left out."}</p>`;
+
+/** The box to write a comment, or why there isn't one (comments off). `sign`: the form's attributes (sign.js "comment"). */
+function commentBox(ctx, item, list, { action, owner, sign, back }) {
+  return list.commentsOff && item.author !== list.me ? html`<p class="meta comments-off">Comments are turned off.</p>`
     : html`${list.commentsOff && html`<p class="meta comments-off">You've turned comments off: only you can comment now.</p>`}<form class="say" method="post" action="${action}" data-inplace data-me="${ctx.ownerName}"${sign("comment")}${owner && html` data-owner-person="${owner.person}" data-owner-name="${owner.name}"`}>
     <input type="hidden" name="back" value="${back}">
     <textarea name="text" data-draft="comment:${item.id}" rows="1" maxlength="${MAX_COMMENT}" required placeholder="Write a comment…" aria-label="Write a comment"></textarea>
     <button>Post</button>
-  </form>`}
+  </form>`;
+}
+
+function itemThread(ctx, item, comments, list, { region = false, action = `/_admin/items/${item.id}/records`, owner = null, moderate = null, say = true, report = null } = {}) {
+  const back = ctx.url.pathname + ctx.url.search;
+  // Telling whoever runs it about a comment (reports.js): a group's admins, or the friend whose post it is (not about
+  // their own comments).
+  const tell = (c) => report && c.author !== owner?.person && html`<a href="${report.href}?${new URLSearchParams({ item: item.id, about: c.fp, post: report.post, back })}">${report.label}</a>`;
+  const sign = (kind, more = {}) => signAttrs(kind, list, item.id, more);
+  // Where the conversation is up to is what a comment is signed on: without it (a site that sent none), no box.
+  if (!list.seen) say = false;
+  const name = (c) => (c.author === list.me ? ctx.ownerName : c.name ?? "Someone");
+  const how = { ctx, list, action, owner, moderate, back, tell, sign, name };
+  return html`<section class="thread" id="t-${item.id}" aria-label="Comments"${region && raw(' data-region=""')}>
+  ${comments.map((c) => commentRow(c, how))}
+  ${say ? commentBox(ctx, item, list, { action, owner, sign, back }) : ""}
 </section>`;
 }
 
