@@ -2,7 +2,7 @@
 // Friends. Views only draw: they read nothing and change nothing.
 import { nonce } from "../nonce.js";
 import { friendItemCard } from "./items.js";
-import { aspect, dateRange, fmtAgo, fmtDate, fmtDatetime, linkify, number, safeUrl, summary } from "./format.js";
+import { dateRange, fmtAgo, fmtDate, fmtDatetime, linkify, number, safeUrl, summary } from "./format.js";
 
 import { icon } from "./icons.js";
 import { initial, tabLink } from "./nav.js";
@@ -10,7 +10,7 @@ import { gone } from "../predicates.js";
 import { host } from "../sites.js";
 import { html } from "./html.js";
 import { page } from "./layout.js";
-import { blockButton, composer, feed, friendFace, friendPicker, published, labelShown, moreMenu, muteButton, olderLink, pager, viewer } from "./parts.js";
+import { blockButton, collage, composer, feed, friendFace, friendPicker, justified, published, labelShown, moreMenu, muteButton, olderLink, pager, viewer } from "./parts.js";
 import { askedBecause, introductionCard } from "./connections.js";
 
 // --- a friend's shared Facebook archive and albums, read from their site (friends.js) ----------------------------
@@ -32,8 +32,6 @@ function remoteMedia(m, { full = false } = {}) {
  * (this page and the post on it, unless said otherwise).
  */
 export function remoteCard(ctx, c, p, { back = `${ctx.url.pathname}${ctx.url.search}#f${c.id}-${p.key}` } = {}) {
-  const n = p.photos.length;
-  const stay = `?${new URLSearchParams({ in: "post", back })}`;
   const what = p.title ? summary(p.title, c.name) : "";
   return html`<article class="card social from-friend" id="f${c.id}-${p.key}" data-who="${c.origin}" data-name="${c.name}">
   <header>
@@ -43,13 +41,8 @@ export function remoteCard(ctx, c, p, { back = `${ctx.url.pathname}${ctx.url.sea
     <time title="${fmtDatetime(p.created_at)}">${fmtAgo(p.created_at)}</time>
   </header>
   ${p.text && html`<div class="text">${linkify(p.text)}</div>`}
-  ${n > 0 && html`<div class="collage collage-${Math.min(n, 4)}">
-    ${p.photos.slice(0, 4).map((m, i) => html`
-      <a href="${friendBase(c)}/photos/${m.hash}${stay}" class="tile" ${n === 1 && m.kind === "photo" && html`style="--bg-img: url('${m.thumbSrc}')"`}>
-        ${remoteMedia(m)}
-        ${i === 3 && n > 4 && html`<span class="more">+${n - 4}</span>`}
-      </a>`)}
-  </div>`}
+  ${collage(p.photos, { back, href: (m, i, stay) => `${friendBase(c)}/photos/${m.hash}${stay}`, image: remoteMedia,
+    backdrop: (m) => (m.kind === "photo" ? m.thumbSrc : null) })}
   ${safeUrl(p.link_url) && !(p.text || "").includes(p.link_url) &&
     html`<p class="link"><a href="${p.link_url}" target="_blank" rel="noopener noreferrer">${p.link_url}</a></p>`}
   ${p.place && html`<p class="meta">📍 ${p.place}</p>`}
@@ -297,9 +290,7 @@ export function friendAlbumPage(ctx, { friend: c, album }) {
   <p class="meta">${number(album.total)} · ${dateRange(album.first_ts, album.last_ts)}</p>
   ${album.description && html`<p>${album.description}</p>`}
 </header>
-<div class="justified">
-  ${album.media.map((m) => html`<a href="${friendBase(c)}/photos/${m.hash}" class="tile" style="--r: ${aspect(m)}" title="${fmtDate(m.created_at)}">${remoteMedia(m)}</a>`)}
-</div>
+${justified(album.media, { href: (m) => `${friendBase(c)}/photos/${m.hash}`, image: remoteMedia })}
 ${(album.paging.page > 1 || album.paging.hasNext) && pager(ctx, album.paging)}`, "wide");
 }
 

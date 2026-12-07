@@ -10,7 +10,7 @@ import { icon } from "./icons.js";
 import { host } from "../sites.js";
 import { html, raw, scriptJson } from "./html.js";
 import { page } from "./layout.js";
-import { blockButton, composer, faceFor, feed, labelShown, whoTags } from "./parts.js";
+import { blockButton, composer, faceFor, feed, justified, labelShown, whoTags } from "./parts.js";
 import { groupBase, groupHead, groupWhere, runs } from "./grouphead.js";
 import { groupItemCard, groupItemEventForm, signedGroupPhoto as itemPhotoPage } from "./items.js";
 
@@ -300,10 +300,9 @@ function photoTiles(g, posts, back) {
   const tiles = posts.filter((p) => !p.blocked && !(p.muted && !p.mine)).flatMap((p) => p.photos.map((m, i) => ({ post: p.id, i, m })));
   if (!tiles.length) return "";
   const stay = `?${new URLSearchParams({ back })}`;
-  return html`<div class="justified">
-  ${tiles.map(({ post, i, m }) => html`<a href="${groupBase(g)}/posts/${post}/photos/${i + 1}${stay}" class="tile"
-    style="--r: ${m.width && m.height ? Math.min(3, Math.max(0.33, Number(m.width) / Number(m.height))).toFixed(3) : 1}"><img src="${m.thumbSrc}" alt="" loading="lazy"></a>`)}
-</div>`;
+  return justified(tiles.map(({ post, i, m }) => ({ ...m, kind: "photo", post, i })), { title: () => null,
+    href: (t) => `${groupBase(g)}/posts/${t.post}/photos/${t.i + 1}${stay}`,
+    image: (t) => html`<img src="${t.thumbSrc}" alt="" loading="lazy">` });
 }
 
 const pagerFor = (base, before, next) => (before || next) && html`<nav class="pager">${before ? html`<a class="chip" href="${base}">Newest</a>` : ""}${next

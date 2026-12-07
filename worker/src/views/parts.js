@@ -35,25 +35,32 @@ function mediaImg(m) {
   return html`<img src="${thumbUrl(m)}" loading="lazy" alt="${m.description || ""}" ${m.width && html`width="${Number(m.width)}" height="${Number(m.height)}"`}>`;
 }
 
-/** Rows of photos at a shared height, each keeping its own shape (like Google Photos). */
-export function justified(items) {
+/**
+ * Rows of photos at a shared height, each keeping its own shape (like Google Photos), every one drawn by `aspect`. Given
+ * the owner's own photos; another site's pass how to link and draw theirs: `href(m, i)`, `image(m)`, and `title(m)` (the
+ * date shown on hover, or nothing).
+ */
+export function justified(items, { href = (m, _i) => `/photos/${m.id}`, image = mediaImg, title = (m) => fmtDate(m.created_at) } = {}) {
   return html`<div class="justified">
-  ${items.map((m) => html`<a href="/photos/${m.id}" class="tile" style="--r: ${aspect(m)}" title="${fmtDate(m.created_at)}">${mediaImg(m)}</a>`)}
+  ${items.map((m, i) => html`<a href="${href(m, i)}" class="tile" style="--r: ${aspect(m)}"${title(m) && html` title="${title(m)}"`}>${image(m)}</a>`)}
 </div>`;
 }
 
 /**
- * Facebook-style layout for the photos attached to a post or comment. A post's (`back`: where the post is shown) open
- * among that post's photos, and ✕ comes back here; a comment's open in their album.
+ * Facebook-style layout for the first four photos of a post or comment. Given the owner's own (`back`: where a post is
+ * shown: a post's open among that post's photos, and ✕ comes back here; a comment's open in their album); another
+ * site's pass how to link and draw theirs: `href(m, i, stay)` (`stay`: the query that brings ✕ back, "" with no `back`),
+ * `image(m)`, and `backdrop(m)` (the picture behind a lone photo, or nothing).
  */
-export function collage(items, { back = null } = {}) {
+export function collage(items, { back = null, href = (m, i, stay) => `/photos/${m.id}${stay}`, image = mediaImg,
+  backdrop = (m) => (m.kind === "photo" ? thumbUrl(m) : null) } = {}) {
   if (!items?.length) return "";
   const n = items.length;
   const stay = back ? `?${new URLSearchParams({ in: "post", back })}` : "";
   return html`<div class="collage collage-${Math.min(n, 4)}">
     ${items.slice(0, 4).map((m, i) => html`
-      <a href="/photos/${m.id}${stay}" class="tile" ${n === 1 && m.kind === "photo" && html`style="--bg-img: url('${thumbUrl(m)}')"`}>
-        ${mediaImg(m)}
+      <a href="${href(m, i, stay)}" class="tile"${n === 1 && backdrop(m) && html` style="--bg-img: url('${backdrop(m)}')"`}>
+        ${image(m)}
         ${i === 3 && n > 4 && html`<span class="more">+${n - 4}</span>`}
       </a>`)}
   </div>`;

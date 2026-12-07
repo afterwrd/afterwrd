@@ -169,17 +169,10 @@ const commentsBlock = (item, { href, open, drawn }) => html`<details class="comm
 
 /**
  * The first four photos of a friend's or a group's signed post, each leading to its page in the post (`base`); ✕ there
- * comes back to `back`. (The owner's own are parts.js collage: they are on this site.)
+ * comes back to `back`. (They are drawn from the address their site gave: a link, not a file here.)
  */
-function signedCollage(photos, { base, back }) {
-  const n = photos.length;
-  if (!n) return "";
-  const stay = `?${new URLSearchParams({ in: "post", back })}`;
-  return html`<div class="collage collage-${Math.min(n, 4)}">
-    ${photos.slice(0, 4).map((m, i) => html`<a href="${base}/photos/${i + 1}${stay}" class="tile"><img src="${m.thumbSrc}" alt="" loading="lazy"${m.width && html` width="${Number(m.width)}" height="${Number(m.height)}"`}>
-      ${i === 3 && n > 4 && html`<span class="more">+${n - 4}</span>`}</a>`)}
-  </div>`;
-}
+const signedCollage = (photos, { base, back }) => collage(photos, { back, href: (m, i, stay) => `${base}/photos/${i + 1}${stay}`, backdrop: () => null,
+  image: (m) => html`<img src="${m.thumbSrc}" alt="" loading="lazy"${m.width && html` width="${Number(m.width)}" height="${Number(m.height)}"`}>` });
 
 /**
  * A diary entry (static/diary.js): locked, as the site has it, until the owner's browser opens it in place. Its script
