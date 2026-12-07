@@ -32,6 +32,7 @@ import { messagePage } from "./views/pages.js";
 import { recordOf } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
 import { getSetting, SETTING } from "./settings.js";
+import { MAX_REPORT_NOTE, MAX_REPORT_WORD } from "./limits.js";
 import { ownPerson } from "./owner.js";
 import { friendSql, groupJoinedSql, groupSignedSql } from "./predicates.js";
 
@@ -42,8 +43,6 @@ export const REASONS = /** @type {const} */ ({
   illegal: "Might be illegal",
   other: "Something else",
 });
-export const MAX_NOTE = 500;
-export const MAX_WORD = 300;
 const DAILY = 10; // reports from one person to one site in a day
 const LATE_SECONDS = 3 * DAY; // "might be illegal" not looked at by then: the reporter is told where else to turn
 const KEEP_SECONDS = 90 * DAY; // after it's dealt with
@@ -106,7 +105,7 @@ export async function takeReport(env, { reporter, reporterName, body, refuse }) 
   const item = String(body?.item ?? "");
   const about = String(body?.about ?? "");
   const reason = String(body?.reason ?? "");
-  const note = typeof body?.note === "string" ? body.note.trim().slice(0, MAX_NOTE) : "";
+  const note = typeof body?.note === "string" ? body.note.trim().slice(0, MAX_REPORT_NOTE) : "";
   if (!isId(item) || !isId(about) || !Object.hasOwn(REASONS, reason)) return { error: "That didn't work.", status: 400 };
   const entry = (await listEntries(db, item)).find((e) => e.fp === about);
   const record = entry?.sent ? parseSent(entry.sent) : null;
@@ -224,7 +223,7 @@ export const openCount = async (db) => Number((await db.prepare(`SELECT COUNT(DI
 export async function leaveIt(db, about, by, word) {
   if (!isId(about)) return;
   await db.prepare("UPDATE reports SET handled_at = ?, handled_by = ?, outcome = 'left', word = ? WHERE about = ? AND handled_at IS NULL AND author != ?")
-    .bind(now(), by, typeof word === "string" && word.trim() ? word.trim().slice(0, MAX_WORD) : null, about, by).run();
+    .bind(now(), by, typeof word === "string" && word.trim() ? word.trim().slice(0, MAX_REPORT_WORD) : null, about, by).run();
 }
 
 /** What was reported has been removed (by `by`): a removal on its list, of it or of the post it's on. */
@@ -254,7 +253,7 @@ export async function sendReport(env, from, host, where, { item, post, about, re
   if (!isId(item) || !isId(post) || !isId(about) || !Object.hasOwn(REASONS, reason)) return { error: "That didn't work. Try again." };
   let answer;
   try {
-    answer = await callFriend(env, from, host, "/_p/report", { body: { item, about, reason, note: String(note ?? "").slice(0, MAX_NOTE), named: Boolean(named) } });
+    answer = await callFriend(env, from, host, "/_p/report", { body: { item, about, reason, note: String(note ?? "").slice(0, MAX_REPORT_NOTE), named: Boolean(named) } });
   } catch (error) {
     // A site from before reports answers "Not found." to the call.
     return { error: isBehind(error) ? "Their site needs updating before it can take this. Try again in a few days."
@@ -308,7 +307,7 @@ export async function checkSentReports(env, from) {
       const target = String(r.post);
       const got = outcomes.get(String(r.id));
       if (got?.outcome && ["removed", "left", "member"].includes(got.outcome)) {
-        const word = typeof got.word === "string" ? got.word.slice(0, MAX_WORD) : null;
+        const word = typeof got.word === "string" ? got.word.slice(0, MAX_REPORT_WORD) : null;
         await db.prepare("UPDATE reports_sent SET outcome = ?, word = ?, done_at = ?, checked_at = ? WHERE id = ?").bind(got.outcome, word, at, at, r.id).run();
         const did = got.outcome === "removed" ? "removed it" : got.outcome === "member" ? "removed whoever wrote it from the group" : "left it";
         await keepNotice(db, { kind: "reported", fp: `reported-${r.id}`, ...where, item: String(r.item), target, actor: whose,

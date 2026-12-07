@@ -1,8 +1,10 @@
 // The conditions on a person's, a friend's or a group's rows that many files ask, named once. Each is a piece of SQL
 // to put in a WHERE or an ON, and takes the table's alias if the query gives it one: friendSql("c") is
-// "c.approved_at IS NOT NULL AND c.connected_at IS NOT NULL". There is nothing here to import, so any file may use them
-// (docs/architecture.md, "Where SQL goes"). Writing one of these by hand is how a new state (a friend who is paused, a
-// group that is muted) gets missed in one place, so a query that wants one of them uses it.
+// "c.approved_at IS NOT NULL AND c.connected_at IS NOT NULL". There is nothing here to import but util.js, so any file may
+// use them (docs/architecture.md, "Where SQL goes"). Writing one of these by hand is how a new state (a friend who is paused,
+// a group that is muted) gets missed in one place, so a query that wants one of them uses it. At the end, the few of the same
+// kind that read a row already in memory (a friend gone quiet, a group that has closed): pages may use these too.
+import { DAY, now } from "./util.js";
 
 const col = (alias, name) => (alias ? `${alias}.${name}` : name);
 
@@ -55,3 +57,28 @@ export const groupJoinedSql = (alias) => `${col(alias, "joined_at")} IS NOT NULL
  * @param {string} [alias]
  */
 export const groupSignedSql = (alias) => `${groupJoinedSql(alias)} AND ${col(alias, "identity")} IS NOT NULL`;
+
+// --- the same, for a row already read: where a friend or a group stands ---------------------------------------------------
+
+// A friend's site that hasn't answered for a day (or says this site isn't connected) stops being mentioned on Home, and
+// Friends says so instead, with a way to remove them (views/friends.js). It's still asked, once an hour (friendcopies.js).
+const QUIET_SECONDS = DAY;
+
+/**
+ * Whether the owner here asked to be friends and is still waiting for them to approve: their site has been asked, is
+ * there, and has never shared anything (friendcopies.js noteAnswer). Home says so, and asks their site each time it opens.
+ */
+export const waitingFor = (c) => Boolean(c.items_checked_at && !c.reached_at && !c.missing_since && !c.said_no && !c.unmoved_since);
+
+/** Whether a friend's site has gone quiet, or says this site isn't connected any more: shown on Friends, not Home. */
+export const gone = (c, at = now()) => Boolean(c.said_no || (c.missing_since && c.missing_since <= at - QUIET_SECONDS));
+
+// How long a closed group goes on answering (step 6e). Shorter only on local test sites (app.js, with ALLOW_LOCAL_SITES
+// and TEST_CLOSE_SECONDS), so a test can see one end.
+export let CLOSE_SECONDS = 30 * DAY;
+export function testCloseSeconds(seconds) {
+  if (Number.isSafeInteger(seconds) && seconds > 0) CLOSE_SECONDS = seconds;
+}
+
+/** Whether a group (its row) has closed, and when it goes. */
+export const closedGroup = (group) => (group?.closed_at ? { at: Number(group.closed_at), goes: Number(group.closed_at) + CLOSE_SECONDS } : null);

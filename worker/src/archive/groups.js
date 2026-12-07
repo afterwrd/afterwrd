@@ -9,7 +9,7 @@ import { friendEvents } from "../friendcopies.js";
 import { dateOver } from "../items.js";
 import { workOut } from "../itemkinds.js";
 import { thread as itemComments } from "../items.js";
-import { datesOf, finishedAt, hasDate, icsFile, monthSpan, readDay, readMonth, readWeek, ruleDates, weekSpan } from "../calendar.js";
+import { dateKey, datesOf, eventDays, finishedAt, hasDate, icsFile, monthAround, monthSpan, readDay, readMonth, readWeek, ruleDates, weekSpan } from "../calendar.js";
 import { MAX_GROUP_PHOTOS, maxMembers } from "../groups.js";
 import { whereAmI } from "../deploy.js";
 import * as groups from "../membership.js";
@@ -33,6 +33,7 @@ export async function groupsIndex(ctx) {
 }
 
 const LIST_SECONDS = 366 * 86400; // the List view: from now, up to a year ahead
+const PAST_SHOWN = 30; // a group's calendar says earlier months may be missing events once this many past ones are listed
 
 /**
  * Which view of a calendar a page asks for (?view=month, week or list; month by default), and the moments it covers:
@@ -134,6 +135,16 @@ export async function groupJoin(ctx, params) {
 }
 
 /**
+ * What a group's site said was wrong, from the status it answered (its words are only for showing, and can change): "waiting"
+ * (403: not let in yet) or "gone" (401, 409, 410: not a member any more, or closed). Anything else is null: couldn't load it.
+ */
+function problemKind(error) {
+  if (error?.kind) return error.kind;
+  if (error?.status === 403) return "waiting";
+  return [401, 409, 410].includes(error?.status) ? "gone" : null;
+}
+
+/**
  * Only the owner reads a group from here. `load` gets the owner's membership (with the key to call the group's site)
  * and returns the page's data, or a Response, or throws to say what's wrong; the page is given the membership
  * without its keys.
@@ -145,7 +156,7 @@ export async function fromGroup(ctx, id, load) {
   try {
     data = await load(membership);
   } catch (error) {
-    throw new Problem(groupProblem, { membership: withoutKeys(membership), message: error.message });
+    throw new Problem(groupProblem, { membership: withoutKeys(membership), message: error.message, kind: problemKind(error) });
   }
   // The membership last, so nothing the group's site said can stand in for it.
   return data instanceof Response ? data : { ...data, membership: withoutKeys(membership) };
@@ -178,7 +189,7 @@ export async function groupHome(ctx, params, id) {
 export async function groupPhotos(ctx, params, id) {
   return fromGroup(ctx, id, async (g) => {
     if (!g.identity) throw new Error("This group isn't set up yet: finish setting it up from its page.");
-    if (groups.groupGoneHere(g)) throw new Error("This group has closed, and gone.");
+    if (groups.groupGoneHere(g)) throw Object.assign(new Error("This group has closed, and gone."), { kind: "gone" });
     const info = await groups_.pullGroup(ctx.env, ctx.url.origin, g);
     const before = Number(params.get("before")) || null;
     // From now if not given, as the group's site takes it anyway: one from before Photos (2.6.0) knows only `before`,
@@ -334,8 +345,21 @@ export async function groupCalendar(ctx, params, id) {
     const info = await groups_.pullGroup(ctx.env, ctx.url.origin, g);
     const events = await groups_.groupEvents(ctx.env, g, info?.people);
     const at = now();
-    return { group: info, upcoming: events.filter((p) => finishedAt(p.event) >= at).sort((a, b) => a.event.starts_at - b.event.starts_at),
-      past: events.filter((p) => finishedAt(p.event) < at).sort((a, b) => b.event.starts_at - a.event.starts_at), ...calendarShown(shown) };
+    const upcoming = events.filter((p) => finishedAt(p.event) >= at).sort((a, b) => a.event.starts_at - b.event.starts_at);
+    const past = events.filter((p) => finishedAt(p.event) < at).sort((a, b) => b.event.starts_at - a.event.starts_at);
+    const { view, month, day, week, from, to } = shown;
+    // Every date of every event, a repeating event's each on its own (with the owner's answer to it). Only the dates the
+    // view shows are worked out: a group may hold many events that repeat.
+    const posts = [...past.slice().reverse(), ...upcoming];
+    const items = posts.flatMap((p) => datesOf(p.event, { from, to }).map((d) => ({ ...d, kind: "group", who: info?.name ?? g.name,
+      href: `/groups/${g.id}/posts/${p.id}${d.date ? `?date=${d.date}` : ""}` })));
+    // The month's (or the chosen day's) events, as the cards under the grid.
+    const key = monthAround(month).key;
+    const inView = (p) => datesOf(p.event, { from, to }).flatMap(eventDays).some((k) => (day ? k === dateKey(day) : k.startsWith(key)));
+    return { group: info, items, coming: view === "list" ? items.filter((e) => finishedAt(e) >= at) : [], posts: posts.filter(inView),
+      // A month before the oldest event the group still lists (`past` is newest first) may have had others.
+      missing: past.length >= PAST_SHOWN && key < eventDays(past.at(-1).event)[0].slice(0, 7),
+      noUpcoming: upcoming.length === 0, view, month, day, week };
   });
 }
 

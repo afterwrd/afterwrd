@@ -6,7 +6,7 @@ import { aspect, dateRange, fmtAgo, fmtDate, fmtDatetime, linkify, number, safeU
 
 import { icon } from "./icons.js";
 import { initial, tabLink } from "./nav.js";
-import { gone } from "../friendcopies.js";
+import { gone } from "../predicates.js";
 import { host } from "../sites.js";
 import { html } from "./html.js";
 import { page } from "./layout.js";

@@ -33,6 +33,17 @@ export const LIMITS = { calls: 2000, rows: 50_000, written: 10_000, records: 200
 export const ACCOUNT = { requests: 100_000, read: 5_000_000, written: 100_000 };
 let daySeconds = DAY;
 
+// --- Lengths and windows a page and the code that enforces them both need ----------------------------------------------
+// (A view may read a constant from here and nothing else outside views/: docs/architecture.md.)
+/** How long a post's words may be (a comment's is MAX_COMMENT). */
+export const MAX_POST_TEXT = 5000;
+export const MAX_COMMENT = 2000;
+/** How long a post's or comment's words can still be changed (lists.js), if nobody has answered since. */
+export const EDIT_SECONDS = 15 * 60;
+/** A report's note, and a word back to whoever raised it (reports.js). */
+export const MAX_REPORT_NOTE = 500;
+export const MAX_REPORT_WORD = 300;
+
 /**
  * Local test sites only (app.js, with ALLOW_LOCAL_SITES): smaller limits (TEST_LIMITS, as "calls=40,records=3") and a
  * shorter day (TEST_DAY_SECONDS), so a test can reach them and see a day end.

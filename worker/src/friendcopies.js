@@ -38,9 +38,6 @@ import { attempt } from "./errors.js";
 
 export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/signed-conversations.md decision 12)
 const UNMOVED_SECONDS = 86400; // how often a friend's site with no identity yet is asked (its owner hasn't set up signing)
-// A friend's site that hasn't answered for a day (or says this site isn't connected) stops being mentioned on Home,
-// and Friends says so instead, with a way to remove them (views/friends.js). It's still asked, once an hour.
-const QUIET_SECONDS = 86_400;
 const PAGES = 3;
 // What one friend's site can make this one keep (security review 2026-11 H3, M6): so many items from a page, so many
 // copies a day (pulls and new-post notes together), and their newest KEEP posts (with their events still to come, and
@@ -88,15 +85,6 @@ export function rememberPicture(db, connection, avatar) {
   connection.avatar_exp = exp;
   return db.prepare("UPDATE connections SET avatar_url = ?, avatar_exp = ? WHERE id = ?").bind(avatar.thumbSrc, exp, connection.id);
 }
-
-/**
- * Whether the owner here asked to be friends and is still waiting for them to approve: their site has been asked, is
- * there, and has never shared anything (noteAnswer). Home says so, and asks their site each time it opens (pullNew).
- */
-export const waitingFor = (c) => Boolean(c.items_checked_at && !c.reached_at && !c.missing_since && !c.said_no && !c.unmoved_since);
-
-/** Whether a friend's site has gone quiet, or says this site isn't connected any more: shown on Friends, not Home. */
-export const gone = (c, at = now()) => Boolean(c.said_no || (c.missing_since && c.missing_since <= at - QUIET_SECONDS));
 
 /**
  * Notes how a friend's site just answered (`error`: what callFriend threw, if anything) on `connection` itself, and

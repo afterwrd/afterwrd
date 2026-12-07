@@ -26,7 +26,7 @@ export { ownIdentity } from "../../src/owner.js";
 // What lists.mjs tests (afterwrd 2).
 export { makeRecord, parseRecord, recordOf } from "../../public/static/records.js";
 export { checkRecord, recordTrouble, makeStamp, testStampsFrom, stampKeys, stampKept } from "../../src/records.js";
-export { Rules, GroupRules, checkList, signHead, checkHead, headOf, PER_AUTHOR, EDIT_SECONDS, MAX_ENTRIES } from "../../src/lists.js";
+export { Rules, GroupRules, checkList, signHead, checkHead, headOf, PER_AUTHOR, MAX_ENTRIES } from "../../src/lists.js";
 export { takeRecord, readList, listEntries } from "../../src/hosted.js";
 export { MemberRules, makeRules } from "../../src/members.js";
 export { local } from "../../src/sqlite.js";
@@ -62,7 +62,7 @@ export { signedMember } from "../../src/groupmembers.js";
 export { withWork } from "../../src/later.js";
 // What lists.mjs tests of the daily write budget a calling site has (security review 2026-12 3m-3).
 export { chargedTo } from "../../src/allowances.js";
-export { LIMITS, testLimits } from "../../src/limits.js";
+export { LIMITS, EDIT_SECONDS, testLimits } from "../../src/limits.js";
 export { measure, measured } from "../../src/timing.js";
 export { answerStamps } from "../../src/sentchecks.js";
 // What forged.mjs tests of ids (one test of an id: util.js).

@@ -124,6 +124,13 @@ A view is a function `(frame, data) → html`. **It does no I/O.** It doesn't re
 or change anything. Views may import each other freely (the imports are
 used only when a page is drawn, so the cycles are harmless).
 
+**Outside `views/` a view may import only a leaf:** a constant from `limits.js` (a length a page and its action both
+need), a row's state from `predicates.js` (`gone`, `closedGroup`), `util.js`, `calendar.js`. Not an action's file
+(`groups.js`, `reports.js`, `friendcopies.js`: each pulls in most of the program). What the page needs that a leaf doesn't
+hold, the loader works out and hands over as data: whether a group post can still be edited, its album, whether it is
+pinned (`groupcopies.js`); the group's owner among its members (`parseGroup`'s `ownerPerson`); why a group can't be read
+(`kind`, from the status its site answered, never from its words); a calendar's items and the posts under its grid.
+
 Write HTML with the `html` tagged template ([`views/html.js`](../worker/src/views/html.js)). It escapes **every**
 value you put into it, unless that value is already HTML (another `html` result, or `raw()`). Arrays are joined, and
 `null`, `undefined` and `false` draw as nothing. Use `raw()` only for text you made yourself, never for anything a

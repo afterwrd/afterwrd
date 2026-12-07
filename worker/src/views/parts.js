@@ -61,7 +61,7 @@ export function collage(items, { back = null } = {}) {
 
 /**
  * "Edited", opening onto what a post or comment said before (oldest first), each with when it was replaced
- * (src/edits.js). `item` has edited_at and earlier: [{text, replaced_at}]. Nothing if it was never edited.
+ * (lists.js). `item` has edited_at and earlier: [{text, replaced_at}]. Nothing if it was never edited.
  */
 export function edited(item) {
   if (!item?.edited_at) return "";

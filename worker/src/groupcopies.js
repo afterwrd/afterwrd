@@ -14,7 +14,7 @@
 // - notes from the group (POST /_p/notes, notes.js): receiveGroupNote.
 import { ownDelegation, stampSent } from "./keys.js";
 import { likedHere } from "./likes.js";
-import { rateWindow } from "./limits.js";
+import { EDIT_SECONDS, rateWindow } from "./limits.js";
 import { blockedAmong, isBlocked } from "./blocks.js";
 import { mutedAmong } from "./mutes.js";
 import { busyText, busyUntil, callFriend, isDuplicate } from "./calls.js";
@@ -27,7 +27,7 @@ import { keepKnown, namesFor } from "./items.js";
 import { checkHead, checkList, dateList, headOf } from "./lists.js";
 import { makeRules } from "./members.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./threads.js";
-import { CLOSE_SECONDS, MAX_GROUP_PHOTOS } from "./groups.js";
+import { MAX_GROUP_PHOTOS } from "./groups.js";
 import { groupGoneHere, isAdmin, membersAgain, parseGroup, refresh, signedRole } from "./membership.js";
 import { keepNotice, tellMention } from "./notes.js";
 import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "./notify.js";
@@ -45,7 +45,7 @@ import { decode, fromB64url } from "../public/static/signed.js";
 import { html, isId, json, now, Refusal, withoutKeys } from "./util.js";
 import { chargedTo, keepGroupUsage } from "./allowances.js";
 import { ownHost, ownProfile } from "./owner.js";
-import { groupSignedSql } from "./predicates.js";
+import { CLOSE_SECONDS, groupSignedSql } from "./predicates.js";
 import { attempt } from "./errors.js";
 
 const REPORT_NOTICES = 20; // a day from one group: things raised with its admins (reports.js)
@@ -268,6 +268,8 @@ async function groupCopiesShown(env, group, rows, people = []) {
     const { results } = await db.prepare(`SELECT item, fp FROM sent WHERE item > ? AND item < ? AND ${TAKEN_SQL} ORDER BY created_at, rowid`).bind(`${id}/`, `${id}0`).all();
     for (const x of results) last.set(String(x.item), String(x.fp));
   }
+  const albums = albumsHere(group);
+  const pins = pinnedHere(group);
   return rows.map((r) => {
     const name = names.get(String(r.author)) ?? "Someone";
     const shown = Object.assign(copyFromRow({ ...r, name, origin: "", connection_id: 0 }, { names, me: me?.person ?? null, known: friends }),
@@ -281,7 +283,12 @@ async function groupCopiesShown(env, group, rows, people = []) {
     // Likes on the owner's own posts here, as the group told them alone (likes.js), named.
     const kept = JSON.parse(String(r.content)).likes;
     const likes = String(r.author) === me?.person && kept ? { count: kept.count, names: kept.people.map((p) => names.get(p) ?? "Someone") } : null;
-    return { ...shown, likes, liked: liked.has(String(r.id)), connection: null, name, mine: String(r.author) === me?.person,
+    const own = String(r.author) === me?.person;
+    // Whether the owner may still change its words (lists.js: 15 minutes, and not once anyone has answered), and which album it
+    // went into and whether the group has pinned it, as the group last said (kept in its row here).
+    const editable = own && !shown.event && now() - shown.created_at < EDIT_SECONDS && !shown.comments && !(shown.poll?.voters > 0);
+    return { ...shown, likes, liked: liked.has(String(r.id)), connection: null, name, mine: own, editable,
+      inAlbum: shown.album ? albums.find((a) => a?.id === shown.album) ?? null : null, pinned: pins.includes(shown.id),
       list: r.list_n && me ? { host: String(group.identity), me: me.person, seen: { n: Number(r.list_n), h: String(r.list_head) },
         mine: last.get(String(r.id)) ?? null } : null };
   });
@@ -893,6 +900,14 @@ export async function fetchGroupItem(env, from, group, id, people = []) {
   const kept = item && (await keepCopy(env, { group: Number(group.id), host: String(group.identity), site: String(group.origin), rules: await copyRules(env, group, data) }, item, data.delegations));
   if (kept) await kept.statement.run();
   return kept ? groupCopy(env, group, id, people) : null;
+}
+
+/** The albums a group last listed (membership.js refresh), as kept in its row here. */
+function albumsHere(group) {
+  try {
+    const all = JSON.parse(String(group.albums ?? "[]"));
+    return Array.isArray(all) ? all : [];
+  } catch { return []; }
 }
 
 /** The posts a group last said are pinned (membership.js refresh), as kept in its row here. */

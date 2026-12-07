@@ -10,8 +10,7 @@ import { checkDelegation } from "./identity.js";
 import { listEntries, readList, takeRecord, tombstone } from "./hosted.js";
 import { audienceOf, parseRecord, says, WITH_CONTENT, writtenAt, recordOf } from "../public/static/records.js";
 import { decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
-import { MAX_POST_TEXT } from "./edits.js";
-import { MAX_COMMENT } from "./archive/comments.js";
+import { EDIT_SECONDS, MAX_COMMENT, MAX_POST_TEXT } from "./limits.js";
 import { backTo } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { cleanText, html, ID_PATTERN, json, now, Refusal, readJson } from "./util.js";
@@ -30,8 +29,6 @@ import { friendSql } from "./predicates.js";
 
 const ITEM_COMMENTS_RE = new RegExp(String.raw`^/_admin/items/(${ID_PATTERN})/comments$`);
 const ITEM_RECORDS_RE = new RegExp(String.raw`^/_admin/items/(${ID_PATTERN})/(records|remove-photo)$`);
-
-const EDIT_SECONDS = 15 * 60;
 
 /** How records here find writers' identities and browser keys (records.js lookups). */
 export function lookupsFor(env) {

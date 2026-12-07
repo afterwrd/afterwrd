@@ -3,7 +3,7 @@
 // this site as signed posts too (friendcopies.js).
 import { finishedAt, readEventForm } from "./calendar.js";
 import { cleanText, now, Refusal } from "./util.js";
-import { MAX_POST_TEXT } from "./edits.js";
+import { MAX_POST_TEXT } from "./limits.js";
 import { MAX_GUESTS } from "./items.js";
 import { friendSql } from "./predicates.js";
 

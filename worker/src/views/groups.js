@@ -2,7 +2,7 @@
 // making, joining and closing one. Views only draw: they read nothing and change nothing.
 import { nonce } from "../nonce.js";
 import { connectLink } from "../cloudflare.js";
-import { closedGroup } from "../groups.js";
+import { closedGroup } from "../predicates.js";
 
 import { count } from "./format.js";
 import { asset } from "./assets.js";
@@ -271,16 +271,12 @@ whenever you like, and joining shares nothing else of yours.</p>
 </div>`);
 }
 
-/** The group's owner's identity (step 6c), from those its site lists: who admins may not remove things of. */
-const ownerPersonOf = (info) => info?.people?.find((p) => p.origin === info.ownerFrom)?.person ?? null;
-
 /**
  * A group's page (groupcopies.js): its newest posts as this site keeps them, and older ones a page at a time (`next`: the
  * time the next page goes back from), with a composer that signs (none once it's closed).
  */
 function signedGroupPage(ctx, { membership: g, group: info, posts, pinned = [], next, before, maxPhotos, label = "" }) {
-  g.ownerFrom = info.ownerFrom;
-  const ownerPerson = ownerPersonOf(info);
+  const ownerPerson = info.ownerPerson;
   return page(ctx, info.name, html`
 ${groupHead(ctx, g, info, "posts")}
 ${!before && !label && !closedGroup(g) && composer("group", { action: `/_groups/${g.id}/items`, max: info.maxPhotos ?? maxPhotos, placeholder: `Write something for ${info.name}`, host: g.identity,
@@ -411,20 +407,16 @@ ${g.role === "owner" ? html`<p class="meta">You can delete its site now, from <a
 
 /** A post in a signed group, its comments open (read from the group and checked). */
 export function groupItemPage(ctx, { membership: g, group: info, item, thread, list, problem }) {
-  g.ownerFrom = info.ownerFrom;
   return page(ctx, info.name, html`
 ${groupHead(ctx, g, info, "posts")}
-<div class="feed">${groupItemCard(ctx, g, item, { thread, list, open: true, problem, ownerPerson: ownerPersonOf(info) })}</div>`);
+<div class="feed">${groupItemCard(ctx, g, item, { thread, list, open: true, problem, ownerPerson: info.ownerPerson })}</div>`);
 }
 
 /** A photo in a signed group's post. */
-export function groupItemPhotoPage(ctx, data) {
-  return itemPhotoPage(ctx, { ...data, ownerPerson: ownerPersonOf(data.group) });
-}
+export const groupItemPhotoPage = itemPhotoPage;
 
 /** Changing an event the owner here added to a signed group. */
 export function groupItemEventEditPage(ctx, { membership: g, group: info, item, list }) {
-  g.ownerFrom = info.ownerFrom;
   return page(ctx, `${info.name}: change the event`, html`
 ${groupHead(ctx, g, info, "posts")}
 <section class="card">
@@ -632,9 +624,10 @@ ${owner && !shut ? html`<section class="card" id="close">
 </script>`);
 }
 
-export function groupProblem(ctx, { membership: g, message }) {
-  const waiting = /^Waiting for /.test(message);
-  const gone = /^Not a member|has closed/.test(message);
+/** Why a group's page couldn't be drawn. `kind`: "waiting" (not let in yet) or "gone" (not in it any more, or it has closed), from archive/groups.js problemKind; otherwise the site just couldn't be read. */
+export function groupProblem(ctx, { membership: g, message, kind = null }) {
+  const waiting = kind === "waiting";
+  const gone = kind === "gone";
   return page(ctx, g.name, html`
 ${groupHead(ctx, g, null, "")}
 <p class="notice">${waiting ? message : gone ? "You're no longer in this group, or it's closed and gone." : !g.identity ? message

@@ -17,6 +17,7 @@
 import { ABOUT, DATE_RE, OFF_LIST, recordOf } from "../public/static/records.js";
 import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, signAs, utf8 } from "../public/static/signed.js";
 import { recordTrouble } from "./records.js";
+import { EDIT_SECONDS } from "./limits.js";
 import { isId } from "./util.js";
 
 export const PAGE = 50;
@@ -24,7 +25,6 @@ export const CHECKPOINT = 500;
 export const MAX_ENTRIES = 2000;
 const MAX_ENDINGS = 10; // past a full list: deleting, removing or closing its item, which ends it
 export const PER_AUTHOR = 20;
-export const EDIT_SECONDS = 15 * 60;
 /** Kinds only a group's members list holds (members.js). */
 const MEMBERS_ONLY = new Set(["join", "approve", "leave", "role"]);
 

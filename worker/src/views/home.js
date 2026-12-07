@@ -10,7 +10,7 @@ import { icon } from "./icons.js";
 import { host } from "../sites.js";
 import { html, raw } from "./html.js";
 import { askedBecause, introductionCard } from "./connections.js";
-import { gone, waitingFor } from "../friendcopies.js";
+import { gone, waitingFor } from "../predicates.js";
 import { MEMORIES, page } from "./layout.js";
 import { helpBody } from "./help.js";
 import pkg from "../../package.json";

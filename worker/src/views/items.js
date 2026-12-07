@@ -3,8 +3,7 @@
 // behind a button: "Comments" when there are some, "Comment" when there are none. Every form that changes something
 // is signed in the browser before it's sent (ui/sign.js, from the form's data-sign-* attributes): the comment box, Edit
 // and Delete on a comment, and Edit and Delete on the post itself.
-import { MAX_COMMENT } from "../archive/comments.js";
-import { MAX_POST_TEXT } from "../edits.js";
+import { MAX_COMMENT, MAX_POST_TEXT } from "../limits.js";
 import { count, fmtAgo, fmtDatetime, linkify } from "./format.js";
 import { asset, integrity } from "./assets.js";
 import { icon } from "./icons.js";
@@ -29,7 +28,7 @@ const removeButton = (action, confirm, { back, inplace, sign }) => html`<form me
     <input type="hidden" name="back" value="${back}"><button class="delete">Remove</button></form>`;
 
 /**
- * A way to change words that can still be changed (src/edits.js): the words, ready to edit. Hidden until the menu's
+ * A way to change words that can still be changed (lists.js): the words, ready to edit. Hidden until the menu's
  * Edit makes it the page's #target; Cancel goes back to `home`, the post or comment itself. `about`: what it changes
  * (its draft's name); `sign`: the form's attributes (sign.js "edit").
  */
@@ -376,7 +375,6 @@ export function itemEventEditPage(ctx, { item, list }) {
 // --- a signed group's posts (step 6c: groupcopies.js) ----------------------------------------------------------------------
 
 const ROLE_RUNS = new Set(["owner", "admin"]);
-const EDIT_SECONDS = 15 * 60;
 
 /**
  * Whom the owner here may remove things of in group `g` (its membership here, with its role), given its owner's identity
@@ -384,35 +382,25 @@ const EDIT_SECONDS = 15 * 60;
  */
 const mayModerate = (g, ownerPerson, me) => (person) => ROLE_RUNS.has(g.role) && person !== me && (g.role === "owner" || person !== ownerPerson);
 
-/**
- * A post in a signed group (groupcopies.js), as its page and the group's pages show it: as a friend's signed post is
- * drawn (friendItemCard), with its writer named, and, for the owner here, Edit and Delete on their own, and, running the
- * group, Remove on others' (and calling off their events).
- */
-/** The album a group post's photos went into (PROTOCOL.md 10.16), by the name the group last gave it; null if it's gone. */
-const albumIn = (g, id) => {
-  if (!id) return null;
-  try { const all = JSON.parse(String(g.albums ?? "[]")); return Array.isArray(all) ? all.find((a) => a?.id === id) ?? null : null; } catch { return null; }
-};
-
-/** The posts a group last said are pinned (membership.js refresh), from its row here. */
-const pinnedIn = (g) => { try { const ids = JSON.parse(String(g.pinned ?? "[]")); return Array.isArray(ids) ? ids : []; } catch { return []; } };
-
 /** Pin a post to the top of its group's page, or unpin it: for the group's admins (groups.js), while it's open. */
 const pinForm = (g, item, pinned, back) => html`<form method="post" action="/_groups/${g.id}/pin" data-stay>
   <input type="hidden" name="item" value="${item.id}"><input type="hidden" name="on" value="${pinned ? "0" : "1"}">
   <input type="hidden" name="back" value="${back}"><button>${pinned ? "Unpin" : "Pin to the top"}</button></form>`;
 
+/**
+ * A post in a signed group (groupcopies.js), as its page and the group's pages show it: as a friend's signed post is
+ * drawn (friendItemCard), with its writer named, and, for the owner here, Edit and Delete on their own, and, running the
+ * group, Remove on others' (and calling off their events).
+ */
 export function groupItemCard(ctx, g, item, { thread = null, list = null, open = false, problem = null, back = null, ownerPerson = null, showGroup = false } = {}) {
   const base = `/groups/${g.id}/posts/${item.id}`;
-  const pinned = pinnedIn(g).includes(item.id);
-  const album = albumIn(g, item.album);
+  const { pinned, inAlbum: album } = item;
   const relay = `/_groups/${g.id}/items/${item.id}/records`;
   const signing_ = list ?? item.list ?? null;
   const here = back ?? `${ctx.url.pathname}${ctx.url.search}`;
   const n = item.photos.length;
   const may = mayModerate(g, ownerPerson, signing_?.me ?? null);
-  const editable = item.mine && !item.event && Date.now() / 1000 - item.created_at < EDIT_SECONDS && !item.comments && !(item.poll?.voters > 0);
+  const { editable } = item;
   // From someone the owner's blocked (blocks.js): folded away.
   if (item.blocked && !item.mine) return html`<p class="card meta blocked" id="gi-${item.id}">Hidden: a post from someone you've blocked.</p>`;
   // From someone the owner's muted (mutes.js): one line, except on the post's own page, where it's what they came for.
@@ -469,7 +457,7 @@ export function groupItemCard(ctx, g, item, { thread = null, list = null, open =
  * A photo in a signed group's post: the photo, from the group's site by its link, paging through the post's photos,
  * ✕ back to where it was opened from, and the photo's own comments (its own item, read from the group and checked).
  */
-export function signedGroupPhoto(ctx, { membership: g, group: info, item, index, back, thread, list, problem, ownerPerson, postThread = null, postProblem = null,
+export function signedGroupPhoto(ctx, { membership: g, group: info, item, index, back, thread, list, problem, postThread = null, postProblem = null,
   photoLiked = false, photoLikes = null }) {
   const m = item.photos[index - 1];
   const stay = `?${new URLSearchParams({ in: "post", back })}`;
@@ -486,7 +474,7 @@ export function signedGroupPhoto(ctx, { membership: g, group: info, item, index,
     ${item.mine ? likesFor(photoLikes) : (list?.host ?? item.list?.host) && likeButton({ action: `/_groups/${g.id}/items/${m.item}/like`, item: m.item,
       host: list?.host ?? item.list?.host, liked: photoLiked, back: `${ctx.url.pathname}${ctx.url.search}` })}
     ${photoComments(ctx, { post: item, photo: { id: m.item }, thread, list, postThread, action: `/_groups/${g.id}/items/${m.item}/records`,
-      postAction: `/_groups/${g.id}/items/${item.id}/records`, opts: { moderate: { group: g.id, may: mayModerate(g, ownerPerson, (postThread?.list ?? list)?.me) },
+      postAction: `/_groups/${g.id}/items/${item.id}/records`, opts: { moderate: { group: g.id, may: mayModerate(g, info?.ownerPerson ?? null, (postThread?.list ?? list)?.me) },
         report: { href: `/groups/${g.id}/report`, label: "Tell the admins", post: item.id } } })}
     ${!postThread && fromPost(`/groups/${g.id}/posts/${item.id}`, item.mine ? "your" : item.name ? `${item.name}'s` : "the", item.text)}` });
 }

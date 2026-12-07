@@ -3,8 +3,6 @@
 
 import { friendSql, groupJoinedSql } from "../predicates.js";
 
-export const MAX_COMMENT = 2000;
-
 
 // Notifications: notices about signed posts, friends' and groups'. One list, newest first. For a friend or group, `connection_id` is the friend or group, `friend` their
 // name, `target` the post. `kind` is 'comment', 'invite' (a friend's), 'changed' or 'cancelled' for an event, 'mention'

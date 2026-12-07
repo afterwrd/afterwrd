@@ -8,7 +8,7 @@ import { isMuted, mutedList } from "../mutes.js";
 import { connectionById, friendItems, friendThread, noteAnswer, olderItems, pullItems, refreshLinks, rememberPicture } from "../friendcopies.js";
 import { namesFor } from "../items.js";
 import { callFriend } from "../calls.js";
-import { raised } from "../reports.js";
+import { raised, REASONS } from "../reports.js";
 import * as friend from "../friends.js";
 import * as groups_ from "../groupcopies.js";
 import { onCloudflare } from "../hosting.js";
@@ -105,7 +105,7 @@ async function facebookSelf(db, connection) {
 function reportAsk(ctx, params, base) {
   const [item, about, post] = ["item", "about", "post"].map((k) => String(params.get(k) ?? ""));
   if (![item, about, post].every(isId)) return null;
-  return { ...base, item, about, post, back: safeNext(params.get("back") ?? "/", ctx.url) };
+  return { ...base, item, about, post, back: safeNext(params.get("back") ?? "/", ctx.url), reasons: REASONS };
 }
 
 /**

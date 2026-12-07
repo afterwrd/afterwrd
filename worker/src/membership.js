@@ -27,7 +27,7 @@ import { MAX_GROUP_LABELS, readLabels } from "../public/static/labels.js";
 import { relayLike } from "./likes.js";
 import { groupId } from "../public/static/activity.js";
 import { backTo } from "./auth.js";
-import { ALBUM_RE, cleanName, closedGroup, MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_PHOTOS, MAX_GROUP_RULES, MAX_PINNED } from "./groups.js";
+import { ALBUM_RE, cleanName, MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_PHOTOS, MAX_GROUP_RULES, MAX_PINNED } from "./groups.js";
 import { handleGroupSites } from "./groupsites.js";
 import { handleGroupIdentity } from "./groupidentity.js";
 import { callFriend, isBehind } from "./calls.js";
@@ -44,7 +44,7 @@ import { messagePage } from "./views/pages.js";
 import { callSite, linkTarget, siteOrigin } from "./sites.js";
 import { html, ID_PATTERN, idOrNull, isId, json, now, Refusal, readJson } from "./util.js";
 import { ownHost, ownOrigin, ownerName } from "./owner.js";
-import { groupJoinedSql, groupSignedSql } from "./predicates.js";
+import { closedGroup, groupJoinedSql, groupSignedSql } from "./predicates.js";
 
 const LIKE_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/like$`);
 const RECORDS_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/records$`);
@@ -75,15 +75,17 @@ export function parseGroup(g, site, n, env) {
   if (g?.type !== "Group" || g.id !== groupId(site, n)) throw unexpected();
   const waiting = g["afterwrd:waiting"];
   const owner = person(g.attributedTo, env);
+  const people = (Array.isArray(g["afterwrd:people"]) ? g["afterwrd:people"].slice(0, MAX_LISTED) : [])
+    .map((p) => ({ ...person(p, env), person: idOrNull(p?.["afterwrd:person"]) }))
+    .filter((p) => p.name && p.from).map((p) => ({ name: p.name, origin: p.from, ...(p.person && { person: p.person }) }));
   return {
     name: text(g.name, 300)?.trim() || "A group", about: text(g.about ?? g.summary, 2000), rules: text(g["afterwrd:rules"], 2000),
-    owner: owner.name, ownerFrom: owner.from, members: count(g["afterwrd:members"]) ?? 1,
+    // Who its owner is among `people` (their identity): the one admins may not remove things of (views/items.js).
+    owner: owner.name, ownerPerson: people.find((p) => p.origin === owner.from)?.person ?? null, members: count(g["afterwrd:members"]) ?? 1,
     role: ROLES.includes(g["afterwrd:role"]) ? g["afterwrd:role"] : "member",
     waiting: Number.isSafeInteger(waiting) && waiting >= 0 ? waiting : 0,
     // @mentions: its members, to pick from, and whether the owner here may use @here, and anyone may.
-    people: (Array.isArray(g["afterwrd:people"]) ? g["afterwrd:people"].slice(0, MAX_LISTED) : [])
-      .map((p) => ({ ...person(p, env), person: idOrNull(p?.["afterwrd:person"]) }))
-      .filter((p) => p.name && p.from).map((p) => ({ name: p.name, origin: p.from, ...(p.person && { person: p.person }) })),
+    people,
     // The labels members may put on posts there (public/static/labels.js), as its admins set them.
     labels: readLabels(Array.isArray(g["afterwrd:labels"]) ? g["afterwrd:labels"] : [], MAX_GROUP_LABELS) ?? [],
     mayHere: g["afterwrd:mayHere"] === true,

@@ -57,7 +57,7 @@ import { outbox } from "./objects.js";
 import { leaveIt, raised } from "./reports.js";
 import { bodyBytes, bodyJson, siteCalling } from "./calls.js";
 import { hasSetting, SETTING, setSetting } from "./settings.js";
-import { memberSql, memberWaitingSql } from "./predicates.js";
+import { closedGroup, memberSql, memberWaitingSql } from "./predicates.js";
 import { logError } from "./errors.js";
 
 export const MAX_MEMBERS = 1000; // besides its owner (docs/signed-conversations.md: up to 1,000 members)
@@ -89,22 +89,12 @@ export const ALBUM_RE = /^[A-Za-z0-9_-]{16}$/;
 // few a day for each member, and for the group (groupposts.js).
 export const HERE_LIMITS = { member: 3, group: 10 };
 
-// How long a closed group goes on answering (step 6e). Shorter only on local test sites (app.js, with ALLOW_LOCAL_SITES
-// and TEST_CLOSE_SECONDS), so a test can see one end.
-export let CLOSE_SECONDS = 30 * DAY;
-export function testCloseSeconds(seconds) {
-  if (Number.isSafeInteger(seconds) && seconds > 0) CLOSE_SECONDS = seconds;
-}
-
 export const cleanName = (name, fallback = "Someone") => (typeof name === "string" && name.trim() ? name.trim().slice(0, 100) : fallback);
 export const isAdmin = (member) => member.role === "owner" || member.role === "admin";
 
 /** The group this Worker holds, or null before it's claimed. */
 /** @type {(db: D1Database) => Promise<Row<"groups"> | null>} */
 export const theGroup = (db) => db.prepare("SELECT * FROM groups WHERE origin IS NULL ORDER BY id LIMIT 1").first();
-
-/** Whether a group (its row) has closed, and when it goes. */
-export const closedGroup = (group) => (group?.closed_at ? { at: Number(group.closed_at), goes: Number(group.closed_at) + CLOSE_SECONDS } : null);
 
 // --- what members' sites read ---------------------------------------------------------------------------------------
 

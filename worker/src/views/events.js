@@ -355,34 +355,23 @@ ${view === "month" ? html`${calendarGrid(ctx, items, { month, day, base: "/event
  * A group's calendar: a month of its events on the grid, the month's (or a chosen day's) events under it to answer,
  * and adding one. The group lists 100 to come and the 30 most recent; earlier months may be missing some.
  */
-export function groupCalendarPage(ctx, { membership: g, group: info, upcoming, past, view, month, day, week, from, to }) {
-  if (info) g.ownerFrom = info.ownerFrom;
+export function groupCalendarPage(ctx, { membership: g, group: info, items, coming, posts, missing, noUpcoming, view, month, day, week }) {
   // A group's events are its posts, drawn as they are on its page, and added signed.
-  const ownerPerson = info?.people?.find((p) => p.origin === info.ownerFrom)?.person ?? null;
+  const ownerPerson = info?.ownerPerson ?? null;
   const base = `${groupBase(g)}/calendar`;
-  const posts = [...past.slice().reverse(), ...upcoming];
-  // Every date, a repeating event's each on its own, with the owner's answer to it.
-  // Only the dates this view shows are worked out: a group may hold many events that repeat.
-  const items = posts.flatMap((p) => datesOf(p.event, { from, to }).map((d) => ({ ...d, kind: "group", who: info?.name ?? g.name,
-    href: `${groupBase(g)}/posts/${p.id}${d.date ? `?date=${d.date}` : ""}` })));
-  const want = (p) => datesOf(p.event, { from, to }).flatMap(eventDays).some((k) => (day ? k === dateKey(day) : k.startsWith(monthAround(month).key)));
-  const shown = posts.filter(want);
-  // A month before the oldest event the group still lists (past is newest first) may have had others.
-  const missing = past.length >= 30 && monthAround(month).key < eventDays(past.at(-1).event)[0].slice(0, 7);
   const card = (p) => groupItemCard(ctx, g, p, { ownerPerson });
-  const at = Date.now() / 1000;
   // The month: the grid, then its events as cards to answer; a week, or what's to come: each date as a row.
   const shownView = view === "week" ? html`<section class="calendar" aria-labelledby="cal-week">${weekHead(ctx, week, base)}
       ${weekDays(ctx, items, week, (list) => eventRows(ctx, list))}</section>`
-    : view === "list" ? html`<section class="cal-upcoming" aria-label="Coming up">${upcomingByMonth(items.filter((e) => finishedAt(e) >= at),
+    : view === "list" ? html`<section class="cal-upcoming" aria-label="Coming up">${upcomingByMonth(coming,
       (list) => eventRows(ctx, list))}</section>`
     : html`${calendarGrid(ctx, items, { month, day, base })}
 ${missing && html`<p class="meta">The group only lists its 30 most recent events: older ones aren't shown.</p>`}
 <h2 class="month">${day ? dayName(day) : monthAround(month).name}</h2>
-${shown.length ? html`<div class="feed">${shown.map(card)}</div>` : html`<p class="empty">${day ? "Nothing on that day." : "Nothing this month."}</p>`}`;
+${posts.length ? html`<div class="feed">${posts.map(card)}</div>` : html`<p class="empty">${day ? "Nothing on that day." : "Nothing this month."}</p>`}`;
   return page(ctx, `${info?.name ?? g.name}: calendar`, html`
 ${groupHead(ctx, g, info, "calendar")}
-${!g.closed_at && html`<details class="add-event" ${!upcoming.length && raw("open")}>
+${!g.closed_at && html`<details class="add-event" ${noUpcoming && raw("open")}>
   <summary class="chip primary">${icon("calendar")}<span>Add an event</span></summary>
   <div class="card">
   <p class="meta">Everyone in the group will see it here. No one is sent anything about it; those who say they're

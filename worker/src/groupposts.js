@@ -31,18 +31,17 @@
 // those going or who might.
 import { labelsOk } from "../public/static/labels.js";
 import { likesOf, takeLike } from "./likes.js";
-import { MAX_COMMENT } from "./archive/comments.js";
 import { finishedAt } from "./calendar.js";
 import { delegationsFor, itemForFriend, keyOf, learntSince, peopleFor } from "./friendhost.js";
 import { signedLink } from "./friends.js";
-import { ALBUM_RE, closedGroup, copyPhotos, GROUP_BYTES, groupGone, groupObject, HERE_LIMITS, isAdmin, MAX_GROUP_PHOTOS, MAX_GROUP_TEXT, PHOTO_BYTES, POST_RATE, theGroup, THUMB_BYTES } from "./groups.js";
+import { ALBUM_RE, copyPhotos, GROUP_BYTES, groupGone, groupObject, HERE_LIMITS, isAdmin, MAX_GROUP_PHOTOS, MAX_GROUP_TEXT, PHOTO_BYTES, POST_RATE, theGroup, THUMB_BYTES } from "./groups.js";
 import { groupLabels, groupOwner, groupSelf, membersAmong, membersNow, signedMember, theirs, waitingAnswer } from "./groupmembers.js";
 import { DAILY_RECORDS_SAID, entryRecords, listEntries, overDailyRecords, readList, takeRecord, tombstone, tombstoneDates } from "./hosted.js";
 import { checkProfile, identityState, keepNewerProfile } from "./identities.js";
 import { eventTrouble, pollTrouble } from "./itemkinds.js";
 import { dateOver, itemGone, keepKnown, kindPlan, lookupsFor, photosOf, refreshDate, refreshItem, sentRecord, withDelegation } from "./items.js";
 import { hostingKey } from "./keys.js";
-import { rateWindow } from "./limits.js";
+import { MAX_COMMENT, rateWindow } from "./limits.js";
 import { dateList, parseListId, signHead } from "./lists.js";
 import { answerCheck, answerStamps, mineSince } from "./sentchecks.js";
 import { outbox } from "./objects.js";
@@ -53,7 +52,7 @@ import { selfHosted } from "./hosting.js";
 import { ownUsage } from "./allowances.js";
 import { markRemoved, takeReport } from "./reports.js";
 import { ownIdentity } from "./owner.js";
-import { memberSql } from "./predicates.js";
+import { closedGroup, memberSql } from "./predicates.js";
 import { takeLog } from "./counted.js";
 
 const ITEM_CALL_RE = new RegExp(String.raw`^/_p/items/(${ID_PATTERN})(?:/dates/(\d{4}-\d{2}-\d{2}))?$`);

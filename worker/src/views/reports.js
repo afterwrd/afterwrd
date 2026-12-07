@@ -1,6 +1,6 @@
 // Telling whoever runs a space about something (reports.js; docs/safety-plan.md 3.3): the form, and what's been raised,
 // for those who look after it (the owner's own posts at /reports; a group's admins at /groups/<id>/reports).
-import { REASONS, MAX_NOTE, MAX_WORD } from "../reports.js";
+import { MAX_REPORT_NOTE, MAX_REPORT_WORD } from "../limits.js";
 import { count, fmtAgo, fmtDatetime } from "./format.js";
 import { html } from "./html.js";
 import { page } from "./layout.js";
@@ -8,8 +8,8 @@ import { page } from "./layout.js";
 /** What was written, for whoever is told about it: its words, or how many photos, or nothing. */
 const reportedText = (what) => what.text || (what.photos ? count(what.photos, "photo") : "(nothing)");
 
-/** "Tell the admins" or "Tell Ann": what's wrong, anything to add, and whether to be named. */
-export function reportFormPage(ctx, { where, place, to, placeName, item, about, post, back, what }) {
+/** "Tell the admins" or "Tell Ann": what's wrong (`reasons`: key to words, reports.js REASONS), anything to add, and whether to be named. */
+export function reportFormPage(ctx, { where, place, to, placeName, item, about, post, back, what, reasons }) {
   const them = where === "group" ? "the admins" : to;
   return page(ctx, `Tell ${them}`, html`
 <h1>Tell ${them}</h1>
@@ -23,11 +23,11 @@ export function reportFormPage(ctx, { where, place, to, placeName, item, about, 
   <input type="hidden" name="post" value="${post}"><input type="hidden" name="back" value="${back}">
   <fieldset>
     <legend>What's wrong?</legend>
-    ${Object.entries(REASONS).map(([key, label]) => html`<label><input type="radio" name="reason" value="${key}" required> ${label}</label>`)}
+    ${Object.entries(reasons).map(([key, label]) => html`<label><input type="radio" name="reason" value="${key}" required> ${label}</label>`)}
   </fieldset>
   <p class="meta">If it might be illegal, you can report it outside afterwrd too: <a href="/help#safe">Staying safe</a>, under Help.</p>
   <label>Anything to add? <span class="meta">(if you like)</span>
-    <textarea name="note" rows="3" maxlength="${MAX_NOTE}"></textarea></label>
+    <textarea name="note" rows="3" maxlength="${MAX_REPORT_NOTE}"></textarea></label>
   <label><input type="checkbox" name="named" value="1" checked> Let ${them} see it was me</label>
   <p class="meta">Untick this and ${them} won't see it was you, and ${where === "group" ? html`the group's site` : html`${to}'s site`} keeps no
     record of who sent it (though whoever runs it could change that, as they could anything else there).</p>
@@ -62,7 +62,7 @@ ${reports.map((r) => html`<li class="card report${r.open ? " open" : ""}" id="r-
     <input type="hidden" name="where" value="${where}"><input type="hidden" name="place" value="${group?.id ?? ""}">
     <input type="hidden" name="about" value="${r.about}"><input type="hidden" name="back" value="${ctx.url.pathname}">
     <label>A word back to whoever raised it <span class="meta">(if you like)</span>
-      <textarea name="word" rows="2" maxlength="${MAX_WORD}"></textarea></label>
+      <textarea name="word" rows="2" maxlength="${MAX_REPORT_WORD}"></textarea></label>
     <button class="chip">Leave it</button>
   </form>` : html`<p class="meta">${done(r)}${r.handledAt ? html` · ${fmtAgo(r.handledAt)}` : ""}${r.word ? html` · “${r.word}”` : ""}</p>`}
 </li>`)}
