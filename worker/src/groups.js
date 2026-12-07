@@ -58,6 +58,7 @@ import { leaveIt, raised } from "./reports.js";
 import { bodyBytes, siteCalling } from "./calls.js";
 import { hasSetting, SETTING, setSetting } from "./settings.js";
 import { memberSql, memberWaitingSql } from "./predicates.js";
+import { logError } from "./errors.js";
 
 export const MAX_MEMBERS = 1000; // besides its owner (docs/signed-conversations.md: up to 1,000 members)
 /** The member cap: MAX_MEMBERS, or in a scale test (self-hosted, with TEST_SCALE) whatever TEST_MAX_MEMBERS says. */
@@ -313,16 +314,19 @@ export async function copyPhotos(env, photos) {
  * it (`proof`: {sent, entry, receipt}), and what shows its writer could: their admin role, and the delegations behind it.
  */
 async function tellRemoved(env, member, proof) {
+  // The proof is built outside the try: a fault in building it is for the caller to log (errors.js attempt), not to hide.
+  const self = await groupSelf(env);
+  const owner = self && (await env.DB.prepare("SELECT owner FROM lists WHERE id = ?").bind(self.list).first())?.owner;
+  const record = parseRecord(fromB64url(proof.sent.record));
+  const roles = self && record && record.author !== owner ? await roleProofs(env, { ...self, owner: String(owner) }, [record.author]) : {};
+  const keys = [record?.key, ...Object.values(roles).flatMap((r) => [r.join, r.role].map((x) => parseRecord(fromB64url(x.record))?.key))].filter(Boolean);
+  // With who decided (and their role's proof): someone still waiting has never pulled the group, so their site may not
+  // know an admin yet.
+  const people = await peopleFor(env.DB, [record?.author].filter(Boolean));
+  const message = { ...proof, roles, delegations: await delegationsFor(env.DB, keys), people };
+  // Only their site being down is quiet: it finds out when it next asks.
   try {
-    const self = await groupSelf(env);
-    const owner = self && (await env.DB.prepare("SELECT owner FROM lists WHERE id = ?").bind(self.list).first())?.owner;
-    const record = parseRecord(fromB64url(proof.sent.record));
-    const roles = self && record && record.author !== owner ? await roleProofs(env, { ...self, owner: String(owner) }, [record.author]) : {};
-    const keys = [record?.key, ...Object.values(roles).flatMap((r) => [r.join, r.role].map((x) => parseRecord(fromB64url(x.record))?.key))].filter(Boolean);
-    // With who decided (and their role's proof): someone still waiting has never pulled the group, so their site may not
-    // know an admin yet.
-    const people = await peopleFor(env.DB, [record?.author].filter(Boolean));
-    const response = await callMember(env, member, "/_member/removed", { ...proof, roles, delegations: await delegationsFor(env.DB, keys), people });
+    const response = await callMember(env, member, "/_member/removed", message);
     await response.body?.cancel();
   } catch {}
 }
@@ -490,7 +494,7 @@ export async function handleGroupApi(request, env, url) {
   if (route === "GET /_group/admin/members") {
     // A clear-up with more to go carries on, a go at a time, whenever an admin looks (groupposts.js clearUp).
     const left = await db.prepare("SELECT person FROM group_removed WHERE clearing = 1 LIMIT 1").first();
-    if (left) await clearing(env, String(left.person)).catch((error) => console.error("Clearing up:", error));
+    if (left) await clearing(env, String(left.person)).catch((error) => logError("Clearing up", error));
     return json(await groupMembers(env, site, group, member, { all: true }));
   }
   if (route === "POST /_group/admin/end") {

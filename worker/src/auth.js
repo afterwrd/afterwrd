@@ -16,6 +16,7 @@ import { fromBase64Url, html, json, now, randomToken, readCookie, sameSecret, sh
 import { b64url, fingerprintOf, statementsChallenge } from "../public/static/signed.js";
 import { getSetting, SETTING, setSettingIfNone } from "./settings.js";
 import { hasIdentity } from "./owner.js";
+import { logError } from "./errors.js";
 
 // __Host- cookies can only be set by this exact site, over HTTPS, for the whole site.
 const SESSION_COOKIE = "__Host-session";
@@ -78,7 +79,7 @@ export async function handleAuth(request, env, url) {
   } catch (error) {
     // The browser gets a plain message; the details stay in the log, as some come from the database or the passkey
     // library and would tell a stranger more than they need.
-    console.error(`${route}: ${error.message}`);
+    logError(route, error);
     return json({ error: "That didn't work. Try again." }, 400);
   }
   return new Response("Not found", { status: 404 });

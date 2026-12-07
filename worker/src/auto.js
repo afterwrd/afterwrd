@@ -39,6 +39,7 @@ import { groupsBehind } from "./update.js";
 import { DAY, HOUR, html, json, now, randomHex, readCookie, sameSecret, sha256Hex, withCookie } from "./util.js";
 import { isLaterVersion, VERSION_RE } from "./version.js";
 import { getSetting, SETTING } from "./settings.js";
+import { logError } from "./errors.js";
 
 const VERSION = pkg.version;
 const REPO = pkg.afterwrd.releases;
@@ -191,7 +192,7 @@ async function finishTurningOff(env, origin) {
       await api(token, `/accounts/${state.account}/workers/scripts/${state.script}/schedules`, { method: "PUT", body: "[]" });
     }
   } catch (error) {
-    console.error("Turning off automatic updates: couldn't clear the schedule:", error.message);
+    logError("Turning off automatic updates: couldn't clear the schedule", error);
   }
   await vault(env).keepSecret("auto_refresh", null);
   await vault(env).keepSecret("auto_key", null);
@@ -244,7 +245,7 @@ export async function runAuto(env, { now: ownerAsked = false } = {}) {
     if (state.hiccups) await saveState(env.DB, { hiccups: null });
   } catch (error) {
     if (!error.off) {
-      console.error("Automatic update:", error.message);
+      logError("Automatic update", error);
       // Cloudflare's API not answering properly (a 5xx) is its passing trouble, not this site's: nothing changed, the
       // next day's run tries again, and it's only a problem for Home once it's happened a few runs in a row.
       const hiccups = error.passing || error.status >= 500 ? (state.hiccups ?? 0) + 1 : 0;
@@ -255,7 +256,7 @@ export async function runAuto(env, { now: ownerAsked = false } = {}) {
   } finally {
     await releaseLock(env.DB, run);
     // Turned off while it ran: now nothing is using the grant, it can go.
-    if ((await autoState(env.DB)).offPending) await finishTurningOff(env, state.origin).catch((error) => console.error("Turning off:", error.message));
+    if ((await autoState(env.DB)).offPending) await finishTurningOff(env, state.origin).catch((error) => logError("Turning off", error));
   }
   return true;
 }
@@ -390,7 +391,7 @@ async function runGroups(env, origin, list, limit) {
       result = staged.needsHand ? "needs-hand"
         : (await step(env, origin, { step: "group-switch", ...common, versionId: staged.versionId })).result;
     } catch (error) {
-      console.error(`Automatic update of group ${group.id}:`, error.message);
+      logError(`Automatic update of group ${group.id}`, error);
       result = `error: ${plain(error).slice(0, 200)}`;
     }
     results[group.id] = { name: String(group.name).slice(0, 100), version: VERSION, result, at: now() };
@@ -420,7 +421,7 @@ async function groupsByNewVersion(env, origin, version, ownerAsked) {
         return answer.told?.length ? `${answer.told.join("; ")}.`.replace(/^./, (c) => c.toUpperCase()) : "";
       }
     } catch (error) {
-      console.error("Groups after the update:", error.message);
+      logError("Groups after the update", error);
       return "Your groups follow at the next daily look.";
     }
     // The old version answered: Cloudflare is still switching. (On this computer the code never changes, so not long.)

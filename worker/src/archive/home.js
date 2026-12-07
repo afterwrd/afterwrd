@@ -1,7 +1,7 @@
 // Home, Notifications and Help (routes.js).
 import { birthdayPostDue } from "../birthdays.js";
 import { audienceChoices } from "../friendlists.js";
-import { recentErrors } from "../errors.js";
+import { attempt, background, recentErrors } from "../errors.js";
 import { friendItems, pullFriends, pullNew, refreshLinks, renewPictures } from "../friendcopies.js";
 import { checkSentReports, openCount } from "../reports.js";
 import { ownItems, ownLabels } from "../items.js";
@@ -80,7 +80,7 @@ async function homeStream(ctx, before = null) {
 /** Home's friends' and groups' posts whose photo links run out or soon will, asked for again: whether any were. */
 async function renewLinks(ctx, stream) {
   const [friends, groups] = await Promise.all([refreshLinks(ctx.env, ctx.url.origin, stream.friendOwn, { work: ctx.work }),
-    groups_.refreshHomeGroupLinks(ctx.env, ctx.url.origin, stream.groupOwn).catch(() => false)]);
+    attempt(ctx.env, "Renewing groups' photo links", groups_.refreshHomeGroupLinks(ctx.env, ctx.url.origin, stream.groupOwn), false)]);
   return friends || groups;
 }
 
@@ -95,7 +95,7 @@ export async function home(ctx, params) {
   }
   await pullNew(ctx.env, ctx.url.origin); // friends whose signed posts this site has never had (friendcopies.js)
   // The owner's birthday post, if it's due (birthdays.js): up the first time anyone looks on the day.
-  await birthdayPostDue(ctx.env, ctx.url.origin).catch(() => null);
+  await attempt(ctx.env, "Making the owner's birthday post", birthdayPostDue(ctx.env, ctx.url.origin));
   const knownLabels = await ownLabels(db); // the owner's labels, to suggest as they write (public/static/labels.js)
   const [stream, friendRows, onThisDayPosts, newDevicesFound, newNotifying, securityFix, auto, checkFailure,
     friendChecks, checkGrantState, asking, introductions, recovered, lookAfterFound, archiveDropped, identity, gone, movingRows, sent, busy, audience] = await Promise.all([
@@ -143,23 +143,23 @@ export async function home(ctx, params) {
   const friendsMoving = movingRows.map((r) => ({ name: String(r.name), moving_to: String(r.moving_to), moving_at: Number(r.moving_at),
     waiting: Number(r.moving_at) > now() }));
   // Friends' signed posts, asked for again after the page has gone (once an hour at most for each: friendcopies.js).
-  ctx.work?.waitUntil?.(pullFriends(ctx.env, ctx.url.origin).catch(() => {}));
+  background(ctx.env, ctx.work, "Pulling friends' posts", pullFriends(ctx.env, ctx.url.origin));
   // …and their profile pictures, whose links run out in a week (friendcopies.js renewPictures).
-  ctx.work?.waitUntil?.(renewPictures(ctx.env, ctx.url.origin).catch(() => {}));
+  background(ctx.env, ctx.work, "Renewing friends' pictures", renewPictures(ctx.env, ctx.url.origin));
   // …and signed groups' (step 6c: groupcopies.js), likewise.
-  ctx.work?.waitUntil?.(groups_.pullGroups(ctx.env, ctx.url.origin).catch(() => {}));
+  background(ctx.env, ctx.work, "Pulling groups' posts", groups_.pullGroups(ctx.env, ctx.url.origin));
   // …then what the owner sent elsewhere, checked with its hosts (sentchecks.js), once an hour at most.
-  ctx.work?.waitUntil?.(checkSentRound(ctx.env, ctx.url.origin).catch(() => {}));
+  background(ctx.env, ctx.work, "Checking what was sent", checkSentRound(ctx.env, ctx.url.origin));
   // …and stamping what the owner signed before stamps, if it's due (backstamp.js).
-  ctx.work?.waitUntil?.(startBackStamp(ctx.env).catch(() => {}));
+  background(ctx.env, ctx.work, "Stamping what was signed before stamps", startBackStamp(ctx.env));
   // …and people only a friend or group that's gone had brought here, forgotten, once a day at most (identities.js).
-  ctx.work?.waitUntil?.(forgetPeople(ctx.env).catch(() => {}));
+  background(ctx.env, ctx.work, "Forgetting people nobody brought", forgetPeople(ctx.env));
   // …and what the owner has raised with friends or groups' admins, and what became of it (reports.js), hourly at most.
-  ctx.work?.waitUntil?.(checkSentReports(ctx.env, ctx.url.origin).catch(() => {}));
+  background(ctx.env, ctx.work, "Checking what was reported", checkSentReports(ctx.env, ctx.url.origin));
   // Comments friends have raised about the owner's posts, waiting to be looked at: one quiet line (reports.js).
   const reportsWaiting = await openCount(db);
   // For Home's one offer of notifications, in the home-screen app (public/static/notifications.js).
-  const notifyKey = await pushKey(ctx.env).catch(() => null);
+  const notifyKey = await attempt(ctx.env, "Finding the push key", pushKey(ctx.env));
   // Self-hosted (hosting.js), there are no checks either way, nor automatic updates: nothing about them on Home.
   if (selfHosted(ctx.env)) {
     return { own, friendOwn, groupOwn, next, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience, knownLabels,

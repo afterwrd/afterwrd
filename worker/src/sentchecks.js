@@ -33,6 +33,7 @@ import { isId, now } from "./util.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
 import { ownHost, ownIdentity, ownProfile } from "./owner.js";
 import { friendSql, groupJoinedSql } from "./predicates.js";
+import { attempt } from "./errors.js";
 
 const MAX_POINTS = 200; // in one check (section 9)
 const SITES_A_ROUND = 10;
@@ -377,7 +378,7 @@ export async function checkSentRound(env, from) {
       await db.prepare("UPDATE sent SET state = COALESCE(state, 'unchecked'), next_at = NULL WHERE host = ? AND next_at IS NOT NULL").bind(host).run();
       continue;
     }
-    await checkHost(env, from, me, host, where, rows).catch(() => null);
+    await attempt(env, "Checking what was sent to a host", checkHost(env, from, me, host, where, rows));
   }
 }
 

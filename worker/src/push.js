@@ -20,6 +20,7 @@ import { fromBase64Url, html, json, now, Refusal } from "./util.js";
 import { messagePage } from "./views/pages.js";
 import { makeVapidKeys, pushEndpoint, sendPush } from "./webpush.js";
 import { getSetting, SETTING, setSettingIfNone } from "./settings.js";
+import { logError } from "./errors.js";
 
 // The site's signing key pair. In settings, which Download everything leaves out (export.js names what it takes).
 const KEY = SETTING.pushVapid;
@@ -202,7 +203,7 @@ async function sendWithRetries(device, message, options) {
  * group's site isn't kept waiting on push services. Failing to notify never fails what the note was for.
  */
 export function notifyLater(env, site, work, notice) {
-  work.waitUntil(notifyDevices(env, site, notice).catch((error) => console.error("Notifying the owner's devices failed:", error)));
+  work.waitUntil(notifyDevices(env, site, notice).catch((error) => logError("Notifying the owner's devices failed", error)));
 }
 
 // --- the web side: the owner's own pages only -----------------------------------------------------------------

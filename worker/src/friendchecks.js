@@ -39,6 +39,7 @@ import { knownLatest } from "./update.js";
 import { DAY, html, json, now, readCookie, sha256Hex, withCookie } from "./util.js";
 import { getSetting, getSettingStatement, removeSetting, SETTING, setSetting, setSettingIfNone } from "./settings.js";
 import { friendSql } from "./predicates.js";
+import { logError } from "./errors.js";
 
 export const CHECK_SCOPES = "offline_access workers-scripts.content_read";
 const TOKEN_ENDPOINT = "https://dash.cloudflare.com/oauth2/token";
@@ -390,7 +391,7 @@ export async function runFriendChecks(env, origin, { everyone = false } = {}) {
     try {
       await checkFriend(env, origin, friend);
     } catch (error) {
-      console.error(`Checking ${friend.origin}:`, error.message);
+      logError(`Checking ${friend.origin}`, error);
     }
   }
 }

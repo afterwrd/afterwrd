@@ -45,6 +45,7 @@ import { html, isId, json, now, Refusal, withoutKeys } from "./util.js";
 import { chargedTo, keepGroupUsage } from "./allowances.js";
 import { ownHost, ownProfile } from "./owner.js";
 import { groupSignedSql } from "./predicates.js";
+import { attempt } from "./errors.js";
 
 const REPORT_NOTICES = 20; // a day from one group: things raised with its admins (reports.js)
 
@@ -100,9 +101,9 @@ async function pullFromGroup(env, from, group, { since: again = null } = {}) {
     if (page === 0) info = parseGroup(data.context, String(group.origin), Number(group.remote_id), env);
     // A group whose Worker this site made, in the owner's own account: how busy its site has been, for Home's
     // busy-account warning (allowances.js). Any other group's use isn't this account's, whatever it says.
-    if (page === 0 && data.usage && group.script) await keepGroupUsage(db, Number(group.id), data.usage).catch(() => null);
+    if (page === 0 && data.usage && group.script) await attempt(env, "Keeping a group's usage", keepGroupUsage(db, Number(group.id), data.usage));
     // Anything signed as the owner here that this site never sent (sentchecks.js).
-    if (page === 0 && again === null) await compareMine(env, { group }, data.mine).catch(() => null);
+    if (page === 0 && again === null) await attempt(env, "Checking what a group says is mine", compareMine(env, { group }, data.mine));
     const sentKeys = await fillGaps(env, from, group, data);
     await learnPeople(env, data.people, data, group);
     await keepSentKeys(env, sentKeys);
@@ -135,10 +136,10 @@ async function pullFromGroup(env, from, group, { since: again = null } = {}) {
   group.items_since = Math.max(since, upTo);
   await trimGroup(env, group);
   // Mention receipts the group's site couldn't be asked about before (receipts.js): it's answering now.
-  await checkGroupReceipts(env, from, group).catch(() => null);
+  await attempt(env, "Checking a group's receipts", checkGroupReceipts(env, from, group));
   if (info) await refresh(db, group, info);
   // It says its owner closed it, and their signed close hasn't reached this site: looked for (at most once a day).
-  if (info?.closedBy && !group.closed_by) await membersAgain(env, group).catch(() => null);
+  if (info?.closedBy && !group.closed_by) await attempt(env, "Asking a closed group's members again", membersAgain(env, group));
   return info;
 }
 
@@ -233,7 +234,7 @@ export async function pullGroups(env, from) {
   const { results } = await env.DB.prepare(`SELECT * FROM groups WHERE ${groupSignedSql()} AND origin IS NOT NULL
     AND COALESCE(closed_at, ?2) >= ?2 AND COALESCE(items_checked_at, 0) < ?1 ORDER BY COALESCE(items_checked_at, 0) LIMIT 20`)
     .bind(now() - rateWindow(PULL_SECONDS), now() - CLOSE_SECONDS).all();
-  await Promise.all(results.map((g) => pullGroup(env, from, g).catch(() => null)));
+  await Promise.all(results.map((g) => attempt(env, "Pulling a group", pullGroup(env, from, g))));
 }
 
 /**
@@ -494,7 +495,7 @@ export async function groupThread(env, from, group, id, people = []) {
   const shown = await peopleShown(db, result.entries.map((e) => e.by), { signed: new Map([...memberNames(people), ...signed]),
     group: { owner, names, admins }, me: me?.person ?? null });
   // What the owner here sent to it, compared with what the group shows (sentchecks.js).
-  if (me && !result.problem) await compareThread(env, { where: { group }, host, list: id, entries: result.entries, me: me.person, names, askedAt }).catch(() => null);
+  if (me && !result.problem) await attempt(env, "Checking a group's comments", compareThread(env, { where: { group }, host, list: id, entries: result.entries, me: me.person, names, askedAt }));
   const mine = [...result.entries].reverse().find((e) => e.record?.author === me?.person)?.fp ?? null;
   return { entries: result.entries.map((e) => ({ ...e, name: e.by ? shown.names.get(e.by) ?? names.get(e.by) ?? "Someone" : null,
     ...(e.by && shown.tags.get(e.by)) })),

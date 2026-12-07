@@ -33,6 +33,7 @@ import { html, idOrNull, isId, now } from "./util.js";
 import { chargedTo } from "./allowances.js";
 import { ownHost, ownMove, ownPerson, ownProfile } from "./owner.js";
 import { friendSql } from "./predicates.js";
+import { attempt } from "./errors.js";
 
 export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/signed-conversations.md decision 12)
 const UNMOVED_SECONDS = 86400; // how often a friend's site with no identity yet is asked (its owner hasn't set up signing)
@@ -203,7 +204,7 @@ async function pullFrom(env, from, connection, { since: again = null } = {}) {
     }
     // Anything signed as the owner here that this site never sent (sentchecks.js).
     // (Not when asked again for photo links: what was compared before would be compared again.)
-    if (page === 0 && again === null) await compareMine(env, { connection }, data.mine).catch(() => null);
+    if (page === 0 && again === null) await attempt(env, "Checking what a friend says is mine", compareMine(env, { connection }, data.mine));
     // Their signed name now (a rename shows on Friends: names.js), and their birthday say-so (birthdays.js).
     if (page === 0 && (data.profile || data.birthday)) {
       const state = await identityState(env, person);
@@ -243,7 +244,7 @@ async function pullFrom(env, from, connection, { since: again = null } = {}) {
   }
   await trimFriend(env, connection);
   // Mention receipts its site couldn't be asked about before (receipts.js): it's answering now.
-  await checkReceipts(env, from, connection).catch(() => null);
+  await attempt(env, "Checking a friend's receipts", checkReceipts(env, from, connection));
   return count;
 }
 
@@ -474,7 +475,7 @@ export async function pullFriends(env, from) {
   if ((await ownMove(env.DB, from))?.done) return; // moved away: this site only says where (calls.js)
   const { results } = await env.DB.prepare(`SELECT * FROM connections WHERE ${friendSql()}
     AND COALESCE(items_checked_at, 0) < ? ORDER BY COALESCE(items_checked_at, 0) LIMIT 40`).bind(now() - rateWindow(PULL_SECONDS)).all();
-  await Promise.all(results.map((c) => pullItems(env, from, c).catch(() => null)));
+  await Promise.all(results.map((c) => attempt(env, "Pulling a friend's posts", pullItems(env, from, c))));
 }
 
 /**
@@ -487,7 +488,7 @@ export async function pullNew(env, from, ms = 4000) {
   const { results } = await env.DB.prepare(`SELECT * FROM connections WHERE ${friendSql()}
     AND (items_checked_at IS NULL OR (reached_at IS NULL AND missing_since IS NULL AND said_no = 0 AND unmoved_since IS NULL)) LIMIT 10`).all();
   if (!results.length) return;
-  await Promise.race([Promise.all(results.map((c) => pullItems(env, from, c).catch(() => null))), new Promise((r) => setTimeout(r, ms))]);
+  await Promise.race([Promise.all(results.map((c) => attempt(env, "Pulling a friend's posts", pullItems(env, from, c)))), new Promise((r) => setTimeout(r, ms))]);
 }
 
 // A friend's photo links last until the end of the next day (UTC: share.js signedFile), and their site only sends a
@@ -552,8 +553,8 @@ export async function renewPictures(env, from) {
     WHERE ${friendSql()} AND COALESCE(avatar_exp, 0) < ?1 + ?2 AND COALESCE(avatar_asked_at, 0) <= ?1 - ?3
     ORDER BY COALESCE(avatar_asked_at, 0) LIMIT ?4) RETURNING *`).bind(at, PICTURE_AHEAD, PICTURE_AGAIN, PICTURES_AT_ONCE).all();
   await Promise.all(results.map(async (c) => {
-    const { avatar } = await friendPicture(env, from, c).catch(() => ({ avatar: null }));
-    if (avatar) await rememberPicture(env.DB, c, avatar)?.run();
+    const picture = await attempt(env, "Renewing a friend's picture", friendPicture(env, from, c));
+    if (picture?.avatar) await rememberPicture(env.DB, c, picture.avatar)?.run();
   }));
 }
 
@@ -737,7 +738,7 @@ export async function friendThread(env, from, connection, id) {
     await db.prepare("UPDATE copies SET checked_n = ?, checked_head = ? WHERE id = ? AND connection_id = ?").bind(last.n, last.head, id, connection.id).run();
   }
   // What the owner here sent to it, compared with what their site shows (sentchecks.js).
-  if (me && !result.problem) await compareThread(env, { where: { connection }, host: person, list: id, entries: result.entries, me: me.person, names, askedAt }).catch(() => null);
+  if (me && !result.problem) await attempt(env, "Checking a friend's comments", compareThread(env, { where: { connection }, host: person, list: id, entries: result.entries, me: me.person, names, askedAt }));
   const mine = [...result.entries].reverse().find((e) => e.record?.author === me?.person)?.fp ?? null;
   // Named as the owner here knows them (names.js): friends by the name they approved, others as "friend of Ann".
   const shown = await peopleShown(db, result.entries.map((e) => e.by), { signed: names, friendHost: { person, name: String(connection.name) }, me: me?.person ?? null });

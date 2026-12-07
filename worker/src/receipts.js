@@ -26,6 +26,7 @@ import { fromB64url } from "../public/static/signed.js";
 import { isId, json, now } from "./util.js";
 import { ownHost } from "./owner.js";
 import { friendSql, groupJoinedSql } from "./predicates.js";
+import { logError } from "./errors.js";
 
 const MAX_BODY = 64 * 1024;
 // A host that can't be asked is asked again at the next pulls of its posts, for this long; then it's left unchecked.
@@ -137,7 +138,7 @@ export async function receiveReceipt(request, env, url, work) {
   // Then whether the host shows the owner here the same conversation at that point: only for a receipt just kept.
   if (!kept.meta.changes) return quiet();
   const checking = (connection ? checkReceipts(env, url.origin, connection, got.fp) : checkGroupReceipts(env, url.origin, group, got.fp))
-    .catch((error) => console.error("receipt check:", error.message));
+    .catch((error) => logError("Checking a receipt", error));
   if (work?.waitUntil) work.waitUntil(checking);
   else await checking;
   return quiet();

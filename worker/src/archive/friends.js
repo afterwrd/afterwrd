@@ -19,6 +19,7 @@ import { FRIEND_PAGE, Problem, first, pageNumber } from "./data.js";
 import { fromGroup } from "./groups.js";
 import { INTRODUCTIONS_SQL, INTRODUCTION_DAYS } from "./home.js";
 import { friendAskingSql, friendSql, groupSignedSql } from "../predicates.js";
+import { attempt } from "../errors.js";
 
 /** One of the owner's lists of friends, to change: it, and the friends who can be on it. */
 export async function friendListEdit(ctx, params, id) {
@@ -120,14 +121,14 @@ function reportedIn(t, about) {
 export async function friendReportForm(ctx, params, id) {
   const c = await first(ctx.db, `SELECT * FROM connections WHERE id = ? AND ${friendSql()}`, [Number(id)]);
   const ask = c && reportAsk(ctx, params, { where: "friend", place: Number(c.id), to: String(c.name), placeName: String(c.name) });
-  const what = ask && reportedIn(await friendThread(ctx.env, ctx.url.origin, c, ask.item).catch(() => null), ask.about);
+  const what = ask && reportedIn(await attempt(ctx.env, "Reading a friend's post to report it", friendThread(ctx.env, ctx.url.origin, c, ask.item)), ask.about);
   return what ? { ...ask, what } : null;
 }
 
 export async function groupReportForm(ctx, params, id) {
   const g = await first(ctx.db, `SELECT * FROM groups WHERE id = ? AND ${groupSignedSql()}`, [Number(id)]);
   const ask = g && reportAsk(ctx, params, { where: "group", place: Number(g.id), to: "the admins", placeName: String(g.name) });
-  const what = ask && reportedIn(await groups_.groupThread(ctx.env, ctx.url.origin, g, ask.item).catch(() => null), ask.about);
+  const what = ask && reportedIn(await attempt(ctx.env, "Reading a group's post to report it", groups_.groupThread(ctx.env, ctx.url.origin, g, ask.item)), ask.about);
   return what ? { ...ask, what } : null;
 }
 
@@ -187,7 +188,7 @@ export async function friendPosts(ctx, params, id) {
     if (avatar) await rememberPicture(ctx.db, c, avatar)?.run();
     // Their signed posts, kept here (friendcopies.js), on the first page, asked for afresh first: the newest, then
     // older ones a page at a time (above).
-    if (pageNumber(params) === 1) await pullItems(ctx.env, ctx.url.origin, c).catch(() => null);
+    if (pageNumber(params) === 1) await attempt(ctx.env, "Pulling a friend's posts", pullItems(ctx.env, ctx.url.origin, c));
     const read = () => (pageNumber(params) === 1 ? friendItems(ctx.db, { connection: c.id, limit: FRIEND_PAGE + 1 }) : Promise.resolve([]));
     let items = await read();
     // Those whose photo links run out or soon will, asked for again (friendcopies.js refreshLinks).

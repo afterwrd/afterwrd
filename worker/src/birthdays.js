@@ -18,6 +18,7 @@ import { isId, json, now, pageData, Refusal } from "./util.js";
 import { messagePage } from "./views/pages.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
 import { ownPerson } from "./owner.js";
+import { logError } from "./errors.js";
 
 const AHEAD = 300; // a statement's time may be this far ahead of the clock reading it
 // How far from the day a birthday post's site may have put it up: a day either side of anywhere's date.
@@ -171,7 +172,7 @@ export async function birthdayPostDue(env, origin) {
   } catch (error) {
     // Not up after all: let the next look try again.
     await db.prepare("DELETE FROM settings WHERE key = 'birthday_posted' AND value = ?").bind(String(when.year)).run();
-    console.error("Birthday post:", error?.message);
+    logError("Birthday post", error);
     return null;
   }
 }

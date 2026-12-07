@@ -25,6 +25,7 @@ import { tellGroupsAfter } from "./membership.js";
 import { backStamp } from "./backstamp.js";
 import { ownHost, ownOrigin } from "./owner.js";
 import { friendSql, memberSql } from "./predicates.js";
+import { logError } from "./errors.js";
 
 const BATCH = 40;
 const TIMEOUT_MS = 5000;
@@ -210,7 +211,7 @@ export class Outbox extends DurableObject {
       try {
         await copyOnce(this.ctx.storage, this.old);
       } catch (error) {
-        console.error("Moving the database:", error.message);
+        logError("Moving the database", error);
         return false;
       }
       // The tables, before anything is answered (migrate.js), so no request finds them half-made. If a migration
@@ -291,7 +292,7 @@ export class Outbox extends DurableObject {
       if (key) {
         await fetch(`${origin}/_auto/step`, { method: "POST", redirect: "manual",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ step: "run-now" }) })
-          .then((r) => r.body?.cancel()).catch((error) => console.error("Install it now:", error.message));
+          .then((r) => r.body?.cancel()).catch((error) => logError("Install it now", error));
       }
     }
     let room = BATCH;
@@ -303,7 +304,7 @@ export class Outbox extends DurableObject {
     }
     if (this.#read("backstamp") !== null && room > 0) {
       const { calls, more } = await backStamp(this.env, room).catch((error) => {
-        console.error("Stamping what was sent before stamps:", error.message);
+        logError("Stamping what was sent before stamps", error);
         return { calls: 0, more: false };
       });
       if (!more) this.#keep("backstamp", null);

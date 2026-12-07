@@ -33,6 +33,7 @@ import { answerCheck, answerStamps, mineSince } from "./sentchecks.js";
 import { illegalMayBuzz, takeReport } from "./reports.js";
 import { notifyLater } from "./push.js";
 import { ownHost } from "./owner.js";
+import { logError } from "./errors.js";
 
 const ITEM_CALL_RE = new RegExp(String.raw`^/_p/items/(${ID_PATTERN})$`);
 
@@ -156,7 +157,7 @@ export async function handleFriendItems(request, env, url, work) {
   if (request.method === "GET" && url.pathname === "/_p/items") {
     const since = Number(url.searchParams.get("since") ?? 0) || 0;
     // The owner's birthday post, if it's due and not up yet: it goes up the first time anyone looks on the day (birthdays.js).
-    await birthdayPostDue(env, url.origin).catch((error) => console.error("Birthday post:", error?.message));
+    await birthdayPostDue(env, url.origin).catch((error) => logError("Birthday post", error));
     const { results } = await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
       WHERE i.type = 'post' AND i.changed_at > ?2 AND ${SEES()} ORDER BY i.changed_at LIMIT ?3`).bind(caller.connection.id, since, PAGE + 1).all();
     const more = results.length > PAGE;

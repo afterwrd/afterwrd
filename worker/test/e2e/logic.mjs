@@ -3,7 +3,7 @@
 // shape of like records, an audience's fingerprint, and birthday posts a site signs.
 import { pathToFileURL } from "node:url";
 const { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment, messageOf, placeOf, parseRecord,
-  ownerMain, TABS, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, signed } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+  ownerMain, TABS, attempt, background, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, signed } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 let failed = 0;
 const check = (name, ok, extra = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && extra ? `  (${extra})` : ""}`); };
 const at = (zone, year, month, day, hour = 0, minute = 0) => zonedMoment({ year, month, day, hour, minute }, zone);
@@ -105,6 +105,25 @@ check("…nor one with a time or audience of its own", (await byHost({ before: n
 // onward.js TABS is what a tab-switch cookie may name (security review 2026-11 W4): it has to be the menu's own tabs.
 const menuTabs = ownerMain().filter((item) => item.key !== "home").map((item) => item.href);
 check("the tabs a cookie may go on to are the menu's tabs, in order", menuTabs.join() === TABS.join(), menuTabs.join());
+
+// --- work that is allowed to fail ------------------------------------------------------------------------------------
+// errors.js attempt/background: a fault in afterwrd's own code is logged and kept for Help; what another site answered
+// (an error with a status) is neither; and neither ever fails what was being done.
+const kept = [];
+const env = { DB: { prepare: (sql) => ({ bind: (...args) => ({ sql, args }) }), batch: async (statements) => { kept.push(statements[0].args[2]); } } };
+const logged = [];
+const realError = console.error;
+console.error = (...args) => logged.push(args.join(" "));
+const fault = await attempt(env, "Pulling a friend's posts", Promise.reject(new TypeError("x is not a function")), "fallback");
+const theirs = await attempt(env, "Pulling a friend's posts", Promise.reject(Object.assign(new Error("ann.example answered 502."), { status: 502 })));
+let handed = null;
+const done = background(env, { waitUntil: (p) => { handed = p; } }, "Stamping", Promise.reject(new Error("boom")));
+await done;
+console.error = realError;
+check("a fault comes back as the fallback, and is logged and kept", fault === "fallback" && logged[0] === "Pulling a friend's posts: x is not a function"
+  && kept.length === 2 && kept[0].startsWith("TypeError: x is not a function"), `${logged.join("|")} ${kept.length}`);
+check("another site's answer comes back as null, with nothing logged or kept", theirs === null && logged.length === 2 && kept.length === 2);
+check("background hands the work to waitUntil and a failure never escapes it", handed === done && logged[1] === "Stamping: boom" && kept.length === 2);
 
 console.log(failed ? `\n${failed} failed` : "\nAll logic checks passed");
 process.exit(failed ? 1 : 0);

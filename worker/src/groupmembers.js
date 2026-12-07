@@ -21,6 +21,7 @@ import { later } from "./later.js";
 import { admit } from "./allowances.js";
 import { ownHost, ownOrigin } from "./owner.js";
 import { memberSql, memberWaitingSql } from "./predicates.js";
+import { attempt, logError } from "./errors.js";
 
 const TIMEOUT_MS = 8000;
 
@@ -215,12 +216,12 @@ export async function takeMemberRecord(env, group, member, body, { maxMembers, t
       }
       const { n, fp, taken } = answer.entry;
       const proof = { sent: body.sent, entry: { n, fp, taken, prev: await headAt(db, self.list, n - 1) }, receipt: answer.receipt };
-      const told = Promise.resolve().then(() => tell(target, proof)).catch(() => null);
+      const told = attempt(env, "Telling a removed member", Promise.resolve().then(() => tell(target, proof)));
       if (!later(told)) await told;
     }
     // Only once they're out: anything more (clearing up what they wrote) mustn't leave them in if it goes wrong.
     if (record.kind === "remove" && target.identity && target.approved_at) {
-      try { await onRemoved(target, body, record); } catch (error) { console.error("After removing a member:", error); }
+      try { await onRemoved(target, body, record); } catch (error) { logError("After removing a member", error); }
     }
   }
   if (record.kind === "close") await onClose(answer.entry);

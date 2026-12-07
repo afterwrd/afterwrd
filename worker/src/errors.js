@@ -51,8 +51,46 @@ export async function keepError(env, place, error) {
       env.DB.prepare("DELETE FROM errors WHERE at < ? OR id NOT IN (SELECT id FROM errors ORDER BY id DESC LIMIT ?)").bind(at - KEEP_SECONDS, KEEP),
     ]);
   } catch (failed) {
-    console.error("Couldn't keep an error:", failed?.message);
+    logError("Couldn't keep an error", failed);
   }
+}
+
+/**
+ * The one way an error goes in the log: "Context: what it said". Its words only, not the error whole (which would write
+ * its stack and, sometimes, an address); keepError is the place for the top of the stack.
+ * @param {string} context @param {unknown} error
+ */
+export const logError = (context, error) => console.error(`${context}:`, /** @type {any} */ (error)?.message ?? String(error));
+
+/**
+ * Notes that work which was allowed to fail did. What another site answered, or didn't (an error with a `status`, as
+ * callError and Refusal have), is not news: that's the friend who "hasn't answered", recorded by whoever asked. Anything
+ * else is a fault in afterwrd's own code or database: logged, and kept for Help (keepError). `label` says what was being
+ * done, in words that hold nothing of anyone's ("pulling friends' posts").
+ * @param {any} env @param {string} label @param {unknown} error
+ */
+export async function noteFailure(env, label, error) {
+  if (Number.isInteger(/** @type {any} */ (error)?.status)) return;
+  logError(label, error);
+  await keepError(env, label, error);
+}
+
+/**
+ * Waits for `job`, which may fail without stopping what's being done: its answer, or `fallback` if it threw (after
+ * noteFailure). For work that is best-effort but whose own faults shouldn't vanish.
+ * @template T @param {any} env @param {string} label @param {Promise<T>} job @param {T | null} [fallback]
+ */
+export const attempt = (env, label, job, fallback = null) => Promise.resolve(job).catch(async (error) => { await noteFailure(env, label, error); return fallback; });
+
+/**
+ * Starts `job` to finish after the answer has gone (the request's waitUntil, if it has one), and never lets it fail the
+ * request: a failure goes through noteFailure.
+ * @param {any} env @param {{ waitUntil?: (promise: Promise<any>) => void } | null | undefined} work @param {string} label @param {Promise<any>} job
+ */
+export function background(env, work, label, job) {
+  const done = attempt(env, label, job);
+  work?.waitUntil?.(done);
+  return done;
 }
 
 /** The errors kept, newest first, as Help shows them: plain data. @param {D1Database} db */

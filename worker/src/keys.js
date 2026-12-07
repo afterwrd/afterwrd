@@ -54,6 +54,7 @@ import { ownIdentity, ownMove, ownPerson } from "./owner.js";
 import { tellGroupsIdentity } from "./membership.js";
 import { joinPage, keysPage, moveOutPage } from "./views/pages.js";
 import { getSetting, SETTING, setSetting, setSettingIfNone } from "./settings.js";
+import { logError } from "./errors.js";
 
 const DELEGATION_SECONDS = 30 * 86400; // as long as a session
 const PKCS8_PREFIX = "MC4CAQAwBQYDK2VwBCIEI"; // base64url of an Ed25519 PKCS #8 key's fixed first bytes, for a sanity check
@@ -207,7 +208,7 @@ export async function handleKeys(request, env, url, owner) {
     if (route === "POST /_admin/keys/browser/start") return await browserStart(env, url, body);
     if (route === "POST /_admin/keys/browser/finish") return await browserFinish(request, env, url, owner, body);
   } catch (error) {
-    console.error(`${route}: ${error.message}`);
+    logError(route, error);
     return json({ error: "That didn't work. Try again." }, 400);
   }
   return new Response("Not found", { status: 404 });

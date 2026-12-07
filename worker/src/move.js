@@ -39,6 +39,7 @@ import { b64url, utf8 } from "../public/static/signed.js";
 import { WRAPPED_RE } from "./diary.js";
 import { MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES } from "./groups.js";
 import { MAX_GROUP_LABELS, readLabels } from "../public/static/labels.js";
+import { logError } from "./errors.js";
 
 /** The tables that move, in the order they go in. */
 export const MOVED = ["settings", "albums", "posts", "media", "facebook_people", "facebook_post_tags", "facebook_comments",
@@ -326,7 +327,7 @@ async function finish(env, url, about) {
     ]);
   } catch (error) {
     await ready(env, url, about); // something was made here meanwhile: say so
-    console.error("move finish", error);
+    logError("Moving in: taking the download's rows", error);
     refuse("This site couldn't take some of the download's rows, so nothing was moved. Is the download from the same version of afterwrd?");
   }
   return { ok: true, from };

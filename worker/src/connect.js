@@ -42,6 +42,7 @@ import { checkProfile, fetchIdentity, identityState } from "./identities.js";
 import { pullItems } from "./friendcopies.js";
 import { ownerName, ownProfile } from "./owner.js";
 import { friendAskingSql, friendReachedSql, friendSql, groupJoinedSql } from "./predicates.js";
+import { attempt } from "./errors.js";
 
 // A friend link lasts 30 days, enough for someone new to set up their own site first (and wait for Facebook's
 // download, if they want it). It works once, and only asks: nothing is shared until its owner approves.
@@ -210,7 +211,7 @@ async function reasonFor(env, origin, via) {
   // tries once more, a few seconds later).
   const cached = await db.prepare("SELECT * FROM group_member_cache WHERE group_id = ?").bind(group.id).first();
   const age = cached ? now() - cached.checked_at : Infinity;
-  if (age >= MEMBERS.refresh) later(refreshMembers(env, group, cached).catch(() => null));
+  if (age >= MEMBERS.refresh) later(attempt(env, "Refreshing a group's members", refreshMembers(env, group, cached)));
   let listed = [];
   try { listed = JSON.parse(cached?.origins ?? "[]"); } catch {}
   return age < MEMBERS.trust && listed.includes(origin) ? { kind: "group", name: cached.name } : null;

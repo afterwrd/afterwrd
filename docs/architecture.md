@@ -266,6 +266,15 @@ error means is asked of `calls.js`, never worked out again from the status or th
 already taken, which counts as sent), `isBehind` (the site is on an older afterwrd and hasn't got the route), and
 `busyUntil` / `busyText` (it has had a lot from this site today). Any other refusal is shown in its own words.
 
+**Failing quietly has a rule** ([`src/errors.js`](../worker/src/errors.js)). Dropping an error with `catch {}` is fine for
+reading something that may not be there (a JSON parse, storage, a URL) and for a call to another site that may be down
+(the friend who "hasn't answered" is recorded by whoever asked). Work that is best-effort but is *this site's own* code
+(a pull's bookkeeping, a comparison, a job after the answer has gone) goes through `attempt(env, "what", job)` (waits,
+gives a fallback) or `background(env, work, "what", job)` (after the answer): a fault is logged and kept for Help, and an
+error with a `status` (another site's answer, or a refusal) is not. The label holds nothing of anyone's. Everything
+else that is logged goes through `logError("Context", error)`: its words only, never the error whole (`app.js`'s
+unexpected-500 path is the one exception: the stack is the log's only copy of where it came from).
+
 ## The database
 
 - SQLite, in the site's own object (`src/sqlite.js` gives it D1's interface, so the code reads `env.DB` as before).

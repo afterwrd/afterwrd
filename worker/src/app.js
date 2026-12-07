@@ -29,7 +29,7 @@ import { handleGroupActions, handleMember } from "./membership.js";
 import { checkNewer, databaseIsNewer, ensureSchema } from "./migrate.js";
 import { friendCallRoute, handleFriendCalls } from "./friendcalls.js";
 import { messagePage } from "./views/pages.js";
-import { keepError, placeOf } from "./errors.js";
+import { keepError, logError, placeOf } from "./errors.js";
 import { signedFor } from "./share.js";
 import { PUBLIC_APP, PUBLIC_FONT, PUBLIC_SIGNING, serveStatic } from "./static.js";
 import { ONWARD_COOKIE, TABS } from "../public/static/onward.js";
@@ -94,13 +94,13 @@ export const handle = (request, env, work) => measure(async () => {
     else if (await checkNewer(env)) response = withNonce(nonce, () => beingUpdated(request));
     // Anything else afterwrd didn't expect: kept, for the owner to copy from Help (errors.js), and said plainly.
     else {
-      console.error(error);
+      console.error(error); // whole, the one place: its stack says where, for the log (Help keeps the top of it)
       await keepError(env, placeOf(request.method, new URL(request.url).pathname), error);
       response = withNonce(nonce, () => wentWrong(request));
     }
   }
   // The rows this request read, charged to whoever it was from; counts saved now and then (allowances.js).
-  await settle(env).catch((error) => console.error("Counting:", error.message));
+  await settle(env).catch((error) => logError("Counting", error));
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(HEADERS)) headers.set(name, value);
   headers.set("Content-Security-Policy", contentSecurityPolicy(nonce));
@@ -116,7 +116,7 @@ export const handle = (request, env, work) => measure(async () => {
 export async function daily(env) {
   if (env.GROUP_KEY) return;
   // Stamping what the owner signed before stamps, and later clearing what others' never were (backstamp.js).
-  await startBackStamp(env).catch((error) => console.error("Stamping:", error.message));
+  await startBackStamp(env).catch((error) => logError("Stamping", error));
   // A site with automatic updates on knows its workers.dev address (hosting.js selfHosted).
   if (env.HOSTING === "self") noteAddress((await autoState(env.DB).catch(() => ({})))?.origin);
   if (selfHosted(env)) return; // both jobs work through Cloudflare (hosting.js)
@@ -125,7 +125,7 @@ export async function daily(env) {
     // (On this computer a test can have every friend checked at once.)
     if (on && origin) await runFriendChecks(env, origin, { everyone: Boolean(env.ALLOW_LOCAL_SITES && env.TEST_CHECK_EVERYONE) });
   }).catch(async (error) => {
-    console.error("Daily run:", error.message);
+    logError("Daily run", error);
     await keepError(env, "the daily run", error);
   });
 }
