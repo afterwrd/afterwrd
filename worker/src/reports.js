@@ -19,12 +19,15 @@
 //
 // On the reporter's own site: reports_sent, asked about hourly (checkSentReports), with a quiet notice when one's dealt
 // with, and, for "might be illegal" left a few days, where else to turn (Help: Staying safe).
+//
+// And the owner's forms on their own site (handleReportsAdmin): POST /_admin/reports/send tells a friend or a group's
+// admins; POST /_admin/reports/leave leaves one that's about the owner's own space.
 import { backPath } from "./auth.js";
 import { callFriend, isBehind } from "./calls.js";
 import { listEntries } from "./hosted.js";
 import { readLimited } from "./sites.js";
 import { keepNotice } from "./notes.js";
-import { html, isId, json, now, randomToken, sha256Hex } from "./util.js";
+import { DAY, html, isId, json, now, randomToken, sha256Hex } from "./util.js";
 import { messagePage } from "./views/pages.js";
 import { recordOf } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
@@ -42,9 +45,9 @@ export const REASONS = /** @type {const} */ ({
 export const MAX_NOTE = 500;
 export const MAX_WORD = 300;
 const DAILY = 10; // reports from one person to one site in a day
-const LATE_SECONDS = 3 * 86400; // "might be illegal" not looked at by then: the reporter is told where else to turn
-const KEEP_SECONDS = 90 * 86400; // after it's dealt with
-const SHOWN_SECONDS = 30 * 86400; // dealt-with reports still listed for those running the space
+const LATE_SECONDS = 3 * DAY; // "might be illegal" not looked at by then: the reporter is told where else to turn
+const KEEP_SECONDS = 90 * DAY; // after it's dealt with
+const SHOWN_SECONDS = 30 * DAY; // dealt-with reports still listed for those running the space
 const CHECK_SECONDS = 3600;
 const ILLEGAL_PUSHES = 3; // phone notifications a day from one space for "might be illegal"
 const REPORT_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
@@ -237,7 +240,7 @@ export async function markMemberRemoved(db, author, by) {
 
 /** Whether a "might be illegal" report may buzz phones: ILLEGAL_PUSHES a day. */
 export async function illegalMayBuzz(db) {
-  const row = await db.prepare("SELECT COUNT(*) AS n FROM reports WHERE reason = 'illegal' AND created_at > ?").bind(now() - 86400).first();
+  const row = await db.prepare("SELECT COUNT(*) AS n FROM reports WHERE reason = 'illegal' AND created_at > ?").bind(now() - DAY).first();
   return Number(row?.n ?? 0) <= ILLEGAL_PUSHES;
 }
 
@@ -299,8 +302,9 @@ export async function checkSentReports(env, from) {
     } catch { answer = null; }
     const outcomes = new Map((Array.isArray(answer?.reports) ? answer.reports : []).map((x) => [String(x.id), x]));
     for (const r of rows) {
-      const where = r.connection_id ? { connection: Number(r.connection_id) } : { group: Number(r.group_id) };
-      const whose = r.connection_id ? String(r.c_name) : "The admins";
+      const group = !r.connection_id; // raised with a group's admins, not a friend
+      const where = group ? { group: Number(r.group_id) } : { connection: Number(r.connection_id) };
+      const whose = group ? "The admins" : String(r.c_name);
       const target = String(r.post);
       const got = outcomes.get(String(r.id));
       if (got?.outcome && ["removed", "left", "member"].includes(got.outcome)) {
@@ -308,14 +312,14 @@ export async function checkSentReports(env, from) {
         await db.prepare("UPDATE reports_sent SET outcome = ?, word = ?, done_at = ?, checked_at = ? WHERE id = ?").bind(got.outcome, word, at, at, r.id).run();
         const did = got.outcome === "removed" ? "removed it" : got.outcome === "member" ? "removed whoever wrote it from the group" : "left it";
         await keepNotice(db, { kind: "reported", fp: `reported-${r.id}`, ...where, item: String(r.item), target, actor: whose,
-          text: `${whose === "The admins" ? "The admins" : whose} looked at what you raised, and ${did}.${word ? ` “${word}”` : ""}` });
+          text: `${whose} looked at what you raised, and ${did}.${word ? ` “${word}”` : ""}` });
         continue;
       }
       await db.prepare("UPDATE reports_sent SET checked_at = ? WHERE id = ?").bind(at, r.id).run();
       if (r.reason === "illegal" && !r.late_told && Number(r.created_at) < at - LATE_SECONDS) {
         await db.prepare("UPDATE reports_sent SET late_told = 1 WHERE id = ?").bind(r.id).run();
         await keepNotice(db, { kind: "reported", fp: `reported-late-${r.id}`, ...where, item: String(r.item), target, actor: whose,
-          text: `${whose === "The admins" ? "The admins haven't" : `${whose} hasn't`} looked at what you raised yet. If it's serious, you can report it outside afterwrd: see Staying safe, under Help.` });
+          text: `${whose} ${group ? "haven't" : "hasn't"} looked at what you raised yet. If it's serious, you can report it outside afterwrd: see Staying safe, under Help.` });
       }
     }
   }
