@@ -161,7 +161,7 @@ What people write (posts, comments, edits, deletes, votes, answers, likes) is a 
 |---|---|---|
 | `throw new Refusal(message, status)` | Actions the owner (or their browser) asks for: `createItem`, `makeList`, `decideRequest`… | The wrapper turns it into a page, a redirect or `{error}`; anything else thrown is a fault. |
 | return `{refused}` | Taking a record onto a list (`recordOn` in `items.js`, `takeGroupPost`, with the lists' rules in `lists.js`) | A record that doesn't fit isn't an error: the caller decides whether to keep it to send again, say why, or pass the words on. Callers always look at it. |
-| return `{error, status}` | Handlers of calls from **other sites** (`takeLike` in `likes.js`, `takeReport` in `reports.js`, the `/_p/` handlers, `calendar.js` readers) | Another site's call is answered as JSON with the status it should see (PROTOCOL.md 2.5); a returned value can't be mistaken for a fault of this site's own, and the handler can't forget to catch it. |
+| return `{error, status}` | Handlers of calls from **other sites** (`takeLike` in `likes.js`, `takeReport` in `reports.js`, the `/_p/` handlers) | Another site's call is answered as JSON with the status it should see (PROTOCOL.md 2.5); a returned value can't be mistaken for a fault of this site's own, and the handler can't forget to catch it. |
 
 New code picks by who's asking: the owner, a `Refusal`; a list, `{refused}`; another site, `{error, status}`.
 

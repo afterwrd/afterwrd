@@ -1,13 +1,14 @@
-// Events in groups: what an event is, read from a form or from another site, shown in words, and as a calendar file.
-// An event is a group post with an event attached (groups.js): its title, when it starts (and perhaps ends), whether
-// it's all day, the time zone it was made in, and where. Times are kept as moments (seconds) and shown in the event's
-// own time zone, so "7pm" means 7pm where it's happening, whoever reads it. Used by both kinds of site: what a site
-// sends is checked here by the other, as untrusted.
-import { iso, seconds } from "../public/static/activity.js";
+// The event model, for every kind of site: what an event is (its title, when it starts and perhaps ends, whether it's all
+// day, the time zone it was made in, where, and, in a group, how it repeats), read from a form or from a signed post
+// (`cleanEvent`) and checked as untrusted, shown in words, written as a calendar (.ics) file, and drawn on the month and
+// week grids. Times are kept as moments (seconds) and shown in the event's own time zone, so "7pm" means 7pm where it's
+// happening, whoever reads it. Repeats are only for a group's events: `{ repeats }` is the switch where it matters.
+import { DAY } from "./util.js";
 
-export const MAX_EVENT_TITLE = 200;
-export const MAX_PLACE = 300;
+const MAX_EVENT_TITLE = 200;
+const MAX_PLACE = 300;
 const MAX_DAYS = 31;
+const MAX_DATES = 60; // dates a repeating event gives at most
 const EARLIEST = Date.UTC(2000, 0, 1) / 1000;
 const LATEST = Date.UTC(2100, 0, 1) / 1000;
 const ZONE_RE = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+){0,2}$/;
@@ -15,10 +16,12 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const FULL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
   "November", "December"];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const pad2 = (n) => String(n).padStart(2, "0");
+const FULL_WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export const ANSWERS = ["going", "maybe", "no"];
 
 /** A time zone name the runtime knows (as it names it), or null. */
-export function validZone(zone) {
+function validZone(zone) {
   if (typeof zone !== "string" || zone.length > 64 || !ZONE_RE.test(zone)) return null;
   try {
     return new Intl.DateTimeFormat("en-GB", { timeZone: zone }).resolvedOptions().timeZone;
@@ -56,7 +59,7 @@ export function zonedMoment({ year, month, day, hour = 0, minute = 0 }, zone) {
  * The first moment of a day in `zone`. Usually midnight; where the clocks go forward at midnight there's no such
  * moment, and the day starts at 01:00 (or so), so it's found by stepping on until the date is right.
  */
-export function dayStart(date, zone) {
+function dayStart(date, zone) {
   let t = zonedMoment(date, zone);
   for (let i = 0; i < 4 && wallClock(t, zone).day !== date.day; i++) t += 3600;
   return t;
@@ -82,7 +85,7 @@ function trouble({ starts_at, ends_at, all_day }) {
   if (!Number.isSafeInteger(starts_at) || starts_at < EARLIEST || starts_at > LATEST) return "Pick a date between 2000 and 2100.";
   if (ends_at === null) return null;
   if (!Number.isSafeInteger(ends_at) || (all_day ? ends_at < starts_at : ends_at <= starts_at)) return "The event has to end after it starts.";
-  if (ends_at - starts_at > MAX_DAYS * 86400) return `Events can last up to ${MAX_DAYS} days.`;
+  if (ends_at - starts_at > MAX_DAYS * DAY) return `Events can last up to ${MAX_DAYS} days.`;
   return null;
 }
 
@@ -122,55 +125,18 @@ export function readEventForm(form, fallbackZone = "Europe/London", { repeats = 
 
 /** What a form needs to show an event again, in its own time zone. */
 export function eventFormValues(e) {
-  const pad = (n) => String(n).padStart(2, "0");
-  const date = (w) => `${w.year}-${pad(w.month)}-${pad(w.day)}`;
+  const date = (w) => `${w.year}-${pad2(w.month)}-${pad2(w.day)}`;
   const s = wallClock(e.starts_at, e.time_zone);
   const end = e.ends_at === null ? null : wallClock(e.ends_at, e.time_zone);
   return {
-    title: e.title, place: e.place ?? "", zone: e.time_zone, start_date: date(s), start_time: e.all_day ? "" : `${pad(s.hour)}:${pad(s.minute)}`,
-    end_date: end && (e.all_day || date(end) !== date(s)) ? date(end) : "", end_time: end && !e.all_day ? `${pad(end.hour)}:${pad(end.minute)}` : "",
+    title: e.title, place: e.place ?? "", zone: e.time_zone, start_date: date(s), start_time: e.all_day ? "" : `${pad2(s.hour)}:${pad2(s.minute)}`,
+    end_date: end && (e.all_day || date(end) !== date(s)) ? date(end) : "", end_time: end && !e.all_day ? `${pad2(end.hour)}:${pad2(end.minute)}` : "",
     ...repeatFormValues(e.rrule),
   };
 }
 
-/** An event as it's sent between sites (inside a group post's Note). */
-export function eventObject(e) {
-  return {
-    type: "Event", name: e.title, startTime: iso(e.starts_at), endTime: e.ends_at === null ? undefined : iso(e.ends_at),
-    "afterwrd:allDay": Boolean(e.all_day), "afterwrd:timeZone": e.time_zone,
-    location: e.place ? { type: "Place", name: e.place } : undefined,
-    "afterwrd:cancelled": e.cancelled_at ? iso(e.cancelled_at) : undefined,
-    // A repeating event (in a group): its rule, and the dates called off one at a time.
-    "afterwrd:rrule": e.rrule ?? undefined,
-    "afterwrd:cancelledDates": e.rrule && e.skipped?.length ? e.skipped : undefined,
-  };
-}
-
-/** An event sent by another site, checked; null if it isn't one. */
-export function parseEvent(o) {
-  if (o?.type !== "Event") return null;
-  const title = clean(o.name, MAX_EVENT_TITLE);
-  const zone = validZone(o["afterwrd:timeZone"]);
-  const starts_at = seconds(o.startTime);
-  const ends_at = o.endTime === undefined || o.endTime === null ? null : seconds(o.endTime);
-  if (!title || !zone || starts_at === null || (o.endTime != null && ends_at === null)) return null;
-  const cancelled = o["afterwrd:cancelled"] == null ? null : seconds(o["afterwrd:cancelled"]);
-  const event = { title, starts_at, ends_at, all_day: o["afterwrd:allDay"] === true ? 1 : 0, time_zone: zone,
-    place: clean(o.location?.name, MAX_PLACE) || null, cancelled_at: cancelled, rrule: null, skipped: [] };
-  if (trouble(event)) return null;
-  // A rule that isn't exactly one afterwrd makes, or doesn't fit the event, isn't one: the event doesn't repeat.
-  const rule = o["afterwrd:rrule"] === undefined ? null : parseRule(o["afterwrd:rrule"]);
-  if (rule && ruleFits(rule, event)) {
-    event.rrule = o["afterwrd:rrule"];
-    const dates = new Set(ruleDates(event));
-    event.skipped =(Array.isArray(o["afterwrd:cancelledDates"]) ? o["afterwrd:cancelledDates"].slice(0, MAX_DATES) : [])
-      .filter((d) => typeof d === "string" && dates.has(d));
-  }
-  return event;
-}
-
 /** The fields of a signed event (afterwrd 2: itemkinds.js), as its content holds them. */
-export const EVENT_FIELDS = ["title", "starts_at", "ends_at", "all_day", "time_zone", "place"];
+const EVENT_FIELDS = ["title", "starts_at", "ends_at", "all_day", "time_zone", "place"];
 
 /**
  * A signed event's details (its content's `event`) if they're exactly as this site would have made them from the form
@@ -180,17 +146,24 @@ export const EVENT_FIELDS = ["title", "starts_at", "ends_at", "all_day", "time_z
 export function cleanEvent(e, { repeats = false } = {}) {
   if (!e || typeof e !== "object" || Array.isArray(e)
     || Object.keys(e).some((k) => !EVENT_FIELDS.includes(k) && k !== "cancelled" && !(repeats && k === "rrule"))) return null;
-  const parsed = parseEvent(eventObject({ ...e, all_day: e.all_day === 1, rrule: null, cancelled_at: null }));
-  if (!parsed || e.all_day !== parsed.all_day || (e.cancelled !== undefined && e.cancelled !== true)) return null;
+  if (e.cancelled !== undefined && e.cancelled !== true) return null;
+  // Each field must already be exactly what readEventForm makes (so nothing is cut, flattened or filled in here): the
+  // words cleaned and not empty, the zone its own canonical name, all_day 0 or 1, times whole seconds that trouble() accepts.
+  const place = e.place ?? null;
+  if (!e.title || clean(e.title, MAX_EVENT_TITLE) !== e.title
+    || !e.time_zone || validZone(e.time_zone) !== e.time_zone
+    || (e.all_day !== 0 && e.all_day !== 1)
+    || (place !== null && (!place || clean(place, MAX_PLACE) !== place))
+    || trouble({ starts_at: e.starts_at, ends_at: e.ends_at ?? null, all_day: e.all_day })) return null;
   if (e.rrule !== undefined) {
     const rule = typeof e.rrule === "string" ? parseRule(e.rrule) : null;
     if (!rule || !ruleFits(rule, e)) return null;
   }
-  return EVENT_FIELDS.every((k) => (e[k] ?? null) === (parsed[k] ?? null)) ? e : null;
+  return e;
 }
 
 /** Whether two events differ in anything someone going would want to hear about (not the words about it). */
-export const eventChanged = (a, b) => ["title", "starts_at", "ends_at", "all_day", "time_zone", "place", "rrule"].some((k) => (a[k] ?? null) !== (b[k] ?? null));
+export const eventChanged = (a, b) => [...EVENT_FIELDS, "rrule"].some((k) => (a[k] ?? null) !== (b[k] ?? null));
 
 /**
  * When an event has finished: its end, the end of its last day, or a few hours after a start with no end; for one that
@@ -198,7 +171,7 @@ export const eventChanged = (a, b) => ["title", "starts_at", "ends_at", "all_day
  */
 export function finishedAt(e) {
   if (e.rrule) return finishedAt({ ...e, rrule: null, ...occurrence(e, ruleDates(e).at(-1)) });
-  if (e.all_day) return (e.ends_at ?? e.starts_at) + 86400;
+  if (e.all_day) return (e.ends_at ?? e.starts_at) + DAY;
   return e.ends_at ?? e.starts_at + 3 * 3600;
 }
 
@@ -212,9 +185,8 @@ const zoneName = (zone) => (zone.includes("/") ? `${zone.split("/").pop().replac
 export function eventWhen(e, readerZone = "Europe/London") {
   const s = wallClock(e.starts_at, e.time_zone);
   const end = e.ends_at === null ? null : wallClock(e.ends_at, e.time_zone);
-  const pad = (n) => String(n).padStart(2, "0");
   const day = (w) => `${WEEKDAYS[w.weekday]} ${w.day} ${MONTHS[w.month - 1]}`;
-  const time = (w) => `${pad(w.hour)}:${pad(w.minute)}`;
+  const time = (w) => `${pad2(w.hour)}:${pad2(w.minute)}`;
   const sameDay = end && end.year === s.year && end.month === s.month && end.day === s.day;
   let words;
   if (e.all_day) {
@@ -286,7 +258,10 @@ function repeatLines(e) {
     ...(dates[0].cancelled ? [`EXDATE:${utcStamp(dates[0].starts_at)}`] : [])];
 }
 
-/** A calendar file for one event. `uid` names it for good (so opening it again updates it), `url` is its page. */
+/**
+ * A calendar file for one event. `uid` names it for good (so opening it again updates it), `url` is its page. (The
+ * product id says "groups" for every file, as it always has: changing it would change every file downloaded.)
+ */
 export function icsFile(e, { uid, url, about = "" }) {
   const lines = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//afterwrd//groups//EN", "METHOD:PUBLISH", "BEGIN:VEVENT",
@@ -307,7 +282,6 @@ export function icsFile(e, { uid, url, about = "" }) {
 
 // --- a month on a calendar ---------------------------------------------------------------------------------------------
 
-const pad2 = (n) => String(n).padStart(2, "0");
 /** A plain date (no time, no zone) as YYYY-MM-DD. */
 export const dateKey = ({ year, month, day }) => `${year}-${pad2(month)}-${pad2(day)}`;
 const addDays = ({ year, month, day }, n) => {
@@ -362,7 +336,7 @@ export function monthWeeks({ year, month }) {
 export function monthSpan(month, zone) {
   const weeks = monthWeeks(month);
   const z = validZone(zone) ?? "UTC";
-  return [dayStart(weeks[0][0], z) - 86400, dayStart(addDays(weeks.at(-1)[6], 1), z) + 86400]; // a day spare either side
+  return [dayStart(weeks[0][0], z) - DAY, dayStart(addDays(weeks.at(-1)[6], 1), z) + DAY]; // a day spare either side
 }
 
 /**
@@ -413,12 +387,12 @@ export function weekAround(monday) {
 /** The moments a week's page covers, as the reader's days, a day spare either side: [from, to). */
 export function weekSpan(monday, zone) {
   const z = validZone(zone) ?? "UTC";
-  return [dayStart(monday, z) - 86400, dayStart(addDays(monday, 7), z) + 86400];
+  return [dayStart(monday, z) - DAY, dayStart(addDays(monday, 7), z) + DAY];
 }
 
 /** A date's name in full: "Tuesday 14 November 2026". */
 export function dayName({ year, month, day }) {
-  const weekday = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+  const weekday = FULL_WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
   return `${weekday} ${day} ${FULL_MONTHS[month - 1]} ${year}`;
 }
 
@@ -430,8 +404,7 @@ export function dayName({ year, month, day }) {
 // 19:00 stays 19:00 through clock changes; a month without the date (the 31st, a fifth Tuesday) is skipped. Each date
 // is named by its day there, YYYY-MM-DD (as iCalendar's RECURRENCE-ID would be); a one-off event's only date is ''.
 
-export const REPEATS = ["weekly", "fortnightly", "monthly-date", "monthly-day", "monthly-last"];
-const MAX_DATES = 60;
+const REPEATS = ["weekly", "fortnightly", "monthly-date", "monthly-day", "monthly-last"];
 export const MAX_REPEAT_DAYS = 366;
 const BYDAY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 const ORDINALS = ["first", "second", "third", "fourth"];
@@ -442,7 +415,6 @@ const daysIn = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
 const compactDate = (d) => dateKey(d).replace(/-/g, "");
 const fromCompact = (s) => readDate(`${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`);
 /** The day an event starts on, where it's held. */
-const startDay = (e) => { const w = wallClock(e.starts_at, e.time_zone); return { year: w.year, month: w.month, day: w.day }; };
 
 /** A rule, read strictly: { weeks: 1 | 2 } or { monthDay } or { nth, weekday }, with `until` (a date); else null. */
 export function parseRule(text) {
@@ -496,7 +468,7 @@ function ruleFits(rule, e) {
   const days = ruleDays(rule, first);
   return days.length > 0 && dateKey(days[0]) === dateKey(first) && dateKey(rule.until) >= dateKey(first)
     && dateKey(rule.until) <= dateKey(addDays(first, MAX_REPEAT_DAYS))
-    && (e.ends_at === null || e.ends_at === undefined || e.ends_at - e.starts_at < ruleGap(rule) * 86400);
+    && (e.ends_at === null || e.ends_at === undefined || e.ends_at - e.starts_at < ruleGap(rule) * DAY);
 }
 
 // Working out a date's moment where an event is held takes the time-zone rules (Intl), which costs CPU, so the dates
@@ -509,7 +481,10 @@ export function ruleDates(e) {
   return rule ? ruleDays(rule, startDay(e)).map(dateKey) : [""];
 }
 
+/** The date (year, month, day) of moment `t` in `zone`. */
 const startDayOf = (t, zone) => { const w = wallClock(t, zone); return { year: w.year, month: w.month, day: w.day }; };
+/** The date an event starts, in its own zone. */
+const startDay = (e) => startDayOf(e.starts_at, e.time_zone);
 const utcDays = (d) => Date.UTC(d.year, d.month - 1, d.day) / 86_400_000;
 
 /** One date of an event: { date, starts_at, ends_at, cancelled }, its times where it's held, lasting as the first. */
@@ -542,7 +517,7 @@ export function occurrences(e, { from = null, to = null } = {}) {
   let dates = ruleDates(e);
   if (e.rrule && (from !== null || to !== null)) {
     // A date that starts before `from` can still be on then, for as many days as the event lasts.
-    const lasts = e.ends_at === null || e.ends_at === undefined ? 1 : Math.ceil((e.ends_at - e.starts_at) / 86400) + 1;
+    const lasts = e.ends_at === null || e.ends_at === undefined ? 1 : Math.ceil((e.ends_at - e.starts_at) / DAY) + 1;
     const lo = from === null ? "" : dateKey(addDays(startDayOf(from, e.time_zone), -lasts));
     const hi = to === null ? "9999" : dateKey(addDays(startDayOf(to, e.time_zone), 1));
     dates = dates.filter((d) => d >= lo && d <= hi);
@@ -565,7 +540,7 @@ export function onDate(e, date) {
  * The repeat a form asks for (`repeat`: one of REPEATS, or nothing; `repeat_until`: YYYY-MM-DD, or nothing for a year)
  * for an event starting as `event` does, as a rule (RRULE); null for none. Returns { rrule } or { error }.
  */
-export function readRepeat(choice, untilText, event) {
+function readRepeat(choice, untilText, event) {
   if (!choice) return { rrule: null };
   if (!REPEATS.includes(choice)) return { error: "Choose how it repeats." };
   const first = startDay(event);
@@ -582,7 +557,7 @@ export function readRepeat(choice, untilText, event) {
   }[choice];
   if (!rule) return { error: "That day doesn't repeat that way: pick another." };
   const rrule = `${rule};UNTIL=${compactDate(until)}`;
-  if (event.ends_at !== null && event.ends_at - event.starts_at >= ruleGap(parseRule(rrule)) * 86400) {
+  if (event.ends_at !== null && event.ends_at - event.starts_at >= ruleGap(parseRule(rrule)) * DAY) {
     return { error: "An event that repeats has to end before its next date." };
   }
   return { rrule };
@@ -600,7 +575,7 @@ function repeatFormValues(rrule) {
 export function repeatWords(e) {
   const r = parseRule(e.rrule);
   if (!r) return "";
-  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const days = FULL_WEEKDAYS;
   const first = startDay(e);
   const how = r.weeks === 1 ? `Every week on ${days[weekdayOf(first)]}` : r.weeks === 2 ? `Every two weeks on ${days[weekdayOf(first)]}`
     : r.monthDay ? `Every month on the ${ordinalDay(r.monthDay)}`
@@ -613,7 +588,7 @@ const ordinalDay = (n) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 
 export function repeatChoices(dateText) {
   const d = readDate(dateText);
   if (!d) return [["weekly", "Every week"], ["fortnightly", "Every two weeks"], ["monthly-date", "Every month, same date"], ["monthly-day", "Every month, same weekday"]];
-  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const days = FULL_WEEKDAYS;
   const nth = Math.ceil(d.day / 7);
   return [
     ["weekly", `Every week on ${days[weekdayOf(d)]}`], ["fortnightly", `Every two weeks on ${days[weekdayOf(d)]}`],

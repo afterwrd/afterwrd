@@ -72,7 +72,7 @@ function documents(t) {
   const collection = (items, extra = {}) => ({ "@context": CONTEXT, type: "OrderedCollection", totalItems: items.length, ...extra, orderedItems: items });
   const newest = (a, b) => (b.created_at ?? 0) - (a.created_at ?? 0);
 
-  // An event (src/events.js, src/calendar.js eventObject), as sent between sites.
+  // An event, as the download writes it (an ActivityStreams Event; sites no longer send them this way).
   const eventFields = (e) => ({
     type: "Event", name: e.title, startTime: iso(e.starts_at), endTime: iso(e.ends_at ?? undefined), "afterwrd:allDay": Boolean(e.all_day),
     "afterwrd:timeZone": e.time_zone, location: e.place ? { type: "Place", name: e.place } : undefined, "afterwrd:cancelled": iso(e.cancelled_at ?? undefined),

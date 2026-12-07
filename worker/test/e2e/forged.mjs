@@ -2,7 +2,7 @@
 // for Cloudflare's runtime) into $OUT/bundle.mjs. (Friends' signed posts and comments are checked against their
 // signatures and lists: lists.mjs, and between real sites in feed.mjs.)
 import { pathToFileURL } from "node:url";
-const { linkify, photoDelete, callSite, busyText, busyUntil, isBehind, isDuplicate, icsFile, loadRelease, parseEvent, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, findOrCreateDatabase, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient, noteAddress, selfHosted, ownSecrets, D1_BINDING, databaseToKeep, GROUP_SECRETS, releaseMetadata, SITE_BINDINGS, SITE_SECRETS, workerKind, ID_PATTERN, idOrNull, isId } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+const { linkify, photoDelete, callSite, busyText, busyUntil, isBehind, isDuplicate, cleanEvent, icsFile, loadRelease, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, findOrCreateDatabase, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient, noteAddress, selfHosted, ownSecrets, D1_BINDING, databaseToKeep, GROUP_SECRETS, releaseMetadata, SITE_BINDINGS, SITE_SECRETS, workerKind, ID_PATTERN, idOrNull, isId } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 const B = "https://bob.example";
 const A = "https://ann.example";
 const hash = "a".repeat(64);
@@ -86,18 +86,23 @@ globalThis.fetch = async () => { throw new Error("no route"); };
 check("a site that can't be reached has status 0", await callSite(B, "/x").then(() => null, (e) => e).then((e) => e?.status === 0 && /Couldn't reach bob.example/.test(e.message)));
 globalThis.fetch = realFetch;
 
-// Events, as a group (or a member's site) might send them.
-const event = { type: "Event", name: "Quiz", startTime: "2027-06-12T19:00:00Z", "afterwrd:timeZone": "Europe/London" };
-check("an event is read", parseEvent(event)?.title === "Quiz");
-check("a time zone that isn't one is refused", parseEvent({ ...event, "afterwrd:timeZone": "../../etc/passwd" }) === null
-  && parseEvent({ ...event, "afterwrd:timeZone": { toString: () => "Europe/London" } }) === null);
-check("an end before the start, or weeks later, is refused", parseEvent({ ...event, endTime: "2027-06-12T18:00:00Z" }) === null
-  && parseEvent({ ...event, endTime: "2027-09-12T18:00:00Z" }) === null);
-check("an end that isn't a time is refused, not dropped", parseEvent({ ...event, endTime: "soon" }) === null);
-check("a date in another age is refused", parseEvent({ ...event, startTime: "1066-10-14T09:00:00Z" }) === null);
-check("a long title is cut, and line breaks flattened", parseEvent({ ...event, name: `a\nb${"x".repeat(500)}` })?.title.length === 200
-  && !parseEvent({ ...event, name: "a\nb" }).title.includes("\n"));
-const sneaky = parseEvent({ ...event, name: "Quiz\r\nATTENDEE:mailto:evil@example.com", location: { name: "Pub;\r\nBEGIN:VALARM" } });
+// Events, as a group (or a member's site) might send them: a signed event's details, checked exactly as readEventForm makes them.
+const event = { title: "Quiz", starts_at: 1_812_000_000, ends_at: null, all_day: 0, time_zone: "Europe/London", place: null };
+const bad = (changes) => cleanEvent({ ...event, ...changes }) === null;
+check("an event is read", cleanEvent(event)?.title === "Quiz" && cleanEvent({ ...event, place: "The Crown", ends_at: event.starts_at + 7200, cancelled: true }) !== null);
+check("a time zone that isn't one is refused", bad({ time_zone: "../../etc/passwd" }) && bad({ time_zone: { toString: () => "Europe/London" } })
+  && bad({ time_zone: "europe/london" }) && bad({ time_zone: null }));
+check("an end before the start, or weeks later, is refused", bad({ ends_at: event.starts_at - 3600 }) && bad({ ends_at: event.starts_at })
+  && bad({ ends_at: event.starts_at + 90 * 86400 }));
+check("an end that isn't a time is refused, not dropped", bad({ ends_at: "soon" }) && bad({ ends_at: 0 }) && bad({ ends_at: event.starts_at + 0.5 }));
+check("a date in another age, or no date, is refused", bad({ starts_at: -28_000_000_000 }) && bad({ starts_at: 1e13 }) && bad({ starts_at: "2027-06-12" })
+  && bad({ starts_at: undefined }) && bad({ starts_at: event.starts_at + 0.5 }));
+check("words that would be cut or flattened are refused, not changed", bad({ title: `a\nb${"x".repeat(500)}` }) && bad({ title: "a\nb" }) && bad({ title: " Quiz" })
+  && bad({ title: "" }) && bad({ title: { toString: () => "Quiz" } }) && bad({ place: "" }) && bad({ place: "x".repeat(301) }) && bad({ place: { toString: () => "Pub" } }));
+check("all_day is 0 or 1, and nothing else is an event's", bad({ all_day: true }) && bad({ all_day: 2 }) && bad({ all_day: "1" })
+  && cleanEvent({ ...event, extra: 1 }) === null && cleanEvent({ ...event, rrule: "FREQ=WEEKLY" }) === null && cleanEvent({ ...event, cancelled: false }) === null
+  && cleanEvent(null) === null && cleanEvent([event]) === null);
+const sneaky = { ...event, title: "Quiz\r\nATTENDEE:mailto:evil@example.com", place: "Pub;\r\nBEGIN:VALARM" };
 const file = icsFile({ ...sneaky, about: "" }, { uid: "x\r\nX-EVIL:1", url: "https://a.example/", about: "Hi\r\nEND:VEVENT\u2028BEGIN:VEVENT" });
 const lines = file.split("\r\n").filter((l) => !l.startsWith(" "));
 check("nothing in an event can add lines to a calendar file", !lines.some((l) => /^(ATTENDEE|BEGIN:VALARM|X-EVIL)/.test(l))

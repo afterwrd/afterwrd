@@ -2,7 +2,7 @@
 export { parseMedia, signedLink } from "../../src/friends.js";
 export { callSite, siteOrigin } from "../../src/sites.js";
 export { busyText, busyUntil, isBehind, isDuplicate } from "../../src/calls.js";
-export { icsFile, parseEvent, readEventForm } from "../../src/calendar.js";
+export { cleanEvent, icsFile, readEventForm } from "../../src/calendar.js";
 export { findOrCreateDatabase, findWorker, loadRelease } from "../../src/deploy.js";
 export { serveStatic } from "../../src/static.js";
 export { linkify } from "../../src/views/format.js";
