@@ -4,9 +4,8 @@
 // number here) or data-link (an invite link, to join), data-about (a member's join), data-role (for role), and
 // data-ask (a question to ask first). Then the page opens again, or where the site says.
 import { makeRecord } from "../records.js";
-import { savedKey } from "../browserkey.js";
+import { CANT_SIGN, signingKey } from "../browserkey.js";
 import { askFirst } from "./confirm.js";
-import { CANT_SIGN } from "./sign.js";
 
 async function post(path, body) {
   const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -24,8 +23,8 @@ document.addEventListener("click", async (e) => {
   try {
     if (d.ask && !(await askFirst(d.ask, { ok: d.askOk ?? "OK" }))) return;
     button.disabled = true;
-    const key = await savedKey();
-    if (!key?.person || key.expires < Date.now() / 1000) throw new Error(CANT_SIGN);
+    const key = await signingKey();
+    if (!key) throw new Error(CANT_SIGN);
     const kind = d.groupRecord;
     const joining = kind === "join";
     const at = await post(joining ? "/_groups/join/point" : `/_groups/${d.group}/point`, joining ? { link: d.link } : {});

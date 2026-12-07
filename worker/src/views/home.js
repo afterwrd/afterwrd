@@ -270,8 +270,8 @@ ${onThisDayCard(ctx, onThisDay)}`);
 }
 
 /**
- * Add to home screen: the browser's own Install where it has one (ui/app.js), and how to do it on each kind of device.
- * ui/app.js shows only the steps for the device it's looking at (data-device), with the rest a tap away; without
+ * Add to home screen: the browser's own Install where it has one (ui/homescreen.js), and how to do it on each kind of device.
+ * ui/homescreen.js shows only the steps for the device it's looking at (data-device), with the rest a tap away; without
  * scripts, all of them show.
  */
 export function appPage(ctx) {

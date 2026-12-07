@@ -221,10 +221,10 @@ async function postOne(text, files, say, { question, labels, audience }) {
   const mentions = /** @type {HTMLInputElement | null} */ (form.querySelector("input[name=mentions]"))?.value ?? null;
   // A post (and any poll in it) is a record signed here, with this browser's key: the owner's own (src/items.js), or
   // one in a group (src/groupcopies.js), hosted by the group.
-  const [{ audienceOf, makeRecord, pickedMentions, says }, { savedKey }, { CANT_SIGN }, { b64url }] = await Promise.all([import("./records.js"),
-    import("./browserkey.js"), import("./ui/sign.js"), import("./signed.js")]);
-  const key = await savedKey();
-  if (!key?.person || key.expires < Date.now() / 1000) throw new Error(CANT_SIGN);
+  const [{ audienceOf, makeRecord, pickedMentions, says }, { signingKey, CANT_SIGN }, { b64url }] = await Promise.all([import("./records.js"),
+    import("./browserkey.js"), import("./signed.js")]);
+  const key = await signingKey();
+  if (!key) throw new Error(CANT_SIGN);
   // Each photo is an item of its own (its own page and comments), signed first; the post lists them.
   const fields = ["hash", "thumb_hash", "width", "height", "size"];
   const own = { kind: "item", author: key.person, host: HOST ?? key.person };

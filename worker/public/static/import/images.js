@@ -1,12 +1,13 @@
 // Fingerprints and thumbnails, made in the browser while importing.
 import { MEDIA_TYPES } from "./schema.js";
 import { suffix } from "./ingest.js";
+import { hex } from "../signed.js";
 
 const THUMB_BOX = [900, 600]; // big enough for a 2x-density grid row or a single photo in a post
 
 export async function sha256(blob) {
   const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return hex(new Uint8Array(digest));
 }
 
 /** The MIME type to store a file as, from its extension or, failing that, its first bytes; null if unknown. */

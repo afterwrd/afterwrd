@@ -9,9 +9,7 @@
 // sends the form again).
 import { audienceOf, makeRecord, pickedMentions } from "../records.js";
 import { b64url } from "../signed.js";
-import { savedKey } from "../browserkey.js";
-
-export const CANT_SIGN = "This browser can't sign for you yet. Choose Let this browser sign, on Home or in Your devices.";
+import { CANT_SIGN, signingKey } from "../browserkey.js";
 
 // One date of a repeating event (data-sign-date, step 6d) has a list of its own: its first answer saw nothing there
 // (data-sign-seen-n empty).
@@ -70,8 +68,8 @@ async function roleAt(d) {
 
 /** The signed fields a form sends ({sent} and, for some, more), each JSON. Throws CANT_SIGN without a key. */
 export async function signForm(form, body) {
-  const key = await savedKey();
-  if (!key?.person || key.expires < Date.now() / 1000) throw new Error(CANT_SIGN);
+  const key = await signingKey();
+  if (!key) throw new Error(CANT_SIGN);
   const d = form.dataset;
   if (d.sign.startsWith("event-")) return /** @type {Record<string, string>} */ (await signEvent(form, body, key));
   // A like, or taking one back (src/likes.js): it names only what it's about, since it never goes on its list.
@@ -106,8 +104,8 @@ document.addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
     if (form.dataset.sign === "event-new") {
-      const key = await savedKey();
-      if (!key?.person || key.expires < Date.now() / 1000) throw new Error(CANT_SIGN);
+      const key = await signingKey();
+      if (!key) throw new Error(CANT_SIGN);
       const button = form.querySelector("button");
       if (button) button.disabled = true;
       const { made, guests, salt } = /** @type {any} */ (await signEvent(form, new FormData(form), key));

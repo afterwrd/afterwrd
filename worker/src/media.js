@@ -5,6 +5,7 @@ import { DurableObject } from "cloudflare:workers";
 import { MAX_FILE } from "../public/static/import/schema.js";
 import { checkKey } from "./objects.js";
 import { scaleTest } from "./timing.js";
+import { toHex } from "./util.js";
 
 const CHUNK = 1_900_000;
 export const HASH_RE = /^[0-9a-f]{64}$/;
@@ -115,7 +116,7 @@ export class MediaStore extends DurableObject {
     if (filled || n === 0) save();
     await hasher.close();
 
-    const actual = [...new Uint8Array(await digest.digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const actual = toHex(new Uint8Array(await digest.digest));
     if (actual !== hash) {
       this.sql.exec("DELETE FROM chunks WHERE hash = ?", hash);
       return Response.json({ error: "The file arrived damaged; try again." }, { status: 400 });

@@ -1,3 +1,5 @@
+// Kind of file: shared with the Worker (src/ and migration 0013 import it), behind sign-in. The one rule: it can't touch
+// window, document, localStorage, IndexedDB or fetch, or the Worker fails to load.
 // The ActivityStreams 2.0 shapes afterwrd speaks, shared by the Worker (what connected sites send each other,
 // src/friendhost.js, src/friendcalls.js) and the browser (Download everything, export/main.js). Everything has a
 // permanent address on the site it belongs to, so two sites, or two people's downloads, agree on what replied to what:

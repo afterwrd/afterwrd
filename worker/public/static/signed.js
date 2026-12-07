@@ -1,3 +1,5 @@
+// Kind of file: public (served before sign-in: src/static.js PUBLIC_SIGNING) and shared with the Worker. The one rule: it
+// imports nothing, and touches no window, document, storage or network.
 // Signing for afterwrd 2 (docs/signed-conversations.md), shared by the browser and the Worker. The browser signs the
 // owner's records with its browser key (made at sign-in, never leaving the browser); the Worker checks everything that
 // arrives, and signs as host with the site's hosting key. Nothing here touches the network or storage.
@@ -61,6 +63,9 @@ export function decode(bytes) {
 export async function sha256(bytes) {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", /** @type {Uint8Array<ArrayBuffer>} */ (bytes)));
 }
+
+/** Bytes as lower-case hex (a file's hash). @param {Uint8Array} bytes */
+export const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 /** @param {Uint8Array} bytes */
 export const fingerprint = async (bytes) => b64url(await sha256(bytes));

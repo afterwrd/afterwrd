@@ -4,7 +4,7 @@
 //   - the logo (or Home) goes back to Home in the history, as you left it;
 //   - the tab you opened from Home goes back to it, as it was (a group's post → Groups);
 //   - another tab goes back to the page after Home and takes its place. A short cookie names that page and the tab:
-//     asked for again, the site answers with a page that goes straight on instead of drawing it (app.js onwardPage);
+//     asked for again, the site answers with a page that goes straight on instead of drawing it (src/app.js onwardPage);
 //     shown from the browser's cache, the page's head goes on before it's drawn (nav.js onward()); brought back as it
 //     was (the back/forward cache), this script goes on (below).
 // So back from any tab is Home, and back from Home leaves afterwrd. (Places are taken, never added without a tap:
@@ -12,8 +12,8 @@
 // home-screen app on Android) to find Home in the history; elsewhere, or with no Home behind (a page opened from a
 // link), the tab takes this page's place instead, which gets most of the way. Without scripts: plain links, as before.
 
-const ONWARD = "afterwrd_onward"; // app.js ONWARD_COOKIE
-const TAB_PATHS = ["/photos", "/friend", "/groups", "/events", "/activity"]; // app.js TABS
+const ONWARD = "afterwrd_onward"; // src/app.js ONWARD_COOKIE
+const TAB_PATHS = ["/photos", "/friend", "/groups", "/events", "/activity"]; // src/app.js TABS
 const TABS = "header.site nav.main a[href], header.site a.brand[href]";
 const nav = /** @type {any} */ (globalThis).navigation;
 /** A same-site address as path and query (no #part), or null. */
@@ -67,7 +67,7 @@ addEventListener("pageshow", (e) => {
   const way = onward();
   if (!way || way.from !== here()) return;
   setOnward(null);
-  if (!TAB_PATHS.includes(way.to)) return; // only one of the tabs, as the site allows (app.js TABS; security review 2026-11 W4)
+  if (!TAB_PATHS.includes(way.to)) return; // only one of the tabs, as the site allows (src/app.js TABS; security review 2026-11 W4)
   document.documentElement.dataset.onward = "";
   // Not while the page is still being brought back: Chrome can drop a move started then. Tried again if it was.
   const from = here();

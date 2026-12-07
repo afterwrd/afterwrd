@@ -1,3 +1,5 @@
+// Kind of file: shared with the Worker (src/ imports it), behind sign-in. The one rule: it can't touch window, document,
+// localStorage, IndexedDB or fetch, or the Worker fails to load.
 // Labels on posts (PROTOCOL.md 7.2 `labels`), shared by the browser (the composer) and the site (checking a post, and
 // what friends' and groups' sites send). A label is a short word or two of the writer's own: on their own posts, theirs
 // to choose; in a group, one of the group's own, which its admins set. Labels are part of the signed post, so whoever

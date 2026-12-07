@@ -180,6 +180,10 @@ diary entry is a record signed in the owner's own browser (`ui/sign.js`, `groups
 one ("This browser can't sign for you yet"). So those need script, WebCrypto and IndexedDB, and have no no-script
 fall-back; don't look for one.
 
+Whether this browser may sign now (it has a key, the site allowed it, its 30 days haven't run out) is asked in one
+place, `signingKey()` in `browserkey.js`; a caller that must sign throws `CANT_SIGN` (beside it) on `null`. Don't test
+the key's `person` and `expires` again.
+
 The extras:
 
 - **`main.js`** imports each part in order (its header lists them). `nav.js` loads it as a module and preloads each
@@ -248,7 +252,8 @@ their readers, `sameSecret`: the compare that doesn't tell how much matched), id
 `withCookie`). An id (a person, a post, a fingerprint, a public key) is 43 characters of base64url, and anything that
 arrives from someone else and should be one is tested with `isId(value)` (or `idOrNull(value)`: the id, else null),
 never with a pattern written out again; a longer pattern with an id in it is built from `ID_PATTERN`. (The browser's
-`public/static/records.js` and `signed.js` have their own, as the browser can't import `util.js`.)
+`public/static/records.js` and `signed.js` have their own, as the browser can't import `util.js`: `signed.js` `hex` is
+`toHex`'s twin.)
 Which version is newer, and what a version looks like, is [`src/version.js`](../worker/src/version.js) (also imported by
 `central/` and `scripts/release.mjs`). The check of the site's own key is `objects.js` `checkKey`. Files in
 `selfhost/` are copied, not bundled, so they can't import any of this.

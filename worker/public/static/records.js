@@ -1,3 +1,5 @@
+// Kind of file: shared with the Worker (src/ and migration 0013 import it), behind sign-in. The one rule: it can't touch
+// window, document, localStorage, IndexedDB or fetch, or the Worker fails to load.
 // Records for afterwrd 2 (docs/signed-conversations.md, section 2), shared by the browser, which makes and signs the
 // owner's records with its browser key, and the Worker, which checks every record that arrives (src/records.js).
 //

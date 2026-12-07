@@ -4,6 +4,8 @@
 // the browser too.
 // Also, on Home, once afterwrd is opened from the home screen: one offer to turn them on (data-offer), until they're on,
 // blocked, or "Not now" on this device.
+import { fromB64url } from "./signed.js";
+
 const LATER = "afterwrd-notify-later";
 
 const installed = matchMedia("(display-mode: standalone)").matches || /** @type {any} */ (navigator).standalone === true;
@@ -15,7 +17,6 @@ async function post(path, body) {
   if (!res.ok) throw new Error(data.error || "That didn't work. Try again.");
   return data;
 }
-const keyBytes = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const deviceName = () => {
   const ua = navigator.userAgent;
   const kind = /iPhone/.test(ua) ? "iPhone" : apple ? "iPad" : /Android/.test(ua) ? "Android" : /Mac/.test(ua) ? "Mac"
@@ -35,7 +36,7 @@ async function turnOn(registration, key) {
     await subscription.unsubscribe(); // made for a key this site no longer has, or forgotten: start again
     subscription = null;
   }
-  subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
+  subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(key) });
   await post("/_push/devices", { ...subscription.toJSON(), name: deviceName(), preview: true });
 }
 

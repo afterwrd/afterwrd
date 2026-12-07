@@ -113,7 +113,7 @@ const onward = () => html`<script nonce="${nonce()}">
   if (!found) return;
   let way = null;
   try { way = JSON.parse(decodeURIComponent(found[1])); } catch {}
-  // Only on to one of the tabs, as the site allows (app.js TABS): never anywhere a cookie could name (security review 2026-11 W4).
+  // Only on to one of the tabs, as the site allows (src/app.js TABS): never anywhere a cookie could name (security review 2026-11 W4).
   if (!way || way.from !== location.pathname + location.search || !["/photos", "/friend", "/groups", "/events", "/activity"].includes(way.to)) return;
   document.cookie = "afterwrd_onward=; path=/; max-age=0; samesite=strict";
   document.documentElement.dataset.onward = "";
@@ -198,7 +198,7 @@ export const ownerMenu = ({ memories = true, updateWaiting = false } = {}) => [
   { key: "diary", label: "Diary", href: "/diary" },
   ...(memories ? [{ key: "memories", label: "Memories", href: "/memories" }] : []),
   { key: "devices", label: "Your devices", href: "/_admin" },
-  { key: "app", label: "Add to home screen", href: "/app" }, // hidden in the app itself (ui/app.js)
+  { key: "app", label: "Add to home screen", href: "/app" }, // hidden in the app itself (ui/homescreen.js)
   { key: "import", label: "Import", href: "/_admin/import" },
   { key: "export", label: "Download everything", href: "/_admin/export" },
   { key: "update", label: updateWaiting ? "Update available" : "Update", href: "/_admin/update", badge: updateWaiting },
@@ -208,7 +208,7 @@ export const ownerMenu = ({ memories = true, updateWaiting = false } = {}) => [
 // The parts public/static/ui/main.js imports, fetched alongside it rather than after it (a slow phone network would
 // otherwise wait twice before asking first, in place and the rest work). Keep in step with main.js's imports; one
 // missing here still works, just a moment later.
-const UI_PARTS = ["confirm", "look", "menus", "drafts", "inplace", "sign", "threads", "arriving", "search", "autosubmit", "mentions", "app", "back", "viewer", "tabs"];
+const UI_PARTS = ["confirm", "look", "menus", "drafts", "inplace", "sign", "threads", "arriving", "search", "autosubmit", "mentions", "homescreen", "back", "viewer", "tabs"];
 const UI_PRELOAD = UI_PARTS.map((part, i) =>
   html`${i > 0 && "\n"}<link rel="modulepreload" href="${asset(`/static/ui/${part}.js`)}" integrity="${integrity(`/static/ui/${part}.js`)}">`);
 

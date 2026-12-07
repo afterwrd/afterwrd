@@ -5,7 +5,7 @@
 // does the asking.
 import { passkeySigns } from "../passkey.js";
 import { fingerprintOf, fromB64url, signAs } from "../signed.js";
-import { keyAllowed, newBrowserKey, savedKey } from "../browserkey.js";
+import { keyAllowed, newBrowserKey, signingKey } from "../browserkey.js";
 
 /** @param {string} path @param {any} body */
 async function keysApi(path, body) {
@@ -13,12 +13,6 @@ async function keysApi(path, body) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "That didn't work. Try again.");
   return data;
-}
-
-/** Whether this browser has a key that signs for the owner now. */
-async function canSign() {
-  const key = await savedKey();
-  return Boolean(key?.person && key.expires > Date.now() / 1000);
 }
 
 /** Makes this browser a key and has one of the owner's passkeys let it sign for them (one prompt). */
@@ -34,7 +28,7 @@ async function letThisBrowserSign() {
 }
 
 const box = /** @type {HTMLElement | null} */ (document.querySelector("[data-browser-sign]"));
-if (box && !(await canSign())) {
+if (box && !(await signingKey())) {
   box.hidden = false;
   const button = /** @type {HTMLButtonElement | null} */ (box.querySelector("button"));
   const error = /** @type {HTMLElement | null} */ (box.querySelector(".error"));

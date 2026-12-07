@@ -2,6 +2,8 @@
 // Each photo is redrawn here as a JPEG of at most 2560px a side, which also drops what phones hide inside photos
 // (where it was taken, the device), plus a thumbnail. Both go up by their SHA-256 through the import's file
 // endpoints; the caller then saves the post or album with the details this returns.
+import { hex } from "./signed.js";
+
 const MAX_SIDE = 2560;
 /** @type {[number, number]} */
 const THUMB_BOX = [900, 600]; // as the import's thumbnails
@@ -17,7 +19,7 @@ async function jpeg(bitmap, [boxWidth, boxHeight], quality) {
 
 async function sha256(blob) {
   const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return hex(new Uint8Array(digest));
 }
 
 /** Said when the site can't be reached at all (fetch itself fails: no signal, no Wi-Fi). As ui/inplace.js OFFLINE. */
