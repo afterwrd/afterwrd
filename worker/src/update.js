@@ -25,7 +25,7 @@ import pkg from "../package.json";
 import { connectedToken, testingHere, tokenFor } from "./cloudflare.js";
 import { api, databaseToKeep, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, ownSecrets, stageVersion, uploadAssets, workerKind } from "./deploy.js";
 import { recovering } from "./recover.js";
-import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, healthCheck, laterAuto, listForward, runningSince, setEarly, startRunNow, switchCarefully, turnOff } from "./auto.js";
+import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, groupHealthCheck, healthCheck, laterAuto, listForward, releasesBase, runningSince, setEarly, startRunNow, switchCarefully, turnOff } from "./auto.js";
 import { checkNewer, PROBLEM_KEY } from "./migrate.js";
 import { releaseKey, signedList } from "./signing.js";
 import { html, json, now, pageData, sha256Hex, readJson } from "./util.js";
@@ -249,18 +249,40 @@ async function madeGroups(db) {
 /** Those of them running an older version than this site. */
 export const groupsBehind = async (db) => (await madeGroups(db)).filter((g) => g.version && isLaterVersion(VERSION, g.version));
 
-/** Brings a group this site made up to this site's version: its files, then its code (keeping its database and secrets). */
+/**
+ * Brings a group this site made up to this site's version: its files, then its code (keeping its database and secrets),
+ * put back as it was if the new version doesn't come up healthy.
+ */
 async function updateGroup(request, env, path, body) {
   try {
     const url = new URL(request.url);
     const { token } = await updateToken(request, env, url);
     const group = (await groupsBehind(env.DB)).find((g) => g.id === Number(body.group));
     if (!group || !/^[0-9a-f]{32}$/.test(group.account)) throw new Error("That group is already up to date, or couldn't be reached.");
-    const release = await loadRelease(GROUP_RELEASE, await signedManifest(env, url.origin, VERSION));
+    const release = await loadRelease(`${releasesBase(env, url.origin)}/v${VERSION}`, await signedManifest(env, url.origin, VERSION));
     if (path === "/group-assets") return json({ jwt: await uploadAssets(token, group.account, group.script, release, { most: FILES_AT_ONCE }) });
     const settings = await api(token, `/accounts/${group.account}/workers/scripts/${group.script}/settings`);
     if (!isGroupWorker(settings, group)) throw new Error("That Worker isn't the group's any more, so it wasn't updated.");
-    await deployVersion(token, group.account, group.script, release, { jwt: body.jwt, databaseId: group.database, settings });
+    // Staged, then switched, and put back if the group doesn't answer healthily, as the automatic update does it (auto.js
+    // groupStep). A release that adds a new kind of store can't be staged: deployed directly.
+    let versionId;
+    try {
+      versionId = await stageVersion(token, group.account, group.script, release, { jwt: body.jwt, databaseId: group.database, settings });
+    } catch (error) {
+      if (!error.needsHand) throw error;
+      await deployVersion(token, group.account, group.script, release, { jwt: body.jwt, databaseId: group.database, settings });
+      return json({ ok: true });
+    }
+    const { check, migrated } = groupHealthCheck(group);
+    const switched = await switchCarefully(env, url.origin, token, group.account, group.script, versionId, check, null, { migrated });
+    if (switched.result === "kept") {
+      throw new Error(`afterwrd ${VERSION} had already updated ${group.name}'s database when it failed its checks, so it was kept:`
+        + " the older version can't run on it. Please tell whoever looks after afterwrd.");
+    }
+    if (switched.result !== "done") {
+      throw new Error(`afterwrd ${VERSION} didn't ${switched.result === "unhealthy" ? "work" : "start"} on ${group.name}, so it was put back as it was.`
+        + " Nothing in it has changed. Please tell whoever looks after afterwrd.");
+    }
     return json({ ok: true });
   } catch (error) {
     return json({ error: error.message }, 400);

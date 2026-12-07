@@ -76,7 +76,7 @@ function uploadSession(script, body) {
 // A group this site made, in the same account (added further down): its Worker's live version, and the afterwrd
 // version its ping says it runs.
 const SITE_VERSION = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
-const grp = { live: "22222222-2222-4222-8222-222222222222", version: "0.1.0", versions: [], deployments: [] };
+const grp = { live: "22222222-2222-4222-8222-222222222222", version: "0.1.0", versions: [], deployments: [], broken: false };
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1:8799");
   let body = "";
@@ -123,7 +123,7 @@ const server = createServer(async (req, res) => {
   asked.push(`${req.method} ${api} ${auth}`);
   // The group as a switch sees it: its Worker answers /_version as whichever version is live, while its ping, answered
   // by the group's object, can still be the old code (on Cloudflare a busy object keeps it for minutes after a switch).
-  if (url.pathname === "/grp/_version") return send(200, { id: grp.live });
+  if (url.pathname === "/grp/_version") return grp.broken ? send(500, "Error 1101", "text/plain") : send(200, { id: grp.live });
   if (url.pathname === "/grp/_group/ping") return send(200, { afterwrd: "group", version: "0.1.0" });
   const gat = `/accounts/${ACCOUNT}/workers/scripts/localhost-grp`;
   if (api === `${gat}/settings`) {
@@ -500,6 +500,22 @@ const handStep = await owner.evaluate(async () => {
 });
 check("while they're on, updating by hand uses their access instead of asking to connect",
   !/Connect Cloudflare first/.test(handStep) && token.refreshes.length === refreshesBeforeHand + 1, handStep);
+// A group updated by hand is staged, switched and checked, as the automatic update does it, and put back if it doesn't
+// come up (the Update page's "Update the groups"; its steps are group-assets, then group-deploy).
+const handGroup = () => owner.evaluate(async () => {
+  const post = async (step, body) => (await fetch(`/_admin/update/${step}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+  let jwt = null;
+  for (let i = 0; i < 30 && !jwt; i++) ({ jwt } = await post("group-assets", { group: 1 }));
+  return post("group-deploy", { group: 1, jwt });
+});
+const groupBefore = grp.live;
+grp.broken = true;
+const handBad = await handGroup();
+check("a group updated by hand whose new version doesn't answer is put back as it was",
+  /didn't (work|start) on Book club, so it was put back/.test(handBad.error ?? "") && grp.live === groupBefore && grp.deployments.at(-1) === groupBefore, JSON.stringify([handBad, grp.live, grp.deployments]));
+grp.broken = false;
+const handGood = await handGroup();
+check("…and one that answers is switched to, staged first", handGood.ok === true && grp.live !== groupBefore && grp.versions.includes(grp.live), JSON.stringify([handGood, grp.live, grp.versions]));
 // Turned off while a run holds the lock: off at once, but the grant stays until the run has finished with it.
 sql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('auto_lock', '${Math.floor(Date.now() / 1000)}:testrun')`);
 const refreshesMidRun = token.refreshes.length;
