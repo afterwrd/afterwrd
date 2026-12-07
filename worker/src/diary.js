@@ -82,6 +82,15 @@ export async function handleDiaryKeys(request, env) {
   return json({ ok: true });
 }
 
+/**
+ * A diary entry, as a piece of a WHERE on `items` (alias `a`): a post for nobody but the owner (an audience of no one,
+ * so nobody invited) and not an event (an event with all its guests taken off reads the same). checkNewPost (items.js)
+ * makes every such post a locked one, so this and "has `sealed` content" agree; this is the one for lists, the other
+ * (handleDiaryKeys) asks the different question "is anything locked at all?".
+ */
+export const diaryEntrySql = (a = "i") => `${a}.audience = 'invited' AND NOT EXISTS (SELECT 1 FROM item_guests g WHERE g.item = ${a}.id)
+  AND json_extract(${a}.content, '$.type') != 'event'`;
+
 /** Whether a post's `sealed` content is a locked diary entry's shape: {v: 1, iv, data}, nothing else. */
 export const sealedOk = (sealed) => Boolean(sealed) && typeof sealed === "object" && Object.keys(sealed).sort().join() === "data,iv,v"
   && sealed.v === 1 && typeof sealed.iv === "string" && sealed.iv.length === SEALED_IV_LENGTH && B64URL_RE.test(sealed.iv)

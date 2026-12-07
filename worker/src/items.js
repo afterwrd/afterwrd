@@ -24,7 +24,7 @@ import { markRemoved } from "./reports.js";
 import { canMakeList, makeList } from "./friendlists.js";
 import { likesShown } from "./likes.js";
 import { labelsOk } from "../public/static/labels.js";
-import { sealedOk } from "./diary.js";
+import { diaryEntrySql, sealedOk } from "./diary.js";
 import { ownHost, ownIdentity, ownMove, ownPerson } from "./owner.js";
 import { friendSql } from "./predicates.js";
 
@@ -802,7 +802,7 @@ export async function ownItemsWhere(db, { from = null, to = null, q = "", year =
   // With one of the owner's labels (public/static/labels.js).
   if (label) { where.push("EXISTS (SELECT 1 FROM json_each(json_extract(i.content, '$.labels')) WHERE value = ?)"); params.push(label); }
   // Only their diary: posts for nobody but them (an audience of no one).
-  if (diary) where.push("i.audience = 'invited' AND NOT EXISTS (SELECT 1 FROM item_guests g WHERE g.item = i.id) AND json_extract(i.content, '$.type') != 'event'");
+  if (diary) where.push(diaryEntrySql());
   if (from !== null) { where.push("i.created_at >= ?"); params.push(from); }
   if (to !== null) { where.push("i.created_at < ?"); params.push(to); }
   if (q) { where.push("json_extract(i.content, '$.text') LIKE ?"); params.push(`%${q}%`); }
@@ -863,7 +863,7 @@ export async function namesFor(db, people) {
 /** The labels the owner has put on their posts, most used first: to suggest as they write. @param {D1Database} db */
 export async function ownLabels(db, { diary = false } = {}) {
   const { results } = await db.prepare(`SELECT l.value AS label, COUNT(*) AS n FROM items i, json_each(json_extract(i.content, '$.labels')) l
-    WHERE i.type = 'post' ${diary ? "AND i.audience = 'invited' AND NOT EXISTS (SELECT 1 FROM item_guests g WHERE g.item = i.id)" : ""}
+    WHERE i.type = 'post' ${diary ? `AND ${diaryEntrySql()}` : ""}
     GROUP BY l.value ORDER BY n DESC, l.value LIMIT 50`).all();
   return results.map((r) => String(r.label));
 }
