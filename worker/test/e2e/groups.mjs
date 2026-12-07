@@ -921,7 +921,10 @@ await bob.goto(`${B}/groups/${bobGroup}/members`);
 await bob.screenshot({ path: `${OUT}/group-members-friends-phone.png`, fullPage: true });
 await bob.setViewport({ width: 1280, height: 800 });
 const annAtBob = sql(stateB, `SELECT id FROM connections WHERE origin = '${A}'`)[0].id;
-check("Bob removes Ann", (await post(bob, `/_admin/connections/${annAtBob}/disconnect`, {})).ok === true && n(stateA, `connections WHERE origin = '${B}'`) === 0);
+// As the Remove friend button does it: a form, answered with a redirect to Friends.
+const removed = await bob.evaluate(async (p) => (await fetch(p, { method: "POST", redirect: "manual", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "" })).type,
+  `/_admin/connections/${annAtBob}/disconnect`);
+check("Bob removes Ann", removed === "opaqueredirect" && n(stateA, `connections WHERE origin = '${B}'`) === 0);
 await ann.goto(`${A}/groups/${annGroup}/members`);
 await ask(ann, B);
 check("…and she can't ask again from the group", (await text(ann, "body")).includes("already asked") && n(stateB, `connections WHERE origin = '${A}'`) === 0);
