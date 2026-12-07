@@ -2,7 +2,8 @@
 // the Facebook download's pages, the Memories tabs. Views only draw: they read nothing and change nothing.
 
 
-import { asset, favicon, initial, ownerMain, ownerMenu, siteHeader } from "./nav.js";
+import { asset } from "./assets.js";
+import { favicon, initial, ownerMain, ownerMenu, siteHeader } from "./nav.js";
 import { html, raw, scriptJson } from "./html.js";
 
 // Memories: everything from the Facebook download, each shown if the owner published that section.

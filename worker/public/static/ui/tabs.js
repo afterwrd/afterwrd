@@ -12,9 +12,9 @@
 // home-screen app on Android) to find Home in the history; elsewhere, or with no Home behind (a page opened from a
 // link), the tab takes this page's place instead, which gets most of the way. Without scripts: plain links, as before.
 
-const ONWARD = "afterwrd_onward"; // src/app.js ONWARD_COOKIE
-const TAB_PATHS = ["/photos", "/friend", "/groups", "/events", "/activity"]; // src/app.js TABS
-const TABS = "header.site nav.main a[href], header.site a.brand[href]";
+import { ONWARD_COOKIE, TABS } from "../onward.js";
+
+const TAB_LINKS = "header.site nav.main a[href], header.site a.brand[href]";
 const nav = /** @type {any} */ (globalThis).navigation;
 /** A same-site address as path and query (no #part), or null. */
 const pathOf = (href) => {
@@ -25,16 +25,16 @@ const pathOf = (href) => {
 };
 /** Where a tab switch is going, through which page: {from, to}, or null to forget it. */
 const setOnward = (way) => {
-  document.cookie = `${ONWARD}=${way ? encodeURIComponent(JSON.stringify(way)) : ""}; path=/; max-age=${way ? 15 : 0}; samesite=strict`;
+  document.cookie = `${ONWARD_COOKIE}=${way ? encodeURIComponent(JSON.stringify(way)) : ""}; path=/; max-age=${way ? 15 : 0}; samesite=strict`;
 };
 const onward = () => {
-  const value = document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${ONWARD}=`))?.slice(ONWARD.length + 1);
+  const value = document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${ONWARD_COOKIE}=`))?.slice(ONWARD_COOKIE.length + 1);
   try { return value ? JSON.parse(decodeURIComponent(value)) : null; } catch { return null; }
 };
 const here = () => location.pathname + location.search;
 
 document.addEventListener("click", (e) => {
-  const link = /** @type {HTMLAnchorElement | null} */ (/** @type {Element} */ (e.target).closest?.(TABS));
+  const link = /** @type {HTMLAnchorElement | null} */ (/** @type {Element} */ (e.target).closest?.(TAB_LINKS));
   if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const to = pathOf(link.href);
   if (!to || location.pathname === "/") return; // from Home: an ordinary link, one step
@@ -67,7 +67,7 @@ addEventListener("pageshow", (e) => {
   const way = onward();
   if (!way || way.from !== here()) return;
   setOnward(null);
-  if (!TAB_PATHS.includes(way.to)) return; // only one of the tabs, as the site allows (src/app.js TABS; security review 2026-11 W4)
+  if (!TABS.includes(way.to)) return; // only one of the tabs (onward.js TABS; security review 2026-11 W4)
   document.documentElement.dataset.onward = "";
   // Not while the page is still being brought back: Chrome can drop a move started then. Tried again if it was.
   const from = here();

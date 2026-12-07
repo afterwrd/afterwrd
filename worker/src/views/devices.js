@@ -3,7 +3,8 @@
 import { nonce } from "../nonce.js";
 import { html, scriptJson } from "./html.js";
 import { mentionData } from "./layout.js";
-import { asset, favicon, integrity, ownerHeader } from "./nav.js";
+import { asset, integrity } from "./assets.js";
+import { favicon, ownerHeader } from "./nav.js";
 
 function day(ts) {
   return ts ? new Date(ts * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";

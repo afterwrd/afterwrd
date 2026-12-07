@@ -5,7 +5,8 @@ import { connectLink } from "../cloudflare.js";
 import { closedGroup } from "../groups.js";
 import { fmtDate } from "./format.js";
 
-import { asset, icon } from "./nav.js";
+import { asset } from "./assets.js";
+import { icon } from "./icons.js";
 import { host } from "../sites.js";
 import { html, raw, scriptJson } from "./html.js";
 import { faceFor } from "./friends.js";

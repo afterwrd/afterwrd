@@ -1,6 +1,7 @@
 // Download everything (export.js): the page; the zip is made in the browser (public/static/export/main.js).
 import { html } from "./html.js";
-import { asset, integrity, favicon, ownerHeader } from "./nav.js";
+import { asset, integrity } from "./assets.js";
+import { favicon, ownerHeader } from "./nav.js";
 
 export function exportPage({ me = null } = {}) {
   return html`<!doctype html>

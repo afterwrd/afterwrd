@@ -23,7 +23,7 @@ export async function serveStatic(request, env, hashes = HASHES) {
   const { pathname } = url;
   const expected = Object.hasOwn(hashes, pathname) ? hashes[pathname] : null;
   if (!expected) return new Response("Not found", { status: 404 });
-  // Asked for by its fingerprint (views/nav.js asset), the file can be kept for good: that address only ever has
+  // Asked for by its fingerprint (views/assets.js asset), the file can be kept for good: that address only ever has
   // these contents, checked below before they're sent. Any other address is checked by the browser each time.
   const pinned = url.searchParams.get("v") === expected.slice(0, 16);
   // The fonts are named in the stylesheet, so their addresses can't carry a fingerprint: they're kept a week. (Give a

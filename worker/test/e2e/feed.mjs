@@ -137,7 +137,7 @@ check("A friend's page says how long it waited on the database and their site, a
   && /calls;desc="Calls out: [1-9]\d* of 50; to objects: \d+"/.test(timing) && /total;dur=\d+/.test(timing), timing);
 const others = await Promise.all([fetch(`${A}/_auth/login`), siteCall(stateB, B, `${A}/_p/items?since=0`)]);
 check("…but not signed out, nor in answer to a friend's site", others[1].status === 200 && others.every((r) => !r.headers.has("server-timing")));
-// Site files by their fingerprint are kept for good; by any other address they're checked each time (static.js, nav.js).
+// Site files by their fingerprint are kept for good; by any other address they're checked each time (static.js, assets.js).
 const css = await ann.$eval('link[rel=stylesheet][href^="/static/style.css"]', (l) => l.getAttribute("href"));
 const kept = await ann.evaluate((pinned) => Promise.all([pinned, "/static/style.css", "/static/style.css?v=0000000000000000"]
   .map((u) => fetch(u).then((r) => r.headers.get("cache-control")))), css);

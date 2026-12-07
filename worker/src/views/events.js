@@ -3,7 +3,7 @@
 import { nonce } from "../nonce.js";
 
 import { dateKey, datesOf, dayName, eventDay, eventDays, eventTime, eventWhen, finishedAt, monthAround, monthWeeks, repeatChoices, repeatWords, today, weekAround } from "../calendar.js";
-import { icon } from "./nav.js";
+import { icon } from "./icons.js";
 import { attrs, html, raw } from "./html.js";
 import { groupBase, groupHead } from "./groups.js";
 import { groupItemCard } from "./items.js";

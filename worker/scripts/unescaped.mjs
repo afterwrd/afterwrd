@@ -12,7 +12,7 @@ const worker = fileURLToPath(new URL("..", import.meta.url));
 // file: how many, and why each is safe.
 const ALLOWED = {
   "src/views/format.js": [1, "linkify: every part of the words escaped, mentions matched in the escaped words, links only to http(s) addresses, escaped"],
-  "src/views/nav.js": [1, "icon: SVG written in nav.js's ICONS, chosen by name"],
+  "src/views/icons.js": [1, "icon: SVG written in icons.js's ICONS, chosen by name"],
   "src/views/pages.js": [1, "page(): its own CLIENT and SIGNING scripts, and a page's script, which the type checks let be only fixed text"],
 };
 

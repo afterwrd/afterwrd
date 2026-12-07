@@ -108,6 +108,7 @@ Views live in [`src/views/`](../worker/src/views/), one file per area:
 | `pages.js` | the pages for people who aren't signed in (sign-in, device links, messages) |
 | `layout.js` | the page frame (`page`, `layout`) |
 | `nav.js` | the header and menus |
+| `assets.js`, `icons.js` | a script's or stylesheet's fingerprinted address, integrity value and the import map; the icons |
 | `parts.js` | pieces used everywhere: cards, threads, menus, edit boxes, polls, the composer |
 | `html.js` | the `html` template tag |
 | `format.js` | dates, summaries, picture addresses |
@@ -187,7 +188,8 @@ the key's `person` and `expires` again.
 The extras:
 
 - **`main.js`** imports each part in order (its header lists them). `nav.js` loads it as a module and preloads each
-  part: **keep `UI_PARTS` in `src/views/nav.js` in step with `main.js`.**
+  part, worked out from the files in `ui/` (`assets.js` `UI_PRELOAD`: every one but `main.js` and `letsign.js`), so a new
+  part needs no list to keep.
 - **Forms sent in place** ([`inplace.js`](../worker/public/static/ui/inplace.js)): a `form[data-inplace]` is sent with
   `fetch`. On success, the nearest `[data-region]` (found by its `id`) is replaced with a fresh copy, drawn by the
   site exactly as it would draw the whole page. `data-inplace="remove"` removes the region instead (a deleted post,
@@ -208,7 +210,7 @@ offline page. It never makes requests itself, so it can't get round the `Origin`
 | Kind | Which | Rule |
 |---|---|---|
 | **Public**, served before anyone signs in | `signed.js`, `browserkey.js` (`PUBLIC_SIGNING` in `src/static.js`), the fonts and the home-screen app | Code only, the same for every site. May import only other public files, and holds nothing site-specific: an import of anything else would serve that file to everyone and break the sign-in page only in a signed-out browser. |
-| **Shared with the Worker** | `signed.js`, `records.js`, `labels.js`, `activity.js` (imported by `src/` and by migration 0013) | Touch no `window`, `document`, `localStorage`, `IndexedDB` or `fetch`, or the Worker fails to load. |
+| **Shared with the Worker** | `signed.js`, `records.js`, `labels.js`, `activity.js` (imported by `src/` and by migration 0013), `onward.js` (the tabs a tab-switch cookie may go on to: `app.js`, `nav.js` and `ui/tabs.js` all read it) | Touch no `window`, `document`, `localStorage`, `IndexedDB` or `fetch`, or the Worker fails to load. |
 | **Browser only**, behind sign-in | everything else | Free to use the page. |
 
 ## Adding a page

@@ -1,6 +1,7 @@
 // The owner's birthday choices (birthdays.js): whether friends may know it, and a birthday post on the day.
 import { html } from "./html.js";
-import { asset, favicon, integrity, ownerHeader } from "./nav.js";
+import { asset, integrity } from "./assets.js";
+import { favicon, ownerHeader } from "./nav.js";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 /** "14 March". */

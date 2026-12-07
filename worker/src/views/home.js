@@ -5,7 +5,8 @@ import { fmtDate, summary, thumbUrl } from "./format.js";
 import { nonce } from "../nonce.js";
 import { isId } from "../util.js";
 
-import { asset, integrity, icon } from "./nav.js";
+import { asset, integrity } from "./assets.js";
+import { icon } from "./icons.js";
 import { host } from "../sites.js";
 import { html, raw } from "./html.js";
 import { askedBecause, friendFace, introductionCard, olderLink } from "./friends.js";

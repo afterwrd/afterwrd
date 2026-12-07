@@ -3,7 +3,7 @@
 // shape of like records, an audience's fingerprint, and birthday posts a site signs.
 import { pathToFileURL } from "node:url";
 const { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment, messageOf, placeOf, parseRecord,
-  OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, signed } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+  ownerMain, TABS, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, signed } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 let failed = 0;
 const check = (name, ok, extra = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && extra ? `  (${extra})` : ""}`); };
 const at = (zone, year, month, day, hour = 0, minute = 0) => zonedMoment({ year, month, day, hour, minute }, zone);
@@ -100,6 +100,11 @@ check("a site's own birthday post checks", Boolean((await byHost({})).got?.byHos
 check("…but not one mentioning someone", (await byHost({ mentions: ["m".repeat(43)] })).why === "bad");
 check("…nor one with a time or audience of its own", (await byHost({ before: noon - 86400 * 400 })).why === "bad"
   && (await byHost({ audience: { kind: "invited", fp: "f".repeat(43) } })).why === "bad");
+
+// --- the header's tabs ---------------------------------------------------------------------------------------------
+// onward.js TABS is what a tab-switch cookie may name (security review 2026-11 W4): it has to be the menu's own tabs.
+const menuTabs = ownerMain().filter((item) => item.key !== "home").map((item) => item.href);
+check("the tabs a cookie may go on to are the menu's tabs, in order", menuTabs.join() === TABS.join(), menuTabs.join());
 
 console.log(failed ? `\n${failed} failed` : "\nAll logic checks passed");
 process.exit(failed ? 1 : 0);

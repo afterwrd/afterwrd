@@ -1,6 +1,7 @@
 // The owner's import page. The work happens in the browser (public/static/import/main.js): the export is read
 // on this computer and only the ticked sections are uploaded.
-import { asset, integrity, favicon, ownerHeader } from "./nav.js";
+import { asset, integrity } from "./assets.js";
+import { favicon, ownerHeader } from "./nav.js";
 import { html } from "./html.js";
 
 const SECTION_CHOICES = [

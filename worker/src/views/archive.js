@@ -8,7 +8,7 @@ import { fromPost, itemCard, OWN, photoComments, photoDelete, postWords } from "
 import {
   dateRange, EMOJI, fmtAgo, fmtDate, fmtDatetime, linkify, mediaUrl, number, safeUrl, summary, thumbUrl } from "./format.js";
 
-import { icon } from "./nav.js";
+import { icon } from "./icons.js";
 import { html, raw } from "./html.js";
 import { layout, page } from "./layout.js";
 import { commentCard, composer, feed, has, justified, labelShown, likesFor, options, ownerPhrase, pager, personLink, postCard, reactionRow, yearSelect } from "./parts.js";

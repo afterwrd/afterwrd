@@ -5,7 +5,8 @@ import { connectLink } from "../cloudflare.js";
 import { checkedWords, resultHtml } from "./checks.js";
 import { html } from "./html.js";
 import { mentionData } from "./layout.js";
-import { asset, favicon, ownerHeader } from "./nav.js";
+import { asset } from "./assets.js";
+import { favicon, ownerHeader } from "./nav.js";
 
 /** The Connect button for a step, or a note that it's done. */
 function connectPart(connected, back, what, background = false) {

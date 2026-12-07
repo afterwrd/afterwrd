@@ -32,6 +32,7 @@ import { messagePage } from "./views/pages.js";
 import { keepError, placeOf } from "./errors.js";
 import { signedFor } from "./share.js";
 import { PUBLIC_APP, PUBLIC_FONT, PUBLIC_SIGNING, serveStatic } from "./static.js";
+import { ONWARD_COOKIE, TABS } from "../public/static/onward.js";
 import { html, json, readCookie } from "./util.js";
 import { bodyBytes } from "./calls.js";
 import { countRequest, testLimits } from "./limits.js";
@@ -284,8 +285,6 @@ function fromElsewhere(request) {
 // the way (unless the browser kept it), with a short cookie saying which page and where to: instead of drawing it, a
 // page with nothing to show takes the browser straight on, in its place, and the cookie goes. Only to one of the tabs,
 // and only for the page named, opened as a page (not a prefetch).
-const TABS = ["/photos", "/friend", "/groups", "/events", "/activity"];
-const ONWARD_COOKIE = "afterwrd_onward";
 /** Where a tab switch is going, if this request is for the page it's passing through, or null. */
 function onwardTab(request, url) {
   if (request.headers.get("Sec-Fetch-Dest") !== "document" || request.headers.get("Sec-Purpose")) return null;

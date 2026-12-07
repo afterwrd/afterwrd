@@ -2,7 +2,8 @@
 import { nonce } from "../nonce.js";
 import { host } from "../sites.js";
 import { html, raw } from "./html.js";
-import { asset, favicon, ownerHeader } from "./nav.js";
+import { asset } from "./assets.js";
+import { favicon, ownerHeader } from "./nav.js";
 
 /** The page around each of these: `body` is html, and `script` (html too, or nothing) the page's own script. */
 function shell(me, title, body, script = null) {

@@ -4,7 +4,8 @@ import { nonce } from "../nonce.js";
 import { friendItemCard } from "./items.js";
 import { aspect, dateRange, fmtAgo, fmtDate, fmtDatetime, linkify, number, safeUrl, summary } from "./format.js";
 
-import { icon, initial } from "./nav.js";
+import { icon } from "./icons.js";
+import { initial } from "./nav.js";
 import { gone } from "../friendcopies.js";
 import { host } from "../sites.js";
 import { html, raw } from "./html.js";

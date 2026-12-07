@@ -3,7 +3,9 @@
 import { aspect, EMOJI, fmtDate, fmtDatetime, linkify, mediaUrl, number, safeUrl, summary, thumbUrl } from "./format.js";
 
 import { MAX_OPTION } from "../polls.js";
-import { asset, integrity, icon, initial } from "./nav.js";
+import { asset, integrity } from "./assets.js";
+import { icon } from "./icons.js";
+import { initial } from "./nav.js";
 import { html, raw } from "./html.js";
 import { guestPicker } from "./events.js";
 import { mentionData } from "./layout.js";
