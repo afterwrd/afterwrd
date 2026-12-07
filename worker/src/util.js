@@ -96,6 +96,16 @@ export function escape(text) {
 /** A person's words as they are kept: line breaks as \n, nothing around them; "" if it isn't text. */
 export const cleanText = (/** @type {unknown} */ text) => (typeof text === "string" ? text.replace(/\r\n?/g, "\n").trim() : "");
 
+/**
+ * A request's JSON body as an object, or {} if it has none, isn't JSON, or isn't an object (so what it should have said
+ * is missing, and the caller says so in its own words; a body of `null` is not a crash).
+ * @param {Request} request @returns {Promise<any>}
+ */
+export async function readJson(request) {
+  const data = await request.json().catch(() => null);
+  return data && typeof data === "object" && !Array.isArray(data) ? data : {};
+}
+
 // --- hashing and encoding -------------------------------------------------------------------------------------------
 
 /** Bytes as lower-case hex. */

@@ -39,7 +39,7 @@ import { checkRecord } from "./records.js";
 import { signedFile } from "./share.js";
 import { backTo } from "./auth.js";
 import { messagePage } from "./views/pages.js";
-import { DATE_RE, parseRecord } from "../public/static/records.js";
+import { DATE_RE, recordOf } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
 import { html, isId, json, now, Refusal, withoutKeys } from "./util.js";
 import { chargedTo, keepGroupUsage } from "./allowances.js";
@@ -156,7 +156,7 @@ async function fillGaps(env, from, group, data) {
     sents.push({ sent: item?.sent, taken: item?.taken }, ...(Array.isArray(item?.records) ? item.records.slice(0, 60).map((x) => ({ sent: x?.sent, taken: x?.taken })) : []));
   }
   for (const proof of Object.values(data.roles ?? {}).slice(0, 50)) sents.push({ sent: proof?.join }, { sent: proof?.role });
-  const parsed = sents.map((x) => ({ ...x, record: typeof x.sent?.record === "string" ? parseRecord(fromB64url(x.sent.record)) : null })).filter((x) => x.record);
+  const parsed = sents.map((x) => ({ ...x, record: recordOf(x.sent) })).filter((x) => x.record);
   const records = parsed.map((x) => x.record);
   if (!records.length) return [];
   const sent = data.delegations && typeof data.delegations === "object" ? data.delegations : {};
@@ -506,7 +506,7 @@ export async function groupThread(env, from, group, id, people = []) {
 /** The owner's signed record, with the delegation behind it and their signed name, ready to pass on to `group`. */
 async function ready(env, group, sent, check) {
   const me = await ownHost(env);
-  const record = typeof sent?.record === "string" ? parseRecord(fromB64url(sent.record)) : null;
+  const record = recordOf(sent);
   if (!me || !record || record.author !== me.person || record.host !== group.identity || !check(record)) throw new Refusal("That didn't work. Try again.");
   const delegation = await ownDelegation(env.DB, record.key);
   if (!delegation) throw new Refusal("This browser can't sign for you any more. Sign out and sign in again.");
@@ -547,7 +547,7 @@ export async function postSigned(env, url, group, body) {
       throw new Refusal(`Couldn't post in ${group.name}: ${error.message}`);
     }
     const id = await keepSent(env, post.record, post.sent, reply.receipt ?? null);
-    for (const p of photosSent) await keepSent(env, parseRecord(fromB64url(p.record)), p, null);
+    for (const p of photosSent) await keepSent(env, recordOf(p), p, null);
     // Asked again when the group's page opens, which shows it.
     await env.DB.prepare("UPDATE groups SET items_checked_at = 0 WHERE id = ?").bind(group.id).run();
     return { id };
@@ -839,7 +839,7 @@ async function dateCalledOff(env, url, work, { group, me, copy, was, item, date,
   const skipped = [...new Set([...(was.event.skipped ?? []), date])].sort();
   const tally = JSON.parse(String(copy.tally ?? "null"));
   const mine = tally?.dates?.[date]?.answers?.[me.person]?.answer ?? null;
-  if (tally?.dates?.[date]) tally.dates[date].off = { by: entry.sent && parseRecord(fromB64url(entry.sent.record))?.author, at: entry.taken };
+  if (tally?.dates?.[date]) tally.dates[date].off = { by: recordOf(entry.sent)?.author, at: entry.taken };
   await env.DB.prepare("UPDATE copies SET content = ?, tally = ?, changed_at = ? WHERE id = ? AND group_id = ?")
     .bind(JSON.stringify({ ...was, event: { ...was.event, skipped } }), tally ? JSON.stringify(tally) : null, entry.taken, item, g).run();
   if (mine === "going" || mine === "maybe") {

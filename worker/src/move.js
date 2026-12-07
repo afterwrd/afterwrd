@@ -30,7 +30,7 @@ import { mediaStore } from "./objects.js";
 import { DATABASE } from "./migrate.js";
 import { siteOrigin } from "./sites.js";
 import { headerMe } from "./photos.js";
-import { html, isId, json, now, pageData } from "./util.js";
+import { html, isId, json, now, pageData, readJson } from "./util.js";
 import { recountShared } from "./share.js";
 import { writesCheck } from "./importer.js";
 import { movePage } from "./views/import.js";
@@ -95,7 +95,7 @@ export async function handleMove(request, env, url, owner) {
   }
   if (request.method !== "POST") return new Response("Not found", { status: 404 });
   if (path.startsWith("/identity/")) return handleMoveIdentity(request, env, url, owner, path.slice("/identity".length));
-  const body = await request.json().catch(() => ({}));
+  const body = await readJson(request);
   try {
     if (path === "/check") {
       const { ok, from, tables } = await ready(env, url, body.about);

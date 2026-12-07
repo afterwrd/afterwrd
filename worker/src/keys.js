@@ -48,7 +48,7 @@ import { readChain, seenTimes } from "./identities.js";
 import { makeStamp, stampKept } from "./records.js";
 import { readChallenge, safeNext, spendChallenge, withChallenge } from "./auth.js";
 import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, newKeyPair, signAs } from "../public/static/signed.js";
-import { html, isId, json, now, randomToken } from "./util.js";
+import { html, isId, json, now, randomToken, readJson } from "./util.js";
 import { later } from "./later.js";
 import { ownIdentity, ownMove, ownPerson } from "./owner.js";
 import { tellGroupsIdentity } from "./membership.js";
@@ -195,8 +195,8 @@ export async function handleKeys(request, env, url, owner) {
   // Moved away: the identity is the new site's now, and changes to it are made there (its passkeys sign it).
   const gone = request.method === "POST" ? await ownMove(env.DB, url.origin) : null;
   if (gone?.done) return json({ error: `You've moved to ${new URL(gone.to).host}. Change your identity there.` }, 410);
-  if (route === "POST /_admin/keys/profile") return await keepProfile(env, owner, await request.json().catch(() => ({})));
-  const body = await request.json().catch(() => ({}));
+  if (route === "POST /_admin/keys/profile") return await keepProfile(env, owner, await readJson(request));
+  const body = await readJson(request);
   try {
     if (route === "POST /_admin/keys/start") return await start(env, url, owner, body);
     if (route === "POST /_admin/keys/finish") return await finish(request, env, url, owner, body);

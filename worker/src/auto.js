@@ -36,7 +36,7 @@ import { checkNewer, ensureSchema } from "./migrate.js";
 import { releaseKey, signedList } from "./signing.js";
 import { askFriendsToCheckSoon, checkGrant, friendCheckStep } from "./friendchecks.js";
 import { groupsBehind } from "./update.js";
-import { DAY, HOUR, html, json, now, randomHex, readCookie, sameSecret, sha256Hex, withCookie } from "./util.js";
+import { DAY, HOUR, html, json, now, randomHex, readCookie, sameSecret, sha256Hex, withCookie, readJson } from "./util.js";
 import { isLaterVersion, VERSION_RE } from "./version.js";
 import { getSetting, SETTING } from "./settings.js";
 import { logError } from "./errors.js";
@@ -127,7 +127,7 @@ export async function handleAutoConnect(request, env, url) {
   if (request.method === "POST" && path === "/auto-finish") {
     const clear = `${START_COOKIE}=; Path=/_cloudflare; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
     const [state, verifier, then, setup] = (readCookie(request, START_COOKIE) ?? "").split(".");
-    const body = await request.json().catch(() => ({}));
+    const body = await readJson(request);
     if (!state || !verifier) return withCookie(json({ error: "This has expired. Start again from your Update page." }, 400), clear);
     if (body.state !== state) return withCookie(json({ error: "That isn't what this site started. Start again." }, 400), clear);
     if (typeof body.code !== "string" || !CODE_RE.test(body.code)) return withCookie(json({ error: "Cloudflare didn't send a code." }, 400), clear);
@@ -544,7 +544,7 @@ export async function handleAutoStep(request, env, url) {
   const key = await vault(env).secret("auto_key");
   if (!key || !(await sameSecret(given, key))) return new Response("Not found", { status: 404 });
   testApi(env, url.origin);
-  const body = await request.json().catch(() => ({}));
+  const body = await readJson(request);
   try {
     // "Install it now", from the vault's alarm (startRunNow): the run, waited for by the vault, not the owner's page.
     if (body.step === "run-now") return json({ ran: await runAuto(env, { now: true }) });

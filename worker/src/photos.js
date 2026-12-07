@@ -12,7 +12,7 @@
 import { birthdayToSign } from "./birthdays.js";
 import { backTo } from "./auth.js";
 import { addPhotos, checkPhotos, removeUnusedFiles, roleAlbum, ROLE_ALBUMS } from "./posts.js";
-import { cleanText, html, json, now, pageData, Refusal } from "./util.js";
+import { cleanText, html, json, now, pageData, Refusal, readJson } from "./util.js";
 import { recountShared } from "./share.js";
 import { addPage } from "./views/photos.js";
 import { setSetting } from "./settings.js";
@@ -64,7 +64,7 @@ export async function handlePhotos(request, env, url, owner) {
 
   if (url.pathname === "/_admin/photos") {
     try {
-      const { album, role } = await addToAlbum(env, url.origin, await request.json().catch(() => ({})));
+      const { album, role } = await addToAlbum(env, url.origin, await readJson(request));
       return json({ href: role ? "/posts" : `/photos/album/${album}` });
     } catch (error) {
       if (error instanceof Refusal) return json({ error: error.message }, error.status);

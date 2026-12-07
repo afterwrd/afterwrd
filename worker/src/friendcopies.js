@@ -19,7 +19,7 @@ import { compareMine, compareThread, keepSent, TAKEN_SQL, willRetry } from "./se
 import { checkRecord } from "./records.js";
 import { checkHead, checkList } from "./lists.js";
 import { friendPicture, signedLink } from "./friends.js";
-import { DATE_RE, parseRecord, writtenAt } from "../public/static/records.js";
+import { DATE_RE, writtenAt, recordOf } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
 import { itemFromList, namesFor, shownMentions } from "./items.js";
 import { blockedAmong } from "./blocks.js";
@@ -757,7 +757,7 @@ export async function relayRecord(request, env, url, connectionId, id) {
   if (!sent) return refused("This browser can't sign for you yet. Choose Let this browser sign, on Home or in Your devices.");
   const connection = await env.DB.prepare(`SELECT * FROM connections WHERE id = ? AND ${friendSql()}`).bind(connectionId).first();
   const me = await ownHost(env);
-  const record = typeof sent.record === "string" ? parseRecord(fromB64url(sent.record)) : null;
+  const record = recordOf(sent);
   if (!connection || !me || !record || record.author !== me.person || record.item !== id) return refused("That didn't work. Try again.");
   // This site passes on only what its owner's browsers signed: the delegation behind it, kept here.
   const delegation = await ownDelegation(env.DB, record.key);

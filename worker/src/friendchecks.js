@@ -36,7 +36,7 @@ import { callFriend } from "./calls.js";
 import { signedList } from "./signing.js";
 import { onCloudflare } from "./hosting.js";
 import { knownLatest } from "./update.js";
-import { DAY, html, json, now, readCookie, sha256Hex, withCookie } from "./util.js";
+import { DAY, html, json, now, readCookie, sha256Hex, withCookie, readJson } from "./util.js";
 import { getSetting, getSettingStatement, removeSetting, SETTING, setSetting, setSettingIfNone } from "./settings.js";
 import { friendSql } from "./predicates.js";
 import { logError } from "./errors.js";
@@ -93,7 +93,7 @@ export async function handleChecksConnect(request, env, url) {
   if (request.method === "POST" && path === "/checks-finish") {
     const clear = `${START_COOKIE}=; Path=/_cloudflare; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
     const [state, verifier, setup] = (readCookie(request, START_COOKIE) ?? "").split(".");
-    const body = await request.json().catch(() => ({}));
+    const body = await readJson(request);
     if (!state || !verifier) return withCookie(json({ error: "This has expired. Start again from your Update page." }, 400), clear);
     if (body.state !== state) return withCookie(json({ error: "That isn't what this site started. Start again." }, 400), clear);
     if (typeof body.code !== "string" || !CODE_RE.test(body.code)) return withCookie(json({ error: "Cloudflare didn't send a code." }, 400), clear);

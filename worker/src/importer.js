@@ -16,7 +16,7 @@ import { importPage } from "./views/import.js";
 import { handleMove, PAST_RE } from "./move.js";
 import { HASH_RE } from "./media.js";
 import { mediaStore } from "./objects.js";
-import { html, json, pageData } from "./util.js";
+import { html, json, pageData, readJson } from "./util.js";
 import { ACCOUNT, dayOf } from "./limits.js";
 import { ownUsage } from "./allowances.js";
 import { selfHosted } from "./hosting.js";
@@ -43,7 +43,7 @@ export async function handleImport(request, env, url, owner) {
   if (request.method === "PUT" && file) return storeFile(request, env, file[1]);
   if (request.method !== "POST") return new Response("Not found", { status: 404 });
 
-  const body = await request.json().catch(() => ({}));
+  const body = await readJson(request);
   try {
     if (path === "/check") return json(await writesCheck(env, ARCHIVE, body, { replacing: true }));
     if (path === "/start") return await start(env);

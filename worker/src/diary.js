@@ -2,7 +2,7 @@
 // (public/static/diary.js) before they're signed, so this site keeps and passes on only what it can't read. Its key is
 // never here: only copies, each locked with something the site never has (the owner's recovery code, or a passkey's own
 // secret), for the owner's browsers to unlock it with.
-import { idOrNull, json, now } from "./util.js";
+import { idOrNull, json, now, readJson } from "./util.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
 import { ownIdentity } from "./owner.js";
 
@@ -47,7 +47,7 @@ export async function handleDiaryKeys(request, env) {
   if (request.method === "GET") return json(await diaryData(env));
   if (request.method !== "POST") return new Response("Not found", { status: 404 });
   const db = env.DB;
-  const body = await request.json().catch(() => ({}));
+  const body = await readJson(request);
   const wrapped = typeof body.wrapped === "string" && WRAPPED_RE.test(body.wrapped) ? body.wrapped : null;
   const check = idOrNull(body.check); // the diary key's fingerprint (diary_check)
   const credential = String(body.credential ?? "");

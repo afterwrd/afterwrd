@@ -28,7 +28,7 @@ import { recovering } from "./recover.js";
 import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, healthCheck, laterAuto, listForward, runningSince, setEarly, startRunNow, switchCarefully, turnOff } from "./auto.js";
 import { checkNewer, PROBLEM_KEY } from "./migrate.js";
 import { releaseKey, signedList } from "./signing.js";
-import { html, json, now, pageData, sha256Hex } from "./util.js";
+import { html, json, now, pageData, sha256Hex, readJson } from "./util.js";
 import { isLaterVersion, TAG_RE } from "./version.js";
 import { headerMe } from "./photos.js";
 import { selfHostedUpdatePage, updatePage } from "./views/update.js";
@@ -88,7 +88,7 @@ export async function handleUpdate(request, env, url, owner) {
     await setEarly(env, path === "/early-on");
     return Response.redirect(`${url.origin}/_admin/update#early`, 303);
   }
-  const body = await request.json().catch(() => ({}));
+  const body = await readJson(request);
   if (path === "/group-assets" || path === "/group-deploy") return updateGroup(request, env, path, body);
   try {
     if (!TAG_RE.test(body.tag ?? "")) throw new Error("Unknown release.");

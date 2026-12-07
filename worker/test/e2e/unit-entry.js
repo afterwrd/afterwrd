@@ -22,7 +22,7 @@ export { checkProfile, parseChain } from "../../src/identities.js";
 export { handleKeys, hostingKey, identitySummary } from "../../src/keys.js";
 export { ownIdentity } from "../../src/owner.js";
 // What lists.mjs tests (afterwrd 2).
-export { makeRecord, parseRecord } from "../../public/static/records.js";
+export { makeRecord, parseRecord, recordOf } from "../../public/static/records.js";
 export { checkRecord, recordTrouble, makeStamp, testStampsFrom, stampKeys, stampKept } from "../../src/records.js";
 export { Rules, checkList, signHead, checkHead, headOf, PER_AUTHOR, EDIT_SECONDS, MAX_ENTRIES } from "../../src/lists.js";
 export { takeRecord, readList, listEntries } from "../../src/hosted.js";
@@ -64,4 +64,4 @@ export { LIMITS, testLimits } from "../../src/limits.js";
 export { measure, measured } from "../../src/timing.js";
 export { answerStamps } from "../../src/sentchecks.js";
 // What forged.mjs tests of ids (one test of an id: util.js).
-export { ID_PATTERN, idOrNull, isId } from "../../src/util.js";
+export { ID_PATTERN, idOrNull, isId, readJson } from "../../src/util.js";

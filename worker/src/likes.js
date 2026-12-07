@@ -11,8 +11,8 @@ import { lookupsFor, namesFor, sentDelegationOf, withDelegation } from "./items.
 import { callFriend, isBehind } from "./calls.js";
 import { backTo } from "./auth.js";
 import { messagePage } from "./views/pages.js";
-import { parseRecord } from "../public/static/records.js";
-import { fromB64url } from "../public/static/signed.js";
+import { recordOf } from "../public/static/records.js";
+
 import { html, isId, now } from "./util.js";
 import { ownHost } from "./owner.js";
 import { friendSql } from "./predicates.js";
@@ -33,7 +33,7 @@ const LIKES_A_DAY = 200;
 export async function takeLike(env, { person, host, body, mayLike }) {
   const db = env.DB;
   const sent = body?.sent;
-  const record = typeof sent?.record === "string" ? parseRecord(fromB64url(sent.record)) : null;
+  const record = recordOf(sent);
   if (!record || (record.kind !== "like" && record.kind !== "unlike") || !isId(record.item)) return { error: "That isn't a like.", status: 400 };
   if (record.author !== person) return { error: "That isn't your site's to send.", status: 403 };
   if (record.host !== host) return { error: "That belongs somewhere else.", status: 400 };
@@ -119,7 +119,7 @@ export async function relayLike(request, env, url, { id, connectionId = null, gr
   try { sent = JSON.parse(String(form.get("sent") ?? "")); } catch {}
   if (!sent) return refused("This browser can't sign for you yet. Choose Let this browser sign, on Home or in Your devices.");
   const me = await ownHost(env);
-  const record = typeof sent.record === "string" ? parseRecord(fromB64url(sent.record)) : null;
+  const record = recordOf(sent);
   if (!me || !record || record.author !== me.person || record.item !== id || (record.kind !== "like" && record.kind !== "unlike")) {
     return refused("That didn't work. Try again.");
   }

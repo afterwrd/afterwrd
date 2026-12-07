@@ -12,7 +12,7 @@ import { createDeviceLink, DEVICE_LINK_SECONDS } from "./admin.js";
 import { holdsKey, keepDelegation, loginDelegation, sentDelegation } from "./keys.js";
 import { handleRecover, recovering, recoveryDone } from "./recover.js";
 import { deviceLinkPage, loginPage, messagePage, setupPage, signOutPage } from "./views/pages.js";
-import { fromBase64Url, html, json, now, randomToken, readCookie, sameSecret, sha256Hex, toBase64Url } from "./util.js";
+import { fromBase64Url, html, json, now, randomToken, readCookie, sameSecret, sha256Hex, toBase64Url, readJson } from "./util.js";
 import { b64url, fingerprintOf, statementsChallenge } from "../public/static/signed.js";
 import { getSetting, SETTING, setSettingIfNone } from "./settings.js";
 import { hasIdentity } from "./owner.js";
@@ -41,7 +41,7 @@ export async function handleAuth(request, env, url) {
   }
   const route = `${request.method} ${url.pathname}`;
   const body = request.method === "POST" && request.headers.get("Content-Type")?.startsWith("application/json")
-    ? await request.json().catch(() => ({}))
+    ? await readJson(request)
     : {};
   try {
     if (route === "GET /_auth/login") {

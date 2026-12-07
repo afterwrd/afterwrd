@@ -14,7 +14,7 @@ import { checkList } from "./lists.js";
 import { fitToKeep, keepThread, keptList } from "./threads.js";
 import { MemberRules } from "./members.js";
 import { ownDelegation, stampSent } from "./keys.js";
-import { parseRecord } from "../public/static/records.js";
+import { recordOf } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
 import { isId, now, Refusal } from "./util.js";
 import { keepSent as keepSentAs, TAKEN_SQL, willRetry } from "./sentchecks.js";
@@ -35,7 +35,7 @@ export async function joinPoint(env, info) {
 /** The owner's signed record, with the delegation behind it, ready to pass on; throws a Refusal if it can't be. */
 async function ready(env, sent, kinds, list) {
   const me = await ownHost(env);
-  const record = typeof sent?.record === "string" ? parseRecord(fromB64url(sent.record)) : null;
+  const record = recordOf(sent);
   if (!me || !record || record.author !== me.person || !kinds.includes(record.kind) || record.item !== list || record.host !== list) {
     throw new Refusal("That didn't work. Try again.");
   }

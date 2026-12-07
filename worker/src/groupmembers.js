@@ -10,12 +10,12 @@ import { checkCall, signCall } from "./signedcalls.js";
 import { markMemberRemoved } from "./reports.js";
 import { fetchIdentity, hostingKeyFor, identityState, mayRefetch, checkProfile, keepNewerProfile } from "./identities.js";
 import { keepKnown, lookupsFor, sentDelegationOf, withDelegation } from "./items.js";
-import { listEntries, readList, takeRecord } from "./hosted.js";
+import { entryRecords, listEntries, readList, takeRecord } from "./hosted.js";
 import { PAGE } from "./lists.js";
 import { MemberRules } from "./members.js";
 import { delegationsFor, peopleFor } from "./friendhost.js";
-import { contentOf, parseRecord } from "../public/static/records.js";
-import { fromB64url } from "../public/static/signed.js";
+import { contentOf, recordOf } from "../public/static/records.js";
+
 import { ID_PATTERN, json, now } from "./util.js";
 import { later } from "./later.js";
 import { admit } from "./allowances.js";
@@ -133,7 +133,7 @@ export async function callMember(env, member, path, body) {
  * reason it isn't. `lookups` check what they sent with that delegation; it's kept (keepKnown) only once a record is taken.
  */
 export async function theirs(env, person, { sent, delegation }) {
-  const record = typeof sent?.record === "string" ? parseRecord(fromB64url(sent.record)) : null;
+  const record = recordOf(sent);
   if (!record || record.author !== person) return { error: "That isn't yours to send." };
   const state = await identityState(env, person);
   const allowed = state && (await sentDelegationOf(env, person, delegation, record.key));
@@ -267,7 +267,7 @@ export async function membersNow(env, self) {
   const row = await env.DB.prepare("SELECT owner FROM lists WHERE id = ?").bind(self.list).first();
   const rules = new MemberRules({ host: self.person, list: self.list, owner: row ? String(row.owner) : null });
   for (const e of await listEntries(env.DB, self.list)) {
-    const record = e.sent ? parseRecord(fromB64url(e.sent.record)) : null;
+    const record = recordOf(e.sent);
     const content = record && e.sent.content ? await contentOf(record, e.sent.content, e.sent.salt) : undefined;
     await rules.add({ fp: e.fp, taken: e.taken, record, head: e.head, content });
   }
@@ -283,7 +283,7 @@ export async function signedMembers(env, { after = 0 } = {}) {
   // and kept it up to `after` (groupjoin.js), only what's after.
   const list = await readList(env.DB, self.list, { host: self, whole: true, after });
   if (!list) return null;
-  const records = list.entries.filter((e) => e.sent).map((e) => parseRecord(fromB64url(e.sent.record))).filter(Boolean);
+  const records = entryRecords(list.entries);
   const people = [...new Set([list.owner, ...records.map((r) => r.author)])];
   return { group: self.person, owner: list.owner, entries: list.entries, signedHead: list.signedHead, checkpoint: list.checkpoint ?? null,
     delegations: await delegationsFor(env.DB, records.map((r) => r.key)), people: await peopleFor(env.DB, people) };

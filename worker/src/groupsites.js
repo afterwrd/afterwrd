@@ -22,7 +22,7 @@ import { claimGroup, forgetGroup, groupGoneHere } from "./membership.js";
 import { callFriend } from "./calls.js";
 import { MAX_GROUP_ABOUT, MAX_GROUP_NAME } from "./groups.js";
 import { siteOrigin } from "./sites.js";
-import { cleanText, json, now, randomToken } from "./util.js";
+import { cleanText, json, now, randomToken, readJson } from "./util.js";
 import { selfHosted } from "./hosting.js";
 import { GROUP_RELEASE, signedManifest } from "./update.js";
 import { ownerName } from "./owner.js";
@@ -186,7 +186,7 @@ async function askToEnd(env, url, group) {
 
 /** POST /_groups/create/… and /_groups/<id>/delete (the Origin check is done by the caller, membership.js). */
 export async function handleGroupSites(request, env, url, group = null) {
-  const body = await request.json().catch(() => ({}));
+  const body = await readJson(request);
   try {
     return group ? await remove(request, env, url, group) : await create(request, env, url, url.pathname.slice("/_groups/create".length), body);
   } catch (error) {

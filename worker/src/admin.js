@@ -22,7 +22,7 @@ import { handleBirthday } from "./birthdays.js";
 import { handleDiaryKeys } from "./diary.js";
 import { handleUpdate } from "./update.js";
 import { recoveredSeen, recovering } from "./recover.js";
-import { html, ID_PATTERN, json, now, pageData, randomToken, Refusal, sha256Hex } from "./util.js";
+import { html, ID_PATTERN, json, now, pageData, randomToken, Refusal, sha256Hex, readJson } from "./util.js";
 import { devicesPage } from "./views/devices.js";
 import { setupDonePage } from "./views/pages.js";
 import { SETTING, setSetting } from "./settings.js";
@@ -101,7 +101,7 @@ export async function handleAdmin(request, env, url, owner) {
     return Response.redirect(`${url.origin}/`, 303);
   }
 
-  const body = await request.json().catch(() => ({}));
+  const body = await readJson(request);
   // While a recovery through Cloudflare waits for its new passkey (recover.js), a session that slipped in from before
   // it can't make a way in of its own, or cancel the recovery's link.
   if (/^\/_admin\/devices\/(link|cancel-links)$/.test(url.pathname) && await recovering(env.DB)) {

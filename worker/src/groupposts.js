@@ -37,7 +37,7 @@ import { delegationsFor, itemForFriend, keyOf, learntSince, peopleFor } from "./
 import { signedLink } from "./friends.js";
 import { ALBUM_RE, closedGroup, copyPhotos, GROUP_BYTES, groupGone, groupObject, HERE_LIMITS, isAdmin, MAX_GROUP_PHOTOS, MAX_GROUP_TEXT, PHOTO_BYTES, POST_RATE, theGroup, THUMB_BYTES } from "./groups.js";
 import { groupOwner, groupSelf, membersAmong, membersNow, signedMember, theirs, waitingAnswer } from "./groupmembers.js";
-import { DAILY_RECORDS_SAID, listEntries, overDailyRecords, readList, takeRecord, tombstone, tombstoneDates } from "./hosted.js";
+import { DAILY_RECORDS_SAID, entryRecords, listEntries, overDailyRecords, readList, takeRecord, tombstone, tombstoneDates } from "./hosted.js";
 import { checkProfile, identityState, keepNewerProfile } from "./identities.js";
 import { eventTrouble, pollTrouble } from "./itemkinds.js";
 import { dateOver, itemGone, keepKnown, kindPlan, lookupsFor, photosOf, refreshDate, refreshItem, sentRecord, withDelegation } from "./items.js";
@@ -46,9 +46,9 @@ import { rateWindow } from "./limits.js";
 import { dateList, parseListId, signHead } from "./lists.js";
 import { answerCheck, answerStamps, mineSince } from "./sentchecks.js";
 import { outbox } from "./objects.js";
-import { DATE_RE, makeRecord, parseRecord, says, WITH_CONTENT } from "../public/static/records.js";
+import { DATE_RE, makeRecord, says, WITH_CONTENT, recordOf } from "../public/static/records.js";
 import { decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
-import { cleanText, ID_PATTERN, idOrNull, isId, json, now } from "./util.js";
+import { cleanText, ID_PATTERN, idOrNull, isId, json, now, readJson } from "./util.js";
 import { selfHosted } from "./hosting.js";
 import { ownUsage } from "./allowances.js";
 import { markRemoved, takeReport } from "./reports.js";
@@ -113,7 +113,7 @@ export async function clearUp(env, author, { limit = 300 } = {}) {
       targets = item.type === "post" ? [String(list)] : []; // a photo goes with its post
     } else {
       const entries = await listEntries(db, String(list));
-      const records = entries.map((e) => (e.sent ? parseRecord(fromB64url(e.sent.record)) : null));
+      const records = entries.map((e) => (recordOf(e.sent)));
       const gone = new Set(records.filter((r) => r && (r.kind === "delete" || r.kind === "remove")).map((r) => r.about));
       targets = entries.filter((e, i) => records[i]?.kind === "comment" && records[i].author === author && !gone.has(e.fp)).map((e) => e.fp);
     }
@@ -156,7 +156,7 @@ export async function handleGroupItems(request, env, url) {
   const self = await hostOf(env);
   if (!self) return json({ error: "This group isn't ready yet." }, 409);
   const db = env.DB;
-  const body = request.method === "POST" ? await request.json().catch(() => ({})) : null;
+  const body = request.method === "POST" ? await readJson(request) : null;
   // Closed (step 6e: groups.js): read-only for its last 30 days, but for members deleting what they wrote.
   const shut = Boolean(closedGroup(group));
   if (request.method === "POST" && url.pathname === "/_p/items") return shut ? json({ error: "This group has closed." }, 409) : newPost(env, url, self, group, member, body);
@@ -169,7 +169,7 @@ export async function handleGroupItems(request, env, url) {
     if (taken.error) return json({ error: taken.error }, taken.status);
     // Its writer's site is sent the post again (?since, below), and nobody else's: a like isn't a change for them.
     if (taken.changed) {
-      const record = parseRecord(fromB64url(body.sent.record));
+      const record = recordOf(body.sent);
       await db.prepare("UPDATE items SET likes_changed_at = ?2 WHERE id = COALESCE((SELECT post FROM item_photos WHERE photo = ?1), ?1)").bind(record?.item, now()).run();
     }
     return json({ ok: true, liked: taken.liked });
@@ -244,7 +244,7 @@ export async function handleGroupItems(request, env, url) {
     // Photo links for this member (share.js), as a friend's site gives a friend's; and, since this site isn't the
     // writer's, the signed records that make each post what it is now (memberItem).
     const items = await Promise.all(rows.map((r) => memberItem(env, url.origin, r, member)));
-    const acting = [...new Set(items.flatMap((i) => i.records.map((x) => parseRecord(fromB64url(x.sent.record))))
+    const acting = [...new Set(items.flatMap((i) => i.records.map((x) => recordOf(x.sent)))
       .filter((r) => r?.kind === "calloff" && r.author !== self.owner).map((r) => r.author))];
     const roles = acting.length ? await roleProofs(env, self, acting) : {};
     // Deleted since, oldest first, GONE_PAGE at a time (the rest at the next ask: `until` stops before the last second
@@ -263,7 +263,7 @@ export async function handleGroupItems(request, env, url) {
     }
     const andMore = more || goneCut !== null;
     const keys = [...items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]), ...Object.values(roles).flatMap((p) => [p.join, p.role])].map(keyOf);
-    const authors = items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map((x) => parseRecord(fromB64url(x.record))?.author).filter(Boolean);
+    const authors = items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map((x) => recordOf(x)?.author).filter(Boolean);
     const people = [...new Set([...authors, self.owner])];
     // A member who has asked before (`since`) is sent only who's new to this site since; one that's missing someone
     // older asks for them (POST /_p/people). Otherwise, everyone in what's sent.
@@ -290,7 +290,7 @@ export async function handleGroupItems(request, env, url) {
     // Not the members list (its id is the group's own): that's /_group/members/list.
     if (!list || one[1] === self.list) return json({ error: "Not found." }, 404);
     if (list.deleted) return json({ error: "Deleted.", deleted: true }, 410);
-    const records = list.entries.filter((e) => e.sent).map((e) => parseRecord(fromB64url(e.sent.record))).filter(Boolean);
+    const records = entryRecords(list.entries);
     const acting = [...new Set(records.filter((r) => (r.kind === "remove" || r.kind === "calloff") && r.author !== self.owner && r.author !== self.person)
       .map((r) => r.author))];
     const roles = acting.length ? await roleProofs(env, self, acting) : {};
@@ -319,7 +319,7 @@ async function memberItem(env, origin, row, member, entries = null) {
   const item = await itemForFriend(env, origin, row, Number(member.id), entries);
   const records = [...item.records];
   for (const e of entries.slice(1)) {
-    const r = e.sent && parseRecord(fromB64url(e.sent.record));
+    const r = recordOf(e.sent);
     if (r?.kind === "calloff") records.push({ n: e.n, fp: e.fp, taken: e.taken, sent: e.sent });
   }
   records.sort((a, b) => a.n - b.n);
@@ -327,7 +327,7 @@ async function memberItem(env, origin, row, member, entries = null) {
   const tally = row.tally ? JSON.parse(String(row.tally)) : null;
   for (const [date, d] of Object.entries(tally?.dates ?? {})) {
     if (!d?.off) continue;
-    const e = (await listEntries(env.DB, dateList(String(row.id), date))).find((x) => x.sent && parseRecord(fromB64url(x.sent.record))?.kind === "calloff");
+    const e = (await listEntries(env.DB, dateList(String(row.id), date))).find((x) => recordOf(x.sent)?.kind === "calloff");
     if (e) records.push({ n: e.n, fp: e.fp, taken: e.taken, date, sent: e.sent });
   }
   // Likes on it (likes.js): to the member who wrote it, and to nobody else.
@@ -347,7 +347,7 @@ export async function roleProofs(env, self, people) {
   const joins = new Map();
   const out = {};
   for (const e of await listEntries(env.DB, self.list)) {
-    const record = e.sent && parseRecord(fromB64url(e.sent.record));
+    const record = recordOf(e.sent);
     if (!record) continue;
     if (record.kind === "join" && wanted.has(record.author)) joins.set(e.fp, { person: record.author, sent: e.sent });
     // The owner's newest record making them an admin: a later one making them a member again doesn't undo what they did
@@ -676,7 +676,7 @@ async function queueComment(env, origin, id, item, record, fp) {
   // The post's writer: a photo's is the post's.
   people.add(String(item.author));
   for (const e of await listEntries(env.DB, id)) {
-    const r = e.sent && parseRecord(fromB64url(e.sent.record));
+    const r = recordOf(e.sent);
     if (r?.kind === "comment") people.add(r.author);
   }
   await queueToPeople(env, origin, { kind: "comment", item: id, fp, people: [...people], except: record.author });
@@ -743,7 +743,7 @@ async function sameForMembers(env, note) {
     const at = entries.findIndex((e) => e.fp === note.fp);
     const entry = entries[at];
     if (!entry?.sent) return null;
-    const record = parseRecord(fromB64url(entry.sent.record));
+    const record = recordOf(entry.sent);
     return { v: 2, kind: "closed", item: self.list,
       entry: { n: entry.n, fp: entry.fp, taken: entry.taken, prev: at > 0 ? entries[at - 1].head : "", sent: entry.sent },
       receipt: await signHead(self.privateKey, { host: self.person, list: self.list, n: entry.n, head: entry.head }),
@@ -757,7 +757,7 @@ async function sameForMembers(env, note) {
   const at = entries.findIndex((e) => e.fp === note.fp);
   const entry = entries[at];
   if (!entry?.sent) return null; // deleted since
-  const record = parseRecord(fromB64url(entry.sent.record));
+  const record = recordOf(entry.sent);
   const receipt = await signHead(self.privateKey, { host: self.person, list: note.item, n: entry.n, head: entry.head });
   const photo = where.date ? null : await db.prepare("SELECT post, position FROM item_photos WHERE photo = ?").bind(note.item).first();
   return {

@@ -19,14 +19,14 @@
 // (And POST /_p/notes, a friend's site telling this one about something new: notes.js.)
 import { isBlocked } from "./blocks.js";
 import { bodyJson, friendCalling } from "./calls.js";
-import { DAILY_RECORDS_SAID, listEntries, overDailyRecords, readList } from "./hosted.js";
+import { DAILY_RECORDS_SAID, entryRecords, listEntries, overDailyRecords, readList } from "./hosted.js";
 import { checkProfile, identityState, keepNewerProfile } from "./identities.js";
 import { recordOn, sentDelegationOf } from "./items.js";
 import { takeLike } from "./likes.js";
 import { birthdayPostDue, birthdaySigned } from "./birthdays.js";
 import { signedFile } from "./share.js";
-import { parseRecord } from "../public/static/records.js";
-import { fromB64url } from "../public/static/signed.js";
+import { recordOf } from "../public/static/records.js";
+
 import { ID_PATTERN, isId, json, now } from "./util.js";
 import { noticeOwn } from "./notes.js";
 import { answerCheck, answerStamps, mineSince } from "./sentchecks.js";
@@ -105,7 +105,7 @@ export async function itemForFriend(env, origin, r, connectionId, entries = null
   const [first, ...rest] = entries ?? (await listEntries(env.DB, String(r.id)));
   const records = [];
   for (const e of rest) {
-    const x = e.sent && parseRecord(fromB64url(e.sent.record));
+    const x = recordOf(e.sent);
     if (x && x.author === String(r.author) && ((x.kind === "edit" && x.about === String(r.id)) || x.kind === "change")) {
       records.push({ n: e.n, fp: e.fp, taken: e.taken, sent: e.sent });
     }
@@ -135,7 +135,7 @@ export async function mayCallerSee(db, id, connectionId) {
   return Boolean(row);
 }
 
-export const keyOf = (sent) => parseRecord(fromB64url(sent.record))?.key;
+export const keyOf = (sent) => recordOf(sent)?.key;
 
 export async function handleFriendItems(request, env, url, work) {
   const body = request.method === "POST" ? new Uint8Array(await request.arrayBuffer()) : null;
@@ -202,7 +202,7 @@ export async function handleFriendItems(request, env, url, work) {
     const list = host && (await readList(db, one[1], { host, after }));
     if (!list) return json({ error: "Not found." }, 404);
     if (list.deleted) return json({ error: "Deleted.", deleted: true }, 410);
-    const records = list.entries.filter((e) => e.sent).map((e) => parseRecord(fromB64url(e.sent.record))).filter(Boolean);
+    const records = entryRecords(list.entries);
     // Comments turned off by the owner (items.js, hosted.js): said, so a friend's site shows it rather than a comment box.
     const off = await db.prepare("SELECT 1 FROM items WHERE id = ? AND comments_off_at IS NOT NULL").bind(one[1]).first();
     return json({ v: 2, owner: list.owner, entries: list.entries, signedHead: list.signedHead, checkpoint: list.checkpoint ?? null,
@@ -248,7 +248,7 @@ export async function handleFriendItems(request, env, url, work) {
   }
   if (request.method === "POST" && url.pathname === "/_p/records") {
     const { sent, delegation, profile = null } = bodyJson(body);
-    const record = typeof sent?.record === "string" ? parseRecord(fromB64url(sent.record)) : null;
+    const record = recordOf(sent);
     if (!record || !isId(record.item)) return json({ error: "That didn't work." }, 400);
     // A site passes on only its own owner's records, allowed by a delegation from their identity, on what they may see.
     if (record.author !== caller.person) return json({ error: "That isn't your site's to send." }, 403);

@@ -14,7 +14,7 @@ import { checkDelegation } from "./identity.js";
 import { keptStamp, stampKept } from "./records.js";
 import { hostingKey, ownDelegation } from "./keys.js";
 import { today } from "./calendar.js";
-import { isId, json, now, pageData, Refusal } from "./util.js";
+import { isId, json, now, pageData, Refusal, readJson } from "./util.js";
 import { messagePage } from "./views/pages.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
 import { ownPerson } from "./owner.js";
@@ -205,7 +205,7 @@ export async function handleBirthday(request, env, url, owner) {
   }
   if (url.pathname === "/_admin/birthday/sign") {
     if (request.method !== "POST") return new Response("Not found", { status: 404 });
-    const kept = await keepBirthday(env, await request.json().catch(() => ({})));
+    const kept = await keepBirthday(env, await readJson(request));
     return kept.error ? json({ error: kept.error }, kept.status) : json({ ok: true });
   }
   if (request.method === "GET") {

@@ -20,7 +20,7 @@
 // A site in group mode serves none of this (index.js); only the owner reaches it on their own site.
 import { nonce } from "./nonce.js";
 import pkg from "../package.json";
-import { escape, fromBase64Url, html, json, randomToken, readCookie, sha256, toBase64Url, withCookie } from "./util.js";
+import { escape, fromBase64Url, html, json, randomToken, readCookie, sha256, toBase64Url, withCookie, readJson } from "./util.js";
 
 // The sign-in app ("OAuth client") afterwrd asks Cloudflare through. Earlier ones (package.json cloudflareClientsBefore,
 // oldest first) keep working for what they were given: a lasting permission is renewed with the app that was allowed
@@ -65,7 +65,7 @@ export async function handleCloudflare(request, env, url) {
   if (request.method === "GET" && path === "/start") return start(request, url);
   if (request.method === "GET" && path === "/done") return html(donePage("/_cloudflare/finish"));
   if (request.method !== "POST") return null;
-  if (path === "/finish") return finish(request, env, await request.json().catch(() => ({})));
+  if (path === "/finish") return finish(request, env, await readJson(request));
   if (path === "/disconnect") return withCookie(json({ ok: true }), `${TOKEN_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`);
   return null;
 }

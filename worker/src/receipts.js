@@ -21,8 +21,8 @@ import { keepNotice, tellMention } from "./notes.js";
 import { outbox } from "./objects.js";
 import { checkRecord } from "./records.js";
 import { actorName } from "./names.js";
-import { parseRecord } from "../public/static/records.js";
-import { fromB64url } from "../public/static/signed.js";
+import { recordOf } from "../public/static/records.js";
+
 import { isId, json, now } from "./util.js";
 import { ownHost } from "./owner.js";
 import { friendSql, groupJoinedSql } from "./predicates.js";
@@ -58,7 +58,7 @@ async function receiptFor(env, fp) {
   if (!row?.receipt) return null;
   const sent = JSON.parse(String(row.record));
   if (!sent.content) return null; // its words deleted since: nothing to tell anyone
-  const record = parseRecord(fromB64url(sent.record));
+  const record = recordOf(sent);
   const delegation = record && (await heldDelegation(db, record.key));
   const own = await db.prepare("SELECT person, chain, profile FROM own_identity WHERE id = 1").first();
   if (!record || !delegation || !own) return null;
@@ -100,7 +100,7 @@ export async function receiveReceipt(request, env, url, work) {
   const connection = await env.DB.prepare(`SELECT * FROM connections WHERE identity = ? AND ${friendSql()}`)
     .bind(host).first();
   const group = !connection && (await env.DB.prepare(`SELECT * FROM groups WHERE identity = ? AND ${groupJoinedSql()} AND origin IS NOT NULL`).bind(host).first());
-  const record = typeof note.sent?.record === "string" ? parseRecord(fromB64url(note.sent.record)) : null;
+  const record = recordOf(note.sent);
   if ((!connection && !group) || !record || record.kind !== "comment" || record.host !== host || record.item !== item || record.author === me.person
     || !(record.mentions ?? []).includes(me.person)) return quiet();
   // From the writer's own site, signed by it, someone this site knows already (from the conversation they wrote in): a

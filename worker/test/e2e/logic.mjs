@@ -3,7 +3,7 @@
 // shape of like records, an audience's fingerprint, and birthday posts a site signs.
 import { pathToFileURL } from "node:url";
 const { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment, messageOf, placeOf, parseRecord,
-  ownerMain, TABS, attempt, background, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, signed } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+  ownerMain, TABS, attempt, background, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, recordOf, readJson, signed } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 let failed = 0;
 const check = (name, ok, extra = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && extra ? `  (${extra})` : ""}`); };
 const at = (zone, year, month, day, hour = 0, minute = 0) => zonedMoment({ year, month, day, hour, minute }, zone);
@@ -100,6 +100,19 @@ check("a site's own birthday post checks", Boolean((await byHost({})).got?.byHos
 check("…but not one mentioning someone", (await byHost({ mentions: ["m".repeat(43)] })).why === "bad");
 check("…nor one with a time or audience of its own", (await byHost({ before: noon - 86400 * 400 })).why === "bad"
   && (await byHost({ audience: { kind: "invited", fp: "f".repeat(43) } })).why === "bad");
+
+// recordOf reads whatever a friend's or group's site sent as a signed thing, and never throws: it is the one guard.
+const sentLike = { record: signed.b64url(record({ kind: "like", item: id("i") })), sig: id("s") };
+check("recordOf reads a signed like", recordOf(sentLike)?.kind === "like");
+check("…and gives null for nothing, a number, an object, a list or text that isn't base64",
+  [null, undefined, 7, {}, [], "x", { record: 7 }, { record: {} }, { record: ["a"] }, { record: "not base64!" }, { record: "" }, { record: signed.b64url(encode({ v: 2 })) }]
+    .every((sent) => recordOf(sent) === null));
+
+// readJson: a request's body as an object, and {} for anything else, so a caller asks for what's missing in its own words.
+const bodied = (text) => new Request("https://site.example/x", { method: "POST", body: text });
+check("readJson reads an object", (await readJson(bodied('{"name":"Book club"}'))).name === "Book club");
+check("…and gives {} for nothing, text, null, a list or a number",
+  (await Promise.all(["", "not json", "null", "[1,2]", "7", '"x"'].map((text) => readJson(bodied(text))))).every((body) => body && typeof body === "object" && !Array.isArray(body) && !Object.keys(body).length));
 
 // --- the header's tabs ---------------------------------------------------------------------------------------------
 // onward.js TABS is what a tab-switch cookie may name (security review 2026-11 W4): it has to be the menu's own tabs.

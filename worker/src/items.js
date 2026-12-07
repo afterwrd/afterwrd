@@ -8,13 +8,13 @@ import { checkPhotos, removeUnusedFiles, roleAlbum } from "./posts.js";
 import { identityState } from "./identities.js";
 import { checkDelegation } from "./identity.js";
 import { listEntries, readList, takeRecord, tombstone } from "./hosted.js";
-import { audienceOf, parseRecord, says, WITH_CONTENT, writtenAt } from "../public/static/records.js";
+import { audienceOf, parseRecord, says, WITH_CONTENT, writtenAt, recordOf } from "../public/static/records.js";
 import { decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { MAX_POST_TEXT } from "./edits.js";
 import { MAX_COMMENT } from "./archive/comments.js";
 import { backTo } from "./auth.js";
 import { messagePage } from "./views/pages.js";
-import { cleanText, html, ID_PATTERN, json, now, Refusal } from "./util.js";
+import { cleanText, html, ID_PATTERN, json, now, Refusal, readJson } from "./util.js";
 import { queueChangeNotes, queueCommentNote, queueItemNote } from "./notes.js";
 import { CHANGE_SECONDS, dateTally, eventShown, eventTrouble, pollShown, pollTrouble, workOut } from "./itemkinds.js";
 import { dateList } from "./lists.js";
@@ -88,7 +88,7 @@ export async function keepKnown(db, sent) {
 /** A record as stored in an entry ({sent}), read: {record, content} (content undefined once it's gone). */
 export function readEntry(e) {
   if (!e.sent) return null;
-  const record = parseRecord(fromB64url(e.sent.record));
+  const record = recordOf(e.sent);
   const content = e.sent.content ? decode(fromB64url(e.sent.content)) : undefined;
   return record && { record, content };
 }
@@ -162,7 +162,7 @@ export async function handleItems(request, env, url, owner) {
     return url.pathname === "/_admin/items" ? json({ error: said }, 410) : html(messagePage(said, { href: gone.to, label: "Go there" }), 410);
   }
   if (url.pathname === "/_admin/items") {
-    const body = await request.json().catch(() => ({}));
+    const body = await readJson(request);
     if (!host) return json({ error: "Set up signing first, in Your devices." }, 409);
     try {
       const made = await createItem(env, host, body.sent, Array.isArray(body.photos) ? body.photos : [],

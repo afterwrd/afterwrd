@@ -26,7 +26,7 @@ import { readLimited } from "./sites.js";
 import { keepNotice } from "./notes.js";
 import { html, isId, json, now, randomToken, sha256Hex } from "./util.js";
 import { messagePage } from "./views/pages.js";
-import { parseRecord } from "../public/static/records.js";
+import { recordOf } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
 import { getSetting, SETTING } from "./settings.js";
 import { ownPerson } from "./owner.js";
@@ -137,7 +137,7 @@ export async function takeReport(env, { reporter, reporterName, body, refuse }) 
 /** The record and its content, from an entry as stored ({record, sig, content, salt}), or null. */
 function parseSent(sent) {
   try {
-    const record = parseRecord(fromB64url(sent.record));
+    const record = recordOf(sent);
     const content = sent.content ? JSON.parse(new TextDecoder().decode(fromB64url(sent.content))) : null;
     return record ? { record, content } : null;
   } catch {

@@ -7,7 +7,7 @@
 // run part-way), then written in one batch that only goes through if the list is still where it was read. The queue
 // stops a crowd of comments retrying each other out; the compare-and-swap is the guarantee if anything else writes
 // (a restart, another copy of the code). So two records never get the same number, and none is lost.
-import { contentOf, parseRecord } from "../public/static/records.js";
+import { contentOf, parseRecord, recordOf } from "../public/static/records.js";
 import { fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { MemberRules } from "./members.js";
 import { checkRecord, makeStamp } from "./records.js";
@@ -26,6 +26,9 @@ function inTurn(list, fn) {
   settled.then(() => { if (turns.get(list) === settled) turns.delete(list); });
   return mine;
 }
+
+/** The records in a list's entries, read (the ones that still have theirs, and parse): entries as listEntries gives them. */
+export const entryRecords = (entries) => entries.map((e) => recordOf(e.sent)).filter(Boolean);
 
 /** A list's entries, in order, from its pages (`after`: only those after that number). */
 export async function listEntries(db, list, after = 0) {
@@ -46,7 +49,7 @@ async function rulesFor(db, list, owner, host, group = null) {
   const rules = group && Kind !== MemberRules ? new GroupRules({ host, list, owner, group }) : new Kind({ host, list, owner });
   const entries = await listEntries(db, list);
   for (const e of entries) {
-    const record = e.sent ? parseRecord(fromB64url(e.sent.record)) : null;
+    const record = recordOf(e.sent);
     // A members list's roles are in its records' content.
     const content = record && Kind === MemberRules && e.sent.content ? await contentOf(record, e.sent.content, e.sent.salt) : undefined;
     await rules.add({ fp: e.fp, taken: e.taken, record, byHost: Boolean(e.by_host), head: e.head, content });

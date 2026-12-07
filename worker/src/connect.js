@@ -32,7 +32,7 @@ import { backPath, safeNext } from "./auth.js";
 import { loadMembers } from "./membership.js";
 import { connectLinkPage, messagePage } from "./views/pages.js";
 import { callSite, host, linkTarget, siteOrigin } from "./sites.js";
-import { cleanText, html, json, now, pageData, randomToken, Refusal, sha256Hex } from "./util.js";
+import { cleanText, html, json, now, pageData, randomToken, Refusal, sha256Hex, readJson } from "./util.js";
 import { headerMe } from "./photos.js";
 import { confirmPage, connectionsMessage, connectionsPage, introducedPage, introducePage, togetherPage } from "./views/connections.js";
 import { rateWindow } from "./limits.js";
@@ -336,7 +336,7 @@ export async function handleConnections(request, env, url, owner) {
   if (request.method === "POST" && path === "/link") return json(await makeFriendLink(env, url.origin));
   // An invitation for someone in the Facebook download: a friend link for them alone, and a message to send.
   if (request.method === "POST" && path === "/invite") {
-    const body = await request.json().catch(() => ({}));
+    const body = await readJson(request);
     return answerJson(() => inviteFromFacebook(env, url.origin, String(body.name ?? "")));
   }
   // Someone asked to be friends: approve or decline. From Home's line (?back=home) it goes back to Home, from a
@@ -380,7 +380,7 @@ export async function handleConnections(request, env, url, owner) {
       return html(togetherPage(pageData(env, { friends, max: TOGETHER_MAX, maxNote: MAX_NOTE, me })));
     }
     if (request.method !== "POST") return new Response("Not found", { status: 404 });
-    const body = await request.json().catch(() => ({}));
+    const body = await readJson(request);
     return answerJson(async () => {
       await introduceTogether(env, url.origin, body);
       return { ok: true };

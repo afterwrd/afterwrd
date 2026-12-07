@@ -36,8 +36,8 @@ import { checkRecord } from "./records.js";
 import { actorName } from "./names.js";
 import { isId, json, now } from "./util.js";
 import { cleanEvent, eventChanged, eventWhen } from "./calendar.js";
-import { parseRecord } from "../public/static/records.js";
-import { fromB64url } from "../public/static/signed.js";
+import { recordOf } from "../public/static/records.js";
+
 import { ownHost } from "./owner.js";
 import { friendSql } from "./predicates.js";
 
@@ -91,7 +91,7 @@ export async function queueCommentNote(env, origin, item, record, fp) {
   // On a birthday post (birthdays.js), nobody's told about everyone else's wishes: only someone a comment mentions.
   const birthday = await isBirthdayPost(env.DB, item);
   for (const e of entries) {
-    const r = e.sent && keyOfRecord(e.sent);
+    const r = recordOf(e.sent);
     if (r?.kind === "comment" && !birthday) people.add(r.author);
   }
   people.delete(record.author);
@@ -104,9 +104,6 @@ export async function queueCommentNote(env, origin, item, record, fp) {
 
 /** Whether item `id` here is the owner's birthday post. */
 const isBirthdayPost = async (db, id) => (await db.prepare("SELECT json_extract(content, '$.type') AS type FROM items WHERE id = ?").bind(id).first())?.type === "birthday";
-
-/** The record an entry holds (as stored: {record, sig, …}), read. */
-const keyOfRecord = (sent) => (typeof sent?.record === "string" ? parseRecord(fromB64url(sent.record)) : null);
 
 /**
  * A note (an Outbox row: {kind, item, fp}) as `connection` is sent it, or null if what it's about has gone meanwhile
@@ -152,7 +149,7 @@ async function sameForEveryone(env, note) {
   const at = entries.findIndex((e) => e.fp === note.fp);
   const entry = entries[at];
   if (!entry?.sent) return null; // deleted since
-  const record = keyOfRecord(entry.sent);
+  const record = recordOf(entry.sent);
   const receipt = await signHead(host.privateKey, { host: host.person, list: note.item, n: entry.n, head: entry.head });
   // A photo in a post: which post, and where in it, so the note can say where to look.
   const photo = await db.prepare("SELECT post, position FROM item_photos WHERE photo = ?").bind(note.item).first();
@@ -261,7 +258,7 @@ async function receiveComment(env, url, work, { connection, person }, me, note) 
   // Its writer, whose identity (and signed name) the note carries: theirs alone is learnt, and only their own name used;
   // someone new only once their comment checks against it, within the daily allowance for this friend's site
   // (learnPeopleIn: security review 2026-11 H1, M5).
-  const writer = typeof entry.sent?.record === "string" ? parseRecord(fromB64url(entry.sent.record))?.author : null;
+  const writer = recordOf(entry.sent)?.author ?? null;
   const info = isId(writer) ? note.people?.[writer] : null;
   const names = info ? await learnPeopleIn(env, { [writer]: info }, new Map([[writer, [{ sent: entry.sent, at: entry.taken }]]]),
     { delegations: note.delegations, by: person, kind: "friend" }) : new Map();
@@ -311,7 +308,6 @@ export async function noticeOwn(env, origin, work, { item, record, content, fp, 
       text: content?.text ?? "", comment: true, url: `/posts/${photo ? String(photo.post) : item}`, tag: `mention-own-${target}` });
   }
 }
-
 
 /** An event's title, when, and where: what a note about it says. */
 const eventWords = (e) => `${e.title} · ${eventWhen(e)}${e.place ? ` · ${e.place}` : ""}`.slice(0, 400);

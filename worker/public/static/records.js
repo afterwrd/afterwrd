@@ -118,6 +118,14 @@ export function parseRecord(bytes) {
 }
 
 /**
+ * The record in a signed thing as another site sent it (`sent`: {record, sig, …}), parsed and checked, or null: whatever
+ * `sent` is (nothing, a number, the wrong shape, text that isn't base64), so reading what a friend's or group's site sent
+ * needs no guard of its own. (fromB64url answers null for anything but base64url text.) This is the one way to read it.
+ * @param {any} sent
+ */
+export const recordOf = (sent) => parseRecord(fromB64url(sent?.record));
+
+/**
  * The content sent beside a record, if it's what the record's body says; its value, or undefined if not (or none).
  * @param {{ body?: string }} record @param {string} contentText @param {string} saltText
  */

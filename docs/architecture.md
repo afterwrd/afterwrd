@@ -266,6 +266,13 @@ error means is asked of `calls.js`, never worked out again from the status or th
 already taken, which counts as sent), `isBehind` (the site is on an older afterwrd and hasn't got the route), and
 `busyUntil` / `busyText` (it has had a lot from this site today). Any other refusal is shown in its own words.
 
+**Reading what another site sent has one reader each.** The record inside a signed thing (`{record, sig, …}`, from a
+friend's or group's site, or stored in an entry) is read with `recordOf(sent)` in `public/static/records.js`: it parses
+and checks, and gives `null` for anything that isn't one (nothing, a number, text that isn't base64), so no caller
+guards it again; `entryRecords(entries)` in `hosted.js` is the records of a list's entries. A request's JSON body is
+`readJson(request)` in `util.js` (an object, else `{}`), and a call's body bytes are `bodyJson(bytes)` in `calls.js`.
+Don't write `parseRecord(fromB64url(…))`, or `request.json().catch(…)`, out again.
+
 **Failing quietly has a rule** ([`src/errors.js`](../worker/src/errors.js)). Dropping an error with `catch {}` is fine for
 reading something that may not be there (a JSON parse, storage, a URL) and for a call to another site that may be down
 (the friend who "hasn't answered" is recorded by whoever asked). Work that is best-effort but is *this site's own* code

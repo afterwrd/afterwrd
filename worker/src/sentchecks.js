@@ -25,7 +25,7 @@ import { lookupsFor } from "./items.js";
 import { listOf, PAGE, parseListId } from "./lists.js";
 import { checkRecord, recordTrouble } from "./records.js";
 import { checkRoles } from "./groupcopies.js";
-import { contentOf, parseRecord } from "../public/static/records.js";
+import { contentOf, parseRecord, recordOf } from "../public/static/records.js";
 import { checkAs, decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { checkDelegation } from "./identity.js";
 import { heldDelegation, ownDelegation, stampSent } from "./keys.js";
@@ -134,14 +134,14 @@ export async function answerCheck(env, person, body, { host, mayRead = async (_i
     if (entry.sent) { results.push({ fp: p.fp, state: i.author === null ? "missing" : "there" }); continue; }
     // Emptied: by the delete or removal its entry names.
     const by = Number.isSafeInteger(entry.by_n) ? (await pageOf(p.list, entry.by_n)).find((e) => e.n === entry.by_n && e.fp === entry.by) : null;
-    const record = by?.sent ? parseRecord(fromB64url(by.sent.record)) : null;
+    const record = by?.sent ? recordOf(by.sent) : null;
     if (!record || (record.kind !== "delete" && record.kind !== "remove") || record.about !== p.fp) { results.push({ fp: p.fp, state: "missing" }); continue; }
     results.push({ fp: p.fp, state: record.kind === "delete" ? "deleted" : "removed", marker: { sent: by.sent, taken: by.taken } });
     markers.push(record);
   }
   const removers = [...new Set(markers.filter((r) => r.kind === "remove" && r.author !== host).map((r) => r.author))];
   const roles = removers.length ? await rolesOf(removers) : {};
-  const roleKeys = Object.values(roles).flatMap((p) => [p.join, p.role]).map((x) => parseRecord(fromB64url(x.record))?.key);
+  const roleKeys = Object.values(roles).flatMap((p) => [p.join, p.role]).map((x) => recordOf(x)?.key);
   return { results, delegations: await delegationsFor(db, [...markers.map((r) => r.key), ...roleKeys].filter(Boolean)),
     people: await peopleFor(db, [...new Set(markers.map((r) => r.author).filter((a) => a !== host))]), roles };
 }
@@ -219,7 +219,7 @@ export async function mineSince(db, person, since) {
     const sent = pages.get(where).find((e) => e.fp === String(r.fp))?.sent;
     records.push({ fp: String(r.fp), list: String(r.list), taken: Number(r.taken), ...(sent && { sent: { record: sent.record, sig: sent.sig } }) });
   }
-  const keys = records.map((r) => (r.sent ? parseRecord(fromB64url(r.sent.record))?.key : null)).filter(Boolean);
+  const keys = records.map((r) => (r.sent ? recordOf(r.sent)?.key : null)).filter(Boolean);
   return { now: now(), records, delegations: await delegationsFor(db, keys) };
 }
 
@@ -246,7 +246,7 @@ async function targetOf(db, list) {
 async function wordsOf(row) {
   try {
     const sent = JSON.parse(String(row.record));
-    const record = parseRecord(fromB64url(sent.record));
+    const record = recordOf(sent);
     const content = record && sent.content ? await contentOf(record, sent.content, sent.salt) : null;
     return typeof content?.text === "string" ? content.text.replace(/\s+/g, " ").trim().slice(0, 200) : null;
   } catch { return null; }
@@ -329,7 +329,7 @@ async function removersAt(env, host, where, data) {
 /** Sends a delete or leave the host hasn't taken again. Returns true once it's taken. */
 async function resend(env, from, where, row) {
   const kept = JSON.parse(String(row.record));
-  const record = parseRecord(fromB64url(kept.record));
+  const record = recordOf(kept);
   const delegation = record && (await ownDelegation(env.DB, record.key));
   if (!delegation) return false; // signed by a browser that can't sign any more: the owner deletes it again
   const sent = await stampSent(env, kept);

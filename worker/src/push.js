@@ -16,7 +16,7 @@
 // for 14 days, as it does a new passkey. A device goes when the passkey that was signed in when it said yes is
 // removed, when that session signs out, and on "Sign out everywhere".
 import { testingHere } from "./cloudflare.js";
-import { fromBase64Url, html, json, now, Refusal } from "./util.js";
+import { fromBase64Url, html, json, now, Refusal, readJson } from "./util.js";
 import { messagePage } from "./views/pages.js";
 import { makeVapidKeys, pushEndpoint, sendPush } from "./webpush.js";
 import { getSetting, SETTING, setSettingIfNone } from "./settings.js";
@@ -220,7 +220,7 @@ const ROUTES = {
 export async function handlePush(request, env, url, owner) {
   const act = Object.hasOwn(ROUTES, url.pathname) ? ROUTES[url.pathname] : null;
   if (!act || request.method !== "POST") return new Response("Not found", { status: 404 });
-  const body = await request.json().catch(() => ({}));
+  const body = await readJson(request);
   try {
     return json(await act(env, body && typeof body === "object" ? body : {}, owner, url));
   } catch (error) {

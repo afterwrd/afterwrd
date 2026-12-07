@@ -22,12 +22,12 @@ import { checkProfile, confirmFrom, fetchServed, identityState, learnIdentity, n
 import { hostingKey, proofFrom } from "./keys.js";
 import { bodyBytes, bodyJson } from "./calls.js";
 import { checkCall, signCall } from "./signedcalls.js";
-import { parseRecord } from "../public/static/records.js";
+import { recordOf } from "../public/static/records.js";
 import { readChallenge, spendChallenge, withChallenge } from "./auth.js";
 import { itemFromList } from "./items.js";
 import { siteOrigin } from "./sites.js";
 import { b64url, decode, encode, fingerprintOf, fromB64url, utf8 } from "../public/static/signed.js";
-import { json, now, randomToken } from "./util.js";
+import { json, now, randomToken, readJson } from "./util.js";
 import { ownIdentity, ownMove } from "./owner.js";
 import { friendSql } from "./predicates.js";
 
@@ -60,7 +60,7 @@ export async function moveIn(env, url, { asking = true } = {}) {
 }
 
 export async function handleMoveIdentity(request, env, url, owner, path) {
-  const body = await request.json().catch(() => ({}));
+  const body = await readJson(request);
   if (path === "/start") return start(env, url, owner, body);
   if (path === "/finish") return finish(request, env, url, owner, body);
   if (path === "/fetch") return fetchMove(env, url);
@@ -319,7 +319,7 @@ export async function verifyLists(env, url, mi, after) {
     if (item) {
       if (String(item.author) !== owner) return { problem: id };
       // For those its first record says, never more (security review 2026-12 H2): invited if it names an audience.
-      const first = entries[0]?.sent ? parseRecord(fromB64url(entries[0].sent.record)) : null;
+      const first = entries[0]?.sent ? recordOf(entries[0].sent) : null;
       if (first?.audience && item.audience !== "invited") {
         await db.batch([db.prepare("UPDATE items_move SET audience = 'invited' WHERE id = ?").bind(id), db.prepare("UPDATE lists_move SET invited = 1 WHERE id = ?").bind(id)]);
         item.audience = "invited";

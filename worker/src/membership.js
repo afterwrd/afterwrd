@@ -42,7 +42,7 @@ import { checkRecord } from "./records.js";
 import { checkHead, headOf } from "./lists.js";
 import { messagePage } from "./views/pages.js";
 import { callSite, linkTarget, siteOrigin } from "./sites.js";
-import { html, ID_PATTERN, idOrNull, isId, json, now, Refusal } from "./util.js";
+import { html, ID_PATTERN, idOrNull, isId, json, now, Refusal, readJson } from "./util.js";
 import { ownHost, ownOrigin, ownerName } from "./owner.js";
 import { groupJoinedSql, groupSignedSql } from "./predicates.js";
 
@@ -354,7 +354,7 @@ export async function handleGroupActions(request, env, url) {
   const path = url.pathname.slice("/_groups".length);
   if (path.startsWith("/create/")) return handleGroupSites(request, env, url);
   if (path === "/join" || path === "/join/point") {
-    const body = await request.json().catch(() => ({}));
+    const body = await readJson(request);
     try {
       const info = await linkInfo(env, url, String(body.link ?? ""));
       // The owner's browser signs their `join` (ui/groupsign.js).
@@ -399,7 +399,7 @@ export async function handleGroupActions(request, env, url) {
           throw error;
         }
       }
-      const body = await request.json().catch(() => ({}));
+      const body = await readJson(request);
       // "Remove and clear up" (docs/safety-plan.md 3.4): the group removes everything they wrote there too.
       const { record, fp } = await relayGroupRecord(env, group, body.sent, (p, b) => call(env, group, p, b), { clear: body.clear === true });
       if (record.kind === "leave") {
@@ -418,7 +418,7 @@ export async function handleGroupActions(request, env, url) {
   // A signed group's posts (groupcopies.js): a new post or event, and records on its posts, signed here.
   if (action === "/items") {
     try {
-      const made = await postSigned(env, url, group, await request.json().catch(() => ({})));
+      const made = await postSigned(env, url, group, await readJson(request));
       return json({ ok: true, id: made.id, go: `/groups/${group.id}/posts/${made.id}` });
     } catch (error) {
       if (error instanceof Refusal) return json({ error: error.message }, error.status ?? 400);
@@ -523,7 +523,7 @@ export async function handleMember(request, env, url) {
     // A group this site made is only forgotten when its owner deletes it here, so its Worker is never lost track of.
     // Otherwise only on the signed removal itself, as the group took it: a group can't drop someone unseen (they'd
     // stop checking what it shows of their words) without a removal everyone in it can see.
-    if (!group.script && (await removedForSure(env, group, await request.json().catch(() => ({}))))) await forgetGroup(env.DB, group);
+    if (!group.script && (await removedForSure(env, group, await readJson(request)))) await forgetGroup(env.DB, group);
     return json({ ok: true });
   }
   return json({ error: "Not found." }, 404);

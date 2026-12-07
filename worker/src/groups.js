@@ -40,22 +40,22 @@
 //   POST /_group/admin/end        the owner, once the 30 days are up: empties it, if it hasn't already
 import { MAX_GROUP_LABELS, readLabels } from "../public/static/labels.js";
 import { actorId, groupId, iso, tidy, CONTEXT } from "../public/static/activity.js";
-import { fromB64url, PROTOCOL } from "../public/static/signed.js";
-import { parseRecord } from "../public/static/records.js";
+import { PROTOCOL } from "../public/static/signed.js";
+import { recordOf } from "../public/static/records.js";
 import { delegationsFor, peopleFor } from "./friendhost.js";
 import { clearUp, roleProofs } from "./groupposts.js";
 import pkg from "../package.json";
 import { mediaStore } from "./objects.js";
 import { groupLinkPage, messagePage } from "./views/pages.js";
 import { removeUnusedFiles } from "./posts.js";
-import { cleanText, DAY, html, json, now, randomToken, sameSecret, sha256Hex, toBase64Url } from "./util.js";
+import { cleanText, DAY, html, json, now, randomToken, sameSecret, sha256Hex, toBase64Url, readJson } from "./util.js";
 import { signedFile } from "./share.js";
 import { hostingKey } from "./keys.js";
 import { groupNewKey, setGroupIdentity } from "./groupidentity.js";
 import { callMember, groupOwner, groupSelf, identityAgain, ownerQuery, signedMember, signedMembers, takeJoin, takeMemberRecord, waitingAnswer } from "./groupmembers.js";
 import { outbox } from "./objects.js";
 import { leaveIt, raised } from "./reports.js";
-import { bodyBytes, siteCalling } from "./calls.js";
+import { bodyBytes, bodyJson, siteCalling } from "./calls.js";
 import { hasSetting, SETTING, setSetting } from "./settings.js";
 import { memberSql, memberWaitingSql } from "./predicates.js";
 import { logError } from "./errors.js";
@@ -237,7 +237,7 @@ async function albumCall(request, env, url, group, member, shut) {
   }
   if (request.method !== "POST") return json({ error: "Not found." }, 404);
   if (shut) return json({ error: "This group has closed." }, 409);
-  const body = await request.json().catch(() => ({}));
+  const body = await readJson(request);
   if (url.pathname === "/_group/albums") {
     const title = albumTitle(body?.title);
     if (!title) return json({ error: "Give the album a name." }, 400);
@@ -317,9 +317,9 @@ async function tellRemoved(env, member, proof) {
   // The proof is built outside the try: a fault in building it is for the caller to log (errors.js attempt), not to hide.
   const self = await groupSelf(env);
   const owner = self && (await env.DB.prepare("SELECT owner FROM lists WHERE id = ?").bind(self.list).first())?.owner;
-  const record = parseRecord(fromB64url(proof.sent.record));
+  const record = recordOf(proof.sent);
   const roles = self && record && record.author !== owner ? await roleProofs(env, { ...self, owner: String(owner) }, [record.author]) : {};
-  const keys = [record?.key, ...Object.values(roles).flatMap((r) => [r.join, r.role].map((x) => parseRecord(fromB64url(x.record))?.key))].filter(Boolean);
+  const keys = [record?.key, ...Object.values(roles).flatMap((r) => [r.join, r.role].map((x) => recordOf(x)?.key))].filter(Boolean);
   // With who decided (and their role's proof): someone still waiting has never pulled the group, so their site may not
   // know an admin yet.
   const people = await peopleFor(env.DB, [record?.author].filter(Boolean));
@@ -383,8 +383,7 @@ export async function groupGone(env) {
 async function claim(request, env, url) {
   const db = env.DB;
   const bytes = await bodyBytes(request);
-  let body = {};
-  try { body = JSON.parse(new TextDecoder().decode(bytes ?? new Uint8Array())); } catch {}
+  const body = bodyJson(bytes);
   if (typeof body.setup !== "string" || !(await sameSecret(body.setup, env.GROUP_KEY))) return json({ error: "Not this group's key." }, 403);
   if (await theGroup(db) || await hasSetting(db, SETTING.groupClosed)) {
     return json({ error: "This group is already set up." }, 409);
@@ -435,9 +434,8 @@ export async function handleJoinLink(request, env, url) {
   // The joiner's own signed `join`, in a call signed by their site. Each request is counted against the link before
   // this site checks (or fetches) anything, and old unanswered requests go.
   const bytes = await bodyBytes(request);
-  let signed = {};
-  try { signed = JSON.parse(new TextDecoder().decode(bytes ?? new Uint8Array())); } catch {}
-  if (!signed?.sent) return json({ error: "This group needs your site to be on the same version of afterwrd. Update it, then try again." }, 400);
+  const signed = bodyJson(bytes);
+  if (!signed.sent) return json({ error: "This group needs your site to be on the same version of afterwrd. Update it, then try again." }, 400);
   const counted = await db.prepare("UPDATE group_links SET requests = requests + 1 WHERE token_hash = ? AND requests < ?")
     .bind(group.token_hash, LINK_REQUESTS).run();
   if (!counted.meta.changes) return json({ error: "This invite link has been used too many times. Ask for a new one." }, 429);
@@ -473,9 +471,9 @@ export async function handleGroupApi(request, env, url) {
     // "Remove and clear up" (docs/safety-plan.md 3.4): everything they wrote here goes too, removed by the group itself.
     onRemoved: async (target, body) => { if (body?.clear === true) await clearing(env, String(target.identity)); } });
   // Their identity changed (a passkey, recovery, a move): fetched again from where they are (groupmembers.js).
-  if (route === "POST /_group/member/identity") return identityAgain(env, member, await request.json().catch(() => ({})));
+  if (route === "POST /_group/member/identity") return identityAgain(env, member, await readJson(request));
   // Someone still waiting may take back their request: a signed `leave` (members.js only lets them do that).
-  if (!member.approved_at && route === "POST /_group/records") return record(await request.json().catch(() => ({})));
+  if (!member.approved_at && route === "POST /_group/records") return record(await readJson(request));
   if (!member.approved_at) return await waitingAnswer(db);
   const site = url.origin;
   if (route === "GET /_group/members") return json(await groupMembers(env, site, group, member));
@@ -484,7 +482,7 @@ export async function handleGroupApi(request, env, url) {
     return json({ "afterwrd:list": await signedMembers(env, { after: Math.max(0, Math.floor(Number(url.searchParams.get("after") ?? 0)) || 0) }) });
   }
   // A member's signed decision about someone, their leaving, or the owner closing the group (groupmembers.js).
-  if (route === "POST /_group/records") return record(await request.json().catch(() => ({})));
+  if (route === "POST /_group/records") return record(await readJson(request));
   // Albums (section 10.16): any member's to start; whoever started one, or an admin, renames or deletes it.
   if (url.pathname === "/_group/albums" || url.pathname.startsWith("/_group/albums/")) return albumCall(request, env, url, group, member, shut);
 
@@ -511,7 +509,7 @@ export async function handleGroupApi(request, env, url) {
     return json({ reports: await raised(db, names, { exclude: String(member.identity) }) });
   }
   if (route === "POST /_group/admin/reports/leave") {
-    const body = await request.json().catch(() => ({}));
+    const body = await readJson(request);
     await leaveIt(db, String(body?.about ?? ""), String(member.identity), body?.word);
     return json({ ok: true });
   }
@@ -519,7 +517,7 @@ export async function handleGroupApi(request, env, url) {
   // A new key for the group's site, signed by its owner's passkey (groupidentity.js).
   if (route === "POST /_group/admin/key/start" || route === "POST /_group/admin/key/finish") {
     if (member.role !== "owner") return json({ error: "Only the group's owner can do that." }, 403);
-    return groupNewKey(env, member, await request.json().catch(() => ({})), route.endsWith("/finish"));
+    return groupNewKey(env, member, await readJson(request), route.endsWith("/finish"));
   }
   if (route === "POST /_group/admin/link") {
     const token = randomToken();
@@ -532,14 +530,14 @@ export async function handleGroupApi(request, env, url) {
   }
   // Whether any member may use @here, or only the owner and admins.
   if (route === "POST /_group/admin/here") {
-    const body = await request.json().catch(() => ({}));
+    const body = await readJson(request);
     await db.prepare("UPDATE groups SET here_anyone = ? WHERE id = ?").bind(body?.on === true ? 1 : 0, group.id).run();
     return json({ ok: true });
   }
   // A post pinned to the top of the group's page, or unpinned: a setting of the group's, like its name, not a signed
   // record. Its newest pin goes first; with MAX_PINNED already, one has to be unpinned first.
   if (route === "POST /_group/admin/pin") {
-    const body = await request.json().catch(() => ({}));
+    const body = await readJson(request);
     const item = String(body?.item ?? "");
     const now_ = (await pinnedQuery(db, group).all()).results.map((r) => String(r.id));
     let next = now_.filter((id) => id !== item);
@@ -552,7 +550,7 @@ export async function handleGroupApi(request, env, url) {
     return json({ ok: true, pinned: next });
   }
   if (route === "POST /_group/admin/about") {
-    const body = await request.json().catch(() => ({}));
+    const body = await readJson(request);
     const name = typeof body.name === "string" ? body.name.trim().slice(0, MAX_GROUP_NAME) : "";
     if (!name) return json({ error: "Give the group a name." }, 400);
     // Its rules too (docs/safety-plan.md 3.4), and the labels members may put on posts here, when the form sends them.
@@ -565,7 +563,7 @@ export async function handleGroupApi(request, env, url) {
   }
   // Someone removed may ask to join again (docs/safety-plan.md 3.4).
   if (route === "POST /_group/admin/unremove") {
-    const body = await request.json().catch(() => ({}));
+    const body = await readJson(request);
     await db.prepare("DELETE FROM group_removed WHERE person = ?").bind(String(body?.person ?? "")).run();
     return json({ ok: true });
   }

@@ -26,9 +26,9 @@ import { parseIdentity, readIdentity } from "./identity.js";
 import { appendDocument, hostingKey, newHostingKey, proofFrom } from "./keys.js";
 import { readChallenge, spendChallenge, withChallenge } from "./auth.js";
 import { callSite } from "./sites.js";
-import { bodyBytes, callFriend, siteCalling } from "./calls.js";
+import { bodyBytes, bodyJson, callFriend, siteCalling } from "./calls.js";
 import { b64url, encode, fingerprintOf, fromB64url } from "../public/static/signed.js";
-import { json, now, randomToken } from "./util.js";
+import { json, now, randomToken, readJson } from "./util.js";
 import { ownIdentity } from "./owner.js";
 
 const stored = (chain) => chain.map(({ bytes, sig }) => ({ bytes: b64url(bytes), sig }));
@@ -37,7 +37,7 @@ const stored = (chain) => chain.map(({ bytes, sig }) => ({ bytes: b64url(bytes),
 
 /** POST /_groups/<id>/identity/(start|finish), for `group` (a row of `groups` here): the owner's only. */
 export async function handleGroupIdentity(request, env, url, group, action) {
-  const body = await request.json().catch(() => ({}));
+  const body = await readJson(request);
   if (group.role !== "owner") return json({ error: "Only the group's owner can do that." }, 403);
   if (action === "/key/start" || action === "/key/finish") return newGroupKey(request, env, url, group, action, body);
   if (group.identity) return json({ error: "This group's identity is already set up." }, 409);
@@ -151,8 +151,7 @@ export async function setGroupIdentity(request, env, url) {
   if (!member || !caller || caller.from !== member.origin) return json({ error: "Only the group's owner can do that." }, 403);
   const db = env.DB;
   if (await db.prepare("SELECT 1 FROM own_identity WHERE id = 1").first()) return json({ error: "This group's identity is already set up." }, 409);
-  let body = {};
-  try { body = JSON.parse(new TextDecoder().decode(bytes ?? new Uint8Array())); } catch {}
+  const body = bodyJson(bytes);
   const chain = parseChain(body.chain);
   const ownerChain = parseChain(body.owner);
   if (!chain || chain.length !== 1 || !ownerChain) return json({ error: "That didn't work." }, 400);

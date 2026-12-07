@@ -14,7 +14,7 @@
 //   gone    "deleted" or "removed": what became of it (a reader checks there's a signed record saying so)
 // A signed head ({v: 2, kind: "head", host, list, n, head}, signed by the host's hosting key) is a receipt when handed
 // to a writer, and a checkpoint every CHECKPOINT entries, so a new reader of a long list starts from one.
-import { ABOUT, DATE_RE, OFF_LIST, parseRecord } from "../public/static/records.js";
+import { ABOUT, DATE_RE, OFF_LIST, recordOf } from "../public/static/records.js";
 import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, signAs, utf8 } from "../public/static/signed.js";
 import { recordTrouble } from "./records.js";
 import { isId } from "./util.js";
@@ -63,8 +63,7 @@ export async function checkHead(signed, { hostingKey, host, list }) {
 
 /** The record an entry that couldn't be checked says it is, if it acts on another (`about`): only a claim. */
 function claimedAct(sent) {
-  let record = null;
-  try { record = parseRecord(fromB64url(sent.record)); } catch {}
+  const record = recordOf(sent);
   return record && ABOUT.has(record.kind) && typeof record.about === "string" ? { kind: record.kind, about: record.about } : null;
 }
 
