@@ -54,6 +54,7 @@ import { ownUsage } from "./allowances.js";
 import { markRemoved, takeReport } from "./reports.js";
 import { ownIdentity } from "./owner.js";
 import { memberSql } from "./predicates.js";
+import { takeLog } from "./counted.js";
 
 const ITEM_CALL_RE = new RegExp(String.raw`^/_p/items/(${ID_PATTERN})(?:/dates/(\d{4}-\d{2}-\d{2}))?$`);
 
@@ -389,12 +390,10 @@ async function takeHere(env, group, member) {
   const db = env.DB;
   if (!isAdmin(member) && !group.here_anyone) return { error: "Only the group's admins can use @here.", status: 403 };
   const at = now();
-  const taken = await db.prepare(`INSERT INTO here_log (member_id, at) SELECT ?1, ?2
-    WHERE (SELECT COUNT(*) FROM here_log WHERE member_id = ?1 AND at > ?2 - 86400) < ?3
-      AND (?5 OR (SELECT COUNT(*) FROM here_log WHERE at > ?2 - 86400) < ?4)
-    RETURNING rowid`).bind(member.id, at, HERE_LIMITS.member, HERE_LIMITS.group, isAdmin(member) ? 1 : 0).first();
+  // An admin is held to their own allowance but not to the group's.
+  const taken = await takeLog(db, { table: "here_log", value: Number(member.id), at, keep: 2 * 86400, returning: "rowid",
+    perKey: [HERE_LIMITS.member, 86400], overall: isAdmin(member) ? null : [HERE_LIMITS.group, 86400] });
   if (!taken) return { error: "@here has been used a lot today. Mention people by name instead.", status: 429 };
-  await db.prepare("DELETE FROM here_log WHERE at < ?").bind(at - 2 * 86400).run();
   return { release: async () => { await db.prepare("DELETE FROM here_log WHERE rowid = ?").bind(taken.rowid).run(); } };
 }
 

@@ -40,6 +40,7 @@ import { DAY, html, json, now, readCookie, sha256Hex, withCookie, readJson } fro
 import { getSetting, getSettingStatement, removeSetting, SETTING, setSetting, setSettingIfNone } from "./settings.js";
 import { friendSql } from "./predicates.js";
 import { logError } from "./errors.js";
+import { takeLog } from "./counted.js";
 
 export const CHECK_SCOPES = "offline_access workers-scripts.content_read";
 const TOKEN_ENDPOINT = "https://dash.cloudflare.com/oauth2/token";
@@ -205,10 +206,8 @@ export async function giveCheckToken(env, url, peer, body) {
   }
   const at = now();
   // Counted in the same statement as the insert, so requests sent all at once can't slip past.
-  const row = await env.DB.prepare(`INSERT INTO check_tokens (connection_id, at) SELECT ?1, ?2
-    WHERE (SELECT COUNT(*) FROM check_tokens WHERE connection_id = ?1 AND at > ?2 - ${DAY}) < ?3
-      AND (SELECT COUNT(*) FROM check_tokens WHERE at > ?2 - ${DAY}) < ?4 RETURNING at`).bind(peer.id, at, PER_FRIEND_DAY, ALL_DAY).first();
-  await env.DB.prepare("DELETE FROM check_tokens WHERE at < ?").bind(at - 2 * DAY).run();
+  const row = await takeLog(env.DB, { table: "check_tokens", value: Number(peer.id), at, keep: 2 * DAY,
+    perKey: [PER_FRIEND_DAY, DAY], overall: [ALL_DAY, DAY] });
   if (!row) return [{ error: "That's enough checks for today. Try again tomorrow." }, 429];
   const access = await checkAccess(env, url.origin);
   if (!access) return [{ error: "This site's owner needs to let friends' sites check it again.", off: true }, 409];

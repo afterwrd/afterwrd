@@ -43,6 +43,7 @@ import { pullItems } from "./friendcopies.js";
 import { ownerName, ownProfile } from "./owner.js";
 import { friendAskingSql, friendReachedSql, friendSql, groupJoinedSql } from "./predicates.js";
 import { attempt } from "./errors.js";
+import { takeLog } from "./counted.js";
 
 // A friend link lasts 30 days, enough for someone new to set up their own site first (and wait for Facebook's
 // download, if they want it). It works once, and only asks: nothing is shared until its owner approves.
@@ -155,12 +156,9 @@ async function ask(request, env, url) {
   if (!caller || caller.from !== origin) return notAllowed();
   // Counted in the same statement, so ones sent all at once can't slip past.
   const at = now();
-  const [, counted] = await db.batch([
-    db.prepare("DELETE FROM ask_log WHERE at < ?").bind(at - 3600),
-    db.prepare(`INSERT INTO ask_log (at, origin) SELECT ?1, ?2 WHERE (SELECT COUNT(*) FROM ask_log WHERE at > ?1 - ?5) < ?3
-      AND (SELECT COUNT(*) FROM ask_log WHERE origin = ?2 AND at > ?1 - ?5) < ?4 RETURNING at`).bind(at, origin, ASKS.hour, ASKS.perSite, rateWindow(3600)),
-  ]);
-  if (!counted.results.length) return json({ error: "Lots of people are asking to be friends just now. Try again later." }, 429);
+  const counted = await takeLog(db, { table: "ask_log", value: origin, at, keep: 3600,
+    perKey: [ASKS.perSite, rateWindow(3600)], overall: [ASKS.hour, rateWindow(3600)] });
+  if (!counted) return json({ error: "Lots of people are asking to be friends just now. Try again later." }, 429);
   // Proved: now it may hear how things stand between it and the owner here.
   const existing = await db.prepare("SELECT approved_at FROM connections WHERE origin = ? AND connected_at IS NOT NULL").bind(origin).first();
   if (existing?.approved_at) return json({ error: "You're already friends." }, 409);
@@ -248,12 +246,8 @@ export async function receiveIntroduction(env, url, peer, body) {
   // turned down or has blocked (security review 2026-11 M3). Counted in the same statement, so ones sent at once can't
   // slip past.
   const at = now();
-  const [, counted] = await db.batch([
-    db.prepare("DELETE FROM introduce_log WHERE at < ?").bind(at - 86400),
-    db.prepare(`INSERT INTO introduce_log (at, connection_id) SELECT ?1, ?2
-      WHERE (SELECT COUNT(*) FROM introduce_log WHERE connection_id = ?2 AND at > ?1 - 86400) < ?3 RETURNING at`).bind(at, peer.id, INTRODUCTIONS.perFriendDay),
-  ]);
-  if (!counted.results.length) return [{ error: "That's a lot of introductions for now. Try again later." }, 429];
+  const counted = await takeLog(db, { table: "introduce_log", value: Number(peer.id), at, keep: 86400, perKey: [INTRODUCTIONS.perFriendDay, 86400] });
+  if (!counted) return [{ error: "That's a lot of introductions for now. Try again later." }, 429];
   // Already friends (or asking), turned down, already introduced by them, or put away by the owner when anyone
   // introduced them (kept for the 60 days, so the same ones can't come back each day: security review 2026-12 C2):
   // nothing to do. Over what's kept from one friend, or overall: not kept either. The same answer for all of them.
@@ -291,12 +285,9 @@ export async function passOnAsk(env, url, peer, body) {
     return [{ error: `You haven't approved ${await ownerName(db)} as a friend yet.` }, 403];
   }
   const at = now();
-  const [, counted] = await db.batch([
-    db.prepare("DELETE FROM passed_on WHERE at < ?").bind(at - 86400),
-    db.prepare(`INSERT INTO passed_on (at, origin) SELECT ?1, ?2 WHERE (SELECT COUNT(*) FROM passed_on WHERE origin = ?2 AND at > ?1 - 86400) < ?3
-      AND (SELECT COUNT(*) FROM passed_on WHERE at > ?1 - ?5) < ?4 RETURNING at`).bind(at, peer.origin, PASSED_ON.perFriendDay, PASSED_ON.hour, rateWindow(3600)),
-  ]);
-  if (!counted.results.length) return [{ error: "That's a lot of requests to pass on for now. Try again later." }, 429];
+  const counted = await takeLog(db, { table: "passed_on", value: String(peer.origin), at, keep: 86400,
+    perKey: [PASSED_ON.perFriendDay, 86400], overall: [PASSED_ON.hour, rateWindow(3600)] });
+  if (!counted) return [{ error: "That's a lot of requests to pass on for now. Try again later." }, 429];
   const friend = await db.prepare(`SELECT origin FROM connections WHERE origin = ? AND ${friendReachedSql()}`).bind(origin).first();
   if (friend) {
     // Whatever their site says, nothing is said back (it may already know them, or have turned them down); and it's

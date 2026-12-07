@@ -319,6 +319,13 @@ used in one place stays beside the code it caps, as a named constant with a comm
 number is copied between a view and the code that enforces it, declare it once in the file that enforces it and
 import it (the browser scripts keep their own copy, with a comment naming the server's).
 
+**A limit is checked in the same statement that does the change**, never read and then written (two calls at once can
+both pass a count that was read first). For the log tables (`ask_log`, `introduce_log`, `passed_on`, `check_tokens`,
+`here_log`: one row per thing a sender did, one sender's limit and everyone's) that statement is `takeLog` in
+`src/counted.js`; a new one is added to its list of tables, and `test/counted.mjs` is its test. Limits of another shape (a
+table's size, a count of things in a state, `likes_taken`'s per-person day) are written by hand as one `INSERT … SELECT …
+WHERE (count) < limit`, with a comment saying which limit is in which clause.
+
 ## Comments
 
 - A comment says **why the code is as it is now**. No version numbers, "used to", "before X", "since", review ids or plan
