@@ -306,6 +306,9 @@ unexpected-500 path is the one exception: the stack is the log's only copy of wh
   (a friend who is paused) is added in one place. The group's own people (its owner's row, who is in among some person
   ids) are read through `groupOwner`, `membersAmong` and the like in `groupmembers.js`. Where two requests at once
   could both pass a limit, put the limit in the same statement as the change.
+- **A friend going is forgotten in one place**: `forgetFriend` in `src/forgetting.js` (the owner removing, declining
+  or blocking them, and their removing this site, all call it). A new table with a `connection_id` column goes on its
+  `FORGOTTEN` list, or on `KEPT` with the reason; `test/forgetting.mjs` fails for one that is on neither.
 - Migrations may change or drop things when the design calls for it. The code copes with a database newer than
   itself (a holding page), and there's no rollback after a breaking migration.
 - `npm run check` generates row types from the migrations (`types/rows.d.ts`), so code can say

@@ -24,7 +24,7 @@ import { json } from "./util.js";
 import { passOnAsk, receiveIntroduction } from "./connect.js";
 import { receiveChecked } from "./checks.js";
 import { giveCheckToken, receiveCheckFailed, receiveCheckSoon } from "./friendchecks.js";
-import { friendGone } from "./events.js";
+import { forgetFriend } from "./forgetting.js";
 import { ownerName } from "./owner.js";
 
 const CHECKS = /^POST \/_p\/(check-token|check-soon|check-failed|checked)$/;
@@ -46,12 +46,7 @@ export async function handleFriendCalls(request, env, url) {
 
   if (route === "POST /_p/disconnect") {
     // The owner's copies of what they said on that site stay: they're theirs (sent).
-    await db.batch([
-      ...friendGone(db, peer.id), // first: it reads who they were
-      db.prepare("DELETE FROM connections WHERE id = ?").bind(peer.id),
-      db.prepare("DELETE FROM friend_links WHERE connection_id = ?").bind(peer.id),
-      db.prepare("DELETE FROM introductions WHERE connection_id = ?").bind(peer.id),
-    ]);
+    await forgetFriend(db, peer, { declined: false });
     return json({ ok: true });
   }
   if (route === "POST /_p/introduce") return json(...(await receiveIntroduction(env, url, peer, body)));

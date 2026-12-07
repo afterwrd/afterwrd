@@ -8,6 +8,7 @@
 //   POST /_admin/blocks                    form: person, name, back: block someone
 //   POST /_admin/blocks/<person>/unblock   form: back
 import { removeFriend } from "./connect.js";
+import { forgetFriend } from "./forgetting.js";
 import { personList, shownName } from "./peoplelists.js";
 import { now } from "./util.js";
 
@@ -23,12 +24,7 @@ export const handleBlocks = (request, env, url) => blocks.handle(request, env, u
   const friend = await env.DB.prepare("SELECT id, name, origin, approved_at FROM connections WHERE identity = ?").bind(person).first();
   const name = shownName(friend, form);
   if (friend?.approved_at) await removeFriend(env, url.origin, Number(friend.id)).catch(() => null);
-  else if (friend) {
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM connections WHERE id = ?").bind(Number(friend.id)),
-      env.DB.prepare("INSERT OR REPLACE INTO declined_asks (origin, declined_at) VALUES (?, ?)").bind(String(friend.origin), now()),
-    ]);
-  }
+  else if (friend) await forgetFriend(env.DB, friend, { declined: true });
   await env.DB.prepare("INSERT OR REPLACE INTO blocks (person, name, created_at) VALUES (?, ?, ?)").bind(person, name, now()).run();
   return friend?.approved_at ? "/friend" : null;
 });

@@ -1,30 +1,11 @@
 // Events (docs/events-plan.md). The owner's own events are signed items (items.js, itemkinds.js): the browser signs each
 // form, after this site has read it exactly as it will check it (POST /_admin/events/read, below). Friends' events reach
-// this site as signed posts too (friendcopies.js). Also here: forgetting a removed friend (friendGone).
+// this site as signed posts too (friendcopies.js).
 import { finishedAt, readEventForm } from "./calendar.js";
 import { cleanText, now, Refusal } from "./util.js";
 import { MAX_POST_TEXT } from "./edits.js";
 import { MAX_GUESTS } from "./items.js";
 import { friendSql } from "./predicates.js";
-
-/**
- * Statements forgetting a removed friend (`connectionId`): their answers on the owner's signed events, their
- * invitations, their posts kept here and notices about them.
- */
-export const friendGone = (db, connectionId) => [
-  // afterwrd 2: their answers on the owner's signed events, their invitations, their posts kept here, and notices.
-  db.prepare(`UPDATE items SET tally = json_remove(tally, '$.answers."' || (SELECT identity FROM connections WHERE id = ?1) || '"')
-    WHERE audience = 'invited' AND tally IS NOT NULL AND id IN (SELECT item FROM item_guests WHERE connection_id = ?1)
-    AND (SELECT identity FROM connections WHERE id = ?1) IS NOT NULL`).bind(connectionId),
-  // …and their likes on the owner's posts (likes.js), while who they were is still known.
-  db.prepare("DELETE FROM likes WHERE person = (SELECT identity FROM connections WHERE id = ?)").bind(connectionId),
-  db.prepare("DELETE FROM item_guests WHERE connection_id = ?").bind(connectionId),
-  db.prepare("DELETE FROM friend_list_members WHERE connection_id = ?").bind(connectionId),
-  db.prepare("DELETE FROM item_uninvited WHERE connection_id = ?").bind(connectionId),
-  db.prepare("DELETE FROM copies WHERE connection_id = ?").bind(connectionId),
-  db.prepare("DELETE FROM notices WHERE connection_id = ?").bind(connectionId),
-  db.prepare("DELETE FROM mention_receipts WHERE connection_id = ?").bind(connectionId),
-];
 
 // --- the owner's forms ------------------------------------------------------------------------------------------------
 

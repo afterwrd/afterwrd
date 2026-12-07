@@ -27,7 +27,7 @@
 //                      POST …/introductions/<n>/dismiss
 import { isBlocked } from "./blocks.js";
 import { peopleShown } from "./names.js";
-import { friendGone } from "./events.js";
+import { forgetFriend } from "./forgetting.js";
 import { backPath, safeNext } from "./auth.js";
 import { loadMembers } from "./membership.js";
 import { connectLinkPage, messagePage } from "./views/pages.js";
@@ -490,12 +490,8 @@ async function decideRequest(env, origin, id, approving) {
   if (connection && approving) await approve(env, connection);
   else if (connection) {
     await callFriend(env, origin, connection.origin, "/_p/disconnect", { body: {} }).catch(() => {});
-    await db.batch([
-      ...friendGone(db, connection.id), // first: it reads who they were
-      db.prepare("DELETE FROM connections WHERE id = ?").bind(connection.id),
-      db.prepare("DELETE FROM introductions WHERE origin = ?").bind(connection.origin),
-      ...(connection.via_kind ? [db.prepare("INSERT OR REPLACE INTO declined_asks (origin, declined_at) VALUES (?, ?)").bind(connection.origin, now())] : []),
-    ]);
+    // Someone who asked without a link can't again that way; one who came by a link or an introduction can.
+    await forgetFriend(db, connection, { declined: Boolean(connection.via_kind) });
   }
 }
 
@@ -529,14 +525,8 @@ export async function removeFriend(env, origin, id) {
   const connection = await db.prepare("SELECT * FROM connections WHERE id = ?").bind(id).first();
   if (!connection) return;
   if (connection.connected_at) await callFriend(env, origin, connection.origin, "/_p/disconnect", { body: {} }).catch(() => {});
-  await db.batch([
-    ...friendGone(db, connection.id), // first: it reads who they were
-    db.prepare("DELETE FROM connections WHERE id = ?").bind(connection.id),
-    db.prepare("DELETE FROM friend_links WHERE connection_id = ?").bind(connection.id),
-    db.prepare("DELETE FROM introductions WHERE connection_id = ? OR origin = ?").bind(connection.id, connection.origin),
-    // Someone the owner removed can't ask again without a link (the owner still can).
-    db.prepare("INSERT OR REPLACE INTO declined_asks (origin, declined_at) VALUES (?, ?)").bind(connection.origin, now()),
-  ]);
+  // Someone the owner removed can't ask again without a link (the owner still can).
+  await forgetFriend(db, connection, { declined: true });
 }
 
 function parseLink(link, url, env) {
