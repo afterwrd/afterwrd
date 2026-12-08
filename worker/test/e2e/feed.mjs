@@ -968,7 +968,9 @@ await ann.screenshot({ path: `${OUT}/feed-phone.png`, fullPage: true });
 await ann.setViewport({ width: 1280, height: 900 });
 await ann.goto(`${A}/_admin/connections`);
 await ann.screenshot({ path: `${OUT}/connections.png` });
-await Promise.all([ann.waitForNavigation(), ann.click("button[data-disconnect]")]);
+await ann.goto(`${A}/friend/${bobId}/posts`);
+await ann.click("main .feed-head details.more summary");
+await Promise.all([ann.waitForNavigation(), ann.click("main .feed-head details.more .menu form[action$=\"/disconnect\"] button")]);
 check("Remove friend removes it on both sites", sql(stateA, "SELECT COUNT(*) AS n FROM connections")[0].n === 0
   && sql(stateB, "SELECT COUNT(*) AS n FROM connections")[0].n === 0);
 check("Ann's site's signed calls get nothing from Bob's now", (await fromAnn("/_p/items?since=0")).status === 401);
