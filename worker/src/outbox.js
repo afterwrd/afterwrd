@@ -10,13 +10,12 @@
 // One more object of this class, named "site", holds the site's whole database and answers its requests, right next
 // to the data (docs/site-object-plan.md). The other objects reach that database through it (sqlite.js remote).
 import { DurableObject } from "cloudflare:workers";
-import { handle, HEADERS } from "./app.js";
+import { handle, unavailable } from "./app.js";
 import { ensureSchema } from "./migrate.js";
 import { copyOnce } from "./sitecopy.js";
 import { FRONT_HEADER, frontIsNewer, local, oldDatabase, OLDER_CODE, remote, runBatches, runStatements, ZONE_HEADER } from "./sqlite.js";
 import { checkKey, siteObject } from "./objects.js";
 import { measured, scaleTest } from "./timing.js";
-import { messagePage } from "./views/pages.js";
 import { noteFor } from "./notes.js";
 import { sendReceipt } from "./receipts.js";
 import { groupNoteFor } from "./groupposts.js";
@@ -41,13 +40,7 @@ const GONE = ["messages", "group_messages", "member_messages", "refreshes", "ref
 
 /** While the site's database is being moved into its object (sitecopy.js): a page or a JSON error, and nothing done. */
 function moving(request) {
-  const message = "This site is moving to faster storage. Try again in a minute.";
-  const headers = { ...HEADERS, "Retry-After": "60", "Cache-Control": "no-store" };
-  if ((request.headers.get("Accept") ?? "").includes("text/html")) {
-    return new Response(String(messagePage(message, { href: "/", label: "Try again" })), {
-      status: 503, headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
-  }
-  return new Response(JSON.stringify({ error: message }), { status: 503, headers: { ...headers, "Content-Type": "application/json" } });
+  return unavailable(request, "This site is moving to faster storage. Try again in a minute.", { retryAfter: 60, secure: true });
 }
 
 

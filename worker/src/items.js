@@ -218,19 +218,19 @@ const MAX_HOSTING = 100; // events the owner has coming up
 /**
  * An event's guests as the owner's browser chose them (`ids`: connection ids, and the `salt` it made the record's
  * audience fingerprint with), checked: approved friends with an identity, no more than MAX_GUESTS, and exactly the
- * people the fingerprint (`fp`) says. Returns [{connection, person}], or a message saying what's wrong.
+ * people the fingerprint (`fp`) says. Returns {guests: [{connection, person}]}, or {refused} saying what's wrong.
  */
 export async function guestsFor(env, ids, salt, fp, { post = false } = {}) {
   const list = Array.isArray(ids) ? [...new Set(ids.map(Number).filter(Number.isSafeInteger))] : [];
-  if (list.length > MAX_GUESTS) return post ? `A post can be for up to ${MAX_GUESTS} friends. To share with everyone, choose Friends.`
-    : `You can invite up to ${MAX_GUESTS} friends to an event.`;
-  if (typeof salt !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(salt)) return "That invitation list didn't work. Try again.";
+  if (list.length > MAX_GUESTS) return { refused: post ? `A post can be for up to ${MAX_GUESTS} friends. To share with everyone, choose Friends.`
+    : `You can invite up to ${MAX_GUESTS} friends to an event.` };
+  if (typeof salt !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(salt)) return { refused: "That invitation list didn't work. Try again." };
   const { results } = list.length ? await env.DB.prepare(`SELECT id, identity FROM connections WHERE ${friendSql()}
     AND identity IS NOT NULL AND id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(list)).all() : { results: [] };
-  if (results.length !== list.length) return "Someone you picked can't be invited yet.";
+  if (results.length !== list.length) return { refused: "Someone you picked can't be invited yet." };
   const guests = results.map((r) => ({ connection: Number(r.id), person: String(r.identity) }));
-  if ((await audienceOf(salt, guests.map((g) => g.person))) !== fp) return "That invitation list isn't the one signed.";
-  return guests;
+  if ((await audienceOf(salt, guests.map((g) => g.person))) !== fp) return { refused: "That invitation list isn't the one signed." };
+  return { guests };
 }
 
 /**
@@ -246,8 +246,8 @@ async function createItem(env, host, sent, photosSent, { guests: guestIds = null
   let guests = [];
   if (post?.record?.audience) {
     const checked = await guestsFor(env, guestIds, salt, post.record.audience.fp, { post: !isEvent });
-    if (typeof checked === "string") throw new Refusal(checked, 400);
-    guests = checked;
+    if (checked.refused) throw new Refusal(checked.refused, 400);
+    guests = checked.guests;
   }
   const wrong = await checkNewPost(env, host, post, photos, post?.record?.audience ? guests.map((g) => g.person) : null);
   if (wrong) throw new Refusal(wrong, 400);
@@ -478,8 +478,8 @@ export async function kindPlan(env, item, content, { record, content: c }, { gue
   let guests = null;
   if (record.audience) {
     const checked = await guestsFor(env, guestIds, salt, record.audience.fp);
-    if (typeof checked === "string") return { refused: checked };
-    guests = checked;
+    if (checked.refused) return { refused: checked.refused };
+    guests = checked.guests;
   }
   return { moved, cancelled, guests };
 }

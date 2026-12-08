@@ -148,8 +148,16 @@ function wentWrong(request) {
  * newer one: a page or a JSON error, and nothing written.
  */
 function beingUpdated(request) {
-  const message = "This site is being updated. Try again in a few minutes.";
-  const headers = { "Retry-After": "120", "Cache-Control": "no-store" };
+  return unavailable(request, "This site is being updated. Try again in a few minutes.", { retryAfter: 120 });
+}
+
+/**
+ * "Not just now" (503, with when to try again): a page with a way back for a browser, a JSON error for anything else.
+ * `secure`: with HEADERS, for an answer given before `handle` can add them (the Worker's own, and the Outbox's while it moves).
+ * @param {Request} request @param {string} message @param {{ retryAfter: number, secure?: boolean }} options
+ */
+export function unavailable(request, message, { retryAfter, secure = false }) {
+  const headers = { ...(secure && HEADERS), "Retry-After": String(retryAfter), "Cache-Control": "no-store" };
   if ((request.headers.get("Accept") ?? "").includes("text/html")) {
     return new Response(String(messagePage(message, { href: "/", label: "Try again" })), {
       status: 503, headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });

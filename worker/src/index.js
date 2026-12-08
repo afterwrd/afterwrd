@@ -6,9 +6,10 @@
 // objects reach it): switching to a new version restarts every object of the Worker, so an update run inside one
 // would stop half-way, its health check and switching back included. The daily run (automatic updates, friends'
 // checks) is here for the same reason.
-import { daily, handle, HEADERS } from "./app.js";
+import { daily, handle, unavailable } from "./app.js";
 import { FRONT_HEADER, OLDER_CODE, remote, ZONE_HEADER } from "./sqlite.js";
 import { siteObject } from "./objects.js";
+import { json } from "./util.js";
 
 export { MediaStore } from "./media.js";
 export { Outbox } from "./outbox.js";
@@ -41,8 +42,7 @@ async function toSite(request, env) {
     const restarted = String(error?.message ?? error).includes(OLDER_CODE);
     if (["GET", "HEAD"].includes(request.method)) return ask();
     if (!restarted) throw error;
-    return new Response(JSON.stringify({ error: "Your site has just been updated. Try that again." }),
-      { status: 503, headers: { ...HEADERS, "Content-Type": "application/json", "Retry-After": "1", "Cache-Control": "no-store" } });
+    return unavailable(request, "Your site has just been updated. Try that again.", { retryAfter: 1, secure: true });
   }
 }
 
@@ -54,7 +54,6 @@ async function toSite(request, env) {
  */
 async function version(request, env, url) {
   const id = env.VERSION?.id ?? null;
-  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
   if (!url.searchParams.has("health")) return json({ id });
   const reply = await toSite(new Request(`${url.origin}/_version?health=1`), env).catch(() => null);
   const site = reply?.ok ? await reply.json().catch(() => null) : (await reply?.body?.cancel(), null);

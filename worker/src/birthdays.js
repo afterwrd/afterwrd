@@ -14,7 +14,7 @@ import { checkDelegation } from "./identity.js";
 import { keptStamp, stampKept } from "./records.js";
 import { hostingKey, ownDelegation } from "./keys.js";
 import { today } from "./calendar.js";
-import { isId, json, now, pageData, Refusal, readJson } from "./util.js";
+import { html, isId, json, now, pageData, Refusal, readJson } from "./util.js";
 import { messagePage } from "./views/pages.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
 import { ownPerson } from "./owner.js";
@@ -216,15 +216,13 @@ export async function handleBirthday(request, env, url, owner) {
     const { headerMe } = await import("./photos.js");
     const { birthdayPage } = await import("./views/birthday.js");
     const [choice, signed] = await Promise.all([birthdayChoice(db), birthdaySigned(db)]);
-    return new Response(String(birthdayPage(pageData(env, { choice, signed: Boolean(signed), me: await headerMe(db, owner) }))),
-      { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+    return html(birthdayPage(pageData(env, { choice, signed: Boolean(signed), me: await headerMe(db, owner) })));
   }
   if (request.method !== "POST") return new Response("Not found", { status: 404 });
   try {
     await saveBirthday(db, await request.formData().catch(() => new FormData()), request.cf?.timezone);
   } catch (error) {
-    if (error instanceof Refusal) return new Response(String(messagePage(error.message, { href: "/_admin/birthday", label: "Go back" })),
-      { status: 400, headers: { "Content-Type": "text/html; charset=utf-8" } });
+    if (error instanceof Refusal) return html(messagePage(error.message, { href: "/_admin/birthday", label: "Go back" }), 400);
     throw error;
   }
   return Response.redirect(`${url.origin}/_admin/birthday`, 303);
