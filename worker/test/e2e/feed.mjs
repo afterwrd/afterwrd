@@ -372,6 +372,39 @@ const annSays = async (text) => {
     await waitFor(async () => { await ann.goto(`${A}/`); return stampOnB() === sentAt; }, 30_000), String(stampOnB()));
   check("…and keeps it with what it sent", sql(stateA, `SELECT json_extract(record, '$.stamp.at') AS at FROM sent WHERE fp = '${fp}'`)[0].at === sentAt);
 }
+// Bob's OWN records on his OWN lists (his post, his replies), taken before stamps: a site that finished back-stamping before it read its
+// own lists (no `own2`: what every site that had finished has) stamps them once more, and stamps nobody else's.
+{
+  const entriesSql = `FROM list_pages p, json_each(p.entries) e WHERE json_extract(e.value, '$.sent') IS NOT NULL AND json_extract(e.value, '$.by_host') IS NULL`;
+  const ownSql = `${entriesSql} AND json_extract(e.value, '$.fp') NOT IN (SELECT fp FROM authored)`;
+  const friendsSql = `${entriesSql} AND json_extract(e.value, '$.fp') IN (SELECT fp FROM authored)`;
+  const count = (where, extra = "") => sql(stateB, `SELECT COUNT(*) AS n ${where} ${extra}`)[0].n;
+  const unstamp = (cond) => sql(stateB, `UPDATE list_pages SET entries = (SELECT json_group_array(CASE WHEN ${cond} THEN json_remove(j.value, '$.sent.stamp') ELSE json(j.value) END)
+    FROM json_each(list_pages.entries) j)`);
+  const ownTotal = count(ownSql);
+  const friendTotal = count(friendsSql);
+  // Every one of his own, and one friend's (Ann's comment), as if taken before stamps; his back-stamp as an older site left it.
+  unstamp(`json_extract(j.value, '$.sent') IS NOT NULL AND json_extract(j.value, '$.by_host') IS NULL AND json_extract(j.value, '$.fp') NOT IN (SELECT fp FROM authored)`);
+  const friendEntry = sql(stateB, `SELECT json_extract(e.value, '$.fp') AS fp, json_extract(e.value, '$.sent.stamp') AS stamp ${friendsSql} AND json_extract(e.value, '$.sent.stamp') IS NOT NULL LIMIT 1`)[0];
+  unstamp(`json_extract(j.value, '$.fp') = '${friendEntry?.fp}'`);
+  sql(stateB, `UPDATE settings SET value = '{"step":"done","after":0,"ran":${Math.floor(Date.now() / 1000)}}' WHERE key = 'backstamp'`);
+  check("(set up: Bob has his own entries and a friend's, none stamped, and a back-stamp that had finished)", ownTotal > 0 && friendTotal > 0 && Boolean(friendEntry)
+    && count(ownSql, "AND json_extract(e.value, '$.sent.stamp') IS NULL") === ownTotal && count(friendsSql, "AND json_extract(e.value, '$.sent.stamp') IS NULL") >= 1,
+    `${ownTotal} own, ${friendTotal} friends'`);
+  const stepOf = () => JSON.parse(sql(stateB, "SELECT value FROM settings WHERE key = 'backstamp'")[0]?.value ?? "null");
+  const again = await waitFor(async () => { await bob.goto(`${B}/`); return stepOf()?.own2 === true && stepOf()?.step === "done"; }, 40_000);
+  check("a back-stamp that had finished does the own stage once more, and finishes", again, JSON.stringify(stepOf()));
+  check("Bob's site stamps his own records on his own lists that were taken before stamps", count(ownSql, "AND json_extract(e.value, '$.sent.stamp') IS NULL") === 0,
+    `${count(ownSql, "AND json_extract(e.value, '$.sent.stamp') IS NULL")} of ${ownTotal} still unstamped`);
+  check("…and not a friend's, which is only ever stamped by its writer's site", count(friendsSql, "AND json_extract(e.value, '$.fp') = '" + friendEntry?.fp + "' AND json_extract(e.value, '$.sent.stamp') IS NULL") === 1);
+  // Put the friend's back as it was, so what follows reads it as it should.
+  sql(stateB, `UPDATE list_pages SET entries = (SELECT json_group_array(CASE WHEN json_extract(j.value, '$.fp') = '${friendEntry?.fp}' THEN json_set(j.value, '$.sent.stamp', json('${friendEntry?.stamp}')) ELSE json(j.value) END)
+    FROM json_each(list_pages.entries) j)`);
+  // A site that has done it doesn't do it again, and a stamp made at when it was taken is the one that stays.
+  await bob.goto(`${B}/`);
+  await new Promise((r) => setTimeout(r, 2000));
+  check("…and a site that has done it doesn't start it again (it goes on to clearing, past the cut-over)", stepOf()?.own2 === true && ["done", "cleared"].includes(stepOf()?.step), JSON.stringify(stepOf()));
+}
 // A round of checks: Ann opens Home once the schedule says they're due (her rows' next_at, on her site's clock).
 const roundUntil = async (test, ms = 40_000) => waitFor(async () => {
   await ann.goto(`${A}/`);

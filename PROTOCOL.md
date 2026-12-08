@@ -4284,6 +4284,7 @@ All are signed calls from a friend's site (section 2), answered only to approved
 | Call | Body | Answer | Effect and limits |
 |---|---|---|---|
 | `POST /_p/check-token` | `{"type": "CheckToken"}` | `200 {"token": "<Cloudflare access token>", "until": <seconds>}`; `409 {"error", "off": true}` if not allowed or the grant is lost; `429` over the limit | 2 tokens a day to one friend's site, 12 to all (rolling 24 h, counted atomically). A refused request is remembered (at most one write a day per friend) to show the owner who tried. |
+| `POST /_p/version` | `{"type": "Version"}` | `200 {"version": "x.y.z"}`; `400` if the type is wrong; `401` if the caller isn't an approved friend's site (the same answer as for an unsigned call) | Which release this site runs. Asked by a friend's owner, by hand, from their Update page ("Ask them now", at most 40 friends a time): there is no schedule, so nothing is asked unless the owner chooses. Answered by any site, self-hosted too. A site from before the call answers an unknown `/_p/` route with `404 {"error": "Not found."}`, which the asker shows as "an older afterwrd". The answer is the site's own word; nothing else about the owner is said. |
 | `POST /_p/check-soon` | `{"type": "CheckSoon"}` | `200 {"ok": true}` | "I've just been updated, please check me soon." Sent after an update to 2 random friends on Cloudflare, if the sender allows checks. Ignored if the receiver has checking turned off. |
 | `POST /_p/checked` | `{"type": "Checked", "site": "<receiver's own address>", "version": "x.y.z"}` | `200 {"ok": true}`; `400` if `site` isn't the receiver's address; `403` if the receiver hasn't handed this friend a token in the last 2 hours (since 2.10.0) | A pass. It is the friend's word: kept at most once an hour per friend, the newest 10 kept, shown as "last checked by". It clears an earlier failure from the same friend. |
 | `POST /_p/check-failed` | `{"type": "CheckFailed", "site": "<receiver's address>", "version": "x.y.z" \| null, "found": ["code", …]}` | `200`; `400` if `site` is wrong or no known code is given; `403` if the receiver hasn't handed this friend a token in the last 2 hours | Kept at most once an hour per friend, and shown on Home in the receiver's own words for each code. The newest 10 checks are kept, and besides them each friend's newest finding that no pass from that friend (or the owner) has come after (since 2.10.0), so other friends' passes can't push it out. Up to 6 codes; unknown codes are ignored. |
@@ -4475,6 +4476,7 @@ owner's browser and their own site, and aren't part of the protocol.
 | `POST /_p/notes` | an approved friend, or a group the owner has joined | 9.1 |
 | `POST /_p/mention` | the site of someone whose comment mentions the owner | 9.4 |
 | `/_p/check-token`, `/_p/check-soon`, `/_p/checked`, `/_p/check-failed` | an approved friend on Cloudflare | 11.5 |
+| `POST /_p/version` | an approved friend | 11.5 |
 | `POST /_member/removed` | a group the owner has joined | 10.5 |
 
 ### On a group's site

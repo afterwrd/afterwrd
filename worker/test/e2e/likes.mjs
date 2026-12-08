@@ -6,6 +6,7 @@
 //   node likes.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
 import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { befriend, count as n, letInto, newOwner, settled, setUpSigning, signedGroupPost, siteSql as sql, startSignedGroup } from "./helpers.mjs";
 import { signCall } from "../../src/signedcalls.js";
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
@@ -93,6 +94,15 @@ await ann.setViewport({ width: 1280, height: 800 });
 await ann.goto(`${A}/`);
 const annSees = await ann.$eval(`#i-${post} details.likes-count`, (d) => d.textContent.replace(/\s+/g, " ")).catch(() => "");
 check("Ann sees one like on her post, and who: Bob", annSees.includes("1") && annSees.includes("Bob Example"), annSees);
+// A like taken before stamps (from a site on an older release) is kept as it was, and nothing looks at it again: it still counts past the cut-over.
+// (These sites need a stamp on anything taken: TEST_STAMPS_FROM is 0.)
+check("…his like came with his site's stamp", typeof kept.stamp?.at === "number" && typeof kept.stamp?.sig === "string");
+sql(stateA, `UPDATE likes SET sent = json_remove(sent, '$.stamp') WHERE item = '${post}'`);
+check("(its stamp is gone, as on a like taken before stamps)", sql(stateA, `SELECT json_extract(sent, '$.stamp') AS s FROM likes WHERE item = '${post}'`)[0].s === null);
+await ann.goto(`${A}/`);
+await ann.$eval(`#i-${post} details.likes-count`, (d) => { d.open = true; }).catch(() => {});
+const annSeesOld = await ann.$eval(`#i-${post} details.likes-count`, (d) => d.textContent.replace(/\s+/g, " ")).catch(() => "");
+check("a like kept without a stamp still counts, and names Bob", annSeesOld.includes("1") && annSeesOld.includes("Bob Example"), annSeesOld);
 
 // Cat sees none of it, by any route.
 await cat.goto(`${C}/`);
@@ -125,6 +135,8 @@ check("his first like, sent again, can't undo that", again.status === 200 && aga
   JSON.stringify(again));
 const asBob = await signLike(bob, "like", annP, post);
 check("nobody can pass on someone else's like", (await asSite(stateC, C, A, "/_p/like", { sent: asBob, delegation: delegationOf(stateB) })).status === 403);
+const unstamped = await asSite(stateB, B, A, "/_p/like", { sent: asBob, delegation: delegationOf(stateB) });
+check("a new like with no stamp is refused", unstamped.status === 400 && n(stateA, `likes WHERE item = '${post}' AND liked = 1`) === 0, JSON.stringify(unstamped));
 check("…or a like for another host", (await asSite(stateB, B, A, "/_p/like", { sent: await signLike(bob, "like", bobP, post), delegation: delegationOf(stateB) })).status === 400);
 check("…or put a like on a post's list", (await asSite(stateB, B, A, "/_p/records", { sent: asBob, delegation: delegationOf(stateB) })).status >= 400
   && n(stateA, `likes WHERE item = '${post}' AND liked = 1`) === 0);
@@ -156,6 +168,30 @@ await ann.goto(`${A}/groups/${annGroup}`);
 check("Ann, who runs the group, sees no count on Bob's post", !(await ann.$(`#gi-${made.id} details.likes-count`))
   && !sql(stateA, `SELECT content FROM copies WHERE id = '${made.id}'`)[0]?.content.includes('"likes"'));
 check("…and her site isn't even sent it again: a like isn't a change for her", sql(stateA, `SELECT changed_at FROM copies WHERE id = '${made.id}'`)[0]?.changed_at === annSaw);
+
+// Which release a friend's site runs (friendversions.js): asked in a signed call, told only to a friend, and asked by the owner from Update.
+{
+  const mine = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
+  const asked = await asSite(stateB, B, A, "/_p/version", { type: "Version" });
+  check("a friend's site asking which release this one runs is told", asked.status === 200 && asked.data.version === mine, JSON.stringify(asked));
+  check("…a question that isn't that one is refused", (await asSite(stateB, B, A, "/_p/version", { type: "Other" })).status === 400);
+  check("…a site that isn't a friend of this one is told nothing", (await asSite(stateC, C, B, "/_p/version", { type: "Version" })).status === 401);
+  check("…and neither is a call that isn't signed", (await fetch(`${A}/_p/version`, { method: "POST", body: JSON.stringify({ type: "Version" }) })).status === 401);
+  await ann.goto(`${A}/_admin/update`);
+  const before = await text(ann, "#versions");
+  check("Ann's Update page lists her friends before she has asked", before.includes("Bob Example: not asked yet") && before.includes("Cat Example: not asked yet"), before);
+  await press(ann, "#versions button");
+  const listed = await text(ann, "#versions");
+  check("…and 'Ask them now' says which release each friend's site runs", listed.includes(`Bob Example: afterwrd ${mine}`) && listed.includes(`Cat Example: afterwrd ${mine}`), listed);
+  const keptVersions = JSON.parse(sql(stateA, "SELECT value FROM settings WHERE key = 'friend_versions'")[0].value);
+  check("…kept, so it's there next time without asking", Object.values(keptVersions).length === 2 && Object.values(keptVersions).every((v) => v.state === "ok" && v.version === mine));
+  // A friend's site from before the question answers an unknown /_p/ route with a JSON "Not found." and a 404 (here, an address on Bob's site that has no such route).
+  sql(stateA, `UPDATE connections SET origin = '${B}/_p/nothing' WHERE origin = '${C}'`);
+  await press(ann, "#versions button");
+  const older = await text(ann, "#versions");
+  sql(stateA, `UPDATE connections SET origin = '${C}' WHERE origin = '${B}/_p/nothing'`);
+  check("a friend's site that doesn't know the question is shown as older", older.includes("Cat Example: an older afterwrd") && older.includes(`Bob Example: afterwrd ${mine}`), older);
+}
 
 // Removing a friend forgets their likes.
 await ann.goto(`${A}/friend/${sql(stateA, `SELECT id FROM connections WHERE origin = '${B}'`)[0].id}/posts`);

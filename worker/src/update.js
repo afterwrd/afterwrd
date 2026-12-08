@@ -35,6 +35,7 @@ import { selfHostedUpdatePage, updatePage } from "./views/update.js";
 import { selfHosted } from "./hosting.js";
 import { lastChecked } from "./checks.js";
 import { checkAttempts, checkGrant, checkingFriends, friendCheckResults, lastFailure } from "./friendchecks.js";
+import { friendVersions } from "./friendversions.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
 import { groupJoinedSql } from "./predicates.js";
 
@@ -205,6 +206,8 @@ async function updateData(request, env, url, owner) {
     // something said, and this site's checks of theirs.
     checkGrant: await checkGrant(env.DB), checkFailure: await lastFailure(env.DB), checkAttempts: await checkAttempts(env.DB),
     checking: await checkingFriends(env.DB), friendChecks: await friendCheckResults(env.DB),
+    // Which release each friend's site last said it runs (friendversions.js), when the owner last asked.
+    versions: await friendVersions(env.DB),
   };
 }
 

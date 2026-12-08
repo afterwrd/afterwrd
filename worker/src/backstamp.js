@@ -3,7 +3,9 @@
 // that time, not at its host's word for when it took it. From STAMPS_REQUIRED (records.js) every record needs one,
 // whenever it was taken, and so does a signed name or birthday say-so. So once, after updating, this site stamps the
 // rest, a batch at a time from the outbox's alarm (outbox.js), from where it got to ('backstamp' in settings):
-//   own      its owner's records on its own lists, each at when this site took it (`authored`, `list_pages`);
+//   own      its owner's records on its own lists (`list_pages`: an entry holds the record as sent, and the writer is read
+//            from it, because a site never indexes its owner's own records in `authored`), each at when this site took
+//            it. A site that finished before this read them (no `own2` in its progress) does it once more;
 //   sent     everything it passed on to friends' and groups' sites (`sent`), each at when it did, given to each host
 //            (POST /_p/records/stamp: sentchecks.js answerStamps), which puts them on its entries. One a host didn't
 //            answer about is tried again at the next run, daily (startBackStamp), until STAMPS_REQUIRED;
@@ -16,23 +18,26 @@
 import { callFriend } from "./calls.js";
 import { identityState } from "./identities.js";
 import { hostingKey } from "./keys.js";
-import { PAGE } from "./lists.js";
 import { makeStamp, STAMPS_REQUIRED, stampKept } from "./records.js";
 import { parseRecord } from "../public/static/records.js";
-import { decode, fromB64url } from "../public/static/signed.js";
+import { decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { now } from "./util.js";
 import { outbox } from "./objects.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
 import { ownIdentity, ownOrigin } from "./owner.js";
 import { friendSql, groupJoinedSql } from "./predicates.js";
 
-const OWN_AT_ONCE = 500; // authored rows a batch
+const OWN_AT_ONCE = 50; // list pages a batch (50 entries each)
 const SENT_AT_ONCE = 1000; // sent rows a batch
 const STAMPS_A_CALL = 200; // as a host takes (sentchecks.js)
 const COPIES_AT_ONCE = 500;
 const DAY = 86400;
 
-/** @typedef {{ step: "own" | "sent" | "kept" | "done" | "clear" | "cleared", after: number, ran?: number }} Progress */
+/**
+ * `own2`: the own stage has run reading the lists' entries (a site that finished before that has none, and does the
+ * stage again once, even after STAMPS_REQUIRED: a stamp at when it was taken is as good then).
+ * @typedef {{ step: "own" | "sent" | "kept" | "done" | "clear" | "cleared", after: number, ran?: number, own2?: boolean }} Progress
+ */
 
 /** @param {D1Database} db @returns {Promise<Progress | null>} */
 async function progress(db) {
@@ -53,6 +58,7 @@ async function backStampDue(env) {
   const at = now();
   const p = await progress(env.DB);
   if (!p) return true;
+  if (!p.own2 && (p.step === "done" || p.step === "cleared")) return true; // the own stage, again
   if (p.step === "cleared") return false;
   if (p.step !== "done") return true;
   if (at >= STAMPS_REQUIRED) return true; // the clearing
@@ -76,26 +82,27 @@ export async function backStamp(env, room) {
   const at = now();
   /** @type {Progress} */
   let p = (await progress(db)) ?? { step: "own", after: 0 };
+  if ((p.step === "done" || p.step === "cleared") && !p.own2) p = { step: "own", after: 0 };
   if (p.step === "cleared") return { calls: 0, more: false };
   if (p.step === "done") {
-    if (at >= STAMPS_REQUIRED) p = { step: "clear", after: 0 };
-    else if (at - Number(p.ran ?? 0) >= DAY) p = { step: "sent", after: 0 };
+    if (at >= STAMPS_REQUIRED) p = { step: "clear", after: 0, own2: true };
+    else if (at - Number(p.ran ?? 0) >= DAY) p = { step: "sent", after: 0, own2: true };
     else return { calls: 0, more: false };
   }
   let calls = 0;
   if (p.step === "own") {
     const after = await stampOwn(env, own.person, p.after);
-    p = after === null ? { step: "sent", after: 0 } : { step: "own", after };
+    p = after === null ? { step: "sent", after: 0, own2: true } : { step: "own", after };
   } else if (p.step === "sent") {
     const done = await stampSent(env, p.after, room);
     calls = done.calls;
-    p = done.after === null ? { step: "kept", after: 0 } : { step: "sent", after: done.after };
+    p = { step: done.after === null ? "kept" : "sent", after: done.after ?? 0, ...(p.own2 && { own2: true }) };
   } else if (p.step === "kept") {
     await stampKeptOnes(env);
-    p = { step: "done", after: 0, ran: at };
+    p = { step: "done", after: 0, ran: at, ...(p.own2 && { own2: true }) };
   } else if (p.step === "clear") {
     const after = await clearUnstamped(env, p.after);
-    p = after === null ? { step: "cleared", after: 0 } : { step: "clear", after };
+    p = { step: after === null ? "cleared" : "clear", after: after ?? 0, ...(p.own2 && { own2: true }) };
   }
   await save(db, p);
   return { calls, more: p.step !== "done" && p.step !== "cleared" };
@@ -114,28 +121,28 @@ async function onPage(db, list, page, change) {
   }
 }
 
-/** The owner's records on lists here, after rowid `after` in `authored`: each stamped at when it was taken. */
+/**
+ * The owner's own records on the lists here that have no stamp (before 2.8.0 a site stamped nothing as it took it), in
+ * the next `OWN_AT_ONCE` pages after rowid `after` in `list_pages`: each stamped at when it was taken, as hosted.js does
+ * for the owner's records it takes now. Only a record whose writer is this site's owner, read from the record itself
+ * (and its fingerprint checked): a stamp is the writer's site's word, so a friend's record is never stamped here, and
+ * neither is one the host put up as itself.
+ */
 async function stampOwn(env, person, after) {
   const db = env.DB;
-  const { results } = await db.prepare("SELECT rowid AS r, fp, list, n, taken FROM authored WHERE author = ? AND rowid > ? ORDER BY rowid LIMIT ?")
-    .bind(person, after, OWN_AT_ONCE).all();
+  const { results } = await db.prepare("SELECT rowid AS r, list, page FROM list_pages WHERE rowid > ? ORDER BY rowid LIMIT ?")
+    .bind(after, OWN_AT_ONCE).all();
   if (!results.length) return null;
   const { privateKey } = await hostingKey(env);
-  /** @type {Map<string, any[]>} */
-  const pages = new Map();
   for (const r of results) {
-    const key = `${r.list}\n${Math.floor((Number(r.n) - 1) / PAGE)}`;
-    if (!pages.has(key)) pages.set(key, []);
-    pages.get(key)?.push(r);
-  }
-  for (const [key, rows] of pages) {
-    const [list, page] = key.split("\n");
-    await onPage(db, list, Number(page), async (entries) => {
+    await onPage(db, String(r.list), Number(r.page), async (entries) => {
       let changed = false;
-      for (const r of rows) {
-        const e = entries.find((x) => x.n === Number(r.n) && x.fp === String(r.fp));
-        if (!e?.sent || e.sent.stamp || e.by_host) continue;
-        e.sent = { ...e.sent, stamp: await makeStamp(privateKey, String(r.fp), Number(e.taken)) };
+      for (const e of entries) {
+        if (!e?.sent || e.sent.stamp || e.by_host || typeof e.sent.record !== "string") continue;
+        let bytes = null;
+        try { bytes = fromB64url(e.sent.record); } catch {}
+        if (!bytes || parseRecord(bytes)?.author !== person || (await fingerprintOf("record", bytes)) !== e.fp) continue;
+        e.sent = { ...e.sent, stamp: await makeStamp(privateKey, String(e.fp), Number(e.taken)) };
         changed = true;
       }
       return changed;

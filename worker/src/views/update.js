@@ -214,6 +214,22 @@ ${connected || !auto.on ? connectPart(connected, "/_admin/update?go=update", "to
 </section>`;
 }
 
+/**
+ * Which release each friend's site runs, as it last said (friendversions.js), and a button to ask them all now. A site from
+ * before the question was added can only be called older.
+ * @param {{ name: string, state: string, version?: string, at?: number }[]} versions
+ */
+function versionsPart(versions) {
+  const words = (v) => (v.state === "ok" ? `afterwrd ${v.version}` : v.state === "older" ? "an older afterwrd (it can't say which)"
+    : v.state === "away" ? "didn't answer" : "not asked yet");
+  return html`<section class="card" id="versions">
+  <h2>Which afterwrd your friends run</h2>
+  ${versions.length === 0 ? html`<p class="meta">You have no friends here yet.</p>` : html`<ul>${versions.map((v) => html`<li id="v-${v.name.replace(/\W+/g, "-")}"><b>${v.name}</b>: ${words(v)}${v.at && html` <span class="meta">(asked ${day(v.at)})</span>`}</li>`)}</ul>
+  <form method="post" action="/_admin/checks/versions"><button class="go">Ask them now</button></form>
+  <p class="meta">Your site asks each friend's site in a signed call, and only a friend's site answers. It's one number, nothing else about them.</p>`}
+</section>`;
+}
+
 /** Groups this site made that are behind it: brought up to this version, with the same connection. */
 function groupsPart({ groups, available, version, connected, auto }) {
   return groups.length > 0 && !available && html`
@@ -384,7 +400,7 @@ const pageScript = () => html`<script nonce="${nonce()}">
 </script>`;
 
 /** @param {Record<string, any> & { auto?: AutoState, checkGrant?: CheckGrant }} data */
-export function updatePage({ owner, version: VERSION, latest, available, securityFix, connected, groups, go, checked = null, auto = { on: false }, history = [], problem = null, madeGroups = 0, checkGrant = {}, checkFailure = null, checking = true, friendChecks = [], checkAttempts = [], me = null, turnedOff = false }) {
+export function updatePage({ owner, version: VERSION, latest, available, securityFix, connected, groups, go, checked = null, auto = { on: false }, history = [], problem = null, madeGroups = 0, checkGrant = {}, checkFailure = null, checking = true, friendChecks = [], checkAttempts = [], versions = [], me = null, turnedOff = false }) {
   // What the page's script needs from here, as data.
   const scriptData = {
     connected: Boolean(connected || auto.on), // automatic updates' access counts as connected
@@ -399,6 +415,7 @@ ${releasePart({ latest, available, securityFix, connected, auto })}
 ${autoPart(auto, VERSION, turnedOff)}
 ${historyPart(history)}
 ${friendChecksCard({ checked, grant: checkGrant, failure: checkFailure, attempts: checkAttempts, auto, checking, results: friendChecks })}
+${versionsPart(versions)}
 ${groupsPart({ groups, available, version: VERSION, connected, auto })}`,
   html`${dataScript("update-data", scriptData)}
 ${pageScript()}`);
