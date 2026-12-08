@@ -1,6 +1,12 @@
 {
-  "seq": 51,
+  "seq": 52,
   "releases": [
+    {
+      "version": "2.13.1",
+      "manifest_sha256": "ead21f383679cd99728a06e4e9598cbb99365d8a2feb8659fbd2a2ea6a6e0795",
+      "signed_at": "2026-12-08T20:32:25Z",
+      "etag": "c02e0b642fa0a7f35d900e68c6ca23811cdcf089489b7617ffcabc13a011a905"
+    },
     {
       "version": "2.13.0",
       "manifest_sha256": "a8984cd29976f4eba092d625f8e258a709d18ab266395f4ffb84d61b7939953d",
@@ -308,6 +314,6 @@
       "etag": "7d08fbae9f17aca7cdfb4dc641c214d5c3026a0f4c323642e38a0852316507e1"
     }
   ],
-  "signature": "iV29P/sfiNWZSlT1sNW5gG2nkpNbZ9sT/JS4LBMDQUxf3G+CajmaZU+GzqpCELxhYrrXbKfZPI1bQxMsLDnaCQ==",
-  "signature2": "ttC9k6QNv8NlybvT4y9tTKdScj9iswbIV+cwVaSYVHkGVuaBOZj2X5TpN8vP1z90F+L5abB+ywx6EfZiGV+/BQ=="
+  "signature": "8OeCELqdc6pDK7lMRh8WFfac+aNo0yVoBoc6SwkPqEVHyqom4zDjN9+okXnFfOrc/MQC+GrNIaZTzf3Y4nptDA==",
+  "signature2": "4tn6grU47ZSVEX+aDKJmyx+tygd7J+ISTTONV28mId6IV6AnCbtvpMSamOuZ/toxm9OLkFS4oSnKSv378VKKBA=="
 }
