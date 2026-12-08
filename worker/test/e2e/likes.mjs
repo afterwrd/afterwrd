@@ -93,6 +93,15 @@ await ann.setViewport({ width: 1280, height: 800 });
 await ann.goto(`${A}/`);
 const annSees = await ann.$eval(`#i-${post} details.likes-count`, (d) => d.textContent.replace(/\s+/g, " ")).catch(() => "");
 check("Ann sees one like on her post, and who: Bob", annSees.includes("1") && annSees.includes("Bob Example"), annSees);
+// A like taken before stamps (from a site on an older release) is kept as it was, and nothing looks at it again: it still counts past the cut-over.
+// (These sites need a stamp on anything taken: TEST_STAMPS_FROM is 0.)
+check("…his like came with his site's stamp", typeof kept.stamp?.at === "number" && typeof kept.stamp?.sig === "string");
+sql(stateA, `UPDATE likes SET sent = json_remove(sent, '$.stamp') WHERE item = '${post}'`);
+check("(its stamp is gone, as on a like taken before stamps)", sql(stateA, `SELECT json_extract(sent, '$.stamp') AS s FROM likes WHERE item = '${post}'`)[0].s === null);
+await ann.goto(`${A}/`);
+await ann.$eval(`#i-${post} details.likes-count`, (d) => { d.open = true; }).catch(() => {});
+const annSeesOld = await ann.$eval(`#i-${post} details.likes-count`, (d) => d.textContent.replace(/\s+/g, " ")).catch(() => "");
+check("a like kept without a stamp still counts, and names Bob", annSeesOld.includes("1") && annSeesOld.includes("Bob Example"), annSeesOld);
 
 // Cat sees none of it, by any route.
 await cat.goto(`${C}/`);
@@ -125,6 +134,8 @@ check("his first like, sent again, can't undo that", again.status === 200 && aga
   JSON.stringify(again));
 const asBob = await signLike(bob, "like", annP, post);
 check("nobody can pass on someone else's like", (await asSite(stateC, C, A, "/_p/like", { sent: asBob, delegation: delegationOf(stateB) })).status === 403);
+const unstamped = await asSite(stateB, B, A, "/_p/like", { sent: asBob, delegation: delegationOf(stateB) });
+check("a new like with no stamp is refused", unstamped.status === 400 && n(stateA, `likes WHERE item = '${post}' AND liked = 1`) === 0, JSON.stringify(unstamped));
 check("…or a like for another host", (await asSite(stateB, B, A, "/_p/like", { sent: await signLike(bob, "like", bobP, post), delegation: delegationOf(stateB) })).status === 400);
 check("…or put a like on a post's list", (await asSite(stateB, B, A, "/_p/records", { sent: asBob, delegation: delegationOf(stateB) })).status >= 400
   && n(stateA, `likes WHERE item = '${post}' AND liked = 1`) === 0);
