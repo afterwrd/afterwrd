@@ -1,23 +1,24 @@
 // The owner's Update page (update.js): this version, the latest release and its notes, bringing groups up to date,
-// and friends' sites checking this one.
+// and friends' sites checking this one. The page is a list of sections, each drawn by a function named for it; what
+// the newest release means for this site (automatic updates will install it, or by hand) is decided in releasePart.
 import { nonce } from "../nonce.js";
 import { connectLink } from "../cloudflare.js";
-import { checkedWords, resultHtml } from "./checks.js";
+import { friendChecksCard } from "./checks.js";
+import { shortDay as day } from "./format.js";
 import { dataScript, html } from "./html.js";
 import { asset } from "./assets.js";
 import { headParts, ownerHeader } from "./nav.js";
 
 /** The Connect button for a step, or a note that it's done. */
-function connectPart(connected, back, what, background = false) {
+function connectPart(connected, back, what) {
   if (connected) return html`<p class="meta connected">Connected to Cloudflare for the next hour.</p>`;
-  // Automatic updates' background access does it: nothing to connect.
-  if (background) return html`<p class="meta connected">This uses automatic updates' access, so there's no need to connect.</p>`;
   return html`
 <p><a class="button" id="connect" href="${connectLink(back)}">Connect Cloudflare</a>
   <span class="meta">Cloudflare will ask you to <b>Allow</b> afterwrd ${what}, for one hour. Nothing is kept.</span></p>`;
 }
 
-const day = (seconds) => new Date(seconds * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" });
+/** Automatic updates' background access does the step: nothing to connect. */
+const backgroundNote = () => html`<p class="meta connected">This uses automatic updates' access, so there's no need to connect.</p>`;
 
 /** A newer version's database update that failed (migrate.js), so the site stayed as it was. */
 function problemPart(problem, version) {
@@ -33,6 +34,11 @@ function historyPart(history) {
   <ul>${history.map((h) => html`<li>${day(h.at)}: afterwrd ${h.version}${h.from_version && `, from ${h.from_version}`}</li>`)}</ul>
 </section>`;
 }
+
+// What the page says about a release, here and on a self-hosted site's page (selfHostedUpdatePage).
+const lookFailed = (error) => html`<p>Couldn't look for a newer version just now (${error}). It'll try again later.</p>`;
+const securityNote = (securityFix) => securityFix && html`<p class="security"><b>It fixes a security problem</b> (in ${securityFix}), so it's worth updating soon.</p>`;
+const notesPart = (latest) => latest.notes && html`<section class="card notes"><h2>What's new</h2><p>${latest.notes}</p></section>`;
 
 const ago = (seconds) => {
   const m = Math.max(0, Math.round((Date.now() / 1000 - seconds) / 60));
@@ -60,38 +66,54 @@ export function dailyLook(cron, at = Date.now()) {
 
 /** Automatic updates (auto.js): on or off, how and when they look, what last happened, and anything that needs the owner. */
 function autoPart(auto, version, turnedOff = false) {
-  // What went wrong last time. One that worked is only worth saying while it's the version running now.
-  const last = auto.last?.result === "kept" ? html`<p class="notice alert">afterwrd ${auto.last.version} didn't pass its
+  return auto.on ? autoOnPart(auto, version) : autoOffPart(auto, turnedOff);
+}
+
+/** The last automatic update couldn't run (said whether they're on or off). */
+const autoProblem = (auto) => auto.problem ? html`<p class="notice alert">The last automatic update couldn't run: ${auto.problem}</p>` : null;
+
+/** What went wrong last time. One that worked is only worth saying while it's the version running now. */
+function autoLast(auto, version) {
+  return auto.last?.result === "kept" ? html`<p class="notice alert">afterwrd ${auto.last.version} didn't pass its
     checks on ${day(auto.last.at)}, but it had already updated your site's database, so it stayed. If anything isn't
     working, please tell whoever looks after afterwrd.</p>`
     : auto.last && auto.last.result !== "done" ? html`<p class="notice alert">afterwrd ${auto.last.version} didn't
     ${auto.last.result === "unhealthy" ? "work" : "start"} on your site on ${day(auto.last.at)}, so your site went back to
     how it was. It'll wait for the next release.</p>`
     : auto.last && auto.last.version === version ? html`<p class="meta" id="auto-done">It installed ${version} by itself on ${day(auto.last.at)}.</p>` : null;
-  const waiting = auto.waiting?.needsHand ? html`<p class="notice alert">afterwrd ${auto.waiting.version} has to be installed
+}
+
+/** A release that has to be installed by hand, or the day one will install itself. */
+function autoWaiting(auto) {
+  return auto.waiting?.needsHand ? html`<p class="notice alert">afterwrd ${auto.waiting.version} has to be installed
     by hand this time (it adds a new kind of storage, which Cloudflare won't let it add by itself). Use the button above.</p>`
     : auto.waiting?.version && auto.waiting.after && !auto.next ? html`<p>afterwrd ${auto.waiting.version} will install itself after
     ${day(auto.waiting.after)}.</p>` : null;
-  const problem = auto.problem ? html`<p class="notice alert">The last automatic update couldn't run: ${auto.problem}</p>` : null;
-  const running = auto.running ? html`<p class="notice" id="auto-running">It's looking for an update now (started ${ago(auto.running)}).</p>` : null;
-  const groupLines = Object.values(auto.groups ?? {}).filter((g) => g.result !== "done");
-  const groupsDone = groupLines.length > 0 && html`<ul class="meta">${groupLines.map((g) => html`<li>${g.name}: ${
+}
+
+/** The groups the last run didn't bring up to date, and why. */
+function autoGroups(auto) {
+  const lines = Object.values(auto.groups ?? {}).filter((g) => g.result !== "done");
+  return lines.length > 0 && html`<ul class="meta">${lines.map((g) => html`<li>${g.name}: ${
     g.result === "needs-hand" ? "has to be updated by hand (below)" : g.result.startsWith("error") ? `couldn't be updated: ${g.result.slice(7)}`
       : g.result === "kept" ? `failed its checks on ${g.version} after updating its database, so it was kept` : `didn't take ${g.version}, so it was put back`}
     (${day(g.at)})</li>`)}</ul>`;
-  if (auto.on) {
-    const look = dailyLook(auto.cron);
-    // When it looks, what it does, and what it last found, said once.
-    const how = html`Your site looks for a new afterwrd release once a day${look && `, at about ${look.time}`}, and installs it by
+}
+
+function autoOnPart(auto, version) {
+  const running = auto.running ? html`<p class="notice" id="auto-running">It's looking for an update now (started ${ago(auto.running)}).</p>` : null;
+  const look = dailyLook(auto.cron);
+  // When it looks, what it does, and what it last found, said once.
+  const how = html`Your site looks for a new afterwrd release once a day${look && `, at about ${look.time}`}, and installs it by
       itself${auto.early ? ", as soon as it's signed, because you're getting updates first"
       : " once it's been out for three days (one, for a security fix)"}. If one doesn't work, your site goes back to how it was.
       Your groups update with it.${!auto.signed && " (No release is signed yet, so it's waiting for the first.)"}`;
-    // Only a look since they were last turned on: one from before ("Cloudflare no longer allows…") is done with.
-    const lastCheck = auto.lastCheck && !auto.running && !(auto.since && auto.lastCheck.at < auto.since) && html`<p id="auto-last">Last looked ${ago(auto.lastCheck.at)}: ${auto.lastCheck.words}</p>`;
-    return html`
+  // Only a look since they were last turned on: one from before ("Cloudflare no longer allows…") is done with.
+  const lastCheck = auto.lastCheck && !auto.running && !(auto.since && auto.lastCheck.at < auto.since) && html`<p id="auto-last">Last looked ${ago(auto.lastCheck.at)}: ${auto.lastCheck.words}</p>`;
+  return html`
 <section class="card" id="auto">
   <h2>Automatic updates are on</h2>
-  ${running}${waiting}${last}${problem}${groupsDone}
+  ${running}${autoWaiting(auto)}${autoLast(auto, version)}${autoProblem(auto)}${autoGroups(auto)}
   <p id="auto-how">${how} <a href="https://afterwrd.app/how-it-works/#install" target="_blank" rel="noopener">How it stays safe</a></p>
   ${lastCheck}
   ${auto.early ? html`<form method="post" action="/_admin/update/early-off" id="early" class="meta"><button class="link">Wait the usual few days again</button></form>`
@@ -103,13 +125,15 @@ function autoPart(auto, version, turnedOff = false) {
   </details>`}
   <form method="post" action="/_admin/update/auto-off" class="meta"><button class="link">Turn automatic updates off</button></form>
 </section>`;
-  }
+}
+
+function autoOffPart(auto, turnedOff) {
   return html`
 <section class="card" id="auto">
   ${turnedOff && html`<p class="notice" id="auto-turned-off" role="status">Automatic updates are off. To be sure nothing can use their access,
     remove afterwrd in Cloudflare too: My Profile → Access Management → Connected Applications.</p>`}
   <h2>Keep afterwrd up to date by itself</h2>
-  ${problem}${auto.refusedAt ? html`<p class="notice alert" id="auto-refused">They turned themselves off on ${day(auto.refusedAt)},
+  ${autoProblem(auto)}${auto.refusedAt ? html`<p class="notice alert" id="auto-refused">They turned themselves off on ${day(auto.refusedAt)},
     because Cloudflare stopped allowing them (perhaps they were removed in Cloudflare). Turn them on again below.</p>` : null}
   <p>Your site can install new afterwrd releases by itself, so fixes reach you without coming here. Cloudflare will ask
   you to <b>Allow</b> it: leave <b>Background Access</b> ticked. It stays on until you turn it off here.</p>
@@ -141,89 +165,63 @@ function autoNext(auto, running) {
 }
 
 /**
- * Friends' sites checking this one by themselves (friendchecks.js): that they do, or the offer to let them, and what a
- * check found. Everything else, done by hand or rarely, is folded away below it (see updatePage).
+ * Whether the release has to be installed by hand. While automatic updates are on, they're the one way to update
+ * (signed releases only), unless a release has to be installed by hand (a new kind of store): then the steps below, with
+ * their access.
  */
-function checksPart(grant, failure, attempts = []) {
-  const found = failure && html`<div class="notice alert" id="check-failure"><p><b>${failure.name}'s site checked yours</b> on
-    ${day(failure.checked_at)}${failure.version && ` (afterwrd ${failure.version})`} and found something that needs a look:</p>
-    <ul>${failure.problems.map((p) => html`<li>${p}</li>`)}</ul>
-    ${failure.lasting && failure.passed && html`<p id="check-failure-since">Checks since have found your site's code as released
-    again, so it was put back, but whatever was uploaded may have run until then: it may have read or changed what your site
-    keeps. This stays on Home until you put it away there.</p>`}
-    <p class="meta">If you didn't change anything in Cloudflare yourself, ask ${failure.name} about it, and see
-    <a href="/help#checks">what to do</a>.</p>
-    <p><a class="chip" href="https://install.afterwrd.app/repair">Put your site back as released</a></p>
-    <p class="meta">That's done on install.afterwrd.app, not here: a site whose code has changed can't be trusted to put itself
-    right. Your posts, photos, friends and settings stay as they are. Then give your site a new key, in
-    <a href="/_admin#site-key">Your devices</a>: whoever changed it may have kept a copy of the one it has.</p></div>`;
-  if (grant.on) return html`${found}<p id="checks-on">Your friends' sites check yours by themselves now and then, and tell you if anything's wrong.</p>`;
-  const names = attempts.map((a) => `${a.name}'s`);
-  const tried = attempts.length > 0 && html`<p class="notice" id="check-attempts">${names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`}
-    ${attempts.length === 1 ? "site has" : "sites have"} tried to check yours lately (most recently on ${day(attempts[0].at)}), but it isn't
-    allowed yet.</p>`;
-  return html`${found}<div id="checks-off">${grant.problem && html`<p class="notice alert">Friends' sites can't check yours by themselves any more: ${grant.problem}</p>`}${tried}
-  <p><b>Let your friends' sites check yours by themselves.</b> Now and then, a friend's afterwrd site checks yours is the
-  genuine afterwrd, and tells you if anything's wrong. It can only look, never change anything. Until you do, nobody can
-  check your site. Cloudflare will ask you to <b>Allow</b> it: leave <b>Background Access</b> ticked.</p>
-  <details class="other"><summary>What exactly does it allow?</summary>
-    <p class="meta">Lasting access to read the code of every Worker in your Cloudflare account, and nothing else. Your
-    site gives a friend's site that asks a one-hour, read-only pass from it.
-    <a href="https://afterwrd.app/how-it-works/#checks" target="_blank" rel="noopener">More about checks</a></p></details>
-  <p><a class="button" href="/_cloudflare/checks-start">Let friends check it</a></p></div>`;
-}
+const installsByHand = (auto) => !auto.on || !auto.next || Boolean(auto.waiting?.needsHand && auto.waiting.version === auto.next.version);
 
-/** Stopping friends' sites checking this one, once they do (folded away). */
-function letOffPart(grant) {
-  return grant.on ? html`<p class="meta" id="let-off">Each check is read-only: your site hands a friend's site a pass to read its code
-  for an hour.</p>
-  <form method="post" action="/_admin/checks/let-off" class="meta"><button class="link">Stop letting them</button>, and then,
-    to be sure, remove afterwrd in Cloudflare too: My Profile → Access Management → Connected Applications.</form>` : null;
-}
+/**
+ * GitHub has a newer release than any signed one: named, but not offered until it's signed. Said once, as what happens
+ * next (not beside "You have the latest version", which reads as a contradiction).
+ */
+const onceSigned = (auto) => auto.on ? `Your site will install it by itself once it's signed with afterwrd's own key${auto.early ? "" : " and has been out a few days"}.`
+  : "It'll be offered here once it's signed with afterwrd's own key, usually within a day.";
+const waitingSignature = (latest, auto) => latest.unsigned && html`<p class="meta" id="unsigned">afterwrd ${latest.unsigned} is out on GitHub too, waiting for its
+  signature. ${onceSigned(auto)}</p>`;
 
-/** This site's checks of its friends' sites (friendchecks.js), folded away. */
-function checkingPart(auto, checking, results) {
-  const verdictWords = { "all good": "all good", "needs a look": "found something that needs a look", "couldn't check": "couldn't check it",
-    "not finished": "all good so far, with more of its updates to look at next time" };
-  const list = results.length > 0 && html`<ul class="friend-checks">${results.map((r) => html`<li id="friend-check-${r.id}">
-    <b>${r.name}</b>, ${day(r.checked_at)}: ${r.verdict === "not finished" && r.result?.unread?.length
-      ? "all good so far, but Cloudflare didn't hand over everything it looks at, so it'll look again soon" : verdictWords[r.verdict] ?? r.verdict}${r.verdict === "couldn't check" && r.result?.why
-      && html` <span class="meta">(${r.result.why})</span>`}
-    ${r.verdict === "needs a look" && html`<details${!r.seen_at && html` open`}><summary class="meta">What it found</summary>${resultHtml(r.result, "theirs")}
-      ${!r.seen_at && html`<form method="post" action="/_admin/checks/found/${r.id}/seen?back=update"><button class="link">Put it away</button></form>`}</details>`}
-  </li>`)}</ul>`;
-  const how = !auto.on ? html`<p class="meta">Your site checks your friends' sites by itself while automatic updates are on (above).</p>`
-    : checking ? html`<p class="meta">A few times a week, your site checks one of your friends' sites by itself, if they let it: that it's
-      exactly the published afterwrd, and that nothing else has been put in its place since the last check.</p>
-      <form method="post" action="/_admin/checks/checking-off" class="meta"><button class="link">Stop checking friends' sites</button></form>`
-    : html`<p class="meta">Your site doesn't check your friends' sites by itself.</p>
-      <form method="post" action="/_admin/checks/checking-on" class="meta"><button class="link">Check them again</button></form>`;
-  return html`<div id="checking">
-  <h3>Checking your friends' sites</h3>
-  ${list}${how}
-</div>`;
-}
-
-/** @param {Record<string, any> & { auto?: AutoState, checkGrant?: CheckGrant }} data */
-export function updatePage({ owner, version: VERSION, latest, available, securityFix, connected, groups, go, checked = null, auto = { on: false }, history = [], problem = null, madeGroups = 0, checkGrant = {}, checkFailure = null, checking = true, friendChecks = [], checkAttempts = [], me = null, turnedOff = false }) {
-  // While automatic updates are on, they're the one way to update (signed releases only), unless a release has to be
-  // installed by hand (a new kind of store): then the steps below, with their access.
-  const byHand = !auto.on || !auto.next || (auto.waiting?.needsHand && auto.waiting.version === auto.next.version);
+/** The newest release, and what to do about it: nothing, wait for automatic updates, or update by hand. */
+function releasePart({ latest, available, securityFix, connected, auto }) {
+  if (latest.error) return lookFailed(latest.error);
+  if (!available) {
+    return latest.unsigned ? html`<p id="unsigned"><b>afterwrd ${latest.unsigned} is out</b>, waiting for its signature. ${onceSigned(auto)}</p>`
+      : html`<p>You have the latest version.</p>`;
+  }
+  if (!installsByHand(auto)) {
+    // Automatic updates will install it: when, and "Install it now", first; what's in it after.
+    return html`
+${autoNext(auto, auto.running)}
+${waitingSignature(latest, auto)}
+${securityNote(securityFix)}
+${notesPart(latest)}`;
+  }
   // What updating by hand installs: with automatic updates on, the release they picked (signed, and the one that
   // needs installing by hand); otherwise the newest signed release.
-  const offer = auto.on && auto.next && !auto.next.unsigned && byHand ? { tag: `v${auto.next.version}`, version: auto.next.version } : latest;
-  // GitHub has a newer release than any signed one: named, but not offered until it's signed. Said once, as what
-  // happens next (not beside "You have the latest version", which reads as a contradiction).
-  const once = auto.on ? `Your site will install it by itself once it's signed with afterwrd's own key${auto.early ? "" : " and has been out a few days"}.`
-    : "It'll be offered here once it's signed with afterwrd's own key, usually within a day.";
-  const waitingSignature = latest.unsigned && html`<p class="meta" id="unsigned">afterwrd ${latest.unsigned} is out on GitHub too, waiting for its
-  signature. ${once}</p>`;
-  // Groups this site made that are behind it: brought up to this version, with the same connection.
-  const groupsPart = groups.length > 0 && !available && html`
+  const offer = auto.on && auto.next && !auto.next.unsigned ? { tag: `v${auto.next.version}`, version: auto.next.version } : latest;
+  return html`
+<p><b>afterwrd ${latest.version} is available.</b> <a href="${latest.page}" target="_blank" rel="noopener">On GitHub</a></p>
+${waitingSignature(latest, auto)}
+${securityNote(securityFix)}
+${notesPart(latest)}
+<p class="meta">Updating keeps everything: your posts, photos, friends and devices.</p>
+${connected || !auto.on ? connectPart(connected, "/_admin/update?go=update", "to update your site") : backgroundNote()}
+<p><button id="go" data-tag="${offer.tag}" data-version="${offer.version}">Update to ${offer.version}</button>
+  <span class="meta">Keep this page open until it says it's done. If the new version doesn't work, your site goes back to how it was.</span></p>
+<ol id="log"></ol>
+<p id="error" role="alert"></p>
+<section id="done" class="card" hidden>
+  <p><b>Updated to ${offer.version}.</b></p>
+  <p><a class="button" href="/_admin/update">Done</a></p>
+</section>`;
+}
+
+/** Groups this site made that are behind it: brought up to this version, with the same connection. */
+function groupsPart({ groups, available, version, connected, auto }) {
+  return groups.length > 0 && !available && html`
 <section class="card" id="groups">
   <h2>Your groups</h2>
   <p>${groups.map((g) => `${g.name} (${g.version})`).join(", ")} ${groups.length === 1 ? "is" : "are"} behind your
-  site. Bring ${groups.length === 1 ? "it" : "them"} up to ${VERSION}:</p>
+  site. Bring ${groups.length === 1 ? "it" : "them"} up to ${version}:</p>
   ${auto.on ? html`<p class="meta">Automatic updates bring them up to date at the next daily look.</p>
   <p><button class="go" data-install-now${auto.running ? html` disabled` : null}>Update ${groups.length === 1 ? "it" : "them"} now</button></p>
   <ol class="log"></ol>
@@ -232,52 +230,10 @@ export function updatePage({ owner, version: VERSION, latest, available, securit
   <ol id="group-log"></ol>
   <p id="group-error" role="alert"></p>`}
 </section>`;
-  const notes = latest.notes && html`<section class="card notes"><h2>What's new</h2><p>${latest.notes}</p></section>`;
-  let body;
-  if (latest.error) {
-    body = html`<p>Couldn't look for a newer version just now (${latest.error}). It'll try again later.</p>`;
-  } else if (!available) {
-    body = latest.unsigned ? html`<p id="unsigned"><b>afterwrd ${latest.unsigned} is out</b>, waiting for its signature. ${once}</p>`
-      : html`<p>You have the latest version.</p>`;
-  } else if (!byHand) {
-    // Automatic updates will install it: when, and "Install it now", first; what's in it after.
-    body = html`
-${autoNext(auto, auto.running)}
-${waitingSignature}
-${securityFix && html`<p class="security"><b>It fixes a security problem</b> (in ${securityFix}), so it's worth updating soon.</p>`}
-${notes}`;
-  } else {
-    body = html`
-<p><b>afterwrd ${latest.version} is available.</b> <a href="${latest.page}" target="_blank" rel="noopener">On GitHub</a></p>
-${waitingSignature}
-${securityFix && html`<p class="security"><b>It fixes a security problem</b> (in ${securityFix}), so it's worth updating soon.</p>`}
-${notes}
-<p class="meta">Updating keeps everything: your posts, photos, friends and devices.</p>
-${byHand && html`${connectPart(connected, "/_admin/update?go=update", "to update your site", auto.on)}
-<p><button id="go" data-tag="${offer.tag}" data-version="${offer.version}">Update to ${offer.version}</button>
-  <span class="meta">Keep this page open until it says it's done. If the new version doesn't work, your site goes back to how it was.</span></p>
-<ol id="log"></ol>
-<p id="error" role="alert"></p>
-<section id="done" class="card" hidden>
-  <p><b>Updated to ${offer.version}.</b></p>
-  <p><a class="button" href="/_admin/update">Done</a></p>
-</section>`}`;
-  }
-  // What the page's script needs from here, as data (the script itself is the same for everyone).
-  const scriptData = {
-    connected: Boolean(connected || auto.on), // automatic updates' access counts as connected
-    autoGo: go === "update" || go === "groups" ? go : null,
-    madeGroups: madeGroups > 0,
-  };
-  return html`<!doctype html>
-<html lang="en-GB">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Update · afterwrd</title>
-<link rel="stylesheet" href="${asset("/static/style.css")}">
-${headParts()}
-<style>
+}
+
+/** The page's buttons and styles. */
+const pageStyle = () => html`<style>
   /* This page's buttons are afterwrd's primary button (style.css .chip.primary). */
   .button, #go, #groups-go, button.go { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0.35rem 1.05rem; border: 0; border-radius: 999px;
     background: var(--button); color: var(--on-button); font: 800 0.92rem var(--round); text-decoration: none; cursor: pointer; }
@@ -291,33 +247,10 @@ ${headParts()}
   .other { margin: 1rem 0; }
   .other summary { cursor: pointer; color: var(--muted); }
   button.link { padding: 0; border: 0; background: none; color: var(--accent-strong); font: inherit; text-decoration: underline; cursor: pointer; }
-</style>
-</head>
-<body>
-${ownerHeader("update", me)}
-<main>
-<h1>Update afterwrd</h1>
-<p class="meta">Your site is on afterwrd ${VERSION}.</p>
-${problemPart(problem, VERSION)}
-${body}
-${autoPart(auto, VERSION, turnedOff)}
-${historyPart(history)}
-<section class="card" id="check">
-  <h2>Friends' checks</h2>
-  <p id="last-checked">${checked ? checkedWords(checked) : "Your site hasn't been checked yet."}</p>
-  ${checksPart(checkGrant, checkFailure, checkAttempts)}
-  <details class="other" id="checks-more"${friendChecks.some((r) => r.verdict === "needs a look" && !r.seen_at) && html` open`}>
-  <summary>More about checks</summary>
-  ${letOffPart(checkGrant)}
-  ${checkingPart(auto, checking, friendChecks)}
-  <form method="post" action="/_admin/checks/myself?back=update" class="meta">You can also <a href="https://afterwrd.app/check/">check
-    it yourself</a> in Cloudflare's dashboard, and then <button class="link">say you've checked it</button>.</form>
-  </details>
-</section>
-${groupsPart}
-</main>
-${dataScript("update-data", scriptData)}
-<script nonce="${nonce()}">
+</style>`;
+
+/** The page's script, the same for everyone (what it needs from here comes as data: update-data). */
+const pageScript = () => html`<script nonce="${nonce()}">
   // A link to something folded away (Home's "See what it found", say) opens the fold it's in.
   const openFold = () => {
     let target = null;
@@ -449,7 +382,40 @@ ${dataScript("update-data", scriptData)}
     history.replaceState(null, "", "/_admin/update");
     (autoGo === "groups" ? groupsGo ?? document.querySelector("#groups button[data-install-now]") : go)?.click();
   }
-</script>
+</script>`;
+
+/** @param {Record<string, any> & { auto?: AutoState, checkGrant?: CheckGrant }} data */
+export function updatePage({ owner, version: VERSION, latest, available, securityFix, connected, groups, go, checked = null, auto = { on: false }, history = [], problem = null, madeGroups = 0, checkGrant = {}, checkFailure = null, checking = true, friendChecks = [], checkAttempts = [], me = null, turnedOff = false }) {
+  // What the page's script needs from here, as data.
+  const scriptData = {
+    connected: Boolean(connected || auto.on), // automatic updates' access counts as connected
+    autoGo: go === "update" || go === "groups" ? go : null,
+    madeGroups: madeGroups > 0,
+  };
+  return html`<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Update · afterwrd</title>
+<link rel="stylesheet" href="${asset("/static/style.css")}">
+${headParts()}
+${pageStyle()}
+</head>
+<body>
+${ownerHeader("update", me)}
+<main>
+<h1>Update afterwrd</h1>
+<p class="meta">Your site is on afterwrd ${VERSION}.</p>
+${problemPart(problem, VERSION)}
+${releasePart({ latest, available, securityFix, connected, auto })}
+${autoPart(auto, VERSION, turnedOff)}
+${historyPart(history)}
+${friendChecksCard({ checked, grant: checkGrant, failure: checkFailure, attempts: checkAttempts, auto, checking, results: friendChecks })}
+${groupsPart({ groups, available, version: VERSION, connected, auto })}
+</main>
+${dataScript("update-data", scriptData)}
+${pageScript()}
 </body>
 </html>`;
 }
@@ -459,12 +425,12 @@ ${dataScript("update-data", scriptData)}
  * that update the server. Nothing here can update it: the server's owner pulls the new image.
  */
 export function selfHostedUpdatePage({ version: VERSION, latest, available, securityFix, history = [], problem = null, me = null }) {
-  const body = latest.error ? html`<p>Couldn't look for a newer version just now (${latest.error}). It'll try again later.</p>`
+  const body = latest.error ? lookFailed(latest.error)
     : !available ? html`<p>You have the latest version.</p>`
     : html`<p><b>afterwrd ${latest.version} is available.</b> <a href="${latest.page}" target="_blank" rel="noopener">On GitHub</a>
   (signed with afterwrd's own key)</p>
-${securityFix && html`<p class="security"><b>It fixes a security problem</b> (in ${securityFix}), so it's worth updating soon.</p>`}
-${latest.notes && html`<section class="card notes"><h2>What's new</h2><p>${latest.notes}</p></section>`}
+${securityNote(securityFix)}
+${notesPart(latest)}
 <p>To update, on your server, in the folder with afterwrd's <code>compose.yaml</code>:</p>
 <pre id="update-commands">docker compose pull
 docker compose up -d</pre>

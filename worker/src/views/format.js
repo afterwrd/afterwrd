@@ -41,6 +41,9 @@ export function fmtDate(ts) {
   return `${t.day} ${MONTHS[t.month - 1]} ${t.year}`;
 }
 
+/** '9 Nov': a day without its year, for things that happened lately (the Update page). */
+export const shortDay = (seconds) => new Date(seconds * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" });
+
 export function fmtMonth(ts) {
   if (!ts) return "";
   const t = local(ts);
