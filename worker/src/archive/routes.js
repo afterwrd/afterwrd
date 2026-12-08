@@ -19,6 +19,7 @@ import * as friendViews from "../views/friends.js";
 import * as groupViews from "../views/groups.js";
 import * as homeViews from "../views/home.js";
 import * as itemViews from "../views/items.js";
+import * as notificationViews from "../views/notifications.js";
 import * as reportViews from "../views/reports.js";
 import { album, comments, friends, likes, memories, overview, person, photo, photoByHash, photos, post, posts, tagged, timeline } from "./facebook.js";
 import { friendAlbum, friendHome, friendListEdit, friendPhoto, friendPhotos, friendPost, friendPosts, friendReportForm, friendsIndex, groupReportForm, groupReports, ownReports } from "./friends.js";
@@ -32,7 +33,7 @@ import { friendAskingSql, friendSql } from "../predicates.js";
 // The signed-in pages' views, by area (each file in views/ draws one area). Built here, where it's used, and not in a
 // file the loaders share: they import each other, and a list built as one of them loads could be made before the views
 // it spreads have loaded.
-const views = { ...archiveViews, ...homeViews, ...friendViews, ...groupViews, ...eventViews, ...itemViews, ...reportViews };
+const views = { ...archiveViews, ...homeViews, ...friendViews, ...groupViews, ...eventViews, ...itemViews, ...notificationViews, ...reportViews };
 
 // [pattern, section(s) any of which must be published (null: always), loader, view]. A loader gathers the page's
 // data and returns it as plain data (no HTML, and never a key: util.js pageData), or a Response (a redirect, a file),

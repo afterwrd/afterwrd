@@ -95,7 +95,8 @@ Views live in [`src/views/`](../worker/src/views/), one file per area:
 
 | File | Draws |
 | --- | --- |
-| `archive.js` | the Facebook download, Posts, Notifications |
+| `archive.js` | the Facebook download, Posts |
+| `notifications.js` | Notifications: every notice is one `notice()` around its sentence |
 | `home.js` | Home, Memories, Add to home screen, Help (its words are in `help.js`, shared with afterwrd.app) |
 | `items.js` | afterwrd 2's signed posts and their comments, with the `data-sign` forms the browser signs |
 | `friends.js` | friends and their pages |
