@@ -1,5 +1,5 @@
-// Polls: a post that asks a question (its words) with 2 to 10 options, signed like any post (itemkinds.js uses readPoll
-// and choicesMask here). Answers notify no one. A poll closes when its writer closes it, or by itself at the time they picked.
+// Polls: a post that asks a question (its words) with 2 to 10 options, signed like any post (pollTrouble checks one, and
+// itemkinds.js uses choicesMask here). Answers notify no one. A poll closes when its writer closes it, or by itself at the time they picked.
 import { now } from "./util.js";
 
 export const MAX_OPTIONS = 10;
@@ -9,22 +9,23 @@ const LONGEST = 366 * 86400; // a closing time can be up to a year away
 const clean = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
 
 /**
- * A new poll, as the composer sends it: { options: [text…], multiple, closes_at (seconds, or nothing) }. Returns
- * { poll } (null if there's none) or { error }.
+ * What's wrong with a new post's poll (its content's `poll`, as the composer sends it: { options: [text…], multiple,
+ * closes_at (seconds, or nothing) }), in words for the person, or null. It must be exactly as the site keeps one: its
+ * options tidied, one choice or several, and when it closes.
  */
-export function readPoll(input, at = now()) {
-  if (input === undefined || input === null) return { poll: null };
-  if (typeof input !== "object" || !Array.isArray(input.options)) return { error: "Unexpected poll details." };
-  const options = input.options.slice(0, MAX_OPTIONS + 1).map(clean).filter(Boolean);
-  if (options.length < 2) return { error: "A poll needs at least two options." };
-  if (options.length > MAX_OPTIONS) return { error: `A poll can have up to ${MAX_OPTIONS} options.` };
-  if (options.some((o) => o.length > MAX_OPTION)) return { error: `Options can be up to ${MAX_OPTION} characters.` };
-  if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) return { error: "Each option needs to be different." };
-  const closes = input.closes_at === undefined || input.closes_at === null || input.closes_at === "" ? null : Number(input.closes_at);
-  if (closes !== null && (!Number.isSafeInteger(closes) || closes <= at || closes > at + LONGEST)) {
-    return { error: "Pick a closing date within the next year." };
-  }
-  return { poll: { options, multiple: input.multiple === true || input.multiple === 1 ? 1 : 0, closes_at: closes } };
+export function pollTrouble(poll, at = now()) {
+  if (poll === undefined) return null;
+  if (poll === null || typeof poll !== "object" || !Array.isArray(poll.options)) return "Unexpected poll details.";
+  const options = poll.options.slice(0, MAX_OPTIONS + 1).map(clean).filter(Boolean);
+  if (options.length < 2) return "A poll needs at least two options.";
+  if (options.length > MAX_OPTIONS) return `A poll can have up to ${MAX_OPTIONS} options.`;
+  if (options.some((o) => o.length > MAX_OPTION)) return `Options can be up to ${MAX_OPTION} characters.`;
+  if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) return "Each option needs to be different.";
+  const closes = poll.closes_at === undefined || poll.closes_at === null || poll.closes_at === "" ? null : Number(poll.closes_at);
+  if (closes !== null && (!Number.isSafeInteger(closes) || closes <= at || closes > at + LONGEST)) return "Pick a closing date within the next year.";
+  const kept = { options, multiple: poll.multiple === true || poll.multiple === 1 ? 1 : 0, closes_at: closes };
+  return JSON.stringify(kept) === JSON.stringify({ options: poll.options, multiple: poll.multiple, closes_at: poll.closes_at })
+    ? null : "That poll isn't as written.";
 }
 
 const bitCount = (n) => n.toString(2).replace(/0/g, "").length;

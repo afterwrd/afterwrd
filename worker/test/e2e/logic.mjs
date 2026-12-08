@@ -3,7 +3,7 @@
 // shape of like records, an audience's fingerprint, and birthday posts a site signs.
 import { pathToFileURL } from "node:url";
 const { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment, messageOf, placeOf, parseRecord,
-  ownerMain, TABS, attempt, background, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, recordOf, readJson, handleBlocks, handleMutes, signed } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+  ownerMain, TABS, attempt, background, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, recordOf, readJson, handleBlocks, handleMutes, signed, pollTrouble, answered, isSaid, Refusal } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 let failed = 0;
 const check = (name, ok, extra = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && extra ? `  (${extra})` : ""}`); };
 const at = (zone, year, month, day, hour = 0, minute = 0) => zonedMoment({ year, month, day, hour, minute }, zone);
@@ -144,6 +144,23 @@ check("a fault comes back as the fallback, and is logged and kept", fault === "f
   && kept.length === 2 && kept[0].startsWith("TypeError: x is not a function"), `${logged.join("|")} ${kept.length}`);
 check("another site's answer comes back as null, with nothing logged or kept", theirs === null && logged.length === 2 && kept.length === 2);
 check("background hands the work to waitUntil and a failure never escapes it", handed === done && logged[1] === "Stamping: boom" && kept.length === 2);
+
+// Saying no the house way (architecture.md): what a handler of another site's call returns becomes the reply, with the
+// status out of the body; and only what's made to be told (a Refusal, or another site's answer) is shown as words.
+const no = answered({ error: "That didn't work.", status: 409 });
+const fine = answered({ ok: true, id: 3 });
+check("answered: {error, status} is the status, and the body is only the error", no.status === 409 && JSON.stringify(await no.json()) === '{"error":"That didn\'t work."}');
+check("answered: anything else is a 200", fine.status === 200 && (await fine.json()).id === 3);
+check("answered: an error with no status is a 400", answered({ error: "No." }).status === 400);
+check("isSaid: a Refusal and another site's answer are said, a TypeError is a fault",
+  isSaid(new Refusal("x")) && isSaid(Object.assign(new Error("x"), { status: 0 })) && !isSaid(new TypeError("x")) && !isSaid(null));
+check("pollTrouble: none is fine, a poll with null or no options is trouble (not a crash)", pollTrouble(undefined) === null
+  && pollTrouble(null) === "Unexpected poll details." && pollTrouble({}) === "Unexpected poll details.");
+check("pollTrouble: a poll as the site keeps one is fine, anything else says why",
+  pollTrouble({ options: ["a", "b"], multiple: 0, closes_at: null }) === null
+  && pollTrouble({ options: ["a"], multiple: 0, closes_at: null }) === "A poll needs at least two options."
+  && pollTrouble({ options: ["a", "A"], multiple: 0, closes_at: null }) === "Each option needs to be different."
+  && pollTrouble({ options: [" a ", "b"], multiple: 0, closes_at: null }) === "That poll isn't as written.");
 
 console.log(failed ? `\n${failed} failed` : "\nAll logic checks passed");
 process.exit(failed ? 1 : 0);

@@ -67,3 +67,5 @@ export { measure, measured } from "../../src/timing.js";
 export { answerStamps } from "../../src/sentchecks.js";
 // What forged.mjs tests of ids (one test of an id: util.js).
 export { ID_PATTERN, idOrNull, isId, readJson } from "../../src/util.js";
+export { pollTrouble } from "../../src/polls.js";
+export { answered, isSaid, Refusal } from "../../src/util.js";

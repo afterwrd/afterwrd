@@ -13,19 +13,10 @@
 //   - in a group, an event may repeat (step 6d: its event's `rrule`). Each date has a list of its own (lists.js
 //     dateList) holding its answers and its calling off (a `calloff` with `date`): dateTally works one out. A date
 //     called off is in the event's `skipped` (worked out from those calloffs, wherever they're sent).
-import { readPoll, choicesMask } from "./polls.js";
+import { choicesMask } from "./polls.js";
 import { ANSWERS, cleanEvent, eventChanged, finishedAt, hasDate } from "./calendar.js";
 
 export const CHANGE_SECONDS = 300; // an event moved at most this often (guests are told each time)
-
-/** What's wrong with a new post's poll (its content's `poll`), or null: it must be exactly as readPoll keeps one. */
-export function pollTrouble(poll, at) {
-  if (poll === undefined) return null;
-  const read = readPoll(poll, at);
-  if (read.error) return read.error;
-  return JSON.stringify(read.poll) === JSON.stringify({ options: poll.options, multiple: poll.multiple, closes_at: poll.closes_at })
-    ? null : "That poll isn't as written.";
-}
 
 /** What's wrong with a new event's details, or null. `repeats`: in a group, where events may repeat. */
 export function eventTrouble(event, at, { repeats = false } = {}) {

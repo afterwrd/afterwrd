@@ -233,7 +233,7 @@ async function postOne(text, files, say, { question, labels, audience }) {
   const listed = photos.map((p, i) => ({ item: madePhotos[i].fp, ...Object.fromEntries(fields.map((f) => [f, p[f]])) }));
   // Who it mentions: in the record by identity, and named in its content.
   const picked = pickedMentions(text, mentions);
-  // A poll, as the site keeps one (polls.js readPoll): its options tidied, one choice or several, when it closes.
+  // A poll, as the site keeps one (polls.js pollTrouble): its options tidied, one choice or several, when it closes.
   const poll = question && { options: question.options.map((o) => o.replace(/\s+/g, " ").trim()).filter(Boolean),
     multiple: question.multiple ? 1 : 0, closes_at: question.closes_at ?? null };
   // In a group, @here (if the words say it) is for everyone in it: the group decides whether it's allowed.

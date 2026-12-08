@@ -38,7 +38,8 @@ import { ALBUM_RE, copyPhotos, GROUP_BYTES, groupGone, groupObject, HERE_LIMITS,
 import { groupLabels, groupOwner, groupSelf, membersAmong, membersNow, signedMember, theirs, waitingAnswer } from "./groupmembers.js";
 import { DAILY_RECORDS_SAID, entryRecords, listEntries, overDailyRecords, readList, takeRecord, tombstone, tombstoneDates } from "./hosted.js";
 import { checkProfile, identityState, keepNewerProfile } from "./identities.js";
-import { eventTrouble, pollTrouble } from "./itemkinds.js";
+import { eventTrouble } from "./itemkinds.js";
+import { pollTrouble } from "./polls.js";
 import { dateOver, itemGone, keepKnown, kindPlan, lookupsFor, photosOf, refreshDate, refreshItem, sentRecord, withDelegation } from "./items.js";
 import { hostingKey } from "./keys.js";
 import { MAX_COMMENT, rateWindow } from "./limits.js";

@@ -70,7 +70,7 @@ export async function birthdayToSign(db, { renew = false } = {}) {
 
 /**
  * Keeps a birthday statement a browser that signs for the owner signed (birthdayToSign's), with the delegation behind it,
- * to send friends' sites. POST /_admin/birthday/sign {bytes, key, signature}.
+ * to send friends' sites. POST /_admin/birthday/sign {bytes, key, signature}. Throws a Refusal if it isn't one to keep.
  */
 export async function keepBirthday(env, { bytes: text, key, signature }) {
   const db = env.DB;
@@ -81,14 +81,13 @@ export async function keepBirthday(env, { bytes: text, key, signature }) {
   if (!own || !said || !want || said.v !== 2 || said.kind !== "birthday" || said.person !== own || said.on !== want.on
     || (want.on && (said.month !== want.month || said.day !== want.day || said.post !== want.post))
     || !Number.isSafeInteger(said.at) || Math.abs(said.at - now()) > AHEAD || !isId(key)) {
-    return { error: "That didn't work.", status: 400 };
+    throw new Refusal("That didn't work.");
   }
   const allowed = await ownDelegation(db, key);
-  if (!allowed || !(await checkAs("birthday", key, bytes, String(signature ?? "")))) return { error: "That didn't work.", status: 400 };
+  if (!allowed || !(await checkAs("birthday", key, bytes, String(signature ?? "")))) throw new Refusal("That didn't work.");
   // Stamped by this site as it keeps it: readers check the browser key at that time (security review 2026-12 A3).
   await put(db, SETTING.birthdaySigned, { bytes: text, key, signature, delegation: allowed,
     stamp: await stampKept((await hostingKey(env)).privateKey, "birthday", bytes, now()) }).run();
-  return { ok: true };
 }
 
 /** The owner's signed say-so, as friends' sites are sent it (friendhost.js ?since), or null. @param {D1Database} db */
@@ -205,8 +204,13 @@ export async function handleBirthday(request, env, url, owner) {
   }
   if (url.pathname === "/_admin/birthday/sign") {
     if (request.method !== "POST") return new Response("Not found", { status: 404 });
-    const kept = await keepBirthday(env, await readJson(request));
-    return kept.error ? json({ error: kept.error }, kept.status) : json({ ok: true });
+    try {
+      await keepBirthday(env, await readJson(request));
+    } catch (error) {
+      if (error instanceof Refusal) return json({ error: error.message }, error.status);
+      throw error;
+    }
+    return json({ ok: true });
   }
   if (request.method === "GET") {
     const { headerMe } = await import("./photos.js");
