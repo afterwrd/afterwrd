@@ -28,7 +28,7 @@ import { readChallenge, spendChallenge, withChallenge } from "./auth.js";
 import { itemFromList } from "./items.js";
 import { siteOrigin } from "./sites.js";
 import { b64url, decode, encode, fingerprintOf, fromB64url, utf8 } from "../public/static/signed.js";
-import { json, now, randomToken, readJson } from "./util.js";
+import { json, now, randomToken, readJson, Refusal } from "./util.js";
 import { ownIdentity, ownMove } from "./owner.js";
 import { friendSql } from "./predicates.js";
 
@@ -235,7 +235,7 @@ export async function answerNewSite(request, env, url) {
   return json({ error: "Not found." }, 404);
 }
 
-/** A call to the old site (`mi.from`), signed as the owner by this site. Throws a Refusal-like error if it can't. */
+/** A call to the old site (`mi.from`), signed as the owner by this site. Throws a Refusal if it can't. */
 async function askOldSite(env, url, mi, body) {
   const text = JSON.stringify(body);
   const target = `${mi.from}/_p/moved`;
@@ -244,7 +244,7 @@ async function askOldSite(env, url, mi, body) {
     headers: { ...headers, "Content-Type": "application/json" }, body: text }).catch(() => null);
   const data = response?.ok ? await response.json().catch(() => null) : null;
   if (!data || typeof data !== "object") {
-    throw Object.assign(new Error(`Your old site (${new URL(mi.from).host}) needs to be there, and on afterwrd 2.11.0 or later, until everything's brought over: it's asked what it holds, so an older download can't be taken by mistake. Update it, or try again in a moment.`), { status: 409 });
+    throw new Refusal(`Your old site (${new URL(mi.from).host}) needs to be there, and on afterwrd 2.11.0 or later, until everything's brought over: it's asked what it holds, so an older download can't be taken by mistake. Update it, or try again in a moment.`);
   }
   return data;
 }

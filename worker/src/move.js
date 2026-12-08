@@ -30,7 +30,7 @@ import { mediaStore } from "./objects.js";
 import { DATABASE } from "./migrate.js";
 import { siteOrigin } from "./sites.js";
 import { headerMe } from "./photos.js";
-import { html, isId, json, now, pageData, readJson } from "./util.js";
+import { html, isId, json, now, pageData, readJson, Refusal } from "./util.js";
 import { recountShared } from "./share.js";
 import { writesCheck } from "./importer.js";
 import { movePage } from "./views/import.js";
@@ -103,22 +103,20 @@ export async function handleMove(request, env, url, owner) {
     }
     // How much it will write today (importer.js writesCheck): any table a download can bring.
     if (path === "/size") {
-      return json(await writesCheck(env, Object.fromEntries([...MOVED, ...SIGNED, ...CHECK_ONLY].map((t) => [t, true])), body)
-        .catch((error) => { throw new MoveRefused(error.message); }));
+      return json(await writesCheck(env, Object.fromEntries([...MOVED, ...SIGNED, ...CHECK_ONLY].map((t) => [t, true])), body));
     }
     if (path === "/start") return json(await start(env, url, body.about));
     if (path === "/rows") return json(await rows(env, url, body));
     if (path === "/verify") return json(await verify(env, url, body));
     if (path === "/finish") return json(await finish(env, url, body.about));
   } catch (error) {
-    if (error instanceof MoveRefused) return json({ error: error.message }, 400);
+    if (error instanceof Refusal) return json({ error: error.message }, error.status);
     throw error;
   }
   return new Response("Not found", { status: 404 });
 }
 
-class MoveRefused extends Error {}
-const refuse = (message) => { throw new MoveRefused(message); };
+const refuse = (message) => { throw new Refusal(message); };
 
 /** Whether `about` (the download's site/about.json) can come here; returns where it's from. */
 async function ready(env, url, about) {
@@ -162,11 +160,7 @@ async function verify(env, url, { about, after = "" }) {
   if (!mi) refuse("There's nothing to check in this download.");
   if (typeof after !== "string" || after.length > 43) refuse("Bad request.");
   /** @type {any} */
-  let checked;
-  try { checked = await verifyLists(env, url, mi, after); } catch (error) {
-    if (error?.status === 409) refuse(error.message);
-    throw error;
-  }
+  const checked = await verifyLists(env, url, mi, after);
   if (checked.problem === "stale") {
     refuse("This download is older than what your old site holds now, so nothing was moved. Make it again on your old site (Download everything), now the move has taken effect, and bring that one in.");
   }

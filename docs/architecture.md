@@ -176,9 +176,16 @@ What people write (posts, comments, edits, deletes, votes, answers, likes) is a 
 |---|---|---|
 | `throw new Refusal(message, status)` | Actions the owner (or their browser) asks for: `createItem`, `makeList`, `decideRequest`… | The wrapper turns it into a page, a redirect or `{error}`; anything else thrown is a fault. |
 | return `{refused}` | Taking a record onto a list (`recordOn` in `items.js`, `takeGroupPost`, with the lists' rules in `lists.js`) | A record that doesn't fit isn't an error: the caller decides whether to keep it to send again, say why, or pass the words on. Callers always look at it. |
-| return `{error, status}` | Handlers of calls from **other sites** (`takeLike` in `likes.js`, `takeReport` in `reports.js`, the `/_p/` handlers) | Another site's call is answered as JSON with the status it should see (PROTOCOL.md 2.5); a returned value can't be mistaken for a fault of this site's own, and the handler can't forget to catch it. |
+| return `{error, status}` | Handlers of calls from **other sites** (`takeLike` in `likes.js`, `takeReport` in `reports.js`, `newPost` and `takeJoin` in the group's site, the `/_p/` handlers) | Another site's call is answered as JSON with the status it should see (PROTOCOL.md 2.5): `answered(result)` in `util.js` turns `{error, status}` into the reply (the status leaves the body) and anything else into a 200. A returned value can't be mistaken for a fault of this site's own, and the handler can't forget to catch it. |
 
 New code picks by who's asking: the owner, a `Refusal`; a list, `{refused}`; another site, `{error, status}`.
+
+A check that only says what's wrong with something (`pollTrouble`, `eventTrouble`, `postTrouble`) is a pure function that
+returns the words, or `null`, and is named `…Trouble`: the action throws it as a `Refusal`, a list returns it as `{refused}`.
+
+A catch that turns what was thrown into words for the person answers only for `isSaid(error)` in `util.js`: a `Refusal`, or
+what another site answered or didn't (`callError` in `sites.js`). Anything else is a fault: it is rethrown, so it is logged
+(`errors.js`) and answered as one (500), not shown as a 400 with its message.
 
 Because actions don't know how they were called, anything else can call them: a JSON API, a test, a server command.
 That's why the split is there.
@@ -253,7 +260,10 @@ These parts are step-by-step flows or protocols, not pages and actions, and are 
 
 - `auth.js` (passkeys, sessions, device links) and `recover.js` (getting back in through Cloudflare)
 - `update.js`, `auto.js`, `cloudflare.js`, `groupsites.js`, `deploy.js`: the step-by-step JSON flows for updating
-  and making sites and groups. `cloudflare.js` is also used by the installer in `central/`, which is deployed
+  and making sites and groups. `groupsites.js`, `move.js`, `movein.js` and `importer.js` throw `Refusal` for what the owner
+  should be told; `update.js` and `cloudflare.js` still throw plain `Error`s with words for the owner, so the flows that
+  call them (`groupsites.js`'s handler, `update.js`) still show every message (to do: they become `Refusal`s, and the
+  catch-all goes). `cloudflare.js` is also used by the installer in `central/`, which is deployed
   separately.
 - `importer.js` and the Facebook import (most of the work happens in the browser)
 - The handlers between sites: `/.well-known/afterwrd`, `/_p/`, `/_group/`, `/_member/`. Their rules are in

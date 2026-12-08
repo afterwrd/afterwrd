@@ -16,7 +16,7 @@ import { importPage } from "./views/import.js";
 import { handleMove, PAST_RE } from "./move.js";
 import { HASH_RE } from "./media.js";
 import { mediaStore } from "./objects.js";
-import { html, json, pageData, readJson } from "./util.js";
+import { html, json, pageData, readJson, Refusal } from "./util.js";
 import { ACCOUNT, dayOf } from "./limits.js";
 import { ownUsage } from "./allowances.js";
 import { selfHosted } from "./hosting.js";
@@ -51,7 +51,8 @@ export async function handleImport(request, env, url, owner) {
     if (path === "/missing") return await missing(env, body);
     if (path === "/finish") return await finish(env, body);
   } catch (error) {
-    return json({ error: error.message }, 400);
+    if (error instanceof Refusal) return json({ error: error.message }, error.status);
+    throw error; // a fault is logged and answered as one (app.js), not shown as words
   }
   return new Response("Not found", { status: 404 });
 }
@@ -77,7 +78,7 @@ export async function writesCheck(env, known, { rows = {}, files = 0 } = {}, { r
   const db = env.DB;
   let writes = 0;
   for (const [table, n] of Object.entries(rows && typeof rows === "object" ? rows : {})) {
-    if (!Object.hasOwn(known, table) || !Number.isSafeInteger(n) || n < 0) throw new Error("Bad rows.");
+    if (!Object.hasOwn(known, table) || !Number.isSafeInteger(n) || n < 0) throw new Refusal("Bad rows.");
     // Its indexes (one that covers only some rows, as media's for photos in no album or in an album, counted once).
     const index = await db.prepare(`SELECT SUM(sql IS NULL OR sql NOT LIKE '% WHERE %') AS full, SUM(sql LIKE '% WHERE %') AS some
       FROM sqlite_master WHERE type = 'index' AND tbl_name = ?`).bind(table).first();
@@ -112,11 +113,11 @@ async function start(env) {
 // batch of rows needs. Only known columns and plain values are accepted, and strings are quoted.
 async function rows(env, { table, rows: list }) {
   const spec = ARCHIVE[table];
-  if (!spec || !Array.isArray(list) || !list.length || list.length > 5000) throw new Error("Bad rows.");
+  if (!spec || !Array.isArray(list) || !list.length || list.length > 5000) throw new Refusal("Bad rows.");
   const columns = Object.keys(spec.columns);
   const tuples = list.map((row) => {
     if (!row || typeof row !== "object" || Object.keys(row).some((k) => !columns.includes(k))) {
-      throw new Error(`Unexpected columns for ${table}.`);
+      throw new Refusal(`Unexpected columns for ${table}.`);
     }
     return `(${columns.map((c) => literal(checked(table, c, spec.columns[c], row[c]))).join(", ")})`;
   });
@@ -140,15 +141,19 @@ export function insertStatements(into, columns, tuples) {
     chars += tuple.length;
   }
   flush();
-  if (statements.length > 40) throw new Error("Too many rows in one request.");
+  if (statements.length > 40) throw new Refusal("Too many rows in one request.");
   return statements;
 }
 
 // Every value must suit its column, so nothing unexpected (markup in a number, a fake file address) can reach
 // the pages even if the uploader were tampered with.
 function checked(table, column, type, value) {
-  if (value === null || value === undefined) return null;
-  const bad = () => new Error(`Unexpected value for ${table}.${column}.`);
+  const bad = () => new Refusal(`Unexpected value for ${table}.${column}.`);
+  // Nothing where the column needs something: said here, not left to the database to fail on (that is a fault now).
+  if (value === null || value === undefined) {
+    if (type.includes("NOT NULL")) throw bad();
+    return null;
+  }
   if (type.startsWith("INTEGER")) {
     if (!Number.isSafeInteger(value)) throw bad();
     // A time that's in the past by nature, as a move takes it (move.js): never after now, or one made-up post could
@@ -174,7 +179,7 @@ export function literal(value) {
 
 async function missing(env, { hashes }) {
   if (!Array.isArray(hashes) || hashes.length > 1000 || !hashes.every((h) => HASH_RE.test(h))) {
-    throw new Error("Bad hashes.");
+    throw new Refusal("Bad hashes.");
   }
   const found = new Set((await Promise.all(SHARDS.map((shard) => {
     const mine = hashes.filter((h) => h[0] === shard);
@@ -196,7 +201,7 @@ async function storeFile(request, env, hash) {
 
 async function finish(env, { sections, friends = [] }) {
   if (!Array.isArray(sections) || !sections.length || !sections.every((s) => SECTIONS.includes(s))) {
-    throw new Error("Bad sections.");
+    throw new Refusal("Bad sections.");
   }
   // What friends may see (share.js friendsSee): of Posts and Photos, only what's published.
   const friendsSee = Array.isArray(friends) ? FRIENDS_CAN_SEE.filter((s) => friends.includes(s) && sections.includes(s)) : [];
