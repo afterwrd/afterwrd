@@ -47,7 +47,7 @@ import { answerCheck, answerStamps, mineSince } from "./sentchecks.js";
 import { outbox } from "./objects.js";
 import { DATE_RE, makeRecord, says, WITH_CONTENT, recordOf } from "../public/static/records.js";
 import { decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
-import { cleanText, ID_PATTERN, idOrNull, isId, json, now, readJson } from "./util.js";
+import { answered, cleanText, ID_PATTERN, idOrNull, isId, json, now, readJson } from "./util.js";
 import { selfHosted } from "./hosting.js";
 import { ownUsage } from "./allowances.js";
 import { markRemoved, takeReport } from "./reports.js";
@@ -154,15 +154,15 @@ export async function handleGroupItems(request, env, url) {
   const member = await signedMember(request, env, url);
   const group = member && (await theGroup(env.DB));
   if (!member || !group) return json({ error: "Not a member of this group." }, 401);
-  if (!member.approved_at) return await waitingAnswer(env.DB);
+  if (!member.approved_at) return answered(await waitingAnswer(env.DB));
   const self = await hostOf(env);
   if (!self) return json({ error: "This group isn't ready yet." }, 409);
   const db = env.DB;
   const body = request.method === "POST" ? await readJson(request) : null;
   // Closed (step 6e: groups.js): read-only for its last 30 days, but for members deleting what they wrote.
   const shut = Boolean(closedGroup(group));
-  if (request.method === "POST" && url.pathname === "/_p/items") return shut ? json({ error: "This group has closed." }, 409) : newPost(env, url, self, group, member, body);
-  if (request.method === "POST" && url.pathname === "/_p/records") return memberRecord(env, url, self, member, body, { shut });
+  if (request.method === "POST" && url.pathname === "/_p/items") return answered(shut ? { error: "This group has closed.", status: 409 } : await newPost(env, url, self, group, member, body));
+  if (request.method === "POST" && url.pathname === "/_p/records") return answered(await memberRecord(env, url, self, member, body, { shut }));
   // A member liking a post or photo here, or taking it back (likes.js): kept apart, for its writer alone.
   if (request.method === "POST" && url.pathname === "/_p/like") {
     if (shut) return json({ error: "This group has closed." }, 409);
@@ -509,43 +509,43 @@ async function copyOrUndo(env, copies, { made, release, member, day }) {
 async function newPost(env, url, self, group, member, body) {
   const db = env.DB;
   const mine = await theirs(env, String(member.identity), { sent: body?.sent, delegation: body?.delegation });
-  if (mine.error) return json({ error: mine.error }, 400);
+  if (mine.error) return { error: mine.error, status: 400 };
   const post = sentRecord(body.sent);
   const photosSent = Array.isArray(body.photos) ? body.photos.slice(0, MAX_GROUP_PHOTOS + 1) : [];
   const photos = photosSent.map(sentRecord);
   const files = Array.isArray(body.files) ? body.files.slice(0, MAX_GROUP_PHOTOS + 1) : [];
   const trouble = postTrouble(self, member, post, photos, files, groupLabels(group));
-  if (trouble) return json({ error: trouble }, 400);
+  if (trouble) return { error: trouble, status: 400 };
   const text = String(post.content.text ?? "");
   const listed = Array.isArray(post.content.photos) ? post.content.photos : [];
   const { copies, error: photoError } = await checkPhotos(post, photos, files, self, member);
-  if (photoError) return json({ error: photoError }, 400);
+  if (photoError) return { error: photoError, status: 400 };
   const wrong = await wrongMentions(env, post, text, self);
-  if (wrong) return json({ error: wrong }, 400);
+  if (wrong) return { error: wrong, status: 400 };
   // Into one of the group's albums (section 10.16): photos only, and the album has to be here.
   if (post.content.album !== undefined) {
-    if (typeof post.content.album !== "string" || !ALBUM_RE.test(post.content.album) || post.content.type !== "post") return json({ error: "That isn't one of the group's albums." }, 400);
-    if (!(await db.prepare("SELECT 1 FROM group_albums WHERE id = ?").bind(post.content.album).first())) return json({ error: "That album isn't there any more." }, 404);
-    if (!listed.length || post.content.poll) return json({ error: "An album takes photos: add some, and leave the poll for another post." }, 400);
+    if (typeof post.content.album !== "string" || !ALBUM_RE.test(post.content.album) || post.content.type !== "post") return { error: "That isn't one of the group's albums.", status: 400 };
+    if (!(await db.prepare("SELECT 1 FROM group_albums WHERE id = ?").bind(post.content.album).first())) return { error: "That album isn't there any more.", status: 404 };
+    if (!listed.length || post.content.poll) return { error: "An album takes photos: add some, and leave the poll for another post.", status: 400 };
   }
   const room = await checkRoom(db, self, member, copies);
-  if (room.error) return json({ error: room.error }, 429);
+  if (room.error) return { error: room.error, status: 429 };
   let release = async () => {};
   if (post.content.here === true) {
     const here = await takeHere(env, group, member);
-    if (here.error) return json({ error: here.error }, here.status);
+    if (here.error) return { error: here.error, status: here.status };
     release = here.release;
   }
   await keepProfile(env, String(member.identity), body.profile);
   const made = await takeGroupPost(env, self, String(member.identity), { sent: body.sent, post, photosSent, photos }, { delegation: mine.delegation });
-  if (made.error) { await release(); return json({ error: made.error }, 400); }
+  if (made.error) { await release(); return { error: made.error, status: 400 }; }
   const id = made.id;
   const copyError = await copyOrUndo(env, copies, { made, release, member, day: room.day });
-  if (copyError) return json({ error: copyError }, 400);
+  if (copyError) return { error: copyError, status: 400 };
   // Those it mentions are told; @here tells everyone.
   if (post.content.here === true) await outbox(env).sendNote({ origin: url.origin, kind: "here", item: id, audience: "members" });
   else await queueToPeople(env, url.origin, { kind: "item", item: id, people: post.record.mentions ?? [], except: String(member.identity) });
-  return json({ ok: true, id, receipt: made.receipt });
+  return { ok: true, id, receipt: made.receipt };
 }
 
 /**
@@ -603,46 +603,46 @@ async function takeGroupPost(env, self, author, { sent, post, photosSent, photos
 async function memberRecord(env, url, self, member, body, { shut = false } = {}) {
   const db = env.DB;
   const mine = await theirs(env, String(member.identity), { sent: body?.sent, delegation: body?.delegation });
-  if (mine.error) return json({ error: mine.error }, 400);
+  if (mine.error) return { error: mine.error, status: 400 };
   const got = sentRecord(body.sent);
   const { record, content } = got;
   const id = String(record.item ?? "");
-  if (!KINDS.has(record.kind) || !isId(id) || record.host !== self.person) return json({ error: "That didn't work." }, 400);
-  if (WITH_CONTENT.has(record.kind) !== (content !== undefined)) return json({ error: "That didn't work." }, 400);
-  if (shut && record.kind !== "delete") return json({ error: "This group has closed." }, 409);
+  if (!KINDS.has(record.kind) || !isId(id) || record.host !== self.person) return { error: "That didn't work.", status: 400 };
+  if (WITH_CONTENT.has(record.kind) !== (content !== undefined)) return { error: "That didn't work.", status: 400 };
+  if (shut && record.kind !== "delete") return { error: "This group has closed.", status: 409 };
   // At most so many a day from one member, across all the group's posts (hosted.js); never an admin's clear-up.
-  if (await overDailyRecords(db, String(member.identity), String(record.kind), self.list)) return json({ error: DAILY_RECORDS_SAID }, 429);
+  if (await overDailyRecords(db, String(member.identity), String(record.kind), self.list)) return { error: DAILY_RECORDS_SAID, status: 429 };
   const item = await db.prepare("SELECT id, author, type, content, version, tally, audience FROM items WHERE id = ?").bind(id).first();
-  if (!item) return json({ error: "That post isn't here any more." }, 404);
+  if (!item) return { error: "That post isn't here any more.", status: 404 };
   const now_ = JSON.parse(String(item.content));
   if (content !== undefined) {
     const text = typeof content?.text === "string" ? content.text : "";
-    if (record.kind === "comment" && (!text.trim() || text.length > MAX_COMMENT)) return json({ error: `Comments need 1 to ${MAX_COMMENT} characters.` }, 400);
-    if (record.kind === "edit" && text.length > (record.about === id ? MAX_GROUP_TEXT : MAX_COMMENT)) return json({ error: "That's too long." }, 400);
+    if (record.kind === "comment" && (!text.trim() || text.length > MAX_COMMENT)) return { error: `Comments need 1 to ${MAX_COMMENT} characters.`, status: 400 };
+    if (record.kind === "edit" && text.length > (record.about === id ? MAX_GROUP_TEXT : MAX_COMMENT)) return { error: "That's too long.", status: 400 };
     if (record.kind === "edit" && record.about === id && !text.trim() && now_.type !== "event" && (now_.poll || !now_.photos?.length)) {
-      return json({ error: now_.poll ? "A poll needs its question." : "A post with no photos needs words." }, 400);
+      return { error: now_.poll ? "A poll needs its question." : "A post with no photos needs words.", status: 400 };
     }
     if (record.kind === "comment" || record.kind === "edit") {
       const wrong = await wrongMentions(env, got, text, self);
-      if (wrong) return json({ error: wrong }, 400);
+      if (wrong) return { error: wrong, status: 400 };
     }
   }
-  if (record.kind === "edit" && record.about === id && now_.type === "event") return json({ error: "An event's words change with the event: use Change it." }, 400);
-  if (record.kind === "calloff" && now_.type !== "event") return json({ error: "That isn't an event." }, 400);
+  if (record.kind === "edit" && record.about === id && now_.type === "event") return { error: "An event's words change with the event: use Change it.", status: 400 };
+  if (record.kind === "calloff" && now_.type !== "event") return { error: "That isn't an event.", status: 400 };
   // A photo goes with its post: taking one out on its own would leave the post listing a photo that isn't there.
   if ((record.kind === "delete" || record.kind === "remove") && record.about === id && item.type === "photo") {
-    return json({ error: "A photo goes with its post: delete or remove the whole post instead." }, 400);
+    return { error: "A photo goes with its post: delete or remove the whole post instead.", status: 400 };
   }
-  if (record.date && item.type !== "post") return json({ error: "That isn't an event." }, 400);
+  if (record.date && item.type !== "post") return { error: "That isn't an event.", status: 400 };
   const plan = await kindPlan(env, item, now_, got, { guestIds: null, salt: null, isGuest: async () => true });
-  if (plan.refused) return json({ error: plan.refused }, 409);
+  if (plan.refused) return { error: plan.refused, status: 409 };
   await keepProfile(env, String(member.identity), body.profile);
   const rules = record.kind === "remove" || record.kind === "calloff" ? await adminRules(env, self) : ownerOnlyRules(self);
   // One date of a repeating event (step 6d): its own list, started by the first answer to it, the event's writer's.
   const answer = await takeRecord(db, { sent: body.sent, host: self, lookups: mine.lookups, group: rules, owner: String(item.author) });
   if (answer.refused) {
     const said = { "Someone has replied since.": "Someone has replied since, so it can't be changed now.", "That's out of order.": "Something changed meanwhile. Try again." };
-    return json({ error: said[answer.refused] ?? answer.refused }, 409);
+    return { error: said[answer.refused] ?? answer.refused, status: 409 };
   }
   await keepKnown(db, mine.delegation);
   // Removed by an admin: anything reported about it is dealt with (reports.js).
@@ -660,7 +660,7 @@ async function memberRecord(env, url, self, member, body, { shut = false } = {})
       await itemGone(env, photo);
     }
     await itemGone(env, id);
-    return json({ ok: true, deleted: true, n: answer.entry?.n ?? null });
+    return { ok: true, deleted: true, n: answer.entry?.n ?? null };
   }
   if (record.date) {
     await refreshDate(db, id, record.date);
@@ -669,14 +669,14 @@ async function memberRecord(env, url, self, member, body, { shut = false } = {})
       await queueToPeople(env, url.origin, { kind: "calloff", item: dateList(id, record.date), fp: answer.entry.fp,
         people: answering(item.tally, now_.event, record.date), except: String(member.identity) });
     }
-    return json({ ok: true, receipt: answer.receipt ?? null, n: answer.entry?.n ?? null });
+    return { ok: true, receipt: answer.receipt ?? null, n: answer.entry?.n ?? null };
   }
   await refreshItem(db, id);
   if (record.kind === "comment") await queueComment(env, url.origin, id, item, record, answer.entry.fp);
   if ((record.kind === "change" && (plan.moved || plan.cancelled)) || record.kind === "calloff") {
     await queueToPeople(env, url.origin, { kind: record.kind, item: id, fp: answer.entry.fp, people: answering(item.tally, now_.event), except: String(member.identity) });
   }
-  return json({ ok: true, receipt: answer.receipt ?? null, n: answer.entry?.n ?? null });
+  return { ok: true, receipt: answer.receipt ?? null, n: answer.entry?.n ?? null };
 }
 
 /**

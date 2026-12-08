@@ -41,8 +41,8 @@ import { identityState, learnPeopleIn, signersIn } from "./identities.js";
 import { checkRecord } from "./records.js";
 import { checkHead, headOf } from "./lists.js";
 import { messagePage } from "./views/pages.js";
-import { callSite, linkTarget, siteOrigin } from "./sites.js";
-import { html, ID_PATTERN, idOrNull, isId, json, now, Refusal, readJson } from "./util.js";
+import { callError, callSite, linkTarget, siteOrigin } from "./sites.js";
+import { html, ID_PATTERN, idOrNull, isId, isSaid, json, now, Refusal, readJson } from "./util.js";
 import { ownHost, ownOrigin, ownerName } from "./owner.js";
 import { closedGroup, groupJoinedSql, groupSignedSql } from "./predicates.js";
 
@@ -54,7 +54,8 @@ const RECORDS_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/records$
 const MAX_LISTED = 5000;
 const LINK_RE = /^\/_join\/([\w-]{40,100})$/;
 const ROLES = ["owner", "admin", "member"];
-const unexpected = () => new Error("Their site sent something unexpected.");
+// What another site sent that makes no sense is its fault, not ours: told to the owner, and not logged as ours (isSaid).
+const unexpected = () => callError("Their site sent something unexpected.", 502);
 export const isAdmin = (group) => group.role === "owner" || group.role === "admin";
 
 // --- reading what a group's site sends -----------------------------------------------------------------------------------
@@ -236,7 +237,7 @@ export async function loadMembers(env, group) {
 function parseLink(link, url, env) {
   const target = linkTarget(link, url, env, LINK_RE);
   if ("problem" in target) {
-    throw new Error(target.problem === "own" ? "That link is to this site, not a group." : "That isn't a group invite link. It should look like https://…/_join/…");
+    throw new Refusal(target.problem === "own" ? "That link is to this site, not a group." : "That isn't a group invite link. It should look like https://…/_join/…");
   }
   return target;
 }
@@ -265,7 +266,7 @@ export async function claimGroup(env, url, id) {
   const db = env.DB;
   const group = await db.prepare("SELECT * FROM groups WHERE id = ? AND joined_at IS NULL AND origin IS NOT NULL AND setup IS NOT NULL")
     .bind(Number(id)).first();
-  if (!group) throw new Error("That group isn't waiting to be set up.");
+  if (!group) throw new Refusal("That group isn't waiting to be set up.");
   const reply = await callFriend(env, url.origin, String(group.origin), "/_group/claim", {
     body: { setup: group.setup, name: group.name, about: group.about, owner: await ownerName(db) }, timeout: 25_000,
   });
@@ -365,6 +366,7 @@ export async function handleGroupActions(request, env, url) {
       if (!body.sent) return json({ error: "Joining this group needs your browser to sign: reload the page, and try again." }, 400);
       return json({ id: await joinSigned(env, info, body.sent) });
     } catch (error) {
+      if (!isSaid(error)) throw error; // a fault is logged (errors.js), not shown as words
       return json({ error: error.message }, 400);
     }
   }
@@ -414,7 +416,8 @@ export async function handleGroupActions(request, env, url) {
       }
       return json({ ok: true });
     } catch (error) {
-      return json({ error: error.message }, error instanceof Refusal ? error.status ?? 400 : 400);
+      if (!isSaid(error)) throw error;
+      return json({ error: error.message }, error instanceof Refusal ? error.status : 400);
     }
   }
   // A signed group's posts (groupcopies.js): a new post or event, and records on its posts, signed here.

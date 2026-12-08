@@ -48,7 +48,7 @@ import pkg from "../package.json";
 import { mediaStore } from "./objects.js";
 import { groupLinkPage, messagePage } from "./views/pages.js";
 import { removeUnusedFiles } from "./posts.js";
-import { cleanText, DAY, html, json, now, randomToken, sameSecret, sha256Hex, toBase64Url, readJson } from "./util.js";
+import { answered, cleanText, DAY, html, json, now, randomToken, sameSecret, sha256Hex, toBase64Url, readJson } from "./util.js";
 import { signedFile } from "./share.js";
 import { hostingKey } from "./keys.js";
 import { groupNewKey, setGroupIdentity } from "./groupidentity.js";
@@ -435,7 +435,7 @@ export async function handleJoinLink(request, env, url) {
   if (await db.prepare(`SELECT 1 FROM group_members WHERE origin = ? AND ${memberSql()}`).bind(caller.from).first()) {
     return json({ error: "You're already in this group." }, 409);
   }
-  return takeJoin(env, group, caller, signed, { maxWaiting: MAX_WAITING });
+  return answered(await takeJoin(env, group, caller, signed, { maxWaiting: MAX_WAITING }));
 }
 
 // --- members' sites --------------------------------------------------------------------------------------------------
@@ -447,7 +447,7 @@ export async function handleGroupApi(request, env, url) {
   if (route === "GET /_group/ping") return json({ afterwrd: "group", version: pkg.version, protocol: PROTOCOL, hosting: (await hostingKey(env)).publicKey });
   if (route === "POST /_group/claim") return claim(request, env, url);
   // Its identity, once, from the site that claimed it (its owner's: the only member until it has one).
-  if (route === "POST /_group/identity") return setGroupIdentity(request, env, url);
+  if (route === "POST /_group/identity") return answered(await setGroupIdentity(request, env, url));
   const gone = await groupGone(env);
   const member = await signedMember(request, env, url);
   const group = member && !gone ? await theGroup(db) : null;
@@ -457,15 +457,15 @@ export async function handleGroupApi(request, env, url) {
   if (!member || !group) return json({ error: "Not a member of this group." }, 401);
   const shut = closedGroup(group);
   // A group that has closed (its last 30 days) takes no more members' decisions.
-  const record = (body) => shut ? json({ error: "This group has closed." }, 409) : takeMemberRecord(env, group, member, body, { maxMembers: maxMembers(env),
+  const record = async (body) => answered(shut ? { error: "This group has closed.", status: 409 } : await takeMemberRecord(env, group, member, body, { maxMembers: maxMembers(env),
     tell: (m, proof) => tellRemoved(env, m, proof), onClose: (entry) => closed(env, url.origin, group, entry),
     // "Remove and clear up" (docs/safety-plan.md 3.4): everything they wrote here goes too, removed by the group itself.
-    onRemoved: async (target, body) => { if (body?.clear === true) await clearing(env, String(target.identity)); } });
+    onRemoved: async (target, body) => { if (body?.clear === true) await clearing(env, String(target.identity)); } }));
   // Their identity changed (a passkey, recovery, a move): fetched again from where they are (groupmembers.js).
   if (route === "POST /_group/member/identity") return identityAgain(env, member, await readJson(request));
   // Someone still waiting may take back their request: a signed `leave` (members.js only lets them do that).
   if (!member.approved_at && route === "POST /_group/records") return record(await readJson(request));
-  if (!member.approved_at) return await waitingAnswer(db);
+  if (!member.approved_at) return answered(await waitingAnswer(db));
   const site = url.origin;
   if (route === "GET /_group/members") return json(await groupMembers(env, site, group, member));
   // The members list as signed, alone: from the start, or after the point a member's site checked and kept (?after=).
@@ -508,7 +508,7 @@ export async function handleGroupApi(request, env, url) {
   // A new key for the group's site, signed by its owner's passkey (groupidentity.js).
   if (route === "POST /_group/admin/key/start" || route === "POST /_group/admin/key/finish") {
     if (member.role !== "owner") return json({ error: "Only the group's owner can do that." }, 403);
-    return groupNewKey(env, member, await readJson(request), route.endsWith("/finish"));
+    return answered(await groupNewKey(env, member, await readJson(request), route.endsWith("/finish")));
   }
   if (route === "POST /_group/admin/link") {
     const token = randomToken();

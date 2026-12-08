@@ -137,34 +137,34 @@ export async function callMember(env, member, path, body) {
 }
 
 /**
- * A member's signed record and the delegation behind it, checked as theirs: {record, state, delegation, lookups}, or a
- * reason it isn't. `lookups` check what they sent with that delegation; it's kept (keepKnown) only once a record is taken.
+ * A member's signed record and the delegation behind it, checked as theirs: {record, state, delegation, lookups}, or
+ * {error, status} saying why it isn't. `lookups` check what they sent with that delegation; it's kept (keepKnown) only once a record is taken.
  */
 export async function theirs(env, person, { sent, delegation }) {
   const record = recordOf(sent);
-  if (!record || record.author !== person) return { error: "That isn't yours to send." };
+  if (!record || record.author !== person) return { error: "That isn't yours to send.", status: 400 };
   const state = await identityState(env, person);
   const allowed = state && (await sentDelegationOf(env, person, delegation, record.key));
-  if (!allowed) return { error: "That isn't signed by you." };
+  if (!allowed) return { error: "That isn't signed by you.", status: 400 };
   return { record, state, delegation: allowed, lookups: withDelegation(lookupsFor(env), allowed) };
 }
 
 /**
  * Someone asking to join, through an invite link already counted (groups.js): `caller` is who signed the call
- * ({person, from}). Takes their `join`, and they wait, as group_members has it. Returns a Response.
+ * ({person, from}). Takes their `join`, and they wait, as group_members has it. Returns {ok, …} or {error, status}.
  */
 export async function takeJoin(env, group, caller, body, { maxWaiting }) {
   const self = await groupSelf(env);
-  if (!self) return json({ error: "This group isn't ready yet." }, 409);
+  if (!self) return { error: "This group isn't ready yet.", status: 409 };
   const got = await theirs(env, caller.person, body);
-  if (got.error) return json({ error: got.error }, 400);
-  if (got.record.kind !== "join" || got.record.item !== self.list) return json({ error: "That isn't a request to join this group." }, 400);
+  if (got.error) return { error: got.error, status: 400 };
+  if (got.record.kind !== "join" || got.record.item !== self.list) return { error: "That isn't a request to join this group.", status: 400 };
   // Removed by an admin (docs/safety-plan.md 3.4): not again, until an admin lets them ask.
-  if (await env.DB.prepare("SELECT 1 FROM group_removed WHERE person = ?").bind(got.record.author).first()) return json({ error: "You can't join this group." }, 403);
+  if (await env.DB.prepare("SELECT 1 FROM group_removed WHERE person = ?").bind(got.record.author).first()) return { error: "You can't join this group.", status: 403 };
   const waiting = await env.DB.prepare(`SELECT COUNT(*) AS n FROM group_members WHERE ${memberWaitingSql()}`).first();
-  if (Number(waiting?.n ?? 0) >= maxWaiting) return json({ error: "Too many people are waiting to join this group. Try again later." }, 429);
+  if (Number(waiting?.n ?? 0) >= maxWaiting) return { error: "Too many people are waiting to join this group. Try again later.", status: 429 };
   const answer = await takeRecord(env.DB, { sent: body.sent, host: self, lookups: got.lookups });
-  if (answer.refused) return json({ error: answer.refused }, 409);
+  if (answer.refused) return { error: answer.refused, status: 409 };
   await keepKnown(env.DB, got.delegation);
   // Their name, as they signed it into their join (and their signed profile, kept to pass on, if they sent it).
   const said = await contentOf(got.record, body.sent.content, body.sent.salt);
@@ -176,7 +176,7 @@ export async function takeJoin(env, group, caller, body, { maxWaiting }) {
     env.DB.prepare(`INSERT INTO group_members (group_id, origin, name, identity, join_fp, created_at)
       VALUES (?, ?, ?, ?, ?, ?)`).bind(group.id, caller.from, (named?.name ?? "Someone").slice(0, 100), caller.person, answer.entry.fp, now()),
   ]);
-  return json({ ok: true, id: group.id, name: group.name, about: group.about, receipt: answer.receipt, person: self.person });
+  return { ok: true, id: group.id, name: group.name, about: group.about, receipt: answer.receipt, person: self.person };
 }
 
 /**
@@ -188,21 +188,21 @@ export async function takeJoin(env, group, caller, body, { maxWaiting }) {
  */
 export async function takeMemberRecord(env, group, member, body, { maxMembers, tell, onRemoved, onClose }) {
   const self = await groupSelf(env);
-  if (!self) return json({ error: "This group isn't ready yet." }, 409);
+  if (!self) return { error: "This group isn't ready yet.", status: 409 };
   const got = await theirs(env, String(member.identity), body);
-  if (got.error) return json({ error: got.error }, 400);
+  if (got.error) return { error: got.error, status: 400 };
   const { record } = got;
-  if (!["approve", "remove", "role", "leave", "close"].includes(record.kind) || record.item !== self.list) return json({ error: "That isn't about this group's members." }, 400);
-  if (record.kind === "close" && member.role !== "owner") return json({ error: "Only the group's owner can close it." }, 403);
+  if (!["approve", "remove", "role", "leave", "close"].includes(record.kind) || record.item !== self.list) return { error: "That isn't about this group's members.", status: 400 };
+  if (record.kind === "close" && member.role !== "owner") return { error: "Only the group's owner can close it.", status: 403 };
   const target = record.kind === "leave" || record.kind === "close" ? member
     : await env.DB.prepare("SELECT * FROM group_members WHERE join_fp = ?").bind(record.about).first();
-  if (!target) return json({ error: "They aren't in this group, or asking." }, 404);
+  if (!target) return { error: "They aren't in this group, or asking.", status: 404 };
   if (record.kind === "approve") {
     const inGroup = await env.DB.prepare(`SELECT COUNT(*) AS n FROM group_members WHERE ${memberSql()}`).first();
-    if (Number(inGroup?.n ?? 0) >= maxMembers + 1) return json({ error: `The group is full: it can have up to ${maxMembers} members besides its owner.` }, 409);
+    if (Number(inGroup?.n ?? 0) >= maxMembers + 1) return { error: `The group is full: it can have up to ${maxMembers} members besides its owner.`, status: 409 };
   }
   const answer = await takeRecord(env.DB, { sent: body.sent, host: self, lookups: got.lookups });
-  if (answer.refused) return json({ error: answer.refused }, 409);
+  if (answer.refused) return { error: answer.refused, status: 409 };
   await keepKnown(env.DB, got.delegation);
   const db = env.DB;
   if (record.kind === "approve") await db.prepare("UPDATE group_members SET approved_at = ? WHERE id = ?").bind(now(), target.id).run();
@@ -210,7 +210,7 @@ export async function takeMemberRecord(env, group, member, body, { maxMembers, t
   else if (record.kind === "leave") await db.prepare("DELETE FROM group_members WHERE id = ?").bind(target.id).run();
   else if (record.kind === "remove") await removeMember(env, self, target, { record, body, answer, tell, onRemoved });
   else await onClose(answer.entry);
-  return json({ ok: true, receipt: answer.receipt, n: answer.entry?.n ?? null });
+  return { ok: true, receipt: answer.receipt, n: answer.entry?.n ?? null };
 }
 
 /** The owner's `role` record: the role in its content, if it is one. */
@@ -261,9 +261,9 @@ export const ownerQuery = (db) => db.prepare("SELECT origin, name FROM group_mem
 /** The group's owner's row, or null. */
 export const groupOwner = (db) => ownerQuery(db).first();
 
-/** What someone still waiting to be let in is told to every call but the one that takes their request back. */
+/** What someone still waiting to be let in is told to every call but the one that takes their request back: {error, status}. */
 export async function waitingAnswer(db) {
-  return json({ error: `Waiting for ${(await groupOwner(db))?.name ?? "the group"} to let you in.` }, 403);
+  return { error: `Waiting for ${(await groupOwner(db))?.name ?? "the group"} to let you in.`, status: 403 };
 }
 
 /**

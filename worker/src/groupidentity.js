@@ -112,58 +112,60 @@ const day = (seconds) => new Date(seconds * 1000).toUTCString().slice(0, 16);
 
 /**
  * POST /_group/admin/key/(start|finish), from the owner (`member`, its row in group_members; groups.js has checked the
- * call is theirs and signed by their site). `finish`: whether it's the signed document coming back.
+ * call is theirs and signed by their site). `finish`: whether it's the signed document coming back. Returns the answer
+ * body or {error, status}.
  */
 export async function groupNewKey(env, member, body, finish) {
   const own = await ownIdentity(env.DB);
-  if (!own) return json({ error: "This group's identity isn't set up yet." }, 409);
+  if (!own) return { error: "This group's identity isn't set up yet.", status: 409 };
   const { current, pending, effectiveAt } = own.state;
-  if (pending) return json({ error: `The group's site is already getting a new key, from ${day(Number(effectiveAt))}.` }, 409);
+  if (pending) return { error: `The group's site is already getting a new key, from ${day(Number(effectiveAt))}.`, status: 409 };
   if (!finish) {
     const doc = encode({ v: 2, kind: "identity", seq: own.chain.length, prev: await fingerprintOf("identity", own.chain.at(-1).bytes),
       origin: current.origin, passkeys: [], hosting: await newHostingKey(env), owner: current.owner });
-    return json({ doc: b64url(doc) });
+    return { doc: b64url(doc) };
   }
   const bytes = typeof body?.doc === "string" ? fromB64url(body.doc) : null;
   const doc = bytes && parseIdentity(bytes);
   // Only a new key, never anything else: the group's site makes no other change.
   if (!doc || doc.seq !== own.chain.length || doc.origin !== current.origin || doc.owner !== current.owner || doc.hosting === current.hosting
-    || doc.closed || doc.cancels || !body.passkey || typeof body.passkey !== "object") return json({ error: "That isn't the group's next key." }, 400);
+    || doc.closed || doc.cancels || !body.passkey || typeof body.passkey !== "object") return { error: "That isn't the group's next key.", status: 400 };
   // The owner's identity as their site has it now (a passkey added since this site last heard is one that signs).
   const ownerChain = parseChain(body.owner);
   const owner = ownerChain && (await learnIdentity(env, ownerChain, { from: String(member.origin) }));
-  if (!owner || owner.problem || owner.id !== current.owner || owner.id !== member.identity) return json({ error: "That isn't the owner's identity." }, 400);
+  if (!owner || owner.problem || owner.id !== current.owner || owner.id !== member.identity) return { error: "That isn't the owner's identity.", status: 400 };
   // appendDocument: only a hosting key this site holds, and only if the owner's passkey signed it.
   const state = await appendDocument(env, own, { bytes, sig: { passkey: body.passkey } }, { tell: false });
-  if (!state || state.pending?.hosting !== doc.hosting) return json({ error: "Your passkey's signature didn't check, or something changed meanwhile. Try again." }, 400);
-  return json({ ok: true, effectiveAt: state.effectiveAt });
+  if (!state || state.pending?.hosting !== doc.hosting) return { error: "Your passkey's signature didn't check, or something changed meanwhile. Try again.", status: 400 };
+  return { ok: true, effectiveAt: state.effectiveAt };
 }
 
 
 /**
  * POST /_group/identity, from the owner's site: a call signed by the site that claimed this group (its owner's row in
- * group_members, the only one until now), whose owner's identity must name that site.
+ * group_members, the only one until now), whose owner's identity must name that site. Returns the answer body or
+ * {error, status}.
  */
 export async function setGroupIdentity(request, env, url) {
   const bytes = await bodyBytes(request);
   const member = await env.DB.prepare("SELECT * FROM group_members WHERE role = 'owner' AND identity IS NULL LIMIT 1").first();
   const caller = member && (await siteCalling(request, env, url, bytes));
-  if (!member || !caller || caller.from !== member.origin) return json({ error: "Only the group's owner can do that." }, 403);
+  if (!member || !caller || caller.from !== member.origin) return { error: "Only the group's owner can do that.", status: 403 };
   const db = env.DB;
-  if (await db.prepare("SELECT 1 FROM own_identity WHERE id = 1").first()) return json({ error: "This group's identity is already set up." }, 409);
+  if (await db.prepare("SELECT 1 FROM own_identity WHERE id = 1").first()) return { error: "This group's identity is already set up.", status: 409 };
   const body = bodyJson(bytes);
   const chain = parseChain(body.chain);
   const ownerChain = parseChain(body.owner);
-  if (!chain || chain.length !== 1 || !ownerChain) return json({ error: "That didn't work." }, 400);
+  if (!chain || chain.length !== 1 || !ownerChain) return { error: "That didn't work.", status: 400 };
   // The owner's identity, as their own site has it: it must be the site that owns this group.
   const owner = await learnIdentity(env, ownerChain, { from: caller.from });
-  if (!owner || owner.problem || owner.current.origin !== member.origin) return json({ error: "That isn't the owner's identity." }, 400);
+  if (!owner || owner.problem || owner.current.origin !== member.origin) return { error: "That isn't the owner's identity.", status: 400 };
   const doc = parseIdentity(chain[0].bytes);
   if (!doc || doc.owner !== owner.id || doc.origin !== url.origin || doc.hosting !== (await hostingKey(env)).publicKey) {
-    return json({ error: "That isn't this group's identity." }, 400);
+    return { error: "That isn't this group's identity.", status: 400 };
   }
   const state = await readIdentity(chain, () => now(), now(), { owner });
-  if (!state || state.problem) return json({ error: "Its signature doesn't check." }, 400);
+  if (!state || state.problem) return { error: "Its signature doesn't check.", status: 400 };
   const [made] = await db.batch([
     db.prepare("INSERT INTO own_identity (id, person, chain, created_at) SELECT 1, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM own_identity)")
       .bind(state.id, JSON.stringify(stored(chain)), now()),
@@ -173,6 +175,6 @@ export async function setGroupIdentity(request, env, url) {
     // The owner is a member by the group's identity, and recognised by theirs.
     db.prepare("UPDATE group_members SET identity = ? WHERE id = ?").bind(owner.id, member.id),
   ]);
-  if (!made.meta.changes) return json({ error: "This group's identity is already set up." }, 409);
-  return json({ ok: true, person: state.id });
+  if (!made.meta.changes) return { error: "This group's identity is already set up.", status: 409 };
+  return { ok: true, person: state.id };
 }

@@ -574,7 +574,10 @@ export async function relayToGroup(request, env, url, group, id) {
   try { sent = JSON.parse(String(form.get("sent") ?? "")); } catch {}
   if (!sent) return refused("This browser can't sign for you yet. Choose Let this browser sign, on Home or in Your devices.");
   let ready_;
-  try { ready_ = await ready(env, group, sent, (r) => r.item === id && r.kind !== "item"); } catch (error) { return refused(error.message); }
+  try { ready_ = await ready(env, group, sent, (r) => r.item === id && r.kind !== "item"); } catch (error) {
+    if (!(error instanceof Refusal)) throw error; // a fault is logged (errors.js), not shown as words
+    return refused(error.message);
+  }
   const { record } = ready_;
   sent = ready_.sent;
   let answer;

@@ -3,7 +3,7 @@
 // Only where it happened (the page, with every id, number, hash and link blanked) and what the error said (with any
 // address blanked): never names, words, who's asking or the site's own address. At most KEEP, for a week.
 import pkg from "../package.json";
-import { ID_PATTERN, now } from "./util.js";
+import { ID_PATTERN, isSaid, now } from "./util.js";
 
 const ID_IN_PATH_RE = new RegExp(String.raw`/${ID_PATTERN}(?=/|$)`, "g");
 
@@ -70,7 +70,7 @@ export const logError = (context, error) => console.error(`${context}:`, /** @ty
  * @param {any} env @param {string} label @param {unknown} error
  */
 export async function noteFailure(env, label, error) {
-  if (Number.isInteger(/** @type {any} */ (error)?.status)) return;
+  if (isSaid(error)) return;
   logError(label, error);
   await keepError(env, label, error);
 }

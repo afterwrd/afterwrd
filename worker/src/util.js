@@ -20,6 +20,16 @@ export function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 }
 
+/**
+ * What a handler of another site's call came to, as the reply: `{ error, status }` says no with that status (and the
+ * body is just `{ error }`); anything else is the body, with 200. The house way for these handlers (architecture.md).
+ */
+export function answered(result) {
+  if (result?.error === undefined) return json(result);
+  const { status = 400, ...body } = result;
+  return json(body, status);
+}
+
 /** A page as the reply: `body` is its HTML, as text or as a view draws it (views/html.js). */
 export function html(body, status = 200) {
   return new Response(String(body), { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
@@ -76,6 +86,14 @@ export class Refusal extends Error {
     this.more = more;
   }
 }
+
+/**
+ * Whether `error` was made to be told to the owner: a `Refusal`, or what another site answered or didn't (`callError`,
+ * sites.js): both have a `status`. Anything else thrown is a fault in afterwrd's own code or database, which is
+ * logged (errors.js) and never shown as words.
+ * @param {unknown} error
+ */
+export const isSaid = (error) => Number.isInteger(/** @type {any} */ (error)?.status);
 
 /** A connection or group row without its keys (or a group's setup code, until it's claimed), for a page. */
 export const withoutKeys = (row) => {

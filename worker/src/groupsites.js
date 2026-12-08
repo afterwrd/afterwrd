@@ -22,7 +22,7 @@ import { claimGroup, forgetGroup, groupGoneHere } from "./membership.js";
 import { callFriend } from "./calls.js";
 import { MAX_GROUP_ABOUT, MAX_GROUP_NAME } from "./groups.js";
 import { siteOrigin } from "./sites.js";
-import { cleanText, json, now, randomToken, readJson } from "./util.js";
+import { cleanText, json, now, randomToken, Refusal, readJson } from "./util.js";
 import { selfHosted } from "./hosting.js";
 import { GROUP_RELEASE, signedManifest } from "./update.js";
 import { ownerName } from "./owner.js";
@@ -55,8 +55,8 @@ async function create(request, env, url, path, body) {
     const testing = env.ALLOW_LOCAL_SITES === "1" && origin?.startsWith("http://");
     if (!testing && !(selfHosted(env) && origin?.startsWith("https://"))) return json({ error: "Not found." }, 404);
     // A plain address (letters, numbers, dots and dashes): it's shown in a command to run on the server.
-    if (!/^[a-z0-9.-]+$/.test(new URL(origin).hostname)) throw new Error("That doesn't look like a group's address.");
-    if (origin === url.origin) throw new Error("That's your own site's address. Use the group's.");
+    if (!/^[a-z0-9.-]+$/.test(new URL(origin).hostname)) throw new Refusal("That doesn't look like a group's address.");
+    if (origin === url.origin) throw new Refusal("That's your own site's address. Use the group's.");
     // One waiting at a time for an address, and none left for long (a page closed part-way through).
     await db.prepare("DELETE FROM groups WHERE joined_at IS NULL AND script = '' AND (origin = ? OR created_at < ?)")
       .bind(origin, now() - 86400).run();
@@ -78,7 +78,7 @@ async function create(request, env, url, path, body) {
       // A group's site made elsewhere (/local: no Worker of this site's to finish) that said no (a mistyped setup
       // code, say): what was noted goes, so it can simply be typed again. Not when there was no clear answer: the
       // group may have taken the claim.
-      if ([400, 401, 403].includes(error.status)) {
+      if (!(error instanceof Refusal) && [400, 401, 403].includes(error.status)) { // (a Refusal is this site's own, not the group's)
         await db.prepare("DELETE FROM groups WHERE id = ? AND joined_at IS NULL AND script = ''").bind(Number(body.id)).run();
       }
       throw error;
@@ -89,32 +89,32 @@ async function create(request, env, url, path, body) {
   const token = tokenFor(request);
   if (path === "/check") {
     const name = typeof body.name === "string" ? body.name.trim() : "";
-    if (!name) throw new Error("Give the group a name.");
+    if (!name) throw new Refusal("Give the group a name.");
     await signedManifest(env, url.origin, pkg.version); // said before anything's made, if it isn't signed
     const { account } = await findWorker(token, url.hostname);
     // Before anything's made: the token must be able to manage databases too.
     try {
       await api(token, `/accounts/${account}/d1/database?per_page=1`);
     } catch {
-      throw new Error("That Cloudflare connection can't make databases, which a group needs. Connect Cloudflare again, and Allow everything it asks.");
+      throw new Refusal("That Cloudflare connection can't make databases, which a group needs. Connect Cloudflare again, and Allow everything it asks.");
     }
     for (let n = 1; n <= 9; n++) {
       const script = scriptName(own, name, n);
       if (await isFree(token, account, script)) return json({ account, script, address: `${script}.${domain}` });
     }
-    throw new Error("Couldn't find a free name for the group's Worker. Try a different group name.");
+    throw new Refusal("Couldn't find a free name for the group's Worker. Try a different group name.");
   }
   if (!ACCOUNT_RE.test(body.account ?? "") || !SCRIPT_RE.test(body.script ?? "") || !body.script.startsWith(`${own}-`)) {
-    throw new Error("Unexpected details.");
+    throw new Refusal("Unexpected details.");
   }
   // This site's own release, only as signed with afterwrd's own key (update.js signedManifest).
   const release = async () => loadRelease(GROUP_RELEASE, await signedManifest(env, url.origin, pkg.version));
   if (path === "/assets") return json({ jwt: await uploadAssets(token, body.account, body.script, await release(), { most: FILES_AT_ONCE }) });
   if (path === "/deploy") {
     const name = typeof body.name === "string" ? body.name.trim().slice(0, MAX_GROUP_NAME) : "";
-    if (!name) throw new Error("Give the group a name.");
+    if (!name) throw new Refusal("Give the group a name.");
     // Checked again here, so a group never lands on someone else's Worker or database.
-    if (!(await isFree(token, body.account, body.script))) throw new Error("That name has just been taken. Start again.");
+    if (!(await isFree(token, body.account, body.script))) throw new Refusal("That name has just been taken. Start again.");
     const database = await api(token, `/accounts/${body.account}/d1/database`, { method: "POST", body: JSON.stringify({ name: body.script }) });
     const setup = randomToken();
     // Noted here straight away, so that if anything after this fails, the group can still be deleted from Groups.
@@ -133,7 +133,7 @@ async function create(request, env, url, path, body) {
 
 /** A row for a group Worker that's waiting to be claimed: it holds the GROUP_KEY until then (membership.js). */
 async function waitingRow(db, { origin, setup, name, about, script = "", account = "", database = null }) {
-  if (typeof setup !== "string" || !setup || typeof name !== "string" || !name.trim()) throw new Error("Unexpected details.");
+  if (typeof setup !== "string" || !setup || typeof name !== "string" || !name.trim()) throw new Refusal("Unexpected details.");
   const row = await db.prepare(`INSERT INTO groups (name, about, created_at, origin, remote_id, host_name, setup, role, script, account, database)
     VALUES (?, ?, ?, ?, 1, ?, ?, 'owner', ?, ?, ?) RETURNING id`).bind(name.trim().slice(0, MAX_GROUP_NAME),
     cleanText(about).slice(0, MAX_GROUP_ABOUT) || null, now(), origin, await ownerName(db), setup, script, account, database).first();
@@ -148,13 +148,13 @@ async function waitingRow(db, { origin, setup, name, about, script = "", account
  * here once it's emptied (a command removes it from the server).
  */
 async function remove(request, env, url, group) {
-  if (group.role !== "owner") throw new Error("Only the group's owner can delete it.");
+  if (group.role !== "owner") throw new Refusal("Only the group's owner can delete it.");
   if (group.joined_at && !groupGoneHere(group)) {
-    throw new Error(group.identity ? "Close the group first: its site can be deleted 30 days after." : "This group isn't set up: finish setting it up first, then close it.");
+    throw new Refusal(group.identity ? "Close the group first: its site can be deleted 30 days after." : "This group isn't set up: finish setting it up first, then close it.");
   }
   if (group.script) {
     const token = tokenFor(request);
-    if (!ACCOUNT_RE.test(group.account ?? "") || !group.database) throw new Error("Unexpected details.");
+    if (!ACCOUNT_RE.test(group.account ?? "") || !group.database) throw new Refusal("Unexpected details.");
     // Check the token can do it before anything's emptied.
     const settings = await workerSettings(token, group.account, group.script);
     if (group.joined_at) await askToEnd(env, url, group);
@@ -190,6 +190,8 @@ export async function handleGroupSites(request, env, url, group = null) {
   try {
     return group ? await remove(request, env, url, group) : await create(request, env, url, url.pathname.slice("/_groups/create".length), body);
   } catch (error) {
-    return json({ error: error.message }, 400);
+    // Not rethrown if it isn't a Refusal, as it should be: what Cloudflare and the release check say (cloudflare.js,
+    // update.js) are still plain Errors with words for the owner, so for now they are all shown (C4, left).
+    return json({ error: error.message }, error instanceof Refusal ? error.status : 400);
   }
 }
