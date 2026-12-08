@@ -204,8 +204,24 @@ function checkingPart(auto, checking, results) {
 </div>`;
 }
 
+/**
+ * Which release each friend's site runs, as it last said (friendversions.js), and a button to ask them all now. A site from
+ * before the question was added can only be called older.
+ * @param {{ name: string, state: string, version?: string, at?: number }[]} versions
+ */
+function versionsPart(versions) {
+  const words = (v) => (v.state === "ok" ? `afterwrd ${v.version}` : v.state === "older" ? "an older afterwrd (it can't say which)"
+    : v.state === "away" ? "didn't answer" : "not asked yet");
+  return html`<section class="card" id="versions">
+  <h2>Which afterwrd your friends run</h2>
+  ${versions.length === 0 ? html`<p class="meta">You have no friends here yet.</p>` : html`<ul>${versions.map((v) => html`<li id="v-${v.name.replace(/\W+/g, "-")}"><b>${v.name}</b>: ${words(v)}${v.at && html` <span class="meta">(asked ${day(v.at)})</span>`}</li>`)}</ul>
+  <form method="post" action="/_admin/checks/versions"><button class="go">Ask them now</button></form>
+  <p class="meta">Your site asks each friend's site in a signed call, and only a friend's site answers. It's one number, nothing else about them.</p>`}
+</section>`;
+}
+
 /** @param {Record<string, any> & { auto?: AutoState, checkGrant?: CheckGrant }} data */
-export function updatePage({ owner, version: VERSION, latest, available, securityFix, connected, groups, go, checked = null, auto = { on: false }, history = [], problem = null, madeGroups = 0, checkGrant = {}, checkFailure = null, checking = true, friendChecks = [], checkAttempts = [], me = null, turnedOff = false }) {
+export function updatePage({ owner, version: VERSION, latest, available, securityFix, connected, groups, go, checked = null, auto = { on: false }, history = [], problem = null, madeGroups = 0, checkGrant = {}, checkFailure = null, checking = true, friendChecks = [], checkAttempts = [], versions = [], me = null, turnedOff = false }) {
   // While automatic updates are on, they're the one way to update (signed releases only), unless a release has to be
   // installed by hand (a new kind of store): then the steps below, with their access.
   const byHand = !auto.on || !auto.next || (auto.waiting?.needsHand && auto.waiting.version === auto.next.version);
@@ -314,6 +330,7 @@ ${historyPart(history)}
     it yourself</a> in Cloudflare's dashboard, and then <button class="link">say you've checked it</button>.</form>
   </details>
 </section>
+${versionsPart(versions)}
 ${groupsPart}
 </main>
 ${dataScript("update-data", scriptData)}

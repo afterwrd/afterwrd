@@ -5,6 +5,7 @@
 //                                 (connect.js); either can then ask the other to be friends
 //   POST /_p/ask-through          {origin}: their owner would like to be friends with someone who's a friend here
 //                                 too; if they are, that site is introduced to them (connect.js passOnAsk)
+//   POST /_p/version              {type: "Version"}: which release this site runs (friendversions.js)
 //   POST /_p/check-token          their site asks for a one-hour read-only token to check this one by itself
 //   POST /_p/check-soon           their site was just updated: check it soon (friendchecks.js)
 //   POST /_p/check-failed         {site, version, found}: their site checked this one and found something
@@ -25,13 +26,14 @@ import { passOnAsk, receiveIntroduction } from "./connect.js";
 import { receiveChecked } from "./checks.js";
 import { giveCheckToken, receiveCheckFailed, receiveCheckSoon } from "./friendchecks.js";
 import { forgetFriend } from "./forgetting.js";
+import { giveVersion } from "./friendversions.js";
 import { ownerName } from "./owner.js";
 
 const CHECKS = /^POST \/_p\/(check-token|check-soon|check-failed|checked)$/;
 const SHARED = /^GET \/_p\/(posts|albums|albums\/(\d+|other|videos)|photos\/([0-9a-f]{64})|posts\/(post-\d+-[0-9a-f]{8}))$/;
 
 /** Whether this module answers `route` ("METHOD /path"). */
-export const friendCallRoute = (route) => route === "POST /_p/disconnect" || route === "POST /_p/introduce" || route === "POST /_p/ask-through" || CHECKS.test(route) || SHARED.test(route);
+export const friendCallRoute = (route) => route === "POST /_p/disconnect" || route === "POST /_p/version" || route === "POST /_p/introduce" || route === "POST /_p/ask-through" || CHECKS.test(route) || SHARED.test(route);
 
 export async function handleFriendCalls(request, env, url) {
   const route = `${request.method} ${url.pathname}`;
@@ -49,6 +51,7 @@ export async function handleFriendCalls(request, env, url) {
     await forgetFriend(db, peer, { declined: false });
     return json({ ok: true });
   }
+  if (route === "POST /_p/version") return json(...giveVersion(body));
   if (route === "POST /_p/introduce") return json(...(await receiveIntroduction(env, url, peer, body)));
   if (route === "POST /_p/ask-through") return json(...(await passOnAsk(env, url, peer, body)));
   if (CHECKS.test(route)) {

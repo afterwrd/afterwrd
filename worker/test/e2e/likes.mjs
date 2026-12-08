@@ -6,6 +6,7 @@
 //   node likes.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
 import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { befriend, count as n, letInto, newOwner, settled, setUpSigning, signedGroupPost, siteSql as sql, startSignedGroup } from "./helpers.mjs";
 import { signCall } from "../../src/signedcalls.js";
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
@@ -167,6 +168,30 @@ await ann.goto(`${A}/groups/${annGroup}`);
 check("Ann, who runs the group, sees no count on Bob's post", !(await ann.$(`#gi-${made.id} details.likes-count`))
   && !sql(stateA, `SELECT content FROM copies WHERE id = '${made.id}'`)[0]?.content.includes('"likes"'));
 check("…and her site isn't even sent it again: a like isn't a change for her", sql(stateA, `SELECT changed_at FROM copies WHERE id = '${made.id}'`)[0]?.changed_at === annSaw);
+
+// Which release a friend's site runs (friendversions.js): asked in a signed call, told only to a friend, and asked by the owner from Update.
+{
+  const mine = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
+  const asked = await asSite(stateB, B, A, "/_p/version", { type: "Version" });
+  check("a friend's site asking which release this one runs is told", asked.status === 200 && asked.data.version === mine, JSON.stringify(asked));
+  check("…a question that isn't that one is refused", (await asSite(stateB, B, A, "/_p/version", { type: "Other" })).status === 400);
+  check("…a site that isn't a friend of this one is told nothing", (await asSite(stateC, C, B, "/_p/version", { type: "Version" })).status === 401);
+  check("…and neither is a call that isn't signed", (await fetch(`${A}/_p/version`, { method: "POST", body: JSON.stringify({ type: "Version" }) })).status === 401);
+  await ann.goto(`${A}/_admin/update`);
+  const before = await text(ann, "#versions");
+  check("Ann's Update page lists her friends before she has asked", before.includes("Bob Example: not asked yet") && before.includes("Cat Example: not asked yet"), before);
+  await press(ann, "#versions button");
+  const listed = await text(ann, "#versions");
+  check("…and 'Ask them now' says which release each friend's site runs", listed.includes(`Bob Example: afterwrd ${mine}`) && listed.includes(`Cat Example: afterwrd ${mine}`), listed);
+  const keptVersions = JSON.parse(sql(stateA, "SELECT value FROM settings WHERE key = 'friend_versions'")[0].value);
+  check("…kept, so it's there next time without asking", Object.values(keptVersions).length === 2 && Object.values(keptVersions).every((v) => v.state === "ok" && v.version === mine));
+  // A friend's site from before the question answers an unknown /_p/ route with a JSON "Not found." and a 404 (here, an address on Bob's site that has no such route).
+  sql(stateA, `UPDATE connections SET origin = '${B}/_p/nothing' WHERE origin = '${C}'`);
+  await press(ann, "#versions button");
+  const older = await text(ann, "#versions");
+  sql(stateA, `UPDATE connections SET origin = '${C}' WHERE origin = '${B}/_p/nothing'`);
+  check("a friend's site that doesn't know the question is shown as older", older.includes("Cat Example: an older afterwrd") && older.includes(`Bob Example: afterwrd ${mine}`), older);
+}
 
 // Removing a friend forgets their likes.
 await ann.goto(`${A}/friend/${sql(stateA, `SELECT id FROM connections WHERE origin = '${B}'`)[0].id}/posts`);

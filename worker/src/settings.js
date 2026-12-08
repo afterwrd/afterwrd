@@ -18,7 +18,7 @@ export const SETTING = {
   autoUpdate: "auto_update", autoLock: "auto_lock", latestRelease: "latest_release", updateProblem: "update_problem",
   backstamp: "backstamp", recovering: "recovering", recovered: "recovered", peopleForgottenAt: "people_forgotten_at",
   // Friends' checks, and what Home has put away
-  checkGrant: "check_grant", friendChecking: "friend_checking", checkAttempts: "check_attempts",
+  checkGrant: "check_grant", friendChecking: "friend_checking", checkAttempts: "check_attempts", friendVersions: "friend_versions",
   checkUploadAway: "check_upload_away", checkFailureAway: "check_failure_away", lookAfterReminded: "look_after_reminded",
   friendsStatusAway: "friends_status_away", sentRoundAt: "sent_round_at", devicesSeen: "devices_seen", devicesSeenRow: "devices_seen_row",
   archiveDropped: "archive_dropped",

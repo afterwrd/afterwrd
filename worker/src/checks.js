@@ -24,6 +24,7 @@ import { testingHere } from "./cloudflare.js";
 import { API, D1_BINDING, SITE_BINDINGS, SITE_SECRETS } from "./deploy.js";
 import { siteOrigin } from "./sites.js";
 import { isLaterVersion } from "./version.js";
+import { askFriendVersions } from "./friendversions.js";
 import { failureAway, laterChecks, letOff, lookAfterLater, pruneChecked, putAway, setCheckingFriends } from "./friendchecks.js";
 import { isPublicStatic } from "./static.js";
 import { now, sha256Hex } from "./util.js";
@@ -68,6 +69,10 @@ export async function handleCheckAdmin(request, env, url) {
   if (url.pathname === "/_admin/checks/let-off") {
     await letOff(env);
     return Response.redirect(`${url.origin}/_admin/update#check`, 303);
+  }
+  if (url.pathname === "/_admin/checks/versions") { // "Ask now" on Update: which release each friend's site runs
+    await askFriendVersions(env, url.origin);
+    return Response.redirect(`${url.origin}/_admin/update#versions`, 303);
   }
   if (url.pathname === "/_admin/checks/checking-off" || url.pathname === "/_admin/checks/checking-on") {
     await setCheckingFriends(env.DB, url.pathname.endsWith("-on"));
