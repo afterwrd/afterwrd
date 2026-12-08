@@ -6,8 +6,7 @@ import { connectLink } from "../cloudflare.js";
 import { friendChecksCard } from "./checks.js";
 import { shortDay as day } from "./format.js";
 import { dataScript, html } from "./html.js";
-import { asset } from "./assets.js";
-import { headParts, ownerHeader } from "./nav.js";
+import { ownerPage } from "./layout.js";
 
 /** The Connect button for a step, or a note that it's done. */
 function connectPart(connected, back, what) {
@@ -392,32 +391,17 @@ export function updatePage({ owner, version: VERSION, latest, available, securit
     autoGo: go === "update" || go === "groups" ? go : null,
     madeGroups: madeGroups > 0,
   };
-  return html`<!doctype html>
-<html lang="en-GB">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Update · afterwrd</title>
-<link rel="stylesheet" href="${asset("/static/style.css")}">
-${headParts()}
-${pageStyle()}
-</head>
-<body>
-${ownerHeader("update", me)}
-<main>
-<h1>Update afterwrd</h1>
+  return ownerPage({ title: "Update", current: "update", me, head: pageStyle() },
+  html`<h1>Update afterwrd</h1>
 <p class="meta">Your site is on afterwrd ${VERSION}.</p>
 ${problemPart(problem, VERSION)}
 ${releasePart({ latest, available, securityFix, connected, auto })}
 ${autoPart(auto, VERSION, turnedOff)}
 ${historyPart(history)}
 ${friendChecksCard({ checked, grant: checkGrant, failure: checkFailure, attempts: checkAttempts, auto, checking, results: friendChecks })}
-${groupsPart({ groups, available, version: VERSION, connected, auto })}
-</main>
-${dataScript("update-data", scriptData)}
-${pageScript()}
-</body>
-</html>`;
+${groupsPart({ groups, available, version: VERSION, connected, auto })}`,
+  html`${dataScript("update-data", scriptData)}
+${pageScript()}`);
 }
 
 /**
@@ -435,25 +419,13 @@ ${notesPart(latest)}
 <pre id="update-commands">docker compose pull
 docker compose up -d</pre>
 <p class="meta">Updating keeps everything: your posts, photos, friends and devices. Your groups on the same server update with it.</p>`;
-  return html`<!doctype html>
-<html lang="en-GB">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Update · afterwrd</title>
-<link rel="stylesheet" href="${asset("/static/style.css")}">
-${headParts()}
-<style>
+  return ownerPage({ title: "Update", current: "update", me, head: html`<style>
   .security { padding: 0.6rem 0.9rem; border-left: 3px solid var(--danger); border-radius: 10px; background: var(--tint-4); }
   .notes h2, #check h2 { margin: 0 0 0.4rem; font-size: 1rem; }
   .notes p { margin: 0; white-space: pre-wrap; }
   pre { overflow-x: auto; padding: 0.6rem 0.9rem; border-radius: 10px; background: var(--tint-4); }
-</style>
-</head>
-<body>
-${ownerHeader("update", me)}
-<main>
-<h1>Update afterwrd</h1>
+</style>` },
+  html`<h1>Update afterwrd</h1>
 <p class="meta">Your site is on afterwrd ${VERSION}, on your own server.</p>
 ${problemPart(problem, VERSION)}
 ${body}
@@ -462,8 +434,5 @@ ${historyPart(history)}
   <h2>Friends' checks</h2>
   <p>Your site is self-hosted, so friends' sites can't check it, and it can't check theirs. A check asks Cloudflare what's
   running on a site, and nothing outside your server can say what runs on it. Keeping it safe is up to you.</p>
-</section>
-</main>
-</body>
-</html>`;
+</section>`);
 }

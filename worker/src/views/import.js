@@ -1,7 +1,7 @@
 // The owner's import page. The work happens in the browser (public/static/import/main.js): the export is read
 // on this computer and only the ticked sections are uploaded.
 import { asset, integrity } from "./assets.js";
-import { headParts, ownerHeader } from "./nav.js";
+import { ownerPage } from "./layout.js";
 import { html } from "./html.js";
 
 const SECTION_CHOICES = [
@@ -16,15 +16,7 @@ const SECTION_CHOICES = [
 const DEFAULT_ON = new Set(["posts", "photos"]);
 
 export function importPage({ owner, me = null, friendsSee = [] }) {
-  return html`<!doctype html>
-<html lang="en-GB">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Import · afterwrd</title>
-<link rel="stylesheet" href="${asset("/static/style.css")}">
-${headParts()}
-<style>
+  return ownerPage({ title: "Import", current: "import", me, head: html`<style>
   .pickers { display: grid; gap: 0.75rem; margin: 1rem 0; }
   .file-picker { display: block; background: var(--surface); border: 1px dashed var(--border); border-radius: 18px;
     padding: 0.9rem 1rem; cursor: pointer; }
@@ -47,12 +39,8 @@ ${headParts()}
   #notes { color: var(--muted); font-size: 0.85rem; }
   #error { color: var(--danger); }
   #error:empty { display: none; }
-</style>
-</head>
-<body>
-${ownerHeader("import", me)}
-<main>
-<h1>Import your Facebook archive</h1>
+</style>` },
+  html`<h1>Import your Facebook archive</h1>
 <p class="meta">Moving here from another afterwrd site? <a href="/_admin/import/move">Bring everything over</a> instead.</p>
 <p class="meta">Signed in as ${owner}. Choose the download Facebook gave you, in JSON format.
 Your browser reads it on this computer and uploads only the sections you tick below. Importing replaces
@@ -102,12 +90,9 @@ what you imported before (never what you've posted on afterwrd); the old version
   <progress id="bar" max="1" value="0"></progress>
   <p id="status" class="meta"></p>
   <ul id="notes"></ul>
-</section>
-</main>
-<script src="/static/vendor/zip-2.24.0.min.js" integrity="${integrity("/static/vendor/zip-2.24.0.min.js")}"></script>
-<script type="module" src="${asset("/static/import/main.js")}" integrity="${integrity("/static/import/main.js")}"></script>
-</body>
-</html>`;
+</section>`,
+  html`<script src="/static/vendor/zip-2.24.0.min.js" integrity="${integrity("/static/vendor/zip-2.24.0.min.js")}"></script>
+<script type="module" src="${asset("/static/import/main.js")}" integrity="${integrity("/static/import/main.js")}"></script>`);
 }
 
 // Moving a whole afterwrd site here (src/move.js, src/movein.js): first the owner's identity, by a change of address
@@ -152,15 +137,7 @@ below.</p>
 
 export function movePage({ me = null, site, moving = null, own = false }) {
   const ready = !moving || moving.stage === "ready";
-  return html`<!doctype html>
-<html lang="en-GB">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Move here · afterwrd</title>
-<link rel="stylesheet" href="${asset("/static/style.css")}">
-${headParts()}
-<style>
+  return ownerPage({ title: "Move here", current: "import", me, head: html`<style>
   .file-picker { display: block; background: var(--surface); border: 1px dashed var(--border); border-radius: 18px;
     padding: 0.9rem 1rem; margin: 1rem 0; cursor: pointer; }
   .file-picker:hover { border-color: var(--accent); }
@@ -178,12 +155,8 @@ ${headParts()}
   #steps li.done { color: var(--muted); }
   #error { color: var(--danger); }
   #error:empty { display: none; }
-</style>
-</head>
-<body>
-${ownerHeader("import", me)}
-<main>
-<h1>Move here from another afterwrd site</h1>
+</style>` },
+  html`<h1>Move here from another afterwrd site</h1>
 <p>Bring yourself over from your old site to this one (${new URL(site).host}): who you are, so your friends'
 sites know it's you; your friends; your posts, photos and videos, albums, comments (yours and friends'), polls and
 events; and your Facebook archive.</p>
@@ -214,10 +187,7 @@ other people's mouths.</p>
   <progress id="bar" max="1" value="0"></progress>
   <p id="status" class="meta"></p>
 </section>
-</section>`}
-</main>
-<script src="/static/vendor/zip-2.24.0.min.js" integrity="${integrity("/static/vendor/zip-2.24.0.min.js")}"></script>
-<script type="module" src="${asset("/static/import/move.js")}" integrity="${integrity("/static/import/move.js")}"></script>
-</body>
-</html>`;
+</section>`}`,
+  html`<script src="/static/vendor/zip-2.24.0.min.js" integrity="${integrity("/static/vendor/zip-2.24.0.min.js")}"></script>
+<script type="module" src="${asset("/static/import/move.js")}" integrity="${integrity("/static/import/move.js")}"></script>`);
 }

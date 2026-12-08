@@ -1,7 +1,7 @@
 // The owner's birthday choices (birthdays.js): whether friends may know it, and a birthday post on the day.
 import { html } from "./html.js";
 import { asset, integrity } from "./assets.js";
-import { headParts, ownerHeader } from "./nav.js";
+import { ownerPage } from "./layout.js";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 /** "14 March". */
@@ -10,28 +10,14 @@ const birthdayWords = (b) => `${b.day} ${MONTHS[b.month - 1]}`;
 
 /** /_admin/birthday: the choices, and what's said now. `me`: the owner as the header shows them (photos.js headerMe). */
 export function birthdayPage({ choice, signed, me = null }) {
-  return html`<!doctype html>
-<html lang="en-GB">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Your birthday · afterwrd</title>
-<link rel="stylesheet" href="${asset("/static/style.css")}">
-${headParts()}
-</head>
-<body>
-${ownerHeader("profile", me)}
-<main class="connections">
-<p class="crumbs"><a href="/posts">Your profile</a> /</p>
+  return ownerPage({ title: "Your birthday", current: "profile", me, mainClass: "connections" },
+  html`<p class="crumbs"><a href="/posts">Your profile</a> /</p>
 <h1>Your birthday</h1>
 ${choice?.share ? html`<p>Your friends know your birthday is <b>${birthdayWords(choice)}</b>${choice.post ? html`, and a birthday post goes up on your page on the day` : ""}.
   ${!signed && html`<span class="meta">(It reaches their sites once you save it here on a device that signs for you.)</span>`}</p>`
     : html`<p class="meta">Your friends aren't told your birthday.</p>`}
-${birthdayForm(choice)}
-</main>
-<script type="module" src="${asset("/static/birthdaypage.js")}" integrity="${integrity("/static/birthdaypage.js")}"></script>
-</body>
-</html>`;
+${birthdayForm(choice)}`,
+  html`<script type="module" src="${asset("/static/birthdaypage.js")}" integrity="${integrity("/static/birthdaypage.js")}"></script>`);
 }
 
 /** The page's form: day, month, whether friends may know, whether to put up a post. */

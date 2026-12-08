@@ -2,29 +2,11 @@
 import { nonce } from "../nonce.js";
 import { host } from "../sites.js";
 import { html, raw } from "./html.js";
-import { asset } from "./assets.js";
-import { headParts, ownerHeader } from "./nav.js";
+import { ownerPage } from "./layout.js";
 
 /** The page around each of these: `body` is html, and `script` (html too, or nothing) the page's own script. */
-function shell(me, title, body, script = null) {
-  return html`<!doctype html>
-<html lang="en-GB">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} · afterwrd</title>
-<link rel="stylesheet" href="${asset("/static/style.css")}">
-${headParts()}
-</head>
-<body>
-${ownerHeader("connections", me)}
-<main class="connections">
-${body}
-</main>
-${script && html`<script nonce="${nonce()}">${script}</script>`}
-</body>
-</html>`;
-}
+const shell = (me, title, body, script = null) => ownerPage({ title, current: "connections", me, mainClass: "connections" }, body,
+  html`${script && html`<script nonce="${nonce()}">${script}</script>`}`);
 
 /**
  * Why someone's asking to be friends: a group they're both in, a friend in common (they asked through them), a

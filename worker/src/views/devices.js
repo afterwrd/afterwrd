@@ -4,7 +4,7 @@ import { nonce } from "../nonce.js";
 import { dataScript, html, scriptJson } from "./html.js";
 import { asset, integrity } from "./assets.js";
 import { count } from "./format.js";
-import { headParts, ownerHeader } from "./nav.js";
+import { ownerPage } from "./layout.js";
 
 function day(ts) {
   return ts ? new Date(ts * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
@@ -63,15 +63,7 @@ export function devicesPage({ owner, passkeys, openLinks, sessions, notifying = 
   // Passkeys that sign for the owner but are no longer on this site (removed from sign-in where the signed change
   // couldn't be made: security review 2026-12 B2). They still sign until a signed change takes them out.
   const elsewhere = (identity?.signing ?? []).filter((id) => !passkeys.some((k) => k.id === id) && !pending?.removed.includes(id));
-  return html`<!doctype html>
-<html lang="en-GB">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Your devices · afterwrd</title>
-<link rel="stylesheet" href="${asset("/static/style.css")}">
-${headParts()}
-<style>
+  return ownerPage({ title: "Your devices", current: "devices", me, head: html`<style>
   .devices { list-style: none; margin: 0 0 1.25rem; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
   .devices li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
   .devices strong { font-family: var(--round); }
@@ -85,12 +77,8 @@ ${headParts()}
   .code { font: 600 1.2rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; word-break: break-all; margin: 0; }
   #recovery-form, #site-key-form { display: flex; flex-direction: column; gap: 0.6rem; align-items: flex-start; }
   #recovery-form input[type=text], #site-key-form input[type=text] { width: 100%; font: inherit; padding: 0.55rem 0.95rem; border: 1px solid var(--border); border-radius: 999px; background: var(--sunken); color: var(--text); }
-</style>
-</head>
-<body>
-${ownerHeader("devices", me)}
-<main>
-<h1>Your devices</h1>
+</style>` },
+  html`<h1>Your devices</h1>
 <p class="meta">Signed in as ${owner}. Each phone or computer you use has its own passkey. To add one, make a
 link here and open it on that device: it works once, for an hour, and gives owner access, so open it only on your own.</p>
 <p id="error" role="alert"></p>
@@ -159,9 +147,8 @@ ${notificationsSwitch(pushKey)}
 ${notifying.length ? html`<ul class="devices" id="notifying">
   ${notifying.map((d) => html`<li class="card"><span><strong>${d.name}</strong><span class="meta"> · on since ${day(d.created_at)}${d.preview ? ", showing events on the lock screen" : ", showing only who they're from"}${d.last_ok_at ? `, last sent ${day(d.last_ok_at)}` : null}</span></span>
     <form method="post" action="/_admin/notifications/${Number(d.id)}/forget" data-confirm="Turn off notifications on this device?" data-confirm-ok="Turn off"><button class="chip danger">Turn off</button></form></li>`)}
-</ul>` : html`<p id="notifying">None.</p>`}
-</main>
-<script nonce="${nonce()}">
+</ul>` : html`<p id="notifying">None.</p>`}`,
+  html`<script nonce="${nonce()}">
   const error = document.getElementById("error");
   const linkUrl = document.getElementById("link-url");
   async function post(path, body) {
@@ -290,7 +277,5 @@ ${identity && html`${dataScript("signing-data", { identity, thisSigns, passkeys:
       location.reload();
     } catch (err) { error.textContent = cancelled(err) ? "Cancelled." : err.message; }
   });
-</script>`}
-</body>
-</html>`;
+</script>`}`);
 }

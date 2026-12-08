@@ -3,7 +3,7 @@
 
 
 import { asset } from "./assets.js";
-import { headParts, initial, ownerMain, ownerMenu, siteHeader, tabLink } from "./nav.js";
+import { headParts, initial, ownerHeader, ownerMain, ownerMenu, siteHeader, tabLink } from "./nav.js";
 import { html, dataScript } from "./html.js";
 
 // Memories: everything from the Facebook download, each shown if the owner published that section.
@@ -54,6 +54,31 @@ export function layout(ctx, { title, bodyClass = "", main }) {
   ${main}
   ${dataScript("mention-people", ctx.people ?? [])}
 </body>
+</html>`;
+}
+
+/**
+ * A page behind the owner's picture that the route table doesn't draw (a handler gives it its data; there's no `ctx`):
+ * the document around `content`, which goes inside `<main>`. `current` is the header's tab, `me` the owner as the header
+ * shows them (photos.js headerMe), `mainClass` the `<main>`'s class, `head` anything more for the `<head>` (the page's own
+ * `<style>`) and `after` what follows `</main>` (its scripts). The words, styles and scripts are the page's own.
+ */
+export function ownerPage({ title, current, me = null, mainClass = null, head = null }, content, after = null) {
+  return html`<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title} · afterwrd</title>
+<link rel="stylesheet" href="${asset("/static/style.css")}">
+${headParts()}
+${head && html`${head}\n`}</head>
+<body>
+${ownerHeader(current, me)}
+${mainClass ? html`<main class="${mainClass}">` : html`<main>`}
+${content}
+</main>
+${after && html`${after}\n`}</body>
 </html>`;
 }
 

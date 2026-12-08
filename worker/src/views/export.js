@@ -1,22 +1,11 @@
 // Download everything (export.js): the page; the zip is made in the browser (public/static/export/main.js).
 import { html } from "./html.js";
 import { asset, integrity } from "./assets.js";
-import { headParts, ownerHeader } from "./nav.js";
+import { ownerPage } from "./layout.js";
 
 export function exportPage({ me = null } = {}) {
-  return html`<!doctype html>
-<html lang="en-GB">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Download everything · afterwrd</title>
-<link rel="stylesheet" href="${asset("/static/style.css")}">
-${headParts()}
-</head>
-<body>
-${ownerHeader("export", me)}
-<main class="export">
-<h1>Download everything</h1>
+  return ownerPage({ title: "Download everything", current: "export", me, mainClass: "export" },
+  html`<h1>Download everything</h1>
 <p>Everything on this site in one zip file: your posts, photos and videos, albums, comments (including the
 ones people have written here, and the ones you've written on friends' sites), likes, friends and connections, and
 the groups you're in, with what you've posted and said there.
@@ -39,10 +28,7 @@ the open format the fediverse uses, and everything has a permanent address. So w
 a comment one of you left on the other's post has the same address in both, and your conversations can be put
 back together. A README in the zip explains the files.</p>
 <p class="meta">Moving to another afterwrd site (one on your own server, say)? Download everything here, with photos and
-videos, then choose the zip on the new site's Import page, under Bring everything over.</p>
-</main>
-<script src="/static/vendor/zip-2.24.0.min.js" integrity="${integrity("/static/vendor/zip-2.24.0.min.js")}"></script>
-<script type="module" src="${asset("/static/export/main.js")}" integrity="${integrity("/static/export/main.js")}"></script>
-</body>
-</html>`;
+videos, then choose the zip on the new site's Import page, under Bring everything over.</p>`,
+  html`<script src="/static/vendor/zip-2.24.0.min.js" integrity="${integrity("/static/vendor/zip-2.24.0.min.js")}"></script>
+<script type="module" src="${asset("/static/export/main.js")}" integrity="${integrity("/static/export/main.js")}"></script>`);
 }

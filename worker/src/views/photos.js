@@ -3,23 +3,12 @@
 import { html } from "./html.js";
 import { asset, integrity } from "./assets.js";
 import { icon } from "./icons.js";
-import { headParts, ownerHeader } from "./nav.js";
+import { ownerPage } from "./layout.js";
 
 export function addPage({ albums, chosen, role, max, me = null }) {
   const title = role === "profile" ? "Choose a profile picture" : role === "cover" ? "Choose a cover photo" : "Add photos";
-  return html`<!doctype html>
-<html lang="en-GB">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} · afterwrd</title>
-<link rel="stylesheet" href="${asset("/static/style.css")}">
-${headParts()}
-</head>
-<body>
-${ownerHeader("photos", me)}
-<main class="add-photos">
-<p class="crumbs"><a href="${role ? "/posts" : "/photos"}">${role ? "Posts" : "Photos"}</a> /</p>
+  return ownerPage({ title: title, current: "photos", me, mainClass: "add-photos" },
+  html`<p class="crumbs"><a href="${role ? "/posts" : "/photos"}">${role ? "Posts" : "Photos"}</a> /</p>
 <h1>${title}</h1>
 ${role && html`<p class="meta">Upload one here, or open any of your photos and press <b>Make ${role === "profile" ? "profile picture" : "cover"}</b>.</p>`}
 <form class="card composer" id="add" data-role="${role ?? ""}" data-max="${max}">
@@ -37,9 +26,6 @@ ${role && html`<p class="meta">Upload one here, or open any of your photos and p
   <div class="actions"><label class="chip pick">${icon("photos")}
     <span>${role ? "Choose a photo" : "Choose photos"}</span><input type="file" accept="image/*" ${!role && html`multiple`} class="hidden"></label>
     <span class="status meta" role="status"></span><button class="post">${role ? "Use this photo" : "Add photos"}</button></div>
-</form>
-</main>
-<script type="module" src="${asset("/static/add-photos.js")}" integrity="${integrity("/static/add-photos.js")}"></script>
-</body>
-</html>`;
+</form>`,
+  html`<script type="module" src="${asset("/static/add-photos.js")}" integrity="${integrity("/static/add-photos.js")}"></script>`);
 }
