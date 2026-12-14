@@ -42,20 +42,16 @@ const SIDE_FRIENDS = 12; // on Home; the rest are on Friends
 const listed = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
 /**
- * One quiet line for friends' sites that haven't answered lately and those not set up yet, leading to Friends
- * (where each says so on its own), with "Put it away". Away stays away until who's in it changes (`away`: the list as
- * it was then, "m12,u15", kept by POST /_admin/notices/friends-away).
+ * One quiet line for friends' sites that haven't answered lately, leading to Friends (where each says so on its own),
+ * with "Put it away". Away stays away until who's in it changes (`away`: the list as
+ * it was then, "m12,m15", kept by POST /_admin/notices/friends-away).
  */
-function friendsStatus(unreachable, unmoved, away) {
-  const fp = [...unreachable.map((c) => `m${c.id}`), ...unmoved.map((c) => `u${c.id}`)].sort().join(",");
+function friendsStatus(unreachable, away) {
+  const fp = unreachable.map((c) => `m${c.id}`).sort().join(",");
   if (!fp || fp === away) return "";
   const whose = (list) => (list.length > 2 ? `${list.length} friends'` : list.map((c) => `${c.name}'s`).join(" and "));
   const sites = (list) => (list.length === 1 ? "site" : "sites");
-  const parts = [
-    unreachable.length > 0 && `Couldn't reach ${whose(unreachable)} ${sites(unreachable)} lately`,
-    unmoved.length > 0 && `${whose(unmoved)} ${sites(unmoved)} ${unmoved.length === 1 ? "isn't" : "aren't"} set up yet`,
-  ].filter(Boolean);
-  const said = parts.join(", and ");
+  const said = `Couldn't reach ${whose(unreachable)} ${sites(unreachable)} lately`;
   return html`<form class="notice quiet friends-status" method="post" action="/_admin/notices/friends-away" data-region="" data-inplace="remove">
     <input type="hidden" name="fp" value="${fp}">
     <span>${said.charAt(0).toUpperCase() + said.slice(1)}, so some of their posts may be missing. <a href="/friend">Friends</a></span>
@@ -67,7 +63,7 @@ function friendsStatus(unreachable, unmoved, away) {
  * @param {any} ctx
  * @param {Record<string, any> & { auto?: AutoState, checkGrant?: CheckGrant }} data
  */
-export function homePage(ctx, { own, friendOwn = [], groupOwn = [], next = null, older = false, reportsWaiting = 0, onThisDay, friends: all = [], newDevices = { devices: [], canConfirm: false }, newNotifying = [], securityFix = null, asking = [], introductions = [], auto = { on: false }, checkFailure = null, friendChecks = [], checkGrant = {}, recovered = null, lookAfter = null, archiveDropped = false, identityChange = null, moved = null, friendsMoving = [], sent = { waiting: [], forged: [] }, busy = null, statusAway = "", pushKey = null, audience = null, knownLabels = [] }) {
+export function homePage(ctx, { own, friendOwn = [], groupOwn = [], next = null, older = false, reportsWaiting = 0, onThisDay, friends: all = [], newDevices = { devices: [], canConfirm: false }, newNotifying = [], securityFix = null, asking = [], introductions = [], auto = { on: false }, checkFailure = null, friendChecks = [], checkGrant = {}, recovered = null, lookAfter = null, identityChange = null, moved = null, friendsMoving = [], sent = { waiting: [], forged: [] }, busy = null, statusAway = "", pushKey = null, audience = null, knownLabels = [] }) {
   const stream = [
     ...own.map((item) => ({ at: item.created_at, card: itemCard(ctx, item) })),
     ...friendOwn.map((item) => ({ at: item.created_at, card: friendItemCard(ctx, item) })),
@@ -86,7 +82,6 @@ export function homePage(ctx, { own, friendOwn = [], groupOwn = [], next = null,
   const friends = all.filter((c) => !gone(c));
   const unreachable = friends.filter((c) => c.missing_since);
   const waiting = friends.filter(waitingFor);
-  const unmoved = friends.filter((c) => c.unmoved_since); // no identity yet: signing not set up (friendcopies.js)
   return page(ctx, "Home", html`
 <div class="home">
   <section class="stream" aria-label="Posts">
@@ -135,9 +130,6 @@ export function homePage(ctx, { own, friendOwn = [], groupOwn = [], next = null,
       allowance on ${busy.days} days this week${busy.sources.length > 1 ? html` (${busy.sources.map((s) => `${s.name ?? "your own site"} ${s.share}%`).join(", ")})` : ""}.
       Nothing has stopped, but if it reaches the limit, your site and groups pause until it resets at midnight UTC.
       ${busy.sources.some((s) => s.name) ? "Closing a group you no longer need frees it up." : ""}</p>`}
-    ${archiveDropped && html`<p class="notice" id="archive-dropped">Your site moved to faster storage, but your Facebook
-      download was too big to move with it in one day, so it was left out. Your own posts, photos, friends and groups all
-      came. To have your Facebook years back, <a href="/_admin/import">import your download again</a>.</p>`}
     ${recovered && html`<form class="notice alert" id="recovered" method="post" action="/_admin/devices/recovered-seen" data-region="" data-inplace="remove">
       You got back into your site on ${fmtDate(recovered)}, without a passkey. Every other device was signed out and its
       passkey removed, so a lost one can't sign in. To use another of your phones or computers again, add it in
@@ -189,7 +181,7 @@ export function homePage(ctx, { own, friendOwn = [], groupOwn = [], next = null,
     </div>
     <script src="${asset("/static/notifications.js")}" integrity="${integrity("/static/notifications.js")}" type="module"></script>`}
     ${composer("own", { audience, knownLabels })}
-    ${friendsStatus(unreachable, unmoved, statusAway)}
+    ${friendsStatus(unreachable, statusAway)}
     ${waiting.map((c) => html`<p class="notice">Waiting for ${c.name} to approve you as a friend.</p>`)}
     ${stream.length ? stream.map((s) => s.card) : html`<div class="empty"><p>Nothing here yet. Write your first post above.</p></div>`}
     ${next && olderLink(ctx, next, false)}

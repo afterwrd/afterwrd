@@ -103,8 +103,8 @@ const day = (at) => new Date(at * 1000).toLocaleDateString("en-GB", { day: "nume
 /** The identity half of the page, by where the move is up to (movein.js moveIn). */
 function identityPart(moving, own) {
   if (own && !moving) {
-    return html`<p class="meta">This site has an identity of its own, so it can only take a download from a site that never set up
-signing. To move a site with its identity, start from a new site.</p>`;
+    return html`<p class="meta">This site has an identity of its own, so it can't take a move. To move a site with its
+identity, start from a new site.</p>`;
   }
   const old = moving ? new URL(moving.from).host : "";
   if (!moving) {

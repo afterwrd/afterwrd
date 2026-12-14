@@ -56,20 +56,13 @@ import { fileURLToPath } from "node:url";
 const WORKER = fileURLToPath(new URL("../..", import.meta.url));
 
 /**
- * The SQLite file behind a local test site's D1 database (the one that isn't Miniflare's metadata), or null. With
- * AFTERWRD_SELFHOST set (the only site's data folder), the sites are self-hosted ones (selfhost/), whose database is
- * in <data folder>/database.
+ * The SQLite file behind a local test site's database, in its object (src/sqlite.js), or null if it hasn't made it
+ * yet. With AFTERWRD_SELFHOST set (the only site's data folder), the sites are self-hosted ones (selfhost/), whose
+ * objects are in <data folder>/outbox.
  */
 function databaseFile(state) {
   const selfhost = process.env.AFTERWRD_SELFHOST;
-  // In the site's object (src/sqlite.js), or, for a site from before that (the upgrade test), D1 or the Database object.
-  const inObject = objectFile(selfhost ? join(state ?? selfhost, "outbox") : join(state ?? join(WORKER, ".wrangler", "state"), "v3", "do"));
-  if (inObject) return inObject;
-  const dir = selfhost ? join(state ?? selfhost, "database")
-    : join(state ?? join(WORKER, ".wrangler", "state"), "v3", "d1", "miniflare-D1DatabaseObject");
-  if (!existsSync(dir)) return null;
-  const name = readdirSync(dir).find((f) => f.endsWith(".sqlite") && f !== "metadata.sqlite");
-  return name ? join(dir, name) : null;
+  return objectFile(selfhost ? join(state ?? selfhost, "outbox") : join(state ?? join(WORKER, ".wrangler", "state"), "v3", "do"));
 }
 
 /**

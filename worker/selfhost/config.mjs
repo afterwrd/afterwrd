@@ -71,7 +71,7 @@ export function writeConfig(build, sites, { router = null, tools = null, elsewhe
   }
   const people = routed.filter((s) => !s.group);
   if (tools && people.length) {
-    services.push(`(name = "tools", worker = ${worker(meta, [esm("tools.js"), esm("d1.js")], [
+    services.push(`(name = "tools", worker = ${worker(meta, [esm("tools.js"), esm("siteclient.js")], [
       `(name = "SITES", json = ${text(JSON.stringify(Object.fromEntries(people.map((s) => [s.host, [`D_${s.id}`, `S_${s.id}`, s.vars?.OUTBOX_KEY ?? ""]]))))})`,
       ...people.map((s) => `(name = "D_${s.id}", durableObjectNamespace = (className = "Outbox", serviceName = "site-${s.id}"))`),
       ...people.map((s) => `(name = "S_${s.id}", service = "site-${s.id}")`)])})`);
@@ -82,7 +82,6 @@ export function writeConfig(build, sites, { router = null, tools = null, elsewhe
     if (!/^[a-z0-9]+$/i.test(site.id)) throw new Error(`A site's id must be letters and numbers: ${site.id}`);
     mkdirSync(site.data, { recursive: true });
     const bindings = [
-      `(name = "DATABASE", durableObjectNamespace = "Database")`,
       `(name = "MEDIA", durableObjectNamespace = "MediaStore")`,
       `(name = "OUTBOX", durableObjectNamespace = "Outbox")`,
       `(name = "ASSETS", service = "files")`,
@@ -91,9 +90,8 @@ export function writeConfig(build, sites, { router = null, tools = null, elsewhe
     ];
     const outbound = site.local ? "internet-local" : routed.length ? "outbound" : "internet";
     services.push(`(name = "data-${site.id}", disk = (path = ${text(site.data)}, writable = true))`);
-    services.push(`(name = "site-${site.id}", worker = ${worker(meta, [esm("entry.js"), esm("index.js"), esm("d1.js"), ...sql], bindings, `,
+    services.push(`(name = "site-${site.id}", worker = ${worker(meta, [esm("entry.js"), esm("index.js"), ...sql], bindings, `,
     durableObjectNamespaces = [
-      (className = "Database", uniqueKey = "database", enableSql = true),
       (className = "MediaStore", uniqueKey = "media", enableSql = true),
       (className = "Outbox", uniqueKey = "outbox", enableSql = true)],
     durableObjectStorage = (localDisk = "data-${site.id}"),

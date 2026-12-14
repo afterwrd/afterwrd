@@ -12,7 +12,7 @@ import { likedHere } from "./likes.js";
 import { rateWindow } from "./limits.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./threads.js";
 import { busyText, busyUntil, callFriend, friendPerson, isDuplicate, switchConnection } from "./calls.js";
-import { answersAsAfterwrd, fetchIdentity, identityState, keepNewerProfile, learnPeopleIn, checkProfile, signersIn } from "./identities.js";
+import { fetchIdentity, identityState, keepNewerProfile, learnPeopleIn, checkProfile, signersIn } from "./identities.js";
 import { ownDelegation, stampSent } from "./keys.js";
 import { checkReceipts, queueReceipts } from "./receipts.js";
 import { compareMine, compareThread, keepSent, TAKEN_SQL, willRetry } from "./sentchecks.js";
@@ -38,7 +38,6 @@ import { friendSql } from "./predicates.js";
 import { attempt } from "./errors.js";
 
 export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/signed-conversations.md decision 12)
-const UNMOVED_SECONDS = 86400; // how often a friend's site with no identity yet is asked (its owner hasn't set up signing)
 const PAGES = 3;
 // What one friend's site can make this one keep (security review 2026-11 H3, M6): so many items from a page, so many
 // copies a day (pulls and new-post notes together), and their newest KEEP posts (with their events still to come, and
@@ -91,8 +90,7 @@ export function rememberPicture(db, connection, avatar) {
  * Notes how a friend's site just answered (`error`: what callFriend threw, if anything) on `connection` itself, and
  * returns the statement that keeps it. 401 means their site doesn't know this one (calls.js friendCalling): they
  * removed the owner here. 403 means their owner hasn't approved the owner here yet: their site is there, so it isn't
- * missing (waitingFor). Any other error (or none reaching it: status 0) is their site not answering. Either way their
- * site isn't one without an identity yet (unmoved_since: pullItems), so that's cleared.
+ * missing (waitingFor). Any other error (or none reaching it: status 0) is their site not answering.
  * @param {D1Database} db
  * @param {Row<"connections">} connection
  * @param {any} [error]
@@ -101,17 +99,17 @@ export function rememberPicture(db, connection, avatar) {
 export function noteAnswer(db, connection, error = null, at = now()) {
   // 409 and 410 are a site that's there, mid-move: they've moved (410), or this site isn't recognised at its new address
   // yet (409). 429 is a site that's there, saying this one has had its allowance there today (allowances.js). Not missing.
-  Object.assign(connection, { unmoved_since: null }, !error ? { reached_at: at, missing_since: null, said_no: 0 }
+  Object.assign(connection, !error ? { reached_at: at, missing_since: null, said_no: 0 }
     : [403, 409, 410, 429].includes(error.status) ? { missing_since: null, said_no: 0 }
     : { missing_since: connection.missing_since ?? at, said_no: error.status === 401 ? 1 : 0 });
-  return db.prepare("UPDATE connections SET reached_at = ?, missing_since = ?, said_no = ?, unmoved_since = NULL WHERE id = ?")
+  return db.prepare("UPDATE connections SET reached_at = ?, missing_since = ?, said_no = ? WHERE id = ?")
     .bind(connection.reached_at ?? null, connection.missing_since, connection.said_no, connection.id);
 }
 
 /**
  * Asks a friend's site for the posts that changed since this site last asked, and keeps them, each post's first record
  * checked against their identity (it must be theirs, on their site). Returns how many came, or null if their site
- * couldn't be asked (not set up for signed posts yet, or away). Either way it's noted when it was asked, so a site
+ * couldn't be asked (away). Either way it's noted when it was asked, so a site
  * that's away isn't asked again for an hour (Home doesn't wait for it), and whether it answered (noteAnswer). A site
  * that says it doesn't know this one any more (they removed the owner here) has its posts forgotten at once.
  */
@@ -157,18 +155,8 @@ async function pullFrom(env, from, connection, { since: again = null } = {}) {
     ]);
     return null;
   };
-  // Their site answers as afterwrd does, but without an identity: its owner hasn't set up signing yet. It's there, so
-  // not missing: Home says so, and it's asked again in a day.
-  const notMovedYet = async () => {
-    const at = now();
-    connection.unmoved_since ??= at;
-    Object.assign(connection, { missing_since: null, said_no: 0 });
-    await env.DB.prepare("UPDATE connections SET unmoved_since = COALESCE(unmoved_since, ?), missing_since = NULL, said_no = 0, items_checked_at = ? WHERE id = ?")
-      .bind(at, at + rateWindow(UNMOVED_SECONDS) - rateWindow(PULL_SECONDS), connection.id).run();
-    return null;
-  };
   const person = await friendPerson(env, connection);
-  if (!person) return (await answersAsAfterwrd(env, String(connection.origin))) ? notMovedYet() : failed({ status: 0 });
+  if (!person) return failed({ status: 0 });
   // A friend who has moved (their identity says so, in effect here): asked at their new address from now on.
   const known = await env.DB.prepare("SELECT json_array_length(chain) AS n, moving_to, moving_at FROM identities WHERE person = ?").bind(person).first();
   if (known?.moving_to && known.moving_to !== connection.origin && Number(known.moving_at) <= now()) await followMove(env, connection, person);
@@ -476,7 +464,7 @@ export async function pullFriends(env, from) {
 export async function pullNew(env, from, ms = 4000) {
   if ((await ownMove(env.DB, from))?.done) return;
   const { results } = await env.DB.prepare(`SELECT * FROM connections WHERE ${friendSql()}
-    AND (items_checked_at IS NULL OR (reached_at IS NULL AND missing_since IS NULL AND said_no = 0 AND unmoved_since IS NULL)) LIMIT 10`).all();
+    AND (items_checked_at IS NULL OR (reached_at IS NULL AND missing_since IS NULL AND said_no = 0)) LIMIT 10`).all();
   if (!results.length) return;
   await Promise.race([Promise.all(results.map((c) => attempt(env, "Pulling a friend's posts", pullItems(env, from, c)))), new Promise((r) => setTimeout(r, ms))]);
 }

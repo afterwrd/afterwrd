@@ -10,10 +10,9 @@
 // One more object of this class, named "site", holds the site's whole database and answers its requests, right next
 // to the data (docs/site-object-plan.md). The other objects reach that database through it (sqlite.js remote).
 import { DurableObject } from "cloudflare:workers";
-import { handle, unavailable } from "./app.js";
+import { handle } from "./app.js";
 import { ensureSchema } from "./migrate.js";
-import { copyOnce } from "./sitecopy.js";
-import { FRONT_HEADER, frontIsNewer, local, oldDatabase, OLDER_CODE, remote, runBatches, runStatements, ZONE_HEADER } from "./sqlite.js";
+import { FRONT_HEADER, frontIsNewer, local, OLDER_CODE, remote, runBatches, runStatements, ZONE_HEADER } from "./sqlite.js";
 import { checkKey, siteObject } from "./objects.js";
 import { measured, scaleTest } from "./timing.js";
 import { noteFor } from "./notes.js";
@@ -36,11 +35,6 @@ const DONE = Number.MAX_SAFE_INTEGER; // a fat note's `due` once everyone's had 
 // gone in step 4e); and notes to groups' members with their keys (member_notes: gone in step 6e). Anything still
 // waiting in them goes, unsent.
 const GONE = ["messages", "group_messages", "member_messages", "refreshes", "refresh_queue", "notes", "invites", "member_notes"];
-
-/** While the site's database is being moved into its object (sitecopy.js): a page or a JSON error, and nothing done. */
-function moving(request) {
-  return unavailable(request, "This site is moving to faster storage. Try again in a minute.", { retryAfter: 60, secure: true });
-}
 
 
 const NOTE_BYTES = 64 * 1024; // what a site takes in a POST (calls.js bodyBytes)
@@ -94,10 +88,10 @@ export class Outbox extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     scaleTest(this, env, ctx.id.name);
-    // The site's own object keeps only the site's tables (migrate.js makes them), and its env.DB is them. The database
-    // the site used before is copied in once (sitecopy.js), and kept here only for that.
+    // The site's own object keeps only the site's tables (migrate.js makes them), and its env.DB is them.
     if (ctx.id.name === "site") {
-      this.old = oldDatabase(env);
+      /** @type {Promise<void> | null} the tables, once made (ready) */
+      this.schema = null;
       this.env = { ...env, DB: local(ctx.storage) };
       return;
     }
@@ -142,7 +136,7 @@ export class Outbox extends DurableObject {
     // Running older code than the Worker in front (an update has just gone live): restart, so the Worker's asking
     // again finds this object running the same version as itself (sqlite.js FRONT_HEADER).
     if (frontIsNewer(request.headers.get(FRONT_HEADER), this.env.VERSION)) this.ctx.abort(OLDER_CODE);
-    if (!(await this.ready())) return moving(request);
+    await this.ready();
     const zone = request.headers.get(ZONE_HEADER) ?? "";
     const headers = new Headers(request.headers);
     headers.delete(ZONE_HEADER);
@@ -164,7 +158,7 @@ export class Outbox extends DurableObject {
   async query(key, statements, together) {
     this.allowed(key);
     if (!this.isSite()) throw new Error("Only the site's own object has its database.");
-    if (!(await this.ready())) throw new Error("This site is moving to faster storage. Try again in a minute.");
+    await this.ready();
     return runStatements(this.ctx.storage, statements, together);
   }
 
@@ -172,7 +166,7 @@ export class Outbox extends DurableObject {
   async queryBatches(key, batches) {
     this.allowed(key);
     if (!this.isSite()) throw new Error("Only the site's own object has its database.");
-    if (!(await this.ready())) throw new Error("This site is moving to faster storage. Try again in a minute.");
+    await this.ready();
     return runBatches(this.ctx.storage, batches);
   }
 
@@ -183,7 +177,7 @@ export class Outbox extends DurableObject {
   async prepareNotes(key, calls, group) {
     this.allowed(key);
     if (!this.isSite()) throw new Error("Only the site's own object has its database.");
-    if (!(await this.ready())) throw new Error("This site is moving to faster storage. Try again in a minute.");
+    await this.ready();
     return prepareNotes(this.env, calls, group);
   }
 
@@ -193,27 +187,13 @@ export class Outbox extends DurableObject {
   }
 
   /**
-   * In the "site" object: whether its database is ready, having copied in the one the site used before if it hasn't
-   * yet (sitecopy.js). Everything else waits while it copies. A copy that can't finish this time says why, and the
-   * next request tries again.
+   * In the "site" object: its tables made, before anything is answered (migrate.js), so no request finds them
+   * half-made. Everything else waits while they're made. If a migration fails, the request that follows says so as it
+   * always has (app.js).
    */
-  async ready() {
-    if (!this.isSite()) return false;
-    this.copying ??= this.ctx.blockConcurrencyWhile(async () => {
-      try {
-        await copyOnce(this.ctx.storage, this.old);
-      } catch (error) {
-        logError("Moving the database", error);
-        return false;
-      }
-      // The tables, before anything is answered (migrate.js), so no request finds them half-made. If a migration
-      // fails, the request that follows says so as it always has (app.js), rather than "moving".
-      await ensureSchema(this.env).catch(() => {});
-      return true;
-    });
-    const done = await this.copying;
-    if (!done) this.copying = null;
-    return done;
+  ready() {
+    this.schema ??= this.ctx.blockConcurrencyWhile(() => ensureSchema(this.env).catch(() => {}));
+    return this.schema;
   }
 
   /** A secret kept here (auto.js), or null. */

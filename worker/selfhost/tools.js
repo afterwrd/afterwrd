@@ -1,13 +1,13 @@
 // The server's own tools (afterwrd.mjs, run with `docker compose exec afterwrd …`): making the owner, a link to add a
 // device, and getting back in after losing every device. It listens only inside the container (config.mjs), and
-// works on each site's database through the object that holds it (the site's Outbox named "site", with d1.js's
+// works on each site's database through the object that holds it (the site's Outbox named "site", with siteclient.js's
 // client), as the site itself does, rather than opening the file behind the site's back.
 //   env.SITES  {"<host>": ["<object binding>", "<site binding>", "<key>"]} for each person's site: its objects, the
 //              site, and the key every call to its objects carries (its OUTBOX_KEY: serve.mjs)
 //   POST /owner   {host, name?}  makes `name` the owner of a new site, or (no name) a link for another device
 //   POST /recover {host}         signs every device out; the link it gives makes a passkey that replaces the others
 //   GET  /sites                  the sites this server runs now
-import { d1 } from "./d1.js";
+import { siteDatabase } from "./siteclient.js";
 
 const LINK_SECONDS = 3600; // a device link gives owner access, so it's short-lived (as admin.js DEVICE_LINK_SECONDS)
 
@@ -42,7 +42,7 @@ export default {
     await (await env[site].fetch(`https://${host}/_version`)).body?.cancel();
     // The site's database is in its own object (an Outbox named "site": src/sqlite.js), which answers statements
     // carrying the site's own key, as the site's own calls do.
-    const db = d1(env[database], "site", key);
+    const db = siteDatabase(env[database], key);
     const owner = await db.prepare("SELECT id, name FROM users LIMIT 1").first();
 
     if (url.pathname === "/owner") {

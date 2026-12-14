@@ -21,7 +21,7 @@ import { forgetPeople } from "../identities.js";
 import { busyAccount } from "../allowances.js";
 import { HOME_PAGE, PAGE_SIZE, all, pageNumber } from "./data.js";
 import { onThisDay } from "./facebook.js";
-import { getSetting, hasSetting, SETTING } from "../settings.js";
+import { getSetting, SETTING } from "../settings.js";
 import { ownMove } from "../owner.js";
 import { friendAskingSql, friendReachedSql, friendSql } from "../predicates.js";
 
@@ -97,7 +97,7 @@ export async function home(ctx, params) {
   await attempt(ctx.env, "Making the owner's birthday post", birthdayPostDue(ctx.env, ctx.url.origin));
   const knownLabels = await ownLabels(db); // the owner's labels, to suggest as they write (public/static/labels.js)
   const [stream, friendRows, onThisDayPosts, newDevicesFound, newNotifying, securityFix, auto, checkFailure,
-    friendChecks, checkGrantState, asking, introductions, recovered, lookAfterFound, archiveDropped, identity, gone, movingRows, sent, busy, audience] = await Promise.all([
+    friendChecks, checkGrantState, asking, introductions, recovered, lookAfterFound, identity, gone, movingRows, sent, busy, audience] = await Promise.all([
     homeStream(ctx), // the owner's posts, friends' and groups': friends' asked for again below, after the page has gone
     // Friends: whose site has gone quiet or said no (friendcopies.js gone) shows on Friends instead of Home.
     all(db, `SELECT * FROM connections WHERE ${friendSql()} ORDER BY name COLLATE NOCASE`),
@@ -117,8 +117,6 @@ export async function home(ctx, params) {
     all(db, `${INTRODUCTIONS_SQL} LIMIT 3`, [now() - INTRODUCTION_DAYS * 86400]),
     recoveredHere(db, ctx.user), // got back in through Cloudflare, on this device (recover.js)
     selfHosted(ctx.env) ? null : lookAfterFacts(db),
-    // The Facebook archive was too big to move into the site's own object (sitecopy.js): import it again.
-    hasSetting(db, SETTING.archiveDropped),
     // A change to the owner's identity waiting to take effect (keys.js): shown until it does, or is cancelled.
     identitySummary(ctx.env),
     // The owner has moved away (owner.js ownMove): this site only says where now.
@@ -160,7 +158,7 @@ export async function home(ctx, params) {
   // Self-hosted (hosting.js), there are no checks either way, nor automatic updates: nothing about them on Home.
   if (selfHosted(ctx.env)) {
     return { own, friendOwn, groupOwn, next, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience, knownLabels,
-      newDevices: newDevicesFound, newNotifying, securityFix, recovered, asking, introductions, archiveDropped, identityChange, moved, friendsMoving, sent, statusAway, pushKey: notifyKey };
+      newDevices: newDevicesFound, newNotifying, securityFix, recovered, asking, introductions, identityChange, moved, friendsMoving, sent, statusAway, pushKey: notifyKey };
   }
   return {
     own, friendOwn, groupOwn, next, onThisDay: onThisDayPosts, friends: friendRows, reportsWaiting, audience, knownLabels,
@@ -172,6 +170,6 @@ export async function home(ctx, params) {
     checkGrant: checkGrantState, // a problem with it, if there is one
     // The one reminder that the site can look after itself (keep up to date, let friends' sites check it), if it can't yet.
     lookAfter: await lookAfterReminder(db, auto, checkGrantState, lookAfterFound),
-    asking, introductions, archiveDropped, busy,
+    asking, introductions, busy,
   };
 }

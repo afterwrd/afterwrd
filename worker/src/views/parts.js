@@ -282,19 +282,18 @@ export function olderLink(ctx, next, back) {
 /**
  * Friends to tick, to invite to an event (or, with `legend` and `note`, for a post or a list), with a box to find one by
  * name when there are many. `none`: what to say if there's nobody to pick. `checked`: ids ticked already. `extra`: more
- * inside the box, after the note. `waiting`: friends who can't be picked yet (their sites aren't set up), shown greyed.
+ * inside the box, after the note.
  * @param {{ id: number, name: string }[]} friends
- * @param {{ none?: string, legend?: string, checked?: number[], extra?: any, hidden?: boolean, note?: string, waiting?: { id: number, name: string }[] }} [options]
+ * @param {{ none?: string, legend?: string, checked?: number[], extra?: any, hidden?: boolean, note?: string }} [options]
  */
-export function friendPicker(friends, { none = "", legend = "Who's invited", checked = [], extra = "", hidden = false, waiting = [],
+export function friendPicker(friends, { none = "", legend = "Who's invited", checked = [], extra = "", hidden = false,
   note = "Only the friends you invite see the event. Everyone invited sees who's going and who might." } = {}) {
-  if (!friends.length && !waiting.length) return none && html`<p class="meta">${none}</p>`;
+  if (!friends.length) return none && html`<p class="meta">${none}</p>`;
   return html`<fieldset class="guest-picker"${hidden && raw(" hidden")}>
   <legend>${legend}</legend>
   ${friends.length > 8 && html`<input type="search" class="guest-filter" placeholder="Find a friend" aria-label="Find a friend">`}
   <div class="guest-options">${friends.map((f) => html`<label><input type="checkbox" name="guest" value="${f.id}"${checked.includes(f.id) && raw(" checked")}><span>${f.name}</span></label>`)}
-  ${waiting.map((f) => html`<label class="waiting" title="Their site isn't set up yet"><input type="checkbox" disabled><span>${f.name} <span class="meta">(not set up yet)</span></span></label>`)}</div>
-  ${waiting.length > 0 && html`<p class="meta">Greyed out: their sites aren't set up yet, so they can't be chosen. They can once they are.</p>`}
+</div>
   ${note && html`<p class="meta">${note}</p>`}
   ${extra}
 </fieldset>
@@ -352,7 +351,7 @@ export function composer(kind, { placeholder = "Write something, or add photos",
   return html`<form class="card composer${friend ? " to-friend" : ""}${diary ? " diary" : ""}" id="composer" data-signs${aims}>
   <textarea name="text"${draft} rows="2" maxlength="5000" placeholder="${placeholder}" aria-label="New post"></textarea>
   ${labelsBox(knownLabels, groupLabels)}
-  ${own && friendPicker(audience.friends, { legend: "Who can see this", hidden: true, waiting: audience.waiting ?? [], note: "Only the friends you tick, and you, see this post.",
+  ${own && friendPicker(audience.friends, { legend: "Who can see this", hidden: true, note: "Only the friends you tick, and you, see this post.",
     extra: html`<label class="save-list"><span>Save them as a list called <span class="meta">(if you like)</span></span>
       <input name="save" maxlength="60" placeholder="Close friends" autocomplete="off"></label>` })}
   ${own && dataScript("audience-choices", audience)}

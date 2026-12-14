@@ -544,7 +544,6 @@ form.list-form + form { margin-top: 1rem; }
 .who-sees summary { cursor: pointer; font: 800 0.95rem var(--round); }
 .who-sees p { margin: 0.4rem 0 0; }
 .list-form .guest-picker { margin: 0.25rem 0; }
-.guest-options label.waiting { color: var(--muted); cursor: default; }
 .list-form .tick { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; }
 .list-form .tick input { width: auto; }
 .friend-lists .card { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }

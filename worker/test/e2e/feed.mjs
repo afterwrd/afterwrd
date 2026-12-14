@@ -1088,8 +1088,9 @@ check("Remove friend forgets Gail, back on Friends", new URL(ann.url()).pathname
   && sql(stateA, "SELECT COUNT(*) AS n FROM connections WHERE id = 9001")[0].n === 0);
 sql(stateA, "DELETE FROM connections WHERE id >= 9000");
 
-// A friend whose site isn't set up yet: it answers as afterwrd does (/_version), but has no identity
-// (/.well-known/afterwrd sends you to sign in). Not missing, and not gone: it isn't set up yet.
+// A friend whose site answers as afterwrd does (/_version) but has no identity (/.well-known/afterwrd sends you to
+// sign in): a site from before afterwrd 2.0.0 that never set up signing. Since 3.0.0 there's no "not set up yet": it
+// can't be asked for anything, so it's a site that isn't answering, as any other.
 const oldSite = createServer((req, res) => {
   if (req.url.startsWith("/_version")) { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ id: null })); return; }
   res.writeHead(302, { Location: "/_auth/login" }); res.end();
@@ -1098,23 +1099,10 @@ await new Promise((resolve) => oldSite.listen(8795, "127.0.0.1", resolve));
 sql(stateA, `INSERT INTO connections (id, origin, name, created_at, connected_at, approved_at, reached_at)
   VALUES (9003, 'http://localhost:8795', 'Old Olive', 1700000000, 1700000000, 1700000000, 1760000000)`);
 await ann.goto(`${A}/`);
-const olive = () => sql(stateA, "SELECT unmoved_since, missing_since, said_no, items_checked_at FROM connections WHERE id = 9003")[0];
-check("a friend whose site isn't set up yet is noted as such, not as missing", await waitFor(() => olive().unmoved_since > 0)
-  && olive().missing_since === null && olive().said_no === 0, JSON.stringify(olive()));
-check("…and asked again in a day, not an hour", olive().items_checked_at > Math.floor(Date.now() / 1000) + 20 * 3600);
-await ann.goto(`${A}/`);
-const oliveNotices = (await ann.$$eval(".notice", (l) => l.map((p) => p.textContent))).join(" | ");
-check("Home says Olive's site isn't set up yet (back, as it's someone new)", oliveNotices.includes("Old Olive's site isn't set up yet"), oliveNotices);
-check("…not that it couldn't be reached, or that she hasn't approved you", !/Couldn't reach Old Olive|Waiting for Old Olive/.test(oliveNotices), oliveNotices);
-await ann.goto(`${A}/friend`);
-const oliveCard = await ann.$$eval(".friend-list li", (l) => l.find((li) => li.textContent.includes("Old Olive"))?.querySelector(".silent")?.outerHTML ?? "");
-check("Friends says so too, with no Remove friend beside it", oliveCard.includes("isn't set up yet") && !oliveCard.includes("<button"), oliveCard);
-// Her site goes: now it's missing, as any other.
+const olive = () => sql(stateA, "SELECT identity, missing_since, said_no FROM connections WHERE id = 9003")[0];
+check("a friend's site with no identity is one that isn't answering", await waitFor(() => olive().missing_since > 0)
+  && olive().identity === null && olive().said_no === 0, JSON.stringify(olive()));
 await new Promise((resolve) => oldSite.close(resolve));
-sql(stateA, "UPDATE connections SET items_checked_at = NULL WHERE id = 9003");
-await ann.goto(`${A}/`);
-check("a site that stops answering altogether is missing, not \"not set up yet\"", await waitFor(() => olive().missing_since > 0 && olive().unmoved_since === null),
-  JSON.stringify(olive()));
 sql(stateA, "DELETE FROM connections WHERE id = 9003");
 
 // Cara removed Ann while Ann's site couldn't be told: Cara's site now says Ann's isn't connected.

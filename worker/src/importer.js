@@ -22,7 +22,7 @@ import { ownUsage } from "./allowances.js";
 import { selfHosted } from "./hosting.js";
 import { headerMe } from "./photos.js";
 import { friendsSee, recountShared } from "./share.js";
-import { removeSetting, SETTING, setSetting } from "./settings.js";
+import { SETTING, setSetting } from "./settings.js";
 
 // Of the Facebook download, what friends' sites can be shown (share.js), if the owner says so.
 const FRIENDS_CAN_SEE = ["posts", "photos"];
@@ -253,8 +253,6 @@ async function finish(env, { sections, friends = [] }) {
     ...unlinked.map((s) => db.prepare(s)),
     setSetting(db, SETTING.sections, JSON.stringify(sections)),
     setSetting(db, SETTING.friendsSee, JSON.stringify(friendsSee)),
-    // Imported again: Home stops asking for it (sitecopy.js, when the archive was too big to move).
-    removeSetting(db, SETTING.archiveDropped),
     ...recountShared(db),
   ]);
 

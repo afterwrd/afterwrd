@@ -98,7 +98,7 @@ const friendsList = (ctx, { friends, facebook, fbLink, linkForm }) => friends.le
     </a>
     <nav class="friend-tabs"><a href="${friendBase(c)}/posts">Posts</a><a href="${friendBase(c)}/photos">Photos</a>${friends.length > 1
       && html`<a href="/_admin/connections/${c.id}/introduce">Introduce</a>`}</nav>
-    ${friendSilence(c) && html`<div class="meta silent">${friendSilence(c)} ${!c.unmoved_since && removeFriend(c, "chip danger")}</div>`}
+    ${friendSilence(c) && html`<div class="meta silent">${friendSilence(c)} ${removeFriend(c, "chip danger")}</div>`}
     ${c.person ? linkForm(c, html`<span class="meta">On Facebook as ${fbLink(c.person)}</span>
         <input type="hidden" name="unlink" value="1"><button class="link">Unlink</button>`)
       : c.suggestion ? linkForm(c, html`<span>Is this <strong>${c.suggestion.name}</strong> from your Facebook download?</span>
@@ -226,7 +226,6 @@ function removeFriend(c, look) {
 /** Why a friend's site isn't being heard from, once it's gone quiet (friendcopies.js), or null. */
 function friendSilence(c) {
   if (c.said_no) return html`Their site says you're no longer connected, so ${c.name} may have removed you as a friend.`;
-  if (c.unmoved_since) return html`Their site isn't set up yet. You'll see ${c.name}'s posts once it is.`;
   if (!gone(c)) return null;
   return html`Their site hasn't answered since ${fmtDate(c.reached_at ?? c.connected_at)}. It may be offline, or gone for good.`;
 }
@@ -337,7 +336,7 @@ const PRIVATE_LISTS = "Only you see your lists. Nobody is told they're on one, o
 const onList = (list, friends) => friends.filter((f) => list.members.includes(f.id)).map((f) => f.name);
 
 /** Lists: the owner's own lists of friends, for choosing who sees a post, and making a new one. */
-export function friendListsPage(ctx, { lists, friends, waiting }) {
+export function friendListsPage(ctx, { lists, friends }) {
   return page(ctx, "Lists", html`
 <p class="crumbs"><a href="/friend">Friends</a> /</p>
 <h1>Lists</h1>
@@ -350,7 +349,7 @@ ${lists.length ? html`<ul class="friend-list friend-lists">${lists.map((l) => ht
 <h2>New list</h2>
 ${friends.length ? html`<form method="post" action="/_admin/lists" class="stack list-form">
   <label><span>Its name</span><input name="name" required maxlength="60" placeholder="Family" autocomplete="off"></label>
-  ${friendPicker(friends, { legend: "Who's on it", note: "", waiting })}
+  ${friendPicker(friends, { legend: "Who's on it", note: "" })}
   <div class="actions-row"><button class="chip primary">Make the list</button></div>
 </form>` : html`<p class="meta">When you have friends on afterwrd, you can put them on lists here.</p>`}`);
 }
@@ -359,14 +358,14 @@ ${friends.length ? html`<form method="post" action="/_admin/lists" class="stack 
  * One list: its name and who's on it, changed. Anyone taken off can be taken off the earlier posts it was used for too
  * (ticked to start with); anyone added sees only posts from now on.
  */
-export function friendListPage(ctx, { list, friends, waiting }) {
+export function friendListPage(ctx, { list, friends }) {
   return page(ctx, list.name, html`
 <p class="crumbs"><a href="/friend">Friends</a> / <a href="/friend/lists">Lists</a> /</p>
 <h1>${list.name}</h1>
 <form method="post" action="/_admin/lists/${list.id}" class="stack list-form">
   <input type="hidden" name="back" value="/friend/lists/${list.id}">
   <label><span>Its name</span><input name="name" required maxlength="60" value="${list.name}" autocomplete="off"></label>
-  ${friendPicker(friends, { legend: "Who's on it", checked: list.members, waiting,
+  ${friendPicker(friends, { legend: "Who's on it", checked: list.members,
     note: "Anyone you add sees posts shared with this list from now on, not earlier ones." })}
   <label class="tick"><input type="checkbox" name="earlier" value="1" checked> Also hide earlier ${list.name} posts from anyone you take off</label>
   <div class="actions-row"><button class="chip primary">Save</button><a class="chip" href="/friend/lists">Not now</a></div>

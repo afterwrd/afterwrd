@@ -22,18 +22,14 @@ const MAX_ON_LIST = 100;
  * @param {D1Database} db
  */
 export async function audienceChoices(db) {
-  const [friends, lists, members, waiting] = await Promise.all([
+  const [friends, lists, members] = await Promise.all([
     db.prepare(`SELECT id, name, identity FROM connections WHERE ${friendSql()} AND identity IS NOT NULL ORDER BY name COLLATE NOCASE`).all(),
     db.prepare("SELECT id, name FROM friend_lists ORDER BY name COLLATE NOCASE").all(),
     db.prepare("SELECT list_id, connection_id FROM friend_list_members").all(),
-    // Friends whose identity isn't known here yet (their site isn't set up: calls.js friendPerson, asked again each day): a post for chosen friends is locked to identities, so they can't be chosen
-    // yet, but are shown, greyed, so nobody seems to be missing.
-    db.prepare(`SELECT id, name FROM connections WHERE ${friendSql()} AND identity IS NULL ORDER BY name COLLATE NOCASE`).all(),
   ]);
   const known = new Set(friends.results.map((f) => Number(f.id)));
   return {
     friends: friends.results.map((f) => ({ id: Number(f.id), name: String(f.name), person: String(f.identity) })),
-    waiting: waiting.results.map((f) => ({ id: Number(f.id), name: String(f.name) })),
     lists: lists.results.map((l) => ({ id: Number(l.id), name: String(l.name),
       members: members.results.filter((m) => Number(m.list_id) === Number(l.id) && known.has(Number(m.connection_id))).map((m) => Number(m.connection_id)) })),
   };

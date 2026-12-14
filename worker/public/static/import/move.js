@@ -202,42 +202,36 @@ async function run() {
     }
   }
 
-  // With an identity, every post's list is checked against it before anything is taken (src/movein.js).
-  if (about.person) {
-    step("Checking your posts and comments");
-    let after = "";
-    let lists = 0;
-    const total = data.lists?.filter((l) => !l.deleted_at).length ?? 0;
-    do {
-      ({ next: after } = await api("/move/verify", { about, after }));
-      lists = Math.min(total, lists + 20);
-      progress(lists, total, `${lists.toLocaleString("en-GB")} of ${total.toLocaleString("en-GB")}`);
-    } while (after);
-  }
+  // Every post's list is checked against the identity before anything is taken (src/movein.js).
+  step("Checking your posts and comments");
+  let after = "";
+  let lists = 0;
+  const listCount = data.lists?.filter((l) => !l.deleted_at).length ?? 0;
+  do {
+    ({ next: after } = await api("/move/verify", { about, after }));
+    lists = Math.min(listCount, lists + 20);
+    progress(lists, listCount, `${lists.toLocaleString("en-GB")} of ${listCount.toLocaleString("en-GB")}`);
+  } while (after);
 
   step("Putting it all in place");
   await api("/move/finish", { about });
   // This browser signed in before the identity was here, so it can't sign yet: one prompt, as at sign-in (keys.js).
-  if (about.person) {
-    step("Letting this browser sign for you here");
-    window.onbeforeunload = null;
-    try {
-      const key = await newBrowserKey();
-      const start = await keysApi("/browser/start", { browserKey: key.publicKey });
-      const response = await passkeySigns(start.nonce, [await fingerprintOf("delegation", fromB64url(start.delegation))], start.allow);
-      // This browser signs the delegation with its own key too, showing it holds the key it names (keys.js holdsKey).
-      const possession = await signAs("delegation", key.privateKey, fromB64url(start.delegation));
-      const done = await keysApi("/browser/finish", { delegation: start.delegation, response, possession });
-      await keyAllowed(key, done.person, done.expires);
-    } catch {
-      $("error").textContent = "Everything has moved, but this browser can't sign for you yet: sign out and in again before you post.";
-    }
+  step("Letting this browser sign for you here");
+  window.onbeforeunload = null;
+  try {
+    const key = await newBrowserKey();
+    const start = await keysApi("/browser/start", { browserKey: key.publicKey });
+    const response = await passkeySigns(start.nonce, [await fingerprintOf("delegation", fromB64url(start.delegation))], start.allow);
+    // This browser signs the delegation with its own key too, showing it holds the key it names (keys.js holdsKey).
+    const possession = await signAs("delegation", key.privateKey, fromB64url(start.delegation));
+    const done = await keysApi("/browser/finish", { delegation: start.delegation, response, possession });
+    await keyAllowed(key, done.person, done.expires);
+  } catch {
+    $("error").textContent = "Everything has moved, but this browser can't sign for you yet: sign out and in again before you post.";
   }
   document.querySelector("#steps li:last-child").classList.add("done");
   progress(1, 1, "");
-  $("status").innerHTML = about.person
-    ? 'Done: you\'ve moved, with your friends. Their sites find you here as they hear (within the hour), and your old site tells anyone who looks there where you\'ve gone. <a href="/">Go to Home</a>.'
-    : 'Done: everything is here. <a href="/posts">See your posts</a>, then <a href="/friend">add your friends again</a>.';
+  $("status").innerHTML = 'Done: you\'ve moved, with your friends. Their sites find you here as they hear (within the hour), and your old site tells anyone who looks there where you\'ve gone. <a href="/">Go to Home</a>.';
   window.onbeforeunload = null;
 }
 

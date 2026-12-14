@@ -18,7 +18,7 @@ execFileSync(join(worker, "node_modules", ".bin", "wrangler"), ["deploy", "--dry
 rmSync(join(build, "index.js.map"), { force: true });
 rmSync(join(build, "README.md"), { force: true });
 cpSync(join(worker, "public"), join(build, "public"), { recursive: true });
-for (const file of ["entry.js", "d1.js", "files.js", "router.js", "outbound.js", "tools.js"]) cpSync(join(here, file), join(build, file));
+for (const file of ["entry.js", "siteclient.js", "files.js", "router.js", "outbound.js", "tools.js"]) cpSync(join(here, file), join(build, file));
 
 const wrangler = JSON.parse(readFileSync(join(worker, "wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, ""));
 const pkg = JSON.parse(readFileSync(join(worker, "package.json"), "utf8"));

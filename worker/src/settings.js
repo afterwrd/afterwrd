@@ -21,7 +21,6 @@ export const SETTING = {
   checkGrant: "check_grant", friendChecking: "friend_checking", checkAttempts: "check_attempts", friendVersions: "friend_versions",
   checkUploadAway: "check_upload_away", checkFailureAway: "check_failure_away", lookAfterReminded: "look_after_reminded",
   friendsStatusAway: "friends_status_away", sentRoundAt: "sent_round_at", devicesSeen: "devices_seen", devicesSeenRow: "devices_seen_row",
-  archiveDropped: "archive_dropped",
   // A group's own site
   groupClosed: "group_closed",
 };

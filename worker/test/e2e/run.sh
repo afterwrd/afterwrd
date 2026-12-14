@@ -142,9 +142,8 @@ run_selfhosted() { # a self-hosted site (A, HOSTING=self: src/hosting.js) next t
 run_notifications() { # notifications on the owner's devices (src/push.js), their encryption (src/webpush.js), the app
   echo "== webpush"
   (cd "$WORKER" && node test/webpush.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
-  echo "== sqlite" # the database layer's whole numbers (src/sqlite.js), and the one-off move into the site's object
+  echo "== sqlite" # the database layer's whole numbers (src/sqlite.js)
   (cd "$WORKER" && node test/sqlite.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
-  (cd "$WORKER" && node --no-warnings test/sitecopy.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
   (cd "$WORKER" && node --no-warnings test/triggers.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
   echo "== identities" # an identity's address is believed only once fetched from there (security review 2026-11 H1)
   (cd "$WORKER" && node --no-warnings test/identities.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1

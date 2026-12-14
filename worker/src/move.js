@@ -44,14 +44,13 @@ import { logError } from "./errors.js";
 /** The tables that move, in the order they go in. */
 export const MOVED = ["settings", "albums", "posts", "media", "facebook_people", "facebook_post_tags", "facebook_comments",
   "facebook_reactions", "facebook_tagged_photos"];
-// With an identity, these come too: its signed posts and their lists, what the owner sent to friends' posts, their
-// friends, and the browser keys behind it all (checked before they're taken: movein.js).
+// And with the identity: its signed posts and their lists, what the owner sent to friends' posts, their friends, and
+// the browser keys behind it all (checked before they're taken: movein.js).
 const SIGNED = ["items", "item_photos", "item_guests", "item_uninvited", "lists", "list_pages", "sent", "connections", "known_delegations",
   "friend_lists", "friend_list_members", "likes", "liked", "diary_keys", "groups"];
 // Only to check the download by: the identities of everyone who wrote in it, learnt again here as they're met.
 const CHECK_ONLY = ["identities"];
-/** The tables a download brings: with its identity, or (a site that never had one) without. */
-const tablesOf = (about) => (about?.person ? [...MOVED, ...SIGNED, ...CHECK_ONLY] : MOVED);
+/** The tables a download brings. */
 const ALL = [...MOVED, ...SIGNED, ...CHECK_ONLY];
 // Only the owner's choices move from settings; the rest of it is the site's own keys, which the download hasn't got.
 const SETTINGS = ["sections", "friends_see", "profile_hash", "cover_hash", "birthday", "diary_check"];
@@ -124,18 +123,16 @@ async function ready(env, url, about) {
   const from = siteOrigin(about.site, env);
   if (!from) refuse("This download doesn't say which site it came from.");
   if (from === url.origin) refuse("This download is from this site.");
-  // afterwrd 2: a site with an identity moves with it, which comes first (movein.js): the download is taken only once
-  // that's in effect here, and only for that identity, from that site.
-  let mi = null;
-  if (about.person) {
-    mi = await moveIn(env, url);
-    if (!mi || mi.stage === "agree" || mi.stage === "cancelled" || mi.person !== about.person || mi.from !== from) {
-      refuse("This download has your identity in it, so it can only come once your identity has moved here. Start at the top of this page, with your old site's address.");
-    }
-    if (mi.stage === "waiting") refuse(`Your identity moves here on ${new Date(mi.at * 1000).toUTCString().slice(0, 16)}. Make your download on your old site then, and bring it in.`);
-  } else if (Number(about.signed) > 0) {
-    refuse("This download has signed posts but not the identity they're signed by. Make it again from Download everything on your old site.");
+  // A site moves with its identity, which comes first (movein.js): the download is taken only once that's in effect
+  // here, and only for that identity, from that site.
+  if (!about.person) {
+    refuse("This download is from a site that never set up signing, so it can't be moved. Open your old site once, set up signing there, then make the download again.");
   }
+  const mi = await moveIn(env, url);
+  if (!mi || mi.stage === "agree" || mi.stage === "cancelled" || mi.person !== about.person || mi.from !== from) {
+    refuse("This download has your identity in it, so it can only come once your identity has moved here. Start at the top of this page, with your old site's address.");
+  }
+  if (mi.stage === "waiting") refuse(`Your identity moves here on ${new Date(mi.at * 1000).toUTCString().slice(0, 16)}. Make your download on your old site then, and bring it in.`);
   if (about.database !== DATABASE) {
     refuse(`This download was made by afterwrd ${String(about.version ?? "?").slice(0, 20)}, which keeps things differently from `
       + "this site's version. Update whichever of the two sites is older, so both run the same version, then make the download again.");
@@ -144,12 +141,12 @@ async function ready(env, url, about) {
   if (counts.some((c) => c.results[0].n > 0)) {
     refuse("This site already has posts, photos, friends or an import of its own. A site can only be moved into a new one, before anything is on it.");
   }
-  return { ok: true, from, tables: tablesOf(about), mi };
+  return { ok: true, from, tables: ALL, mi };
 }
 
 async function start(env, url, about) {
   await ready(env, url, about);
-  await env.DB.batch([...ALL.map((t) => `DROP TABLE IF EXISTS ${t}_move`), "DROP TABLE IF EXISTS move_checked", ...tablesOf(about).map((t) =>
+  await env.DB.batch([...ALL.map((t) => `DROP TABLE IF EXISTS ${t}_move`), "DROP TABLE IF EXISTS move_checked", ...ALL.map((t) =>
     `CREATE TABLE ${t}_move AS SELECT ${columnsOf(t, null) ?? "*"} FROM ${t} WHERE 0`)].map((s) => env.DB.prepare(s)));
   return { ok: true };
 }
@@ -157,7 +154,6 @@ async function start(env, url, about) {
 /** Checks the download's next lists (movein.js verifyLists); once checking has started, no more rows come. */
 async function verify(env, url, { about, after = "" }) {
   const { mi } = await ready(env, url, about);
-  if (!mi) refuse("There's nothing to check in this download.");
   if (typeof after !== "string" || after.length > 43) refuse("Bad request.");
   /** @type {any} */
   const checked = await verifyLists(env, url, mi, after);
@@ -277,7 +273,6 @@ function settingOk({ key, value }) {
 
 async function finish(env, url, about) {
   const { from, mi } = await ready(env, url, about);
-  const tables = tablesOf(about);
   const db = env.DB;
   const { results: settings } = await db.prepare("SELECT key, value FROM settings_move").all();
   if (!settings.every(settingOk)) refuse("The download has something unexpected in its settings, so nothing was moved.");
@@ -295,25 +290,25 @@ async function finish(env, url, about) {
 
   // One transaction: if anything doesn't fit (a row the tables refuse), none of it happened.
   const statements = [];
-  for (const table of tables.filter((t) => !CHECK_ONLY.includes(t))) {
+  for (const table of ALL.filter((t) => !CHECK_ONLY.includes(t))) {
     const names = (await tableInfo(env, table)).map((c) => c.name);
     statements.push(table === "settings" ? `DELETE FROM settings WHERE key IN (${SETTINGS.map(literal).join(", ")})` : `DELETE FROM ${table}`);
     statements.push(`INSERT INTO ${table} (${names.join(", ")}) SELECT ${names.join(", ")} FROM ${table}_move`);
   }
-  // With an identity (movein.js): only if every list was checked as it now is; the identity becomes this site's.
-  const signed = mi ? identityStatements(url, mi).map(([sql, ...binds]) => db.prepare(sql).bind(...binds)) : [];
-  const dropping = [...tables.map((t) => `DROP TABLE ${t}_move`), ...(mi ? ["DROP TABLE move_checked", "DROP TABLE IF EXISTS move_people"] : [])];
+  // Only if every list was checked as it now is (movein.js); the identity becomes this site's.
+  const signed = identityStatements(url, mi).map(([sql, ...binds]) => db.prepare(sql).bind(...binds));
+  const dropping = [...ALL.map((t) => `DROP TABLE ${t}_move`), "DROP TABLE move_checked", "DROP TABLE IF EXISTS move_people"];
   // No pointers to rows that didn't come (see POINTERS).
   for (const [table, column, target, id, required] of POINTERS) {
     statements.push(required ? `DELETE FROM ${table} WHERE ${column} NOT IN (SELECT ${id} FROM ${target})`
       : `UPDATE ${table} SET ${column} = NULL WHERE ${column} IS NOT NULL AND ${column} NOT IN (SELECT ${id} FROM ${target})`);
   }
   // Only groups with an identity carry on from here.
-  if (tables.includes("groups")) statements.push("DELETE FROM groups WHERE identity IS NULL OR origin IS NULL");
+  statements.push("DELETE FROM groups WHERE identity IS NULL OR origin IS NULL");
   try {
     await db.batch([
       db.prepare(STILL_NEW),
-      ...(mi ? [db.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM own_identity) THEN json('not new') END")] : []),
+      db.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM own_identity) THEN json('not new') END"),
       ...statements.map((s) => db.prepare(s)),
       ...signed,
       ...dropping.map((s) => db.prepare(s)),

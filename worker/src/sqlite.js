@@ -230,16 +230,3 @@ export function frontIsNewer(value, own) {
     return false;
   }
 }
-
-/**
- * The database the site used before it moved into its object (sitecopy.js copies it once, then leaves it alone): the
- * Database object when self-hosted (selfhost/d1.js), or D1. Null if there's neither.
- */
-export function oldDatabase(env) {
-  if (env.DATABASE) {
-    return client((statements, together) => env.DATABASE.get(env.DATABASE.idFromName("db")).query(statements, together), () => {
-      throw new Error("Not for the database being moved.");
-    });
-  }
-  return env.DB ?? null;
-}
