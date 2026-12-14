@@ -3,22 +3,19 @@
 // their browsers (real browser keys, allowed by software passkeys). Then bad writers try their luck with the host, and a
 // bad host tries its luck with readers.
 import { pathToFileURL } from "node:url";
-const { makeRules, signed, readIdentity, makeRecord, checkRecord, recordTrouble, makeStamp, testStampsFrom, stampKeys, answerStamps, Rules, GroupRules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord, readList, local, MemberRules,
+const { makeRules, signed, readIdentity, makeRecord, checkRecord: checkRecordAsIs, recordTrouble: recordTroubleAsIs, makeStamp, stampKeys, Rules, GroupRules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord: takeRecordAsIs, readList, local, MemberRules,
   forgetPeople, learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed, trimCopies, copyAllowance, countCopies, friendCopies, groupCopies,
   signedMember, withWork, sharePosts, shareAlbum, sharePhoto, shareAlbums, writesCheck, ARCHIVE, chargedTo, LIMITS, testLimits, measure, measured }
   = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-const { b64url, concat, encode, fingerprintOf, fromB64url, newKeyPair, publicKeyText, recoveryKey, newRecoveryCode, sha256, signAs,
+const { b64url, concat, decode, encode, fingerprintOf, fromB64url, newKeyPair, publicKeyText, recoveryKey, newRecoveryCode, sha256, signAs,
   statementsChallenge, utf8 } = signed;
 
 let failed = 0;
 const check = (name, ok, detail = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok || !detail ? "" : `  (${detail})`}`); };
 const NOW = 1_800_000_000;
 const DAY = 86400;
-// Until the section on stamps (security review 2026-11 M2), these are records from before stamps: checked at the host's
-// "taken at", as they were.
-testStampsFrom(Number.MAX_SAFE_INTEGER);
 const bytes = (a) => new Uint8Array(a);
 
 // --- people: an identity each, a hosting key, and a browser key allowed by their passkey -----------------------------
@@ -48,6 +45,7 @@ async function softPasskey(origin) {
 }
 const states = new Map();
 const delegations = new Map();
+const hostingOf = new Map(); // person -> their site's hosting key, which stamps what they send
 async function person(origin) {
   const passkey = await softPasskey(origin);
   const hosting = await newKeyPair();
@@ -60,11 +58,24 @@ async function person(origin) {
   const proof = await passkey.sign([id, await fingerprintOf("delegation", delegation)]);
   const state = await readIdentity([{ bytes: doc, sig: { passkey: proof } }], () => 0, NOW);
   states.set(id, state);
+  hostingOf.set(id, hosting.privateKey);
   delegations.set(key, { bytes: b64url(delegation), proof });
   return { id, origin, hosting, browser: { privateKey: browser.privateKey, publicKey: key }, state, passkey,
     chain: [{ bytes: b64url(doc), sig: { passkey: proof } }] };
 }
 const lookups = { identityOf: async (p) => states.get(p) ?? null, delegationOf: async (k) => delegations.get(k) ?? null };
+// Every record needs its writer's site's stamp (records.js). Here a writer's site passes each record on as the host
+// takes it, so one without is stamped by its writer's site at `at`, when it's taken or checked. One that says
+// `stamp: undefined` is sent as it is: a host that dropped its stamp.
+async function stamped(sent, at) {
+  if (!sent || Object.hasOwn(sent, "stamp") || typeof sent.record !== "string") return sent;
+  const bytes = fromB64url(sent.record);
+  const key = hostingOf.get(decode(bytes)?.author);
+  return key ? { ...sent, stamp: await makeStamp(key, await fingerprintOf("record", bytes), at) } : sent;
+}
+const checkRecord = async (sent, opts) => checkRecordAsIs(await stamped(sent, opts.at), opts);
+const recordTrouble = async (sent, opts) => recordTroubleAsIs(await stamped(sent, opts.at), opts);
+const takeRecord = async (db, opts) => takeRecordAsIs(db, { ...opts, sent: await stamped(opts.sent, opts.taken ?? NOW) });
 
 const ann = await person("https://ann.example");
 const bob = await person("https://bob.example");
@@ -75,6 +86,7 @@ const cat = await person("https://cat.example");
 class Host {
   constructor(owner) { this.owner = owner; this.entries = []; this.rules = null; this.list = null; }
   async take(sent, taken = NOW) {
+    sent = await stamped(sent, taken);
     const got = await checkRecord(sent, { ...lookups, at: taken });
     if (!got) return { refused: "doesn't check" };
     if (!this.rules) { this.list = got.fp; this.rules = new Rules({ host: this.owner.id, list: got.fp, owner: got.record.author }); }
@@ -250,7 +262,7 @@ const rules = new Rules({ host: ann.id, list: thread.list, owner: ann.id });
 for (const e of thread.entries) await rules.add({ fp: e.fp, taken: e.taken, record: null });
 const lateHead = await (await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href)).headOf({ host: ann.id, list: thread.list,
   prev: thread.entries.at(-1).head, n: thread.entries.length + 1, fp: lateFp, taken: NOW });
-sneaked.push({ n: thread.entries.length + 1, fp: lateFp, taken: NOW, head: lateHead, sent: late.sent });
+sneaked.push({ n: thread.entries.length + 1, fp: lateFp, taken: NOW, head: lateHead, sent: await stamped(late.sent, NOW) });
 const sneakRead = await read(thread, { entries: sneaked, signedHead: await signHead(ann.hosting.privateKey, { host: ann.id, list: thread.list, n: sneaked.length, head: lateHead }) });
 check("a comment slipped in after closing is spotted, though the host signed it", sneakRead.problem === "unexpected", sneakRead.problem);
 
@@ -360,7 +372,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   const hersFp = await fingerprintOf("record", fromB64url(hers.sent.record));
   const { headOf } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
   const head = await headOf({ host: ann.id, list: chat.list, prev: chat.entries.at(-1).head, n: 3, fp: hersFp, taken: NOW });
-  const fresh = [{ n: 3, fp: hersFp, taken: NOW, head, sent: hers.sent }];
+  const fresh = [{ n: 3, fp: hersFp, taken: NOW, head, sent: await stamped(hers.sent, NOW) }];
   const signedHead = await signHead(ann.hosting.privateKey, { host: ann.id, list: chat.list, n: 3, head });
   const onward = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: chat.list, rules: await makeRules({ host: ann.id, list: chat.list, owner: ann.id }).carryOn(kept), entries: fresh, signedHead, lookups });
   check("reading on from what was kept, a delete of someone else's words is spotted", onward.problem === "unexpected", onward.problem);
@@ -390,6 +402,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   // Removing the laptop was first seen on day 1, so it takes effect on day 8.
   const dee = await readIdentity(chain, (fp) => (fp === removedFp ? NOW + DAY : 0), NOW + 10 * DAY);
   states.set(gFp, dee);
+  hostingOf.set(gFp, ann.hosting.privateKey); // (Dee's identity names Ann's hosting key, to keep this short)
   delegations.set(key, { bytes: b64url(dBytes), proof });
   const said = await makeRecord({ kind: "comment", author: gFp, host: ann.id, item: post.list, seen: seenFirst, prev: null }, { text: "From my laptop" },
     { privateKey: browser.privateKey, publicKey: key });
@@ -400,18 +413,17 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   // --- stamps (security review 2026-11 M2): Dee's site stamps what it passes on, and readers go by that time --------
   // Someone with Dee's laptop, after its removal, signs a new delegation for a browser key of theirs with the laptop's
   // passkey, and a comment with it, and a host they run dates it before the removal. Before stamps, that checked, for good.
+  // (Dee's site would never stamp it: they could only send it unstamped, or with a stamp of their own making.)
   const thiefBrowser = await newKeyPair();
   const thiefKey = await publicKeyText(thiefBrowser.publicKey);
   const thiefD = encode({ v: 2, kind: "delegation", person: gFp, key: thiefKey, origin: "https://dee.example", expires: NOW + 400 * DAY });
   delegations.set(thiefKey, { bytes: b64url(thiefD), proof: await laptop.sign([await fingerprintOf("delegation", thiefD)]) });
   const forged = await makeRecord({ kind: "comment", author: gFp, host: ann.id, item: post.list, seen: seenFirst, prev: null }, { text: "Not from Dee" },
     { privateKey: thiefBrowser.privateKey, publicKey: thiefKey });
-  check("(before stamps: a removed passkey's new delegation, dated before the removal by the host, checks)",
-    (await checkRecord(forged.sent, { ...lookups, at: NOW + 2 * DAY }))?.content.text === "Not from Dee");
-  testStampsFrom(NOW + 5 * DAY);
-  check("a record a host took from when stamps are needed, without one, doesn't check",
-    (await recordTrouble(forged.sent, { ...lookups, at: NOW + 6 * DAY })).why === "unstamped");
-  check("…nor one with its stamp taken off", (await recordTrouble({ ...forged.sent, stamp: undefined }, { ...lookups, at: NOW + 6 * DAY })).why === "unstamped");
+  const bare = (sent) => ({ ...sent, stamp: undefined });
+  check("a record without its writer's site's stamp doesn't check, however early its host says it took it",
+    (await recordTrouble(bare(forged.sent), { ...lookups, at: NOW + 2 * DAY })).why === "unstamped");
+  check("…nor an honest one with its stamp taken off", (await recordTrouble(bare(said.sent), { ...lookups, at: NOW + 2 * DAY })).why === "unstamped");
   const forgedFp = (sent) => fingerprintOf("record", fromB64url(sent.record));
   const stampAt = async (sent, at) => ({ ...sent, stamp: await makeStamp(ann.hosting.privateKey, await forgedFp(sent), at) });
   const honest = await stampAt(said.sent, NOW + 2 * DAY);
@@ -427,32 +439,20 @@ check("a comment slipped in after closing is spotted, though the host signed it"
   check("a stamp by any other site's key doesn't check", (await recordTrouble(notDees, { ...lookups, at: NOW + 6 * DAY })).why === "bad");
   check("…nor one moved onto another record", (await recordTrouble({ ...forged.sent, stamp: honest.stamp }, { ...lookups, at: NOW + 6 * DAY })).why === "bad");
   check("…nor one changed", (await recordTrouble({ ...said.sent, stamp: { ...honest.stamp, at: honest.stamp.at - 1 } }, { ...lookups, at: NOW + 6 * DAY })).why === "bad");
-  check("a record from before stamps were needed, without one, is checked at the host's word, as before",
-    (await checkRecord(said.sent, { ...lookups, at: NOW + 2 * DAY }))?.content.text === "From my laptop");
-  // Past the cut-over by the reader's clock (security review 2026-12 4b-1), every record needs its stamp, whenever its
-  // host says it took it: each site has stamped what it sent before stamps by then (backstamp.js).
-  testStampsFrom(Number.MAX_SAFE_INTEGER, 0);
-  check("past the cut-over, a record without a stamp doesn't check, however early its host says it took it",
-    (await recordTrouble(said.sent, { ...lookups, at: NOW + 2 * DAY })).why === "unstamped");
-  check("…nor the thief's, dated before the removal", (await recordTrouble(forged.sent, { ...lookups, at: NOW + 2 * DAY })).why === "unstamped");
-  check("…but one Dee's site stamped (then, or later for what it sent before stamps) checks",
-    (await checkRecord(honest, { ...lookups, at: NOW + 2 * DAY }))?.content.text === "From my laptop");
-  testStampsFrom(Number.MAX_SAFE_INTEGER);
   // A stamp made later is signed with the key the site has then, which may have been replaced since; never one
   // replaced before the stamp's time.
   const keyed = { current: { hosting: "K3" }, history: [{ doc: { hosting: "K1" }, from: 0 }, { doc: { hosting: "K2" }, from: 100 }, { doc: { hosting: "K3" }, from: 200 }] };
   check("a stamp may be signed with the key of its time, or any since", [...stampKeys(keyed, 50)].sort().join() === "K1,K2,K3");
   check("…but not one replaced before then", [...stampKeys(keyed, 150)].sort().join() === "K2,K3");
-  // In a list, an unstamped record is left out (shown as failed), not held against the host: its writer's site may
-  // be one that hadn't updated yet.
+  // In a list, an unstamped record is left out (shown as failed), not held against the host: this reader can't tell
+  // whether its writer's site never sent it or the host dropped the stamp.
   const stamping = new Host(ann);
   await stamping.take((await makeRecord({ kind: "item", author: ann.id, host: ann.id }, { text: "Stamps" }, ann.browser)).sent);
-  await writeAndTake(bob, stamping, { kind: "comment" }, { text: "Before stamps" });
-  testStampsFrom(NOW - DAY);
+  await writeAndTake(bob, stamping, { kind: "comment" }, { text: "Stamped, then not" });
+  for (const e of stamping.entries) e.sent = bare(e.sent);
   const shown = await read(stamping);
-  check("a list with an unstamped record from when they're needed still reads, without it",
+  check("a list whose records have lost their stamps still reads, without them",
     !shown.problem && shown.entries[1].state === "failed" && shown.entries[0].state === "failed", `${shown.problem} ${shown.entries.map((e) => e.state)}`);
-  testStampsFrom(Number.MAX_SAFE_INTEGER);
 }
 
 // --- the host's own storage (hosted.js), on real SQLite through the site's database layer --------------------------
@@ -511,32 +511,6 @@ check("a comment slipped in after closing is spotted, though the host signed it"
     && !JSON.stringify(back.entries).includes(b64url(encode({ text: `hello from ${writer.origin}` }))), seen.problem);
   const since = await readList(db, itemRecord.fp, { host, after: 60 });
   check("a reader that has checked up to 60 reads only what's after", since.entries.length === 2 && since.entries[0].n === 61);
-
-  // Back-stamping (security review 2026-12 4b-1): a writer's site gives the host stamps for records it passed on before
-  // stamps, each at when it did; the host puts each on its entry, if it's theirs and checks with it.
-  const later = answers.find((a) => a.entry.n === 30).entry;
-  const laterBy = crowd[made.findIndex((m) => m.fp === later.fp)];
-  const stampFor = async (who, fp, at, key = who.hosting.privateKey) => ({ fp, list: itemRecord.fp, ...(await makeStamp(key, fp, at)) });
-  const entryOf = (fp) => raw.prepare("SELECT entries FROM list_pages WHERE list = ?").all(itemRecord.fp).flatMap((r) => JSON.parse(r.entries)).find((e) => e.fp === fp);
-  const theirs = await stampFor(laterBy, later.fp, NOW + 1);
-  check("a writer's site's stamp for its record here, sent before stamps, goes on its entry",
-    (await answerStamps({ DB: db }, laterBy.id, { stamps: [theirs] }, { lookups })).stamped.join() === later.fp && entryOf(later.fp).sent.stamp?.at === NOW + 1);
-  testStampsFrom(Number.MAX_SAFE_INTEGER, 0);
-  const afterCut = await readList(db, itemRecord.fp, { host });
-  const readAfter = await checkList({ host: ann.id, hostingKey: ann.state.current.hosting, list: itemRecord.fp, rules: makeRules({ host: ann.id, list: itemRecord.fp, owner: ann.id }), entries: afterCut.entries, signedHead: afterCut.signedHead, lookups });
-  check("…so past the cut-over it still shows, and the list still checks, while one nobody stamped doesn't show",
-    !readAfter.problem && readAfter.entries.find((e) => e.n === 30)?.state === "ok" && readAfter.entries.find((e) => e.n === 31)?.state === "failed", readAfter.problem);
-  testStampsFrom(Number.MAX_SAFE_INTEGER);
-  const other = answers.find((a) => a.entry.n === 31).entry;
-  const otherBy = crowd[made.findIndex((m) => m.fp === other.fp)];
-  check("a stamp for someone else's record isn't put on it", !(await answerStamps({ DB: db }, laterBy.id, { stamps: [await stampFor(laterBy, other.fp, NOW + 1)] }, { lookups })).stamped.length
-    && !entryOf(other.fp).sent.stamp);
-  check("…nor one signed by another site's key", !(await answerStamps({ DB: db }, otherBy.id, { stamps: [await stampFor(otherBy, other.fp, NOW + 1, laterBy.hosting.privateKey)] }, { lookups })).stamped.length);
-  check("…nor one from after the host took it", !(await answerStamps({ DB: db }, otherBy.id, { stamps: [await stampFor(otherBy, other.fp, NOW + 1000)] }, { lookups })).stamped.length
-    && !entryOf(other.fp).sent.stamp);
-  const stampedAlready = await answerStamps({ DB: db }, laterBy.id, { stamps: [await stampFor(laterBy, later.fp, NOW)] }, { lookups });
-  check("one that has a stamp keeps it", stampedAlready.stamped.join() === later.fp && entryOf(later.fp).sent.stamp.at === NOW + 1);
-  check("a host takes at most 200 at a time", (await answerStamps({ DB: db }, laterBy.id, { stamps: Array(201).fill(theirs) }, { lookups })).status === 413);
 
   // A long list: 520 entries, from 26 people writing 20 each, in turn.
   const longItem = await makeRecord({ kind: "item", author: ann.id, host: ann.id }, { text: "Long" }, ann.browser);
@@ -717,6 +691,7 @@ let siteSchema = [];
   check("a person named only as the writer of records that don't check isn't learnt", count("SELECT COUNT(*) AS n FROM identities") === 0);
   // With a record of theirs that checks, they are, and it's counted against the site that sent them.
   const real1 = await makeRecord({ kind: "comment", author: bob.id, host: ann.id, item: "i".repeat(43), seen: null, prev: null }, { text: "hi" }, bob.browser);
+  real1.sent = await stamped(real1.sent, real);
   await learnPeopleIn(env, { [bob.id]: { chain: bob.chain } }, signersIn({ items: [{ sent: real1.sent, taken: real }] }),
     { delegations: { [bob.browser.publicKey]: delegations.get(bob.browser.publicKey) }, by: GROUP, kind: "group" });
   check("…and one whose record checks is, counted against the group that sent them, today and in all", count(`SELECT COUNT(*) AS n FROM identities WHERE person = '${bob.id}'`) === 1
@@ -724,6 +699,7 @@ let siteSchema = [];
     && count(`SELECT COUNT(*) AS n FROM identity_hosts WHERE person = '${bob.id}' AND host = '${GROUP}'`) === 1
     && count(`SELECT COUNT(*) AS n FROM identities WHERE person = '${bob.id}' AND brought_at IS NOT NULL`) === 1);
   const real2 = await makeRecord({ kind: "comment", author: cat.id, host: ann.id, item: "i".repeat(43), seen: null, prev: null }, { text: "hi" }, cat.browser);
+  real2.sent = await stamped(real2.sent, real);
   // A friend that has brought its first 300 in all may bring 10 a day after (security review 2026-12 3m-2).
   const FRIEND = "F".repeat(43);
   const learnCat = () => learnPeopleIn(env, { [cat.id]: { chain: cat.chain } }, signersIn({ items: [{ sent: real2.sent, taken: real }] }),

@@ -25,7 +25,7 @@ export { handleKeys, hostingKey, identitySummary } from "../../src/keys.js";
 export { ownIdentity } from "../../src/owner.js";
 // What lists.mjs tests (afterwrd 2).
 export { makeRecord, parseRecord, recordOf } from "../../public/static/records.js";
-export { checkRecord, recordTrouble, makeStamp, testStampsFrom, stampKeys, stampKept } from "../../src/records.js";
+export { checkRecord, recordTrouble, makeStamp, stampKeys, stampKept } from "../../src/records.js";
 export { Rules, GroupRules, checkList, signHead, checkHead, headOf, PER_AUTHOR, MAX_ENTRIES } from "../../src/lists.js";
 export { takeRecord, readList, listEntries } from "../../src/hosted.js";
 export { MemberRules, makeRules } from "../../src/members.js";
@@ -64,7 +64,6 @@ export { withWork } from "../../src/later.js";
 export { chargedTo } from "../../src/allowances.js";
 export { LIMITS, EDIT_SECONDS, testLimits } from "../../src/limits.js";
 export { measure, measured } from "../../src/timing.js";
-export { answerStamps } from "../../src/sentchecks.js";
 // What forged.mjs tests of ids (one test of an id: util.js).
 export { ID_PATTERN, idOrNull, isId, readJson } from "../../src/util.js";
 export { pollTrouble } from "../../src/polls.js";

@@ -16,7 +16,6 @@ import { autoState } from "../auto.js";
 import { checkGrant, friendCheckAlerts, lastFailure, lookAfterFacts, lookAfterReminder } from "../friendchecks.js";
 import { selfHosted } from "../hosting.js";
 import { now } from "../util.js";
-import { startBackStamp } from "../backstamp.js";
 import { checkSentRound, sentTrouble } from "../sentchecks.js";
 import { forgetPeople } from "../identities.js";
 import { busyAccount } from "../allowances.js";
@@ -150,8 +149,6 @@ export async function home(ctx, params) {
   background(ctx.env, ctx.work, "Pulling groups' posts", groups_.pullGroups(ctx.env, ctx.url.origin));
   // …then what the owner sent elsewhere, checked with its hosts (sentchecks.js), once an hour at most.
   background(ctx.env, ctx.work, "Checking what was sent", checkSentRound(ctx.env, ctx.url.origin));
-  // …and stamping what the owner signed before stamps, if it's due (backstamp.js).
-  background(ctx.env, ctx.work, "Stamping what was signed before stamps", startBackStamp(ctx.env));
   // …and people only a friend or group that's gone had brought here, forgotten, once a day at most (identities.js).
   background(ctx.env, ctx.work, "Forgetting people nobody brought", forgetPeople(ctx.env));
   // …and what the owner has raised with friends or groups' admins, and what became of it (reports.js), hourly at most.

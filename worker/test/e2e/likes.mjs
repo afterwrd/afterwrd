@@ -95,7 +95,7 @@ await ann.goto(`${A}/`);
 const annSees = await ann.$eval(`#i-${post} details.likes-count`, (d) => d.textContent.replace(/\s+/g, " ")).catch(() => "");
 check("Ann sees one like on her post, and who: Bob", annSees.includes("1") && annSees.includes("Bob Example"), annSees);
 // A like taken before stamps (from a site on an older release) is kept as it was, and nothing looks at it again: it still counts past the cut-over.
-// (These sites need a stamp on anything taken: TEST_STAMPS_FROM is 0.)
+// (Every record needs a stamp to be taken.)
 check("…his like came with his site's stamp", typeof kept.stamp?.at === "number" && typeof kept.stamp?.sig === "string");
 sql(stateA, `UPDATE likes SET sent = json_remove(sent, '$.stamp') WHERE item = '${post}'`);
 check("(its stamp is gone, as on a like taken before stamps)", sql(stateA, `SELECT json_extract(sent, '$.stamp') AS s FROM likes WHERE item = '${post}'`)[0].s === null);

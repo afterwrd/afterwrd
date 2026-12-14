@@ -104,14 +104,13 @@ export async function checkBirthday(envelope, state, clock = now()) {
     || !Number.isSafeInteger(said.at) || said.at > clock + AHEAD) return null;
   if (said.on && (!validDay(said.month, said.day) || typeof said.post !== "boolean")) return null;
   // Its owner's site's stamp, when it kept it (security review 2026-12 A3), as for a signed name (identities.js
-  // checkProfile). `stamped` is kept with it, so what's kept without one can go once one is needed (backstamp.js).
-  const stamped = await keptStamp(envelope.stamp, "birthday", bytes, state, clock);
-  if (stamped === false || (stamped !== null && said.at > stamped + AHEAD)) return null;
+  // checkProfile).
+  const stamped = await keptStamp(envelope.stamp, "birthday", bytes, state);
+  if (stamped === false || said.at > stamped + AHEAD) return null;
   const delegation = typeof envelope.delegation?.bytes === "string" ? fromB64url(envelope.delegation.bytes) : null;
-  const key = delegation && (await checkDelegation(delegation, envelope.delegation.proof, state, stamped ?? said.at));
+  const key = delegation && (await checkDelegation(delegation, envelope.delegation.proof, state, stamped));
   if (!key || key !== envelope.key || !(await checkAs("birthday", key, bytes, envelope.signature))) return null;
-  const mark = stamped === null ? {} : { stamped: true };
-  return said.on ? { on: true, month: said.month, day: said.day, post: said.post, at: said.at, ...mark } : { on: false, at: said.at, ...mark };
+  return said.on ? { on: true, month: said.month, day: said.day, post: said.post, at: said.at } : { on: false, at: said.at };
 }
 
 /** Keeps a friend's checked birthday statement for connection `id`, unless the one kept is as new or newer. */

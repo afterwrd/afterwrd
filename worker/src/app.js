@@ -14,8 +14,6 @@ import { receiveReceipt } from "./receipts.js";
 import { handleIdentity } from "./identities.js";
 import { testSlowSeconds } from "./identity.js";
 import { answerNewSite } from "./movein.js";
-import { startBackStamp } from "./backstamp.js";
-import { testStampsFrom } from "./records.js";
 import { handleAdmin } from "./admin.js";
 import { renderArchive } from "./archive/routes.js";
 import { currentUser, handleAuth, safeNext } from "./auth.js";
@@ -80,7 +78,6 @@ export const handle = (request, env, work) => measure(async () => {
   noteAddress(request.url); // (hosting.js selfHosted)
   env = measured(env);
   if (env.ALLOW_LOCAL_SITES && env.TEST_SLOW_SECONDS) testSlowSeconds(Number(env.TEST_SLOW_SECONDS));
-  if (env.ALLOW_LOCAL_SITES && env.TEST_STAMPS_FROM !== undefined) testStampsFrom(Number(env.TEST_STAMPS_FROM));
   if (env.ALLOW_LOCAL_SITES && env.TEST_CLOSE_SECONDS) testCloseSeconds(Number(env.TEST_CLOSE_SECONDS));
   testLimits(env);
   countRequest(); // today's usage (limits.js), for the busy-account warning
@@ -116,8 +113,6 @@ export const handle = (request, env, work) => measure(async () => {
  */
 export async function daily(env) {
   if (env.GROUP_KEY) return;
-  // Stamping what the owner signed before stamps, and later clearing what others' never were (backstamp.js).
-  await startBackStamp(env).catch((error) => logError("Stamping", error));
   // A site with automatic updates on knows its workers.dev address (hosting.js selfHosted).
   if (env.HOSTING === "self") noteAddress((await autoState(env.DB).catch(() => ({})))?.origin);
   if (selfHosted(env)) return; // both jobs work through Cloudflare (hosting.js)
@@ -219,7 +214,7 @@ async function route(request, env, work) {
   // Moved away: the new site asking what this one holds, to check the download it was given (movein.js).
   if (url.pathname === "/_p/moved") return answerNewSite(request, env, url);
   // afterwrd 2: friends' sites asking about the owner's signed posts, and passing on their owners' comments (friendhost.js).
-  if (url.pathname === "/_p/items" || url.pathname.startsWith("/_p/items/") || url.pathname === "/_p/records" || url.pathname === "/_p/records/check" || url.pathname === "/_p/records/stamp"
+  if (url.pathname === "/_p/items" || url.pathname.startsWith("/_p/items/") || url.pathname === "/_p/records" || url.pathname === "/_p/records/check"
     || url.pathname === "/_p/report" || url.pathname === "/_p/like") return handleFriendItems(request, env, url, work);
   if (url.pathname === "/_p/notes" && request.method === "POST") return receiveNotes(request, env, url, work);
   if (url.pathname === "/_p/mention" && request.method === "POST") return receiveReceipt(request, env, url, work);
@@ -358,7 +353,7 @@ async function routeGroup(request, env, url) {
   // What became of reports, unsigned, as on a person's site (reports.js).
   if (url.pathname === "/_p/reports/check") return handleReportCheck(request, env);
   // afterwrd 2 (step 6c): its posts, as signed items, to members' signed calls (groupposts.js).
-  if (url.pathname === "/_p/items" || url.pathname.startsWith("/_p/items/") || url.pathname === "/_p/records" || url.pathname === "/_p/records/check" || url.pathname === "/_p/records/stamp"
+  if (url.pathname === "/_p/items" || url.pathname.startsWith("/_p/items/") || url.pathname === "/_p/records" || url.pathname === "/_p/records/check"
     || url.pathname === "/_p/people" || url.pathname === "/_p/report" || url.pathname === "/_p/like") return handleGroupItems(request, env, url);
   const signed = await signedFile(request, env, url);
   if (signed) return signed;

@@ -3,7 +3,7 @@
 // for a phone: it makes real WebAuthn assertions (P-256), as a browser would hand to the site.
 import { pathToFileURL } from "node:url";
 const { signed, checkDelegation, checkPasskeyProof, forked, readIdentity, SLOW_SECONDS, checkCall, signCall, CLOCK_SECONDS, checkProfile, parseChain,
-  handleKeys, hostingKey, identitySummary, ownIdentity, local, ensureSchema, stampKept, testStampsFrom } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+  handleKeys, hostingKey, identitySummary, ownIdentity, local, ensureSchema, stampKept } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 import { DatabaseSync } from "node:sqlite";
 const { b64url, checkAs, concat, encode, fingerprintOf, fromB64url, newKeyPair, newRecoveryCode, publicKeyText, recoveryKey, sha256,
   signAs, statementsChallenge, tidyRecoveryCode, utf8 } = signed;
@@ -242,10 +242,7 @@ check("oversized or malformed documents aren't identities", (await readIdentity(
     signature: await signAs("profile", key.privateKey, bytes), delegation: { bytes: b64url(delegation), proof: setupProof },
     ...(stampAt !== null && { stamp: await stampKept(by.privateKey, "profile", bytes, stampAt) }) });
   check("a profile signed by a browser key the person allowed, and stamped by their site, says their name", (await checkProfile(await envelope(profile()), s0, NOW))?.name === "Ann Example");
-  check("…not without its stamp, once stamps are needed (STAMPS_REQUIRED)", (await checkProfile(await envelope(profile(), browser, { stampAt: null }), s0, NOW)) === null);
-  testStampsFrom(Number.MAX_SAFE_INTEGER);
-  check("…which before then is checked at the time it says, as before", (await checkProfile(await envelope(profile(), browser, { stampAt: null }), s0, NOW))?.name === "Ann Example");
-  testStampsFrom(Number.MAX_SAFE_INTEGER, 0);
+  check("…not without its stamp", (await checkProfile(await envelope(profile(), browser, { stampAt: null }), s0, NOW)) === null);
   check("…nor stamped by another site's key", (await checkProfile(await envelope(profile(), browser, { by: await newKeyPair() }), s0, NOW)) === null);
   check("…nor stamped after its browser key ran out, whatever time it says", (await checkProfile(await envelope(profile(), browser, { stampAt: NOW + 31 * DAY }), s0, NOW + 31 * DAY)) === null);
   check("…nor stamped long before it says it was signed", (await checkProfile(await envelope(profile(), browser, { stampAt: NOW - DAY }), s0, NOW)) === null);

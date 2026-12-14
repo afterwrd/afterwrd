@@ -549,7 +549,7 @@ const PROFILE_AHEAD = 600;
 
 /**
  * Whether a signed profile ({bytes, key, signature, delegation: {bytes, proof}, stamp}) is `state`'s person's, as signed
- * by one of their browser keys while it was allowed to, and kept by their site (`stamp`; needed from STAMPS_REQUIRED).
+ * by one of their browser keys while it was allowed to, and kept by their site (`stamp`).
  * Returns the profile ({name, at}) or null.
  */
 export async function checkProfile(envelope, state, clock = now()) {
@@ -559,10 +559,10 @@ export async function checkProfile(envelope, state, clock = now()) {
     || !Number.isSafeInteger(profile.at) || profile.at > clock + PROFILE_AHEAD) return null;
   // Its owner's site's stamp, when it kept it (security review 2026-12 A3): the delegation is checked then, not at the
   // time its signer wrote in it, so a browser signed out (or a removed passkey's) can't date one to before.
-  const stamped = await keptStamp(envelope.stamp, "profile", bytes, state, clock);
-  if (stamped === false || (stamped !== null && profile.at > stamped + PROFILE_AHEAD)) return null;
+  const stamped = await keptStamp(envelope.stamp, "profile", bytes, state);
+  if (stamped === false || profile.at > stamped + PROFILE_AHEAD) return null;
   const delegation = typeof envelope.delegation?.bytes === "string" ? fromB64url(envelope.delegation.bytes) : null;
-  const key = delegation && (await checkDelegation(delegation, envelope.delegation.proof, state, stamped ?? profile.at));
+  const key = delegation && (await checkDelegation(delegation, envelope.delegation.proof, state, stamped));
   if (!key || key !== envelope.key || !(await checkAs("profile", key, bytes, envelope.signature))) return null;
   return { name: profile.name.slice(0, 100), at: profile.at };
 }

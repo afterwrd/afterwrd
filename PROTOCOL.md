@@ -1067,20 +1067,18 @@ the person's own site's word that it kept the profile then, as a record's stamp 
 fingerprint as kind `profile` (`fingerprintOf("profile", bytes)`) in place of a record's.
 
 A reader accepts a profile for identity `state` when (`checkProfile`): the bytes decode to `v` 2, `kind` `"profile"`,
-`person` equal to the id, a string `name` and a safe-integer `at`; if it has a `stamp`, the stamp checks with one of
-the person's hosting keys (as in 5.3) and `at` is no more than 10 minutes after the stamp's; if it has none, the
-reader's clock is before `STAMPS_REQUIRED` (5.3); the delegation checks at the stamp's time, or `at` if there's no
-stamp (4.10) and names `key`; and the signature checks with `key`. Only the first 100 characters of the name are used. A reader keeps a
+`person` equal to the id, a string `name` and a safe-integer `at`; it has a `stamp` (since 3.0.0, always), the stamp
+checks with one of the person's hosting keys (as in 5.3) and `at` is no more than 10 minutes after the stamp's; the
+delegation checks at the stamp's time (4.10) and names `key`; and the signature checks with `key`. Only the first 100 characters of the name are used. A reader keeps a
 profile in place of the one it holds only if its `at` is later, so an old signed profile passed on again can't put back
 an old name.
 
 The owner's site makes the profile bytes and the browser signs them in the background with its key (no prompt). The
 site keeps one only if its `name` is the owner's name there, `at` is within 10 minutes of now, and the key's delegation
-is live, and stamps it as it keeps it (one kept before 2.11.0 is back-stamped at its `at`, 5.1). From
-`STAMPS_REQUIRED`, a reader forgets the profiles it kept without a stamp, and takes the stamped one at its next pull.
+is live, and stamps it as it keeps it.
 It asks for a new one when the name changes or the delegation behind the kept one has less than a day left.
 
-A signed birthday say-so (7.11) is stamped, checked and forgotten the same way (since 2.11.0), as kind `birthday`.
+A signed birthday say-so (7.11) is stamped and checked the same way, as kind `birthday`.
 
 **Where profiles go:** beside an identity in `people`, in the Connect answers and in `/_p/items` (sections 8, 9,
 10).
@@ -1251,15 +1249,6 @@ A record travels as a `sent` object:
   stamps each of its owner's records as it passes it on to another site, or as it takes it onto one of its own lists,
   and only one signed by a browser key whose delegation is live there (not expired, not signed out, its passkey not
   removed). Hosts and readers keep it with the record and pass it on.
-- **Back-stamps** (since 2.11.0, until a later release; security review 2026-12 4b-1). After updating, a person's site
-  stamps once what its owner signed before it stamped anything: each of their records on its own lists, at its
-  `taken`, and each record it passed on to another site (kept in `sent`), at when it did, signed with the hosting key
-  it has now. It gives the second kind to each host, `POST /_p/records/stamp` (a signed call, section 2; on a person's
-  site from a friend, on a group's from a member) with `{stamps: [{fp, list, at, sig}…]}` (at most 200; 413 for more).
-  The host answers `{stamped: [fp…]}`: each it put on its entry, or that already had one. It puts a stamp on an entry
-  only if the entry's record is the caller's owner's, on that list, by browser key, without a stamp, and the record
-  checks with the stamp (5.3, at the entry's `taken`). Nothing else about the entry, or the list's head, changes. One
-  a host didn't answer about is sent again each day until `STAMPS_REQUIRED` (5.3).
 
 The key that signed it is vouched for separately. A browser key is vouched for by a **delegation** (section 4), sent
 beside the record, never inside it: in a write call as `delegation: {bytes, proof}`, and in a list read as a
@@ -1319,19 +1308,18 @@ when all of these hold (`src/records.js` `checkRecord`, which never throws):
 5. `content` is sent exactly when the kind carries content, and then the salt is 16 bytes, the content is at most
    16,384 bytes, its salted SHA-256 equals `body`, and it parses as JSON.
 
-6. If it has a `stamp` (not for one by host): its `at` is a safe integer, its `sig` checks with one of the author's
-   hosting keys: the one now, the one in effect at the stamp's `at`, or any that took effect (at this reader) after
-   the stamp's `at` (since 2.11.0: a back-stamp is signed with the key its site had when it made it), and `at`
-   (below) is no more than 300 seconds before the stamp's `at`: a host can't take a record before its writer's site
-   sent it. If it has none, `at` is before `STAMPS_FROM` (1,797,292,800: 15 December 2026, a week after 2.8.0
-   started stamping) and the reader's clock is before `STAMPS_REQUIRED` (since 2.14.0: 1,797,292,800, 15 December
-   2026, by when every site has back-stamped, 5.1; 21 December 2026 in 2.11.0 to 2.13.x). Otherwise the record doesn't check: as
-   `"unstamped"`, which a reader of a list shows as failed (left out), not as the host's doing (6.10), since the
-   writer's site may not have updated yet; a stamp that doesn't check is `"bad"`. A stamp by a hosting key the author's
+6. It has a `stamp` (not for one by host; since 3.0.0, always): its `at` is a safe integer, its `sig` checks with one
+   of the author's hosting keys: the one now, the one in effect at the stamp's `at`, or any that took effect (at this
+   reader) after the stamp's `at` (a stamp is signed with the key its site had when it made it), and `at` (below) is
+   no more than 300 seconds before the stamp's `at`: a host can't take a record before its writer's site sent it. One
+   with no stamp doesn't check, as `"unstamped"`, which a reader of a list shows as failed (left out), not as the
+   host's doing (6.10), since the reader can't tell whether the writer's site never sent it or the host dropped the
+   stamp; a stamp that doesn't check is `"bad"`. A stamp by a hosting key the author's
    identity is still changing to at this reader (a move not confirmed yet) is `"author"`: not judged yet.
 
-`at` here is the time the check is made for: the host uses its clock now; a reader uses the entry's `taken` time, so a
-record stays good after the delegation behind it has expired, as long as it was good when the host took it.
+`at` here is the time the check is made for: the host uses its clock now; a reader uses the entry's `taken` time. The
+delegation is checked at the stamp's `at`, so a record stays good after the delegation behind it has expired, as long
+as it was good when its writer's site sent it.
 
 The stamp is what stops a host dating a record to suit itself (security review 2026-11 M2). `taken` is only the host's
 word. Without stamps, someone holding a passkey the owner has since removed (or a browser key they've signed out),
@@ -1342,8 +1330,8 @@ the key at the stamp's time.
 > Note: no code path in this version signs a record with a hosting key. Hosts and readers accept such a `remove` or
 > `close`, but the owner's removals are signed by their browser key like everything else.
 
-Source: `src/records.js` `checkRecord`, `recordTrouble`, `HOST_KINDS`, `STAMPS_FROM`, `STAMPS_REQUIRED`, `stampKeys`;
-`src/identity.js` `checkDelegation`, `documentAt`; `src/backstamp.js`; `src/sentchecks.js` `answerStamps`.
+Source: `src/records.js` `checkRecord`, `recordTrouble`, `HOST_KINDS`, `stampKeys`; `src/identity.js`
+`checkDelegation`, `documentAt`.
 
 ### 5.4 Which list a record goes on
 
@@ -1728,8 +1716,7 @@ delegations. Starting at `from` (or at 0 with head ""), for each entry in order:
 3. If `sent` passes `checkRecord` (5.3) at time `taken`, the list rules must accept it as the next entry (below).
    If they refuse, **unexpected**: an entry no honest host would have taken. If `sent` doesn't pass `checkRecord`
    because its writer can't be judged here (unknown or closed, or stamped by a hosting key their identity
-   is still changing to), or because it has no stamp and was taken from `STAMPS_FROM` on (or is read from
-   `STAMPS_REQUIRED` on), the entry is shown as
+   is still changing to), or because it has no stamp, the entry is shown as
    `failed` (hidden) and counted as an entry whose record is gone. Any other failure (a signature that doesn't check, words missing or
    changed, no delegation for its key: an honest host keeps every delegation it took a record with) is **unexpected**.
 4. The reader computes the running head (6.3); it must equal the entry's `head`. Otherwise **broken**.
@@ -4358,12 +4345,10 @@ Source: `src/friendcalls.js` `handleFriendCalls`; `src/checks.js` `receiveChecke
 - **`taken` times are the host's word.** Readers don't check that they rise or that they're in the past. The edit
   window and a poll's closing go by them. A stamped record can't be taken before its stamp, and its key is checked
   at the stamp's time, not `taken`.
-- **Records from before stamps.** Until `STAMPS_REQUIRED` (15 December 2026; 21 December up to 2.13.x), a record without a stamp still checks if
-  its host says it took it before `STAMPS_FROM` (5.3). So until then, someone holding a passkey that was in someone's
-  identity before 15 December 2026, and later removed, could sign new records and have a host they run date them
-  before then. From `STAMPS_REQUIRED`, none checks without a stamp, and each site drops the copies it kept of any
-  (5.1). A record whose writer's site never back-stamped it (gone, or no longer the host's friend or member) stops
-  showing then.
+- **Records from before stamps.** Up to 2.13.x a record without a stamp still checked if its host said it took it
+  before 15 December 2026. Since 3.0.0 none checks without one: each site stamped what it had sent before stamps, and
+  dropped the copies it kept of any that weren't, before 3.0.0 went out. A record whose writer's site never stamped it
+  (gone, or no longer the host's friend or member then) no longer shows.
 - **A host can invent people.** Signatures stop it forging real people, not making new identities that comment, vote
   or join. Pages show people the reader doesn't know by their signed name, and warn when it looks like a
   friend's.

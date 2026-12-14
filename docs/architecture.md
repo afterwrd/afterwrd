@@ -75,8 +75,7 @@ make bigger:
 3. **Keeping what another site just sent:** opening a friend's post keeps its fresh copy and recounts a poll from its
    checked list (`friendItemPost` in `posts.js`), as the pulls that run behind every page do.
 4. **A job the owner didn't ask for, started by the page:** Home makes the owner's birthday post on the day
-   (`birthdayPostDue`, which signs with the hosting key), back-stamps older posts (`backstamp.js`), and starts the checks and
-   pulls that run behind it.
+   (`birthdayPostDue`, which signs with the hosting key), and starts the checks and pulls that run behind it.
 
 Anything else that changes data is an action, behind a POST. **`OWN_PAGES` in `src/views/nav.js`** is the list of pages
 the browser fetches ahead when a pointer rests on a link: it may hold only loaders that do none of the four, because a

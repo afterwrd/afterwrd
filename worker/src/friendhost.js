@@ -8,7 +8,6 @@
 //   GET  /_p/items/<id>        one post's whole list, with the signed head, and the delegations, identity chains and
 //                              signed profiles of everyone in it, so a reader can check comments from people it doesn't know.
 //   POST /_p/records/check     what became of the caller's owner's records here (sentchecks.js answerCheck)
-//   POST /_p/records/stamp     stamps for their records here from before stamps (sentchecks.js answerStamps)
 //   POST /_p/records           {sent, delegation, profile?}: the calling site's owner's own signed record (a comment, an
 //                              edit, a delete) on one of the owner's posts, with the delegation behind it, and their signed
 //                              name (kept, to name them to others in the thread). Answers with the receipt.
@@ -29,7 +28,7 @@ import { recordOf } from "../public/static/records.js";
 
 import { ID_PATTERN, isId, json, now } from "./util.js";
 import { noticeOwn } from "./notes.js";
-import { answerCheck, answerStamps, mineSince } from "./sentchecks.js";
+import { answerCheck, mineSince } from "./sentchecks.js";
 import { illegalMayBuzz, takeReport } from "./reports.js";
 import { notifyLater } from "./push.js";
 import { ownHost } from "./owner.js";
@@ -214,11 +213,6 @@ export async function handleFriendItems(request, env, url, work) {
     const host = await ownHost(env);
     if (!host) return json({ error: "Not found." }, 404);
     const answer = await answerCheck(env, caller.person, asked, { host: host.person, mayRead: (id) => mayCallerSee(db, id, caller.connection.id) });
-    return json(answer, answer.status ?? 200);
-  }
-  // Stamps for the caller's owner's records here from before stamps (sentchecks.js answerStamps).
-  if (request.method === "POST" && url.pathname === "/_p/records/stamp") {
-    const answer = await answerStamps(env, caller.person, bodyJson(body));
     return json(answer, answer.status ?? 200);
   }
   // Telling the owner here about someone else's comment on one of their posts (reports.js): never about the owner's own.
