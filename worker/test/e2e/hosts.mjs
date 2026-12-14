@@ -341,7 +341,7 @@ const standIns = fakes.map((f, i) => createServer((req, res) => {
   req.resume();
   if (req.url === "/.well-known/afterwrd") {
     identityAsked[i]++;
-    setTimeout(() => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ v: 2, chain: f.chain })), slowIdentity[i]);
+    setTimeout(() => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ v: 2, chain: f.chain, settled: f.chain.length })), slowIdentity[i]);
   }
   else res.writeHead(202, { "Content-Type": "application/json" }).end("{}");
 }).listen(8781 + i));
@@ -477,7 +477,7 @@ const malHits = { n: 0 };
 const mal = createServer((req, res) => {
   req.resume();
   if (req.url === "/.well-known/afterwrd") malHits.n++;
-  if (req.url === "/.well-known/afterwrd") res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ v: 2, chain: zed.chain }));
+  if (req.url === "/.well-known/afterwrd") res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ v: 2, chain: zed.chain, settled: zed.chain.length }));
   else res.writeHead(404).end();
 }).listen(8786);
 const malKey = await newKeyPair();

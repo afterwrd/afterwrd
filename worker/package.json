@@ -5,7 +5,7 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --var OUTBOX_KEY:local-dev-key",
     "owner": "node scripts/owner.mjs",
     "release": "node scripts/release.mjs",
     "notices": "node scripts/notices.mjs",

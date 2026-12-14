@@ -37,7 +37,7 @@ import { headerMe } from "./photos.js";
 import { confirmPage, connectionsMessage, connectionsPage, introducedPage, introducePage, togetherPage } from "./views/connections.js";
 import { rateWindow } from "./limits.js";
 import { later } from "./later.js";
-import { bodyBytes, bodyJson, callFriend, isBehind, siteCalling } from "./calls.js";
+import { bodyBytes, bodyJson, callFriend, siteCalling } from "./calls.js";
 import { checkProfile, fetchIdentity, identityState } from "./identities.js";
 import { pullItems } from "./friendcopies.js";
 import { ownerName, ownProfile } from "./owner.js";
@@ -111,7 +111,7 @@ async function accept(request, env, url, token) {
   if (!bytes) return json({ error: "That's too big." }, 413);
   if (!(await openLink(db, token))) return json({ error: "This friend link has already been used." }, 404);
   const caller = await siteCalling(request, env, url, bytes);
-  if (!caller) return json({ error: "Couldn't confirm your site: it needs a newer afterwrd, with signing set up in Your devices." }, 400);
+  if (!caller) return json({ error: "Couldn't confirm which site is asking." }, 400);
   const origin = caller.from;
   if (origin === url.origin) return json({ error: "That's a link to your own site." }, 400);
   const existing = await db.prepare("SELECT 1 FROM connections WHERE origin = ? AND connected_at IS NOT NULL").bind(origin).first();
@@ -540,22 +540,21 @@ function parseLink(link, url, env) {
  * Asks the site at `origin` to be friends, at `path` there (a link's accept, or /_connect/ask with `extra`): a signed
  * call with the owner's signed name. Their identity is learnt first, at their own address, so this site knows who it's
  * asking; their answer (their signed name) comes from that address too. Returns { name } or { error, status }: `status`
- * is what this site tells the owner; `gone` that their site is older (isBehind); `theirs` what their site answered, when
- * it did (0: nothing).
+ * is what this site tells the owner; `theirs` what their site answered, when it did.
  */
 async function handshake(env, url, origin, path, extra = {}, expect = null) {
   const db = env.DB;
   const existing = await db.prepare("SELECT * FROM connections WHERE origin = ?").bind(origin).first();
   if (existing?.connected_at) return { error: `You're already connected with ${existing.name}.`, status: 409 };
   const identity = await fetchIdentity(env, origin).catch(() => null);
-  if (!identity) return { error: `${host(origin)} needs a newer afterwrd, with signing set up in Your devices.`, status: 400, gone: true };
+  if (!identity) return { error: `${host(origin)} didn't answer as an afterwrd site.`, status: 400 };
   if (expect && identity.id !== expect) return { error: `The site at ${host(origin)} isn't theirs, so nothing was asked.`, status: 409 };
   let reply;
   try {
     reply = await callFriend(env, url.origin, origin, path,
       { body: { name: await ownerName(db), profile: await ownProfile(db), ...extra }, timeout: 25_000 });
   } catch (error) {
-    return { error: error.message, status: 400, gone: isBehind(error), theirs: error.status };
+    return { error: error.message, status: 400, theirs: error.status };
   }
   const name = await signedName(env, identity.id, reply.profile, reply.name);
   // This side asked, so it's approved here; theirs waits for their owner.
@@ -618,12 +617,11 @@ async function askWithRetry(env, url, origin, extra, expect = null) {
 }
 
 /**
- * What the owner is told when asking `name` to be friends didn't go (`done`: askWithRetry's answer): that their site is
- * older; or the words of whoever said why, when that's worth showing (already friends or asked, busy, or the site
- * isn't theirs: 409 and 429, and this site's own); otherwise `otherwise`, when there is one, for their site not taking it.
+ * What the owner is told when asking `name` to be friends didn't go (`done`: askWithRetry's answer): the words of
+ * whoever said why, when that's worth showing (already friends or asked, busy, or the site isn't theirs: 409 and 429,
+ * and this site's own); otherwise `otherwise`, when there is one, for their site not taking it.
  */
 function notAsked(name, done, otherwise = null) {
-  if (done.gone) return new Refusal(`${name}'s site needs a newer afterwrd before you can ask this way. Send them a friend link instead.`);
   const said = !otherwise || done.theirs === undefined || done.theirs === 409 || done.theirs === 429;
   return new Refusal(said ? `Couldn't ask ${name}: ${done.error}` : otherwise);
 }
@@ -651,8 +649,7 @@ export async function askToBeFriends(env, here, { origin: asked, group: groupId,
     try {
       await callFriend(env, url.origin, String(friend.origin), "/_p/ask-through", { body: { origin } });
     } catch (error) {
-      throw new Refusal(isBehind(error) ? `${friend.name}'s site needs a newer afterwrd before it can pass this on. Ask ${friend.name} to introduce you instead.`
-        : `Couldn't ask through ${friend.name}: ${error.message}`);
+      throw new Refusal(`Couldn't ask through ${friend.name}: ${error.message}`);
     }
     via = { introduction: true };
     // The commenter's own site, as its address says now: only if it's theirs (whoever wrote the comment), so a name that
@@ -660,7 +657,7 @@ export async function askToBeFriends(env, here, { origin: asked, group: groupId,
     const expect = typeof person === "string" ? person : null;
     const done = await askWithRetry(env, url, origin, { via }, expect);
     if (done.error) {
-      throw notAsked(name, done, `${name}'s site didn't take the request. Perhaps they're no longer friends with ${friend.name}, or their site needs a newer afterwrd. `
+      throw notAsked(name, done, `${name}'s site didn't take the request. Perhaps they're no longer friends with ${friend.name}. `
         + `You could ask ${friend.name} to introduce you, or send ${name} a friend link.`);
     }
     await db.prepare("DELETE FROM introductions WHERE origin = ?").bind(origin).run();
@@ -701,8 +698,7 @@ async function introduceFriend(env, origin, id, { to, note }) {
   const tell = (whom, about) => callFriend(env, origin, whom.origin, "/_p/introduce",
     { body: { type: "Introduce", origin: about.origin, name: about.name, ...(note && { content: note }) } });
   const told = await Promise.allSettled([tell(friend, other), tell(other, friend)]);
-  const trouble = told.map((t, i) => t.status === "rejected" && `${[friend, other][i].name}'s site: ${isBehind(t.reason)
-    ? "it needs a newer afterwrd first" : t.reason.message}`).filter(Boolean);
+  const trouble = told.map((t, i) => t.status === "rejected" && `${[friend, other][i].name}'s site: ${t.reason.message}`).filter(Boolean);
   return { friend, other, trouble };
 }
 
@@ -729,6 +725,5 @@ async function introduceTogether(env, origin, body) {
     { body: { type: "Introduce", origin: about.origin, name: about.name, ...(note && { content: note }) } })));
   const failed = told.find((t) => t.status === "rejected")?.reason;
   if (!failed) return;
-  throw new Refusal(isBehind(failed) ? "their site needs a newer afterwrd first"
-    : failed.status === 429 ? "their site has had a lot of introductions today; try tomorrow" : failed.message, 502);
+  throw new Refusal(failed.status === 429 ? "their site has had a lot of introductions today; try tomorrow" : failed.message, 502);
 }

@@ -251,7 +251,7 @@ export async function linkInfo(env, url, link) {
   const joined = await env.DB.prepare(`SELECT id FROM groups WHERE origin = ? AND remote_id = ? AND ${groupJoinedSql()}`)
     .bind(target.origin, id).first();
   const person = idOrNull(info.person);
-  if (!person) throw new Refusal("That group's site needs updating before anyone can join it. Its owner can update it from their Update page.");
+  if (!person) throw unexpected();
   const members = info.members && Number.isSafeInteger(info.members.n) && isId(info.members.h)
     ? { n: info.members.n, h: info.members.h } : null;
   return { ...target, id, name: cleanName(info.name, "A group"), about: text(info.about, 2000), rules: text(info.rules, 2000), owner: cleanName(info.owner), joined: joined?.id ?? null,
@@ -309,8 +309,6 @@ export async function albumsOf(env, group) {
   try {
     data = await call(env, group, "/_group/albums");
   } catch (error) {
-    // A group's site from before albums (2.6.0): its photos are still shown, without them, and why.
-    if (isBehind(error)) return { photos: null, albums: [], behind: groupBehind(group, "it has no albums") };
     throw new Refusal(error.message);
   }
   const files = `${String(group.origin)}/files/`;
@@ -330,11 +328,11 @@ export async function albumsOf(env, group) {
 export const admin = (env, group, path, body = {}) => groupCall(env, group, `/_group/admin/${path}`, body);
 
 /**
- * What's said when a group's site hasn't been updated to do what was asked (`so`: what that means). A group's site is
+ * What's said when a group's site hasn't been updated to do what was asked. A group's site is
  * brought up to its owner's version from the owner's Update page (update.js), so until they do, a member's newer site can
  * ask for more than it has (calls.js isBehind).
  */
-const groupBehind = (group, so = "it can't do that") => `${String(group.name ?? "This group")} hasn't been updated to the newest afterwrd yet, so ${so}. `
+const groupBehind = (group) => `${String(group.name ?? "This group")} hasn't been updated to the newest afterwrd yet, so it can't do that. `
   + `${group.host_name ? `${String(group.host_name)} can` : "Whoever runs it can"} update it from their site's Update page.`;
 
 /** A call to a group's site, its refusal (in its status or its answer) thrown as a Refusal. */

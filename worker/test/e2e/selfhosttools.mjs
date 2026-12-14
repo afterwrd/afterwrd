@@ -4,7 +4,7 @@
 // owner and recover work on the site's database.
 //   node selfhosttools.mjs   (from test/e2e; OUT is its output folder)
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -25,12 +25,10 @@ const socket = join(run, "tools.sock");
 rmSync(data, { recursive: true, force: true });
 mkdirSync(data, { recursive: true });
 execFileSync("node", [join(WORKER, "selfhost/build.mjs"), build], { cwd: WORKER, stdio: ["ignore", "ignore", "inherit"] });
-// A server set up before sites had a key for their objects: sites.json without one.
-writeFileSync(join(data, "sites.json"), JSON.stringify({ sites: [{ host: HOST }] }));
 
 // workerd itself, not node_modules/.bin's wrapper, which doesn't pass serve.mjs's SIGTERM on to it.
 const workerd = await import("workerd");
-const env = { ...process.env, AFTERWRD_DATA: data, AFTERWRD_BUILD: build, AFTERWRD_LISTEN: `127.0.0.1:${PORT}`,
+const env = { ...process.env, AFTERWRD_ADDRESS: HOST, AFTERWRD_DATA: data, AFTERWRD_BUILD: build, AFTERWRD_LISTEN: `127.0.0.1:${PORT}`,
   AFTERWRD_RUN: run, WORKERD: workerd.default.default ?? workerd.default };
 let log = "";
 const server = spawn("node", [join(WORKER, "selfhost/serve.mjs")], { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -71,7 +69,8 @@ const sites = () => JSON.parse(readFileSync(join(data, "sites.json"), "utf8")).s
 try {
   await waitFor("the tools listening", async () => existsSync(socket) && (await tools("/sites")).status === 200);
   const key = sites()[0].outboxKey;
-  check("a site listed before it had a key for its objects gets one, kept in sites.json", /^[\w-]{43}$/.test(key ?? ""));
+  check("a new server's first site gets a key for its objects, kept in sites.json", sites().length === 1 && sites()[0].host === HOST
+    && /^[\w-]{43}$/.test(key ?? ""));
   const config = readFileSync(join(build, "config.capnp"), "utf8");
   check("…which the site has as OUTBOX_KEY, and the tools have too",
     config.includes(`(name = "OUTBOX_KEY", text = ${JSON.stringify(key)})`) && config.split(key).length - 1 === 2);

@@ -27,7 +27,7 @@ const lastSent = async (db, list) => (await db.prepare(`SELECT fp FROM sent WHER
 
 /** What a `join` through an invite link says: the group (from what the link's group says), and where its list is up to. */
 export async function joinPoint(env, info) {
-  if (!isId(info.person)) throw new Refusal("That group needs updating before you can join it.");
+  if (!isId(info.person)) throw new Refusal("That group's site sent something unexpected.");
   // name: as the owner here calls themselves, signed into their join, so the group and its members can name them.
   return { host: info.person, item: info.person, seen: info.members ?? null, prev: await lastSent(env.DB, info.person), name: await ownerName(env.DB) };
 }

@@ -155,7 +155,7 @@ export async function sha256Hex(data) {
 
 /**
  * Whether two secrets are the same, without the time taken saying how much of them matched (each is hashed first, and
- * every byte of the hashes is compared). A caller with a key to check that may be absent takes objects.js checkKey.
+ * every byte of the hashes is compared). A key the site's objects are called with is checked by objects.js checkKey.
  * @param {string} a @param {string} b
  */
 export async function sameSecret(a, b) {

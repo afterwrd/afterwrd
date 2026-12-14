@@ -75,8 +75,9 @@ const wire = (chain) => chain.map((d) => ({ bytes: b64url(d.bytes), sig: d.sig }
 
 const ANN = "https://ann.example", BOB = "https://bob.example", MAL = "https://mallory.example";
 const env = { DB: d1() };
-// The network: each site's /.well-known/afterwrd, as the real sites would answer (a chain, or {chain, settled}: how
-// many of its documents that site has decided); a site in `gone` has been deleted; anything else fails.
+// The network: each site's /.well-known/afterwrd, as the real sites would answer: {chain, settled} (how many of its
+// documents that site has decided), or a chain alone, every document but the last decided; a site in `gone` has been
+// deleted; anything else fails.
 const served = new Map();
 const gone = new Set();
 let fetched = [];
@@ -86,8 +87,8 @@ globalThis.fetch = async (u) => {
   if (gone.has(url.origin)) return new Response("There is nothing here yet", { status: 404 });
   const answer = url.pathname === "/.well-known/afterwrd" && served.get(url.origin);
   if (!answer) throw new Error("no such site");
-  const { chain, settled } = Array.isArray(answer) ? { chain: answer, settled: undefined } : answer;
-  return new Response(JSON.stringify({ chain: wire(chain), ...(settled !== undefined && { settled }) }), { headers: { "Content-Type": "application/json" } });
+  const { chain, settled } = Array.isArray(answer) ? { chain: answer, settled: answer.length - 1 } : answer;
+  return new Response(JSON.stringify({ chain: wire(chain), settled }), { headers: { "Content-Type": "application/json" } });
 };
 async function call(from, who) {
   const body = JSON.stringify({ via: { introduction: true } });
@@ -233,11 +234,11 @@ served.set(DAVE, { chain: longer, settled: 3 });
 const newFriend = reader();
 st = await identities.fetchIdentity(newFriend, DAVE);
 check("a new reader takes a whole chain its own site has decided, at once", st && !st.pending && st.current.seq === 2 && st.current.passkeys.some((p) => p.id === tablet.passkey.id));
-// From a site older than 2.8.0, which doesn't say: everything but the last document has been decided there.
+// A site that doesn't say how many it has decided (every site has since 2.8.0) isn't read at all.
 const older = reader();
-served.set(DAVE, longer);
+served.set(DAVE, { chain: longer });
 st = await identities.fetchIdentity(older, DAVE);
-check("…and from a site that doesn't say, all it has followed by more", st && !st.pending && st.current.seq === 2);
+check("…and from a site that doesn't say, nothing is learnt", st === null);
 
 // What a reader saw before 2.8.0 (noted with confirmed_at 0 by migration 0076) settles by its 7 days, as it did then.
 const before = reader();

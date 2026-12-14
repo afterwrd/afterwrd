@@ -830,9 +830,10 @@ let siteSchema = [];
   const vault = objectNamed(env, "vault");
   check("the site's own calls to its objects carry its key", (await vault.secret("auto_key")) === "ok" && seen[0][0] === "the-site-key" && seen[0][1] === "auto_key");
   check("…but not a request handed on (fetch)", vault.fetch() === "fetched");
-  // A site from before the key (until its next update adds one) answers any call, as it did.
-  const old = new Outbox({ id: { name: "vault" }, storage: { sql } }, {});
-  check("a site without a key yet still answers its own calls", old.secret(undefined, "auto_refresh") === "secret token");
+  // A Worker without a key (none has been since 2.10.0) answers no call at all, with a key or without.
+  const keyless = new Outbox({ id: { name: "vault" }, storage: { sql } }, {});
+  const tried = (key) => { try { keyless.secret(key, "auto_refresh"); return "answered"; } catch (error) { return error.message; } };
+  check("a Worker without a key of its own answers no call", tried(undefined) === "Not allowed." && tried("") === "Not allowed." && tried("the-site-key") === "Not allowed.");
 }
 
 // --- what a friend's or group's site can make this one keep (friendcopies.js trimCopies; security review 2026-12 D3, E2) --
@@ -931,7 +932,7 @@ let siteSchema = [];
     fetched.push(url.origin);
     const who = [ann, bob, dee].find((p) => p.origin === url.origin);
     if (!who || url.pathname !== "/.well-known/afterwrd") return new Response("Not found", { status: 404 });
-    return new Response(JSON.stringify({ chain: who.chain }), { headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ chain: who.chain, settled: who.chain.length }), { headers: { "Content-Type": "application/json" } });
   };
   const probe = async (id, from = PROBE) => {
     fetched.length = 0;

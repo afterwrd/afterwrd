@@ -129,7 +129,7 @@ const server = createServer(async (req, res) => {
   if (api === `${gat}/settings`) {
     return send(200, { success: true, result: { bindings: [{ type: "d1", name: "DB", id: "grp-db" }, { type: "assets", name: "ASSETS" },
       { type: "durable_object_namespace", name: "MEDIA", class_name: "MediaStore" }, { type: "durable_object_namespace", name: "OUTBOX", class_name: "Outbox" },
-      { type: "secret_text", name: "GROUP_KEY" }, { type: "version_metadata", name: "VERSION" }] } });
+      { type: "secret_text", name: "GROUP_KEY" }, { type: "secret_text", name: "OUTBOX_KEY" }, { type: "version_metadata", name: "VERSION" }] } });
   }
   if (api === `${gat}/assets-upload-session`) return send(200, uploadSession("localhost-grp", body));
   if (api === `${gat}/versions` && req.method === "POST") { const id = randomUUID(); grp.versions.push(id); return send(200, { success: true, result: { id } }); }
@@ -148,7 +148,7 @@ const server = createServer(async (req, res) => {
   if (api === `${at}/settings`) {
     return send(200, { success: true, result: { bindings: [{ type: "d1", name: "DB", id: "db-uuid" }, { type: "assets", name: "ASSETS" },
       { type: "durable_object_namespace", name: "MEDIA", class_name: "MediaStore" }, { type: "durable_object_namespace", name: "OUTBOX", class_name: "Outbox" },
-      { type: "secret_text", name: "SETUP_CODE" }, { type: "version_metadata", name: "VERSION" }] } });
+      { type: "secret_text", name: "SETUP_CODE" }, { type: "secret_text", name: "OUTBOX_KEY" }, { type: "version_metadata", name: "VERSION" }] } });
   }
   if (api === `${at}/assets-upload-session`) return send(200, uploadSession("localhost", body));
   if (api === `/accounts/${ACCOUNT}/workers/assets/upload` && auth.startsWith("upload-")) {
@@ -280,8 +280,8 @@ check("…and only the secrets afterwrd sets, carried from the site itself, so o
   !staged?.meta?.keep_bindings && staged?.meta?.bindings?.find((b) => b.type === "secret_text" && b.name === "SETUP_CODE")?.text === "local-test-setup-code"
   && staged.meta.bindings.filter((b) => b.type === "secret_text").map((b) => b.name).sort().join() === "OUTBOX_KEY,SETUP_CODE",
   JSON.stringify(staged?.meta?.bindings?.filter((b) => b.type === "secret_text").map((b) => b.name)));
-check("…and, as the site had none, a key for calls to its objects added (objects.js)",
-  /^[\w-]{43}$/.test(staged?.meta?.bindings?.find((b) => b.type === "secret_text" && b.name === "OUTBOX_KEY")?.text ?? ""));
+check("…its own key for calls to its objects among them, as it has it (objects.js)",
+  staged?.meta?.bindings?.find((b) => b.type === "secret_text" && b.name === "OUTBOX_KEY")?.text === "local-test-outbox-key");
 check("…then switched to exactly that version", cf.deployments.at(-1)?.to === staged?.id && cf.live === staged?.id);
 check("…using a token from refreshing the grant, never the refresh token itself", token.refreshes.length === 1 && !asked.some((a) => / ref-auto-\d/.test(a)));
 check("…and the list's sequence number is remembered", state().listSeq === list.seq);

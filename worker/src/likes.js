@@ -8,7 +8,7 @@
 import { ownDelegation, stampSent } from "./keys.js";
 import { checkRecord } from "./records.js";
 import { lookupsFor, namesFor, sentDelegationOf, withDelegation } from "./items.js";
-import { callFriend, isBehind } from "./calls.js";
+import { callFriend } from "./calls.js";
 import { backTo } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { recordOf } from "../public/static/records.js";
@@ -141,8 +141,6 @@ export async function relayLike(request, env, url, { id, connectionId = null, gr
   try {
     answer = await callFriend(env, url.origin, String(there.origin), "/_p/like", { body, ...(group && { timeout: 25_000 }) });
   } catch (error) {
-    // A site from before likes doesn't know the call.
-    if (isBehind(error)) return refused(`${there.name}'s site needs updating before you can like things there.`);
     return refused(`Couldn't send it: ${String(error.message).replace(/\.$/, "")}.`);
   }
   await rememberLiked(db, id, answer.liked === true);

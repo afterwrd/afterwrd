@@ -46,7 +46,7 @@ export async function handleGroupIdentity(request, env, url, group, action) {
   if (action === "/identity/start") {
     let ping;
     try { ping = await callSite(String(group.origin), "/_group/ping"); } catch (error) { return json({ error: `Couldn't reach the group's site: ${error.message}` }, 502); }
-    if (typeof ping?.hosting !== "string") return json({ error: "The group's site needs updating to this version first." }, 409);
+    if (typeof ping?.hosting !== "string") return json({ error: "The group's site sent something unexpected." }, 502);
     const doc = encode({ v: 2, kind: "identity", seq: 0, prev: null, origin: String(group.origin), passkeys: [], hosting: ping.hosting, owner: own.person });
     // Only passkeys that work here (they're tied to an address) and sign for the owner now.
     const allow = own.state.current.passkeys.filter((p) => p.origin === url.origin).map((p) => p.id);

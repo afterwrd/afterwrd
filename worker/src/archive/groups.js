@@ -192,9 +192,7 @@ export async function groupPhotos(ctx, params, id) {
     if (groups.groupGoneHere(g)) throw Object.assign(new Error("This group has closed, and gone."), { kind: "gone" });
     const info = await groups_.pullGroup(ctx.env, ctx.url.origin, g);
     const before = Number(params.get("before")) || null;
-    // From now if not given, as the group's site takes it anyway: one from before Photos (2.6.0) knows only `before`,
-    // and sends its newest posts, whose photos are shown.
-    const [albums, got] = await Promise.all([groups.albumsOf(ctx.env, g), groups_.groupPhotoPosts(ctx.env, ctx.url.origin, g, { before: before ?? now() + 1 })]);
+    const [albums, got] = await Promise.all([groups.albumsOf(ctx.env, g), groups_.groupPhotoPosts(ctx.env, ctx.url.origin, g, { before })]);
     if (got.error) throw got.error;
     return { group: info, albums, posts: got.posts, next: got.next, before, me: (await ownHost(ctx.env))?.person ?? null };
   });

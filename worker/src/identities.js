@@ -294,9 +294,9 @@ async function wroteHere(env, chain, person, records, delegations) {
 
 /**
  * What a site's /.well-known/afterwrd says: {origin, chain, owner, settled} (decoded; `settled`: how many of its
- * documents have been decided there, null from a site older than 2.8.0); "gone" if the site doesn't answer as an
- * afterwrd site at all (it's been deleted); null if it couldn't be asked, or said nothing that reads.
- * @param {Env} env @param {string} site @returns {Promise<{ origin: string, chain: any[], owner: any[] | null, settled: number | null } | "gone" | null>}
+ * documents have been decided there); "gone" if the site doesn't answer as an afterwrd site at all (it's been deleted);
+ * null if it couldn't be asked, or said nothing that reads.
+ * @param {Env} env @param {string} site @returns {Promise<{ origin: string, chain: any[], owner: any[] | null, settled: number } | "gone" | null>}
  */
 export async function fetchServed(env, site) {
   const response = await fetch(`${site}/.well-known/afterwrd`, { redirect: "manual", signal: AbortSignal.timeout(FETCH_MS) }).catch(() => null);
@@ -305,8 +305,8 @@ export async function fetchServed(env, site) {
   const bytes = await readBytesLimited(response, MAX_REPLY).catch(() => new Uint8Array());
   const data = bytes.length ? decode(bytes) : null;
   const chain = parseChain(data?.chain);
-  if (!chain) return null;
-  const settled = Number.isSafeInteger(data.settled) && data.settled >= 0 && data.settled <= chain.length ? data.settled : null;
+  const settled = data?.settled;
+  if (!chain || !Number.isSafeInteger(settled) || settled < 0 || settled > chain.length) return null;
   return { origin: site, chain, owner: parseChain(data?.owner), settled };
 }
 
@@ -365,9 +365,7 @@ export async function confirmFrom(env, chain, given) {
     let answer = await ask(state.current.origin);
     if (answer === "gone" && given && parseIdentity(chain.at(-1).bytes)?.origin === given.origin) answer = given;
     if (!answer || answer === "gone") break;
-    // A site older than 2.8.0 doesn't say: every document but its last has been decided there (it adds one only to a
-    // chain that reads cleanly, so never after a change still waiting).
-    const decided = answer.settled ?? answer.chain.length - 1;
+    const decided = answer.settled;
     const seq = state.pending.seq;
     const there = answer.chain[seq];
     const next = answer.chain[seq + 1] && parseIdentity(answer.chain[seq + 1].bytes);

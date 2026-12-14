@@ -3,7 +3,8 @@
 // The sites are listed in <data>/sites.json: {"sites": [{"host": "me.example.com"}, {"host": "walkers.example.com",
 // "group": true, "key": "<its GROUP_KEY>"}]}. The first time, it's made from AFTERWRD_ADDRESS (your site's address).
 // Each site also has an "outboxKey": the key every call to its objects carries (src/objects.js; the tools
-// send it too), made here for any site without one.
+// send it too), made with the site (here for the first, by afterwrd.mjs new-group for a group's). A site without one
+// would refuse every call to its objects, so it isn't started.
 // Each site's data is in <data>/sites/<host>/. When sites.json changes (afterwrd.mjs new-group, delete-group),
 // workerd is started again with the new list, which takes a few seconds.
 //   AFTERWRD_DATA     the data folder (default /data)
@@ -38,7 +39,7 @@ export function readSites() {
     if (seen.has(site.host)) throw new Error(`${SITES_FILE} lists ${site.host} twice.`);
     seen.add(site.host);
     if (site.group && !/^[\w-]{32,}$/.test(site.key ?? "")) throw new Error(`${SITES_FILE}: the group at ${site.host} has no key.`);
-    if (site.outboxKey !== undefined && !/^[\w-]{32,}$/.test(site.outboxKey)) throw new Error(`${SITES_FILE}: ${site.host}'s outboxKey isn't one this made.`);
+    if (!/^[\w-]{32,}$/.test(site.outboxKey ?? "")) throw new Error(`${SITES_FILE}: ${site.host} has no outboxKey, or one this didn't make.`);
   }
   return sites;
 }
@@ -69,12 +70,6 @@ export function changeSites(change) {
 /** A new key for a site's objects (its OUTBOX_KEY). */
 export const newOutboxKey = () => randomBytes(32).toString("base64url");
 
-/** Gives every site that has no key for its objects one (sites listed before 2.10.0, or added by hand). */
-function giveKeys() {
-  if (readSites().every((site) => site.outboxKey)) return;
-  changeSites((sites) => sites.map((site) => (site.outboxKey ? site : { ...site, outboxKey: newOutboxKey() })));
-}
-
 /** Saves the list of sites, all at once. */
 export function saveSites(sites) {
   mkdirSync(DATA, { recursive: true });
@@ -90,7 +85,7 @@ function forConfig(sites) {
     while (ids.has(id)) id += "x";
     ids.add(id);
     return { id, host: site.host, data: join(DATA, "sites", site.host), group: Boolean(site.group),
-      vars: { ...(site.group ? { GROUP_KEY: site.key } : {}), ...(site.outboxKey ? { OUTBOX_KEY: site.outboxKey } : {}) } };
+      vars: { ...(site.group ? { GROUP_KEY: site.key } : {}), OUTBOX_KEY: site.outboxKey } };
   });
 }
 
@@ -108,7 +103,6 @@ function start() {
   let restarting = false;
   let listed = "";
   const run = () => {
-    giveKeys();
     const sites = readSites();
     listed = JSON.stringify(sites);
     mkdirSync(TOOLS_DIR, { recursive: true, mode: 0o700 });

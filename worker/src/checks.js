@@ -40,7 +40,6 @@ const BINDINGS = [...SITE_BINDINGS, D1_BINDING];
 // without it isn't missing anything, none is given since 3.0.0, and an older site's first update from 3.0.0 on leaves
 // it behind.
 const NO_LONGER_NEEDED = new Set([D1_BINDING]);
-// UPDATE_TOKEN, a token sites before 0.20 kept, which updates removed until 2.7, is harmless if any is left: not a finding.
 const SECRETS = SITE_SECRETS;
 
 // --- the owner's side -------------------------------------------------------------------------------------------

@@ -30,12 +30,6 @@ const TIMEOUT_MS = 5000;
 const NOTE_RETRY_SECONDS = [60, 300, 1800, 7200, 21600, 43200, 86400];
 const DONE = Number.MAX_SAFE_INTEGER; // a fat note's `due` once everyone's had it (only retries may be left)
 
-// Queues there once were: for messages between friends and in groups' chats (gone in 0.47.0); friends to fetch again
-// (refreshes, then refresh_queue); notes and invitations to friends' sites before posts were signed (notes, invites:
-// gone in step 4e); and notes to groups' members with their keys (member_notes: gone in step 6e). Anything still
-// waiting in them goes, unsent.
-const GONE = ["messages", "group_messages", "member_messages", "refreshes", "refresh_queue", "notes", "invites", "member_notes"];
-
 
 const NOTE_BYTES = 64 * 1024; // what a site takes in a POST (calls.js bodyBytes)
 const byteLength = (text) => new TextEncoder().encode(text).length;
@@ -99,7 +93,6 @@ export class Outbox extends DurableObject {
     // a request's are (timing.js): only scale tests do anything with the count here.
     const counted = measured(env);
     this.env = { ...counted, DB: remote(counted) };
-    for (const table of GONE) this.sql.exec(`DROP TABLE IF EXISTS ${table}`);
     // Secrets the site keeps for itself (auto.js), only ever in the object named "vault", never the "outbox" one: the
     // background grant's refresh token, which changes at every use (so it can't be a Worker secret: changing one makes
     // a new version), and the key its own update steps carry. Here rather than in D1, so they're never in an export, a
@@ -148,7 +141,7 @@ export class Outbox extends DurableObject {
   /**
    * Whether a call from another object or the Worker carries the site's own key (OUTBOX_KEY: objects.js).
    * Another Worker in the account can be bound to these objects, by naming this site's Worker, but can't know it: it
-   * gets nothing. A site without a key yet (from before it, until its next update adds one) takes any call, as before.
+   * gets nothing. Nor does any caller of a Worker without a key (objects.js checkKey).
    */
   allowed(key) {
     if (!checkKey(this.env, key)) throw new Error("Not allowed.");

@@ -6,15 +6,15 @@
 // This file imports nothing, so feature files can reach the objects without importing the classes' files.
 
 /**
- * Whether `key` is the site's own key. The one place that decides: a site without a key yet (one from before the key
- * was added, until its next update gives it one) takes any call, as before (security review 2026-12 1b-12 would make
- * that a refusal). Compares every byte, whatever differs, so how long it takes says nothing.
+ * Whether `key` is the site's own key. The one place that decides. A Worker without a key takes no call at all: every
+ * site and group has had one since 2.10.0 (afterwrd makes one at install, and an update gives one to a Worker without).
+ * Compares every byte, whatever differs, so how long it takes says nothing.
  * @param {any} env @param {unknown} key
  * @returns {boolean}
  */
 export function checkKey(env, key) {
   const own = env.OUTBOX_KEY;
-  if (typeof own !== "string" || !own) return true;
+  if (typeof own !== "string" || !own) return false;
   const a = new TextEncoder().encode(typeof key === "string" ? key : "");
   const b = new TextEncoder().encode(own);
   let differ = a.length ^ b.length;

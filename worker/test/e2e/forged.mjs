@@ -175,8 +175,9 @@ github.close();
     (() => { try { databaseToKeep({ bindings: [{ type: "d1", name: "DB" }] }); return false; } catch { return true; } })());
   const bare = [{ type: "durable_object_namespace", name: "OUTBOX", class_name: "Outbox" }];
   check("without the Outbox store it isn't afterwrd's, whatever else it has", workerKind({ bindings: sent("db-id").filter((b) => b.class_name !== "Outbox") }) === null);
-  check("with the store but neither the database nor the key it isn't either", workerKind({ bindings: bare }) === null
-    && workerKind({ bindings: [...bare, { type: "secret_text", name: "SETUP_CODE" }] }) === null);
+  check("with the store but not the key it isn't either, even with a database", workerKind({ bindings: bare }) === null
+    && workerKind({ bindings: [...bare, { type: "secret_text", name: "SETUP_CODE" }] }) === null
+    && workerKind({ bindings: [...bare, { type: "d1", name: "DB", id: "x" }] }) === null);
   check("nor is a database alone, or settings that aren't a list or are missing", workerKind({ bindings: [{ type: "d1", name: "DB", id: "x" }] }) === null
     && workerKind({ bindings: "x" }) === null && workerKind(null) === null && workerKind(undefined) === null);
   check("a database that isn't named DB, or a key that isn't a secret, doesn't count",

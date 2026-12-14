@@ -316,21 +316,21 @@ export function groupPhotosPage(ctx, { membership: g, group: info, albums, posts
 ${groupHead(ctx, g, info, "photos")}
 ${!before && html`<section class="group-albums">
   <div class="feed-head"><h2>Albums</h2>
-    ${open && !albums.behind && html`<details class="new-album"><summary class="chip primary">${icon("photos")}<span>New album</span></summary>
+    ${open && html`<details class="new-album"><summary class="chip primary">${icon("photos")}<span>New album</span></summary>
       <form class="card" method="post" action="/_groups/${g.id}/albums">
         <input name="title" required maxlength="100" placeholder="Its name, like Summer barbecue" autocomplete="off" aria-label="Album name">
         <button class="chip primary">Start it</button>
       </form></details>`}
   </div>
-  ${albums.behind ? html`<p class="meta">${albums.behind}</p>` : albums.albums.length ? html`<div class="albums">${albums.albums.map((a) => html`
+  ${albums.albums.length ? html`<div class="albums">${albums.albums.map((a) => html`
   <a class="album" href="${groupBase(g)}/albums/${a.id}">
     <div class="cover">${a.cover && html`<img src="${a.cover}" loading="lazy" alt="">`}</div>
     <div class="label"><strong>${a.name}</strong><span>${count(a.photos, "photo")}</span></div>
   </a>`)}</div>` : html`<p class="meta">No albums yet. Start one for a day out, and anyone in the group can add their photos to it.</p>`}
 </section>`}
-<h2>${before ? "Older photos" : "All photos"}${!before && albums.photos !== null && html` <span class="meta">${count(albums.photos, "photo")}</span>`}</h2>
+<h2>${before ? "Older photos" : "All photos"}${!before && html` <span class="meta">${count(albums.photos, "photo")}</span>`}</h2>
 ${!before && albums.room && html`<p class="meta">The group's photos take ${megabytes(albums.bytes)} of its ${megabytes(albums.room)}. Only admins see this.</p>`}
-${photoTiles(g, posts, `${base}${before ? `?before=${before}` : ""}`) || html`<p class="empty">${before ? "Nothing older." : albums.behind ? "No photos in its newest posts." : "No photos yet."}</p>`}
+${photoTiles(g, posts, `${base}${before ? `?before=${before}` : ""}`) || html`<p class="empty">${before ? "Nothing older." : "No photos yet."}</p>`}
 ${pagerFor(base, before, next)}`, "wide");
 }
 

@@ -799,10 +799,10 @@ Access-Control-Allow-Origin: *
 
 - `chain`: every identity document, oldest first, each `{bytes, sig}` as in 4.3. Nothing else about the owner: no
   name, no picture.
-- `settled` (since 2.8.0): how many of `chain`'s documents have been decided here: all of them, or all but the last
-  when it's a change still waiting (4.4). Readers wait for this before a slow change takes effect there (4.6). A site
-  older than 2.8.0 doesn't send it; a reader takes every document but the last as decided there (such a site only
-  adds a document to a chain that reads cleanly, so never after one still waiting).
+- `settled`: how many of `chain`'s documents have been decided here: all of them, or all but the last when it's a
+  change still waiting (4.4). Readers wait for this before a slow change takes effect there (4.6). An answer without
+  it (or with one that isn't a whole number from 0 to the chain's length) isn't read: as if the site couldn't be asked.
+  (Every site has sent it since 2.8.0; from 3.0.0 it's needed.)
 - `owner`: a group's site only (4.14): its owner's chain, in the same form, as the group's site last learnt it.
 - 404 `{"error":"Not found."}` when the site has no identity yet: before the owner has set up signing, or on a site
   that is taking a move (4.13) until the move completes there.
@@ -1890,7 +1890,7 @@ A post is an item whose content has `type: "post"`. It may hold words, up to 20 
 |---|---|---|---|
 | `type` | `"post"` | yes | |
 | `text` | string | no (absent means `""`) | Up to 5,000 characters (`MAX_POST_TEXT`), counted as JavaScript string length (UTF-16 code units). It must already be trimmed and use `\n` line endings: the host refuses text that changes when `\r\n` and `\r` become `\n` and it is trimmed. |
-| `photos` | array | no (absent = none) | Each entry is `{item, hash, thumb_hash, width, height, size}` (7.3). Up to 20, on a person's site or in a group (a group from before afterwrd 2.6 takes 8: it says how many in `afterwrd:maxPhotos`, 10.6). |
+| `photos` | array | no (absent = none) | Each entry is `{item, hash, thumb_hash, width, height, size}` (7.3). Up to 20, on a person's site or in a group (a group says how many in `afterwrd:maxPhotos`, 10.6). |
 | `poll` | object | no | 7.4. If there is a poll, `text` is its question and must not be empty. |
 | `mentions` | array | no | `[{name, person}]`, at most 10. Each `person` must also be in the record's signed `mentions`, and `@name` must appear in `text` as a whole name (`says`). Mentions are covered in section 9. |
 | `here` | `true` | no | Groups only: the post is for everyone in the group (section 10). |
@@ -2336,8 +2336,6 @@ So a like sent again can't undo a later `unlike`. One that says what's already s
 Each person may send a site at most 200 a day that change something (`429`). A friend the owner has blocked is refused
 (409), as for records.
 
-A site from before likes answers `404 {"error": "Not found."}`, and the liker's site says theirs needs updating.
-
 **Who sees them.** On a person's site, the owner reads their likes there. A group's site tells a post's or photo's
 writer, and nobody else, in what it sends their site: `likes: {count, people}` on each of their own posts in
 `GET /_p/items` (10.9), and on `GET /_p/items/<id>` for their own post or photo. A like makes the post count as changed
@@ -2774,8 +2772,8 @@ before `t` that the caller may see (7.7), newest first by when they were written
 ```
 
 - `items` are as for `?since` (8.7), and checked the same way.
-- `before` is the `t` asked for, said back. A site from before 2.5 doesn't know `before` and answers as for `?since=0`.
-  A reader that doesn't get `before` back treats the answer as "can't say" and shows what it keeps instead.
+- `before` is the `t` asked for, said back. A reader that doesn't get it back treats the answer as "can't say" and
+  shows what it keeps instead.
 - `more`: there are older ones. The next page asks with the oldest `taken` time in this one.
 - No `gone`, `until`, `mine` or `profile`: nothing here changes what the reader keeps beyond the posts themselves.
 
@@ -3042,8 +3040,6 @@ reports about one thing are kept open; another is answered with the id of one al
 
 On a person's site, an `illegal` report also tells the owner's phones, for the first 3 such reports in 24 hours; other
 reasons wait quietly for the owner to look.
-
-A site from before reports answers 404 `Not found.`: the reporter's site says theirs needs updating.
 
 A report is dealt with when what it's about is removed (a `remove` of it, or of the post it's on), when its writer is
 removed from the group, or when whoever runs the space leaves it, with an optional word back (300 characters).
@@ -3708,7 +3704,7 @@ The `context`, the Group object, also comes with every `GET /_p/items` pull (10.
 | `afterwrd:mayHere` | whether the caller may |
 | `afterwrd:labels` | the labels members may put on posts (section 7, `labels`), as its admins set them |
 | `afterwrd:albums` | its albums, newest first: `[{id, name, "afterwrd:by": <person id of whoever started it>}]`, at most 100 (10.16) |
-| `afterwrd:maxPhotos` | how many photos a post may have: 20 (a group's site that doesn't say takes 8) |
+| `afterwrd:maxPhotos` | how many photos a post may have: 20 (a reader takes 20 from a group's site that doesn't say) |
 | `afterwrd:pinned` | the ids of posts its admins have pinned to the top of its page, newest pin first, at most 3 (10.8); only posts still there |
 | `afterwrd:closedAt`, `afterwrd:goesAt`, `afterwrd:close` | once closed: when, when it goes, the `close`'s fingerprint |
 
@@ -4178,7 +4174,7 @@ The checking site reads Cloudflare's API (`https://api.cloudflare.com/client/v4`
 | `…/script-settings` | no tail consumers, no Logpush, no log destinations |
 | `…/deployments` | one version serving 100% of traffic |
 | `GET <site>/_version` on the site itself (public, `{"id": <version id>}`) | equals the serving version's id, so the Worker read is the one answering at the address |
-| `…/versions/<serving id>` | `resources.script.etag` equals the signed `etag` for that version. Bindings are exactly `assets ASSETS`, `durable_object_namespace MEDIA MediaStore`, `durable_object_namespace OUTBOX Outbox`, `version_metadata VERSION` (and `d1 DB`, allowed but not needed: a site installed before 3.0.0 may still have one, and none is given since), plus, if present, the secrets `SETUP_CODE`, `UPDATE_TOKEN` and `OUTBOX_KEY` (the key every call to the site's own objects carries, so another Worker bound to them gets nothing). Neither `MEDIA` nor `OUTBOX` names another Worker (`script_name`) or another class: the signed code wired to someone else's objects would otherwise pass (since 2.3.2). `script_runtime`'s compatibility date and flags are the manifest's. `script_runtime.assets` has `raw_run_worker_first: true` and `serve_directly` not true, so every request reaches the code (Cloudflare's etag doesn't cover this setting or the site files). |
+| `…/versions/<serving id>` | `resources.script.etag` equals the signed `etag` for that version. Bindings are exactly `assets ASSETS`, `durable_object_namespace MEDIA MediaStore`, `durable_object_namespace OUTBOX Outbox`, `version_metadata VERSION` (and `d1 DB`, allowed but not needed: a site installed before 3.0.0 may still have one, and none is given since), plus, if present, the secrets `SETUP_CODE` and `OUTBOX_KEY` (the key every call to the site's own objects carries, so another Worker bound to them gets nothing; since 3.0.0 a site's objects refuse every call without one). Neither `MEDIA` nor `OUTBOX` names another Worker (`script_name`) or another class: the signed code wired to someone else's objects would otherwise pass (since 2.3.2). `script_runtime`'s compatibility date and flags are the manifest's. `script_runtime.assets` has `raw_run_worker_first: true` and `serve_directly` not true, so every request reaches the code (Cloudflare's etag doesn't cover this setting or the site files). |
 | up to 8 other Workers' deployments and serving versions | none is bound to the site's D1 database (if it still has one), or to its Durable Objects: a `durable_object_namespace` binding naming the site's Worker (`script_name`) or one of its namespaces (`namespace_id`). More than 8 other Workers is reported. |
 | `HEAD <site><path>` for the manifest's private site files (up to 44, in a step of its own), unsigned in, no redirects followed | none answers `200` |
 

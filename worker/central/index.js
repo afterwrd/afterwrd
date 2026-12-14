@@ -456,14 +456,6 @@ ${STYLES}
   <button id="use-name">Use this name</button>
 </section>
 
-<section id="group-ask" hidden>
-  <h2>Is <b id="group-host"></b> a group's site?</h2>
-  <p>It has a group's key. If it's one of your groups, keep it. If it's your own site, it shouldn't have one, so it's
-  taken away.</p>
-  <button id="is-group">Yes, it's a group's site</button>
-  <button id="not-group" class="secondary">No, it's my own site</button>
-</section>
-
 <ol id="log"></ol>
 <p id="error" role="alert">${error ? escapeHtml(error) : ""}</p>
 <button id="again" class="secondary" hidden>Try again</button>

@@ -165,17 +165,14 @@ export function databaseToKeep(settings) {
 export const SITE_BINDINGS = ["assets ASSETS", "durable_object_namespace MEDIA MediaStore", "durable_object_namespace OUTBOX Outbox", "version_metadata VERSION"];
 export const D1_BINDING = "d1 DB";
 
-/**
- * The secrets a site's Worker may have: the setup code; the key calls to its objects carry (sqlite.js); and a token
- * sites before 0.20 kept (harmless if one is left). A group's site has its own key besides.
- */
-export const SITE_SECRETS = new Set(["SETUP_CODE", "UPDATE_TOKEN", "OUTBOX_KEY"]);
+/** The secrets a site's Worker may have: the setup code and the key calls to its objects carry (objects.js). A group's site has its own key besides. */
+export const SITE_SECRETS = new Set(["SETUP_CODE", "OUTBOX_KEY"]);
 export const GROUP_SECRETS = new Set([...SITE_SECRETS, "GROUP_KEY"]);
 
 /**
- * Whether a Worker's settings are afterwrd's: its site object (the `Outbox` class), and either the database sites had
- * before they moved into it or the key afterwrd gives every Worker it makes. "group" for a group's site (it has a
- * GROUP_KEY), "site" for a person's, or null.
+ * Whether a Worker's settings are afterwrd's: its site object (the `Outbox` class) and the key afterwrd gives every
+ * Worker it makes (every one has had it since 2.10.0). "group" for a group's site (it has a GROUP_KEY), "site" for a
+ * person's, or null.
  * @param {any} settings
  * @returns {"site" | "group" | null}
  */
@@ -183,7 +180,7 @@ export function workerKind(settings) {
   const bindings = Array.isArray(settings?.bindings) ? settings.bindings : [];
   const secret = (name) => bindings.some((b) => b?.type === "secret_text" && b?.name === name);
   if (!bindings.some((b) => b?.type === "durable_object_namespace" && b?.class_name === "Outbox")) return null;
-  if (!existingDatabase({ bindings }) && !secret("OUTBOX_KEY")) return null;
+  if (!secret("OUTBOX_KEY")) return null;
   return secret("GROUP_KEY") ? "group" : "site";
 }
 
@@ -237,7 +234,7 @@ export async function switchTo(token, account, script, id) {
  * The secrets a person's site updating itself carries into the new version, by value, from its own env: the ones
  * afterwrd sets (the setup code, the key its objects' calls carry). With them, an update keeps no other secret, so one
  * planted while someone had brief write access to the account (HOSTING=self, say) goes at the next update, as with a
- * repair (security review 2026-12 I2). (UPDATE_TOKEN, a Cloudflare token sites before 0.20 kept, goes too.)
+ * repair (security review 2026-12 I2).
  * @param {Record<string, any>} env @returns {Record<string, string>}
  */
 export function ownSecrets(env) {
