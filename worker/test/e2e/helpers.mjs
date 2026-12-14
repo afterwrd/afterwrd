@@ -46,7 +46,6 @@ export function steady(page, prepare) {
   }));
 }
 
-import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -92,15 +91,14 @@ export function objectFile(dir) {
  * or null for a suite's only site. Read straight from its SQLite file, alongside the running site (as wrangler d1
  * execute does, but without starting a Workers runtime for every query: dozens of those at once, polling, took the
  * Mac short of memory, and Chrome threw the tests' tabs away). Several statements at once run, returning nothing.
- * Only before a site has made its database is wrangler asked, as it used to be for every query.
+ * A site that hasn't made its database yet is waited for, a little.
  * @param {string | null} state
  * @param {string} query
  * @returns {any[]}
  */
 export function siteSql(state, query) {
   const file = databaseFile(state);
-  if (!file) return wranglerSql(state, query);
-  const db = new DatabaseSync(file);
+  const db = new DatabaseSync(file ?? awaitedFile(state));
   try {
     db.exec("PRAGMA busy_timeout = 5000");
     if (/;\s*\S/.test(query.trim().replace(/;\s*$/, ""))) {
@@ -113,15 +111,14 @@ export function siteSql(state, query) {
   }
 }
 
-function wranglerSql(state, query) {
-  const args = ["d1", "execute", "afterwrd", "--local", ...(state ? ["--persist-to", state] : []), "--json", "--command", query];
-  const run = () => JSON.parse(execFileSync("./node_modules/.bin/wrangler", args, { cwd: WORKER, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }))[0].results;
-  try {
-    return run();
-  } catch {
-    execFileSync("sleep", ["1"]);
-    return run();
+/** The site's database file once it has made it (on its first request), waiting up to five seconds for it. */
+function awaitedFile(state) {
+  for (let i = 0; i < 20; i++) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+    const file = databaseFile(state);
+    if (file) return file;
   }
+  throw new Error("The test site hasn't made its database: has it been opened once?");
 }
 
 /** Rows from a suite's only test site. */

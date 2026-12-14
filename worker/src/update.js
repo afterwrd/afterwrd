@@ -23,7 +23,7 @@
 // the release's manifest; as with installing, trust rests on that repository.
 import pkg from "../package.json";
 import { connectedToken, testingHere, tokenFor } from "./cloudflare.js";
-import { api, databaseToKeep, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, ownSecrets, stageVersion, uploadAssets, workerKind } from "./deploy.js";
+import { api, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, ownSecrets, stageVersion, uploadAssets, workerKind } from "./deploy.js";
 import { recovering } from "./recover.js";
 import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, groupHealthCheck, healthCheck, laterAuto, listForward, releasesBase, runningSince, setEarly, startRunNow, switchCarefully, turnOff } from "./auto.js";
 import { checkNewer, PROBLEM_KEY } from "./migrate.js";
@@ -108,16 +108,15 @@ export async function handleUpdate(request, env, url, owner) {
     if (path === "/deploy") {
       const settings = await api(token, `/accounts/${body.account}/workers/scripts/${script}/settings`);
       if (!workerKind(settings)) throw new Error("This Worker doesn't look like afterwrd, so it wasn't updated.");
-      const databaseId = databaseToKeep(settings);
       const loaded = await release();
       // Staged, then switched by this (the old) version, which puts itself back if the new one doesn't answer
       // healthily (auto.js switchCarefully). A release that adds a new kind of store can't be staged: deployed directly.
       let versionId;
       try {
-        versionId = await stageVersion(token, body.account, script, loaded, { jwt: body.jwt, databaseId, settings, own: ownSecrets(env) });
+        versionId = await stageVersion(token, body.account, script, loaded, { jwt: body.jwt, settings, own: ownSecrets(env) });
       } catch (error) {
         if (!error.needsHand) throw error;
-        await deployVersion(token, body.account, script, loaded, { jwt: body.jwt, databaseId, settings, own: ownSecrets(env) });
+        await deployVersion(token, body.account, script, loaded, { jwt: body.jwt, settings, own: ownSecrets(env) });
         return json({ ok: true });
       }
       const switched = await switchCarefully(env, url.origin, token, body.account, script, versionId, healthCheck(env, url.origin), env.VERSION?.id,

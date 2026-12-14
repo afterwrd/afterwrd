@@ -2,7 +2,7 @@
 // for Cloudflare's runtime) into $OUT/bundle.mjs. (Friends' signed posts and comments are checked against their
 // signatures and lists: lists.mjs, and between real sites in feed.mjs.)
 import { pathToFileURL } from "node:url";
-const { linkify, photoDelete, callSite, busyText, busyUntil, isBehind, isDuplicate, cleanEvent, icsFile, loadRelease, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, findOrCreateDatabase, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient, noteAddress, selfHosted, ownSecrets, D1_BINDING, databaseToKeep, GROUP_SECRETS, releaseMetadata, SITE_BINDINGS, SITE_SECRETS, workerKind, ID_PATTERN, idOrNull, isId } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+const { linkify, photoDelete, callSite, busyText, busyUntil, isBehind, isDuplicate, cleanEvent, icsFile, loadRelease, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient, noteAddress, selfHosted, ownSecrets, D1_BINDING, databaseToKeep, GROUP_SECRETS, releaseMetadata, SITE_BINDINGS, SITE_SECRETS, workerKind, ID_PATTERN, idOrNull, isId } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 const B = "https://bob.example";
 const A = "https://ann.example";
 const hash = "a".repeat(64);
@@ -151,32 +151,6 @@ github.close();
   check("…even when the browser offers another ETag", (await get("/static/style.css", { "If-None-Match": '"0000"' })).status === 500);
   check("a file not in the release isn't sent", (await get("/static/extra.js")).status === 404 && (await get("/static/constructor")).status === 404);
 }
-// A new site's database: a leftover one with things in it is never taken over (src/deploy.js).
-{
-  const fake = (databases) => {
-    const calls = [];
-    const call = async (token, path, init = {}) => {
-      calls.push(`${init.method ?? "GET"} ${path}`);
-      if (path.includes("/d1/database?name=")) return databases.map(({ uuid, name }) => ({ uuid, name }));
-      if (path.endsWith("/query")) return databases[0].tables === "odd" ? [{ meta: {} }] : [{ results: [{ n: databases[0].tables }], success: true }];
-      if (init.method === "POST") return { uuid: "new", name: "afterwrd" };
-      throw new Error(`unexpected ${path}`);
-    };
-    return { call, calls };
-  };
-  const none = fake([]);
-  check("with no database of that name, a new one is made", (await findOrCreateDatabase("t", "a", "afterwrd", none.call)).uuid === "new");
-  const empty = fake([{ uuid: "left", name: "afterwrd", tables: 0 }]);
-  check("an empty one, left by an install that stopped partway, is used", (await findOrCreateDatabase("t", "a", "afterwrd", empty.call)).uuid === "left"
-    && !empty.calls.some((c) => c === "POST /accounts/a/d1/database"));
-  const used = fake([{ uuid: "old", name: "afterwrd", tables: 12 }]);
-  const refused = await findOrCreateDatabase("t", "a", "afterwrd", used.call).then(() => null, (e) => e.message);
-  const odd = fake([{ uuid: "odd", name: "afterwrd", tables: "odd" }]);
-  check("an answer in an unexpected shape counts as having things in it", await findOrCreateDatabase("t", "a", "afterwrd", odd.call).then(() => false, () => true));
-  check("one with things in it is refused, and nothing is made or deleted", /already a database called "afterwrd"/.test(refused ?? "")
-    && used.calls.every((c) => c.startsWith("GET ") || c.endsWith("/query")));
-}
-
 // What an afterwrd Worker looks like (deploy.js): what a deploy sends is what a friend's check expects, and what an update,
 // a repair and a group's deletion take for "this Worker is afterwrd's" is read one way.
 {
@@ -188,14 +162,14 @@ github.close();
   const without = sent(null);
   check("a new site's Worker is sent with exactly the bindings a friend's check expects, and no database",
     JSON.stringify(without.filter((b) => b.type !== "secret_text").map(written).sort()) === JSON.stringify([...SITE_BINDINGS].sort()));
-  check("one that has a database keeps it", sent("db-id").some((b) => b.type === "d1" && b.name === "DB" && b.id === "db-id")
+  check("a group's, which has a database, keeps it", sent("db-id").some((b) => b.type === "d1" && b.name === "DB" && b.id === "db-id")
     && written({ type: "d1", name: "DB" }) === D1_BINDING);
   check("the secrets it is sent are ones a check allows", without.filter((b) => b.type === "secret_text").every((b) => SITE_SECRETS.has(b.name)));
   check("a group's key is one of a group's secrets, not a site's", GROUP_SECRETS.has("GROUP_KEY") && !SITE_SECRETS.has("GROUP_KEY"));
   const kind = (databaseId, secrets) => workerKind({ bindings: sent(databaseId, secrets) });
   check("a Worker made now is recognised as a site, or a group with its key, with no database", kind(null) === "site" && kind(null, { GROUP_KEY: "g" }) === "group");
   check("one made before is too, with its database", kind("db-id") === "site" && kind("db-id", { GROUP_KEY: "g" }) === "group");
-  check("a deploy keeps a readable database, and has none to keep without one", databaseToKeep({ bindings: [{ type: "d1", name: "DB", id: "x" }] }) === "x"
+  check("a group's deploy keeps a readable database, and has none to keep without one", databaseToKeep({ bindings: [{ type: "d1", name: "DB", id: "x" }] }) === "x"
     && databaseToKeep({ bindings: [{ type: "d1", name: "DB", database_id: "y" }] }) === "y" && databaseToKeep({ bindings: [] }) === null);
   check("but never one that has a database binding it can't read an id from (it would be dropped)",
     (() => { try { databaseToKeep({ bindings: [{ type: "d1", name: "DB" }] }); return false; } catch { return true; } })());

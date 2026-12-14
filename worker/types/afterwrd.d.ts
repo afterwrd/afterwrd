@@ -43,3 +43,9 @@ interface ReleaseInfo {
   securityFix?: string;
   [more: string]: unknown;
 }
+
+// The site's database: no Cloudflare binding (since 3.0.0 a site has no D1), but the D1-shaped client to its own
+// object that the Worker and every object put in env.DB (src/sqlite.js local and remote).
+interface Env {
+  DB: D1Database;
+}

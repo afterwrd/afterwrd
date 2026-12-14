@@ -132,40 +132,17 @@ export async function uploadAssets(token, account, script, release, { most = Inf
 }
 
 /**
- * The database a new site would use: an empty one of that name (left by an install that stopped partway) or a new
- * one. One with tables in it is someone's data, perhaps an earlier afterwrd's, so it's never taken over: that would
- * hand the new site the old one's owner, or break it if the old one was a different version. It's never deleted
- * here either; the person decides.
+ * The D1 database bound to a Worker, or null. A group's site has one, made with it (groupsites.js), and it's how this
+ * site knows the Worker is still that group's (isGroupWorker). A person's site from before 3.0.0 may still have one,
+ * left from before 0.57.0, which its next update or repair leaves behind (unbound, not deleted).
  */
-export async function findOrCreateDatabase(token, account, name, call = api) {
-  const found = await databaseInUse(token, account, name, call);
-  if (found?.tables) throw new Error(databaseTakenMessage(name));
-  return found ?? call(token, `/accounts/${account}/d1/database`, { method: "POST", body: JSON.stringify({ name }) });
-}
-
-/** The database called `name`, with how many tables it holds (Cloudflare's own aside), or null if there's none. */
-export async function databaseInUse(token, account, name, call = api) {
-  const found = (await call(token, `/accounts/${account}/d1/database?name=${encodeURIComponent(name)}`)).find((d) => d.name === name);
-  if (!found) return null;
-  const answer = await call(token, `/accounts/${account}/d1/database/${found.uuid}/query`, { method: "POST",
-    body: JSON.stringify({ sql: "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'" }) });
-  const tables = Number(answer?.[0]?.results?.[0]?.n);
-  // An answer in a shape not expected is taken as "has things in it": never take over a database by mistake.
-  return { ...found, tables: Number.isFinite(tables) ? tables : 1 };
-}
-
-export const databaseTakenMessage = (name) => `There's already a database called "${name}" in this Cloudflare account with `
-  + "things in it, probably from an earlier afterwrd. Choose another address. Or, if you don't need what's in it, "
-  + "delete it in Cloudflare (Storage & databases → D1) and press Install again.";
-
-/** The D1 database an existing afterwrd uses, or null for a Worker that isn't afterwrd yet. */
 export function existingDatabase(settings) {
   const binding = settings.bindings?.find((b) => b.type === "d1" && b.name === "DB");
   return binding ? binding.id ?? binding.database_id : null;
 }
 
 /**
- * The database a deploy over this Worker must keep: its id, or null if it has none. A deploy sends the bindings afresh
+ * The database a deploy over a group's Worker must keep: its id, or null if it has none. A deploy sends the bindings afresh
  * and Cloudflare keeps only secrets, so one that left out a database it has would drop it: if there's a database
  * binding whose id can't be read, that's refused rather than taken for "no database".
  */
@@ -183,7 +160,7 @@ export function databaseToKeep(settings) {
 
 /**
  * The bindings a site's Worker has, as a friend's check writes them: "type NAME", or with the class for a store. (The
- * D1 database, `D1_BINDING`, is apart: a site from before 0.57.0 still has one, and new ones are made without.)
+ * D1 database, `D1_BINDING`, is apart: a person's site from before 3.0.0 may still have one, and none is given it now.)
  */
 export const SITE_BINDINGS = ["assets ASSETS", "durable_object_namespace MEDIA MediaStore", "durable_object_namespace OUTBOX Outbox", "version_metadata VERSION"];
 export const D1_BINDING = "d1 DB";

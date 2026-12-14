@@ -54,7 +54,8 @@ const accountsFor = (token) => (token === "tok-twoaccounts"
 const fail = (status, message) => ({ status, body: { success: false, errors: [{ code: 1, message }], result: null } });
 const ok = (result) => ({ status: 200, body: { success: true, errors: [], result } });
 
-// An afterwrd site's Worker as Cloudflare describes it (src/deploy.js), for putting a site back as released.
+// An afterwrd site's Worker as Cloudflare describes it (src/deploy.js), for putting a site back as released: one from
+// before 3.0.0, with the D1 database it had before 0.57.0 (a group's site has one too, made with it).
 const SITE_BINDINGS = [{ type: "d1", name: "DB", id: "site-db" }, { type: "durable_object_namespace", name: "MEDIA", class_name: "MediaStore" },
   { type: "durable_object_namespace", name: "OUTBOX", class_name: "Outbox" }, { type: "secret_text", name: "OUTBOX_KEY" }, { type: "secret_text", name: "SETUP_CODE" }];
 
@@ -70,6 +71,8 @@ async function cloudflare(token, method, path, body, contentType) {
       [`${A}/walkers`]: [...SITE_BINDINGS, { type: "secret_text", name: "GROUP_KEY" }], [`${A}/blog`]: [] };
     for (const key of Object.keys(s.settings)) s.workers[key] = true;
   }
+  // A Worker called afterwrd left from an earlier try (and a D1 database of that name, which an install no longer minds).
+  if (token === "tok-leftover" && !s.leftover) s.leftover = s.workers[`${A}/afterwrd`] = true;
   if (path === "/accounts") return ok(accountsFor(token));
   if ((m = /^\/accounts\/(\w+)\/workers\/scripts\/([\w-]+)\/secrets\/(\w+)$/.exec(path)) && method === "DELETE") {
     (s.removedSecrets ??= []).push(`${m[2]}/${m[3]}`);
@@ -279,10 +282,10 @@ check("…and what's typed there is tidied (\"Ann Exämple 2 \" → ann-example-
   && fresh.page.previews[1] === "afterwrd.ann-example-2.workers.dev", fresh.page.previews.join(" | "));
 const made = state["tok-fresh"].deployed[0];
 const bindings = (made?.metadata.bindings ?? []).map((b) => `${b.type} ${b.name}`).sort().join(", ");
-check("the site is installed as a new Worker called afterwrd, with its database, stores, files, setup code and its objects' key", made?.script === "afterwrd"
-  && bindings === "assets ASSETS, d1 DB, durable_object_namespace MEDIA, durable_object_namespace OUTBOX, secret_text OUTBOX_KEY, secret_text SETUP_CODE, version_metadata VERSION"
+check("the site is installed as a new Worker called afterwrd, with its stores, files, setup code and its objects' key, and no D1 database", made?.script === "afterwrd"
+  && bindings === "assets ASSETS, durable_object_namespace MEDIA, durable_object_namespace OUTBOX, secret_text OUTBOX_KEY, secret_text SETUP_CODE, version_metadata VERSION"
   && /^[\w-]{43}$/.test(made.metadata.bindings.find((b) => b.name === "OUTBOX_KEY")?.text ?? "")
-  && made.metadata.bindings.find((b) => b.name === "DB").id === "new-database" && made.metadata.assets.jwt === "completion-jwt", bindings);
+  && made.metadata.assets.jwt === "completion-jwt" && !calls.some((c) => c.startsWith("tok-fresh") && c.includes("/d1/")), bindings);
 check("…and switched on at its workers.dev address", state["tok-fresh"].enabled === `${A}/afterwrd`);
 const setupCode = made?.metadata.bindings.find((b) => b.name === "SETUP_CODE")?.text;
 check("then it goes straight on to the new site's setup link, their name after the # for it", fresh.next === `${NEW_SITE}/_auth/setup?code=${setupCode}#name=Ann+Example`
@@ -309,14 +312,16 @@ check("…and the new site's setup link carries their name and the invitation af
   invited.next.endsWith(`#${new URLSearchParams({ name: "Bob Smith", invite: friendLink })}`), invited.next);
 check("…which never reached the installer's server", !requestsSeen.some((u) => u.includes("_connect")), requestsSeen.filter((u) => u.includes("_connect")).join(" | ").slice(0, 400));
 
-// A leftover database called afterwrd with things in it: asked for another name, and installed under that.
+// A leftover Worker called afterwrd: asked for another name, and installed under that. (A leftover D1 database of that
+// name doesn't matter any more: a site has none.)
 const uploadsBefore = calls.filter((c) => c.startsWith("tok-leftover") && c.includes("assets-upload-session")).length;
 const leftover = await install("leftover", { rename: "second" });
 check("an account that already has its workers.dev name is only asked their name, and shown the address it'll be",
   leftover.page.oldAddress === "Your site will be at afterwrd.ann.workers.dev." && leftover.next?.endsWith("#name=Ann+Example"), leftover.page.oldAddress);
-check("a leftover database called afterwrd asks for another name before anything is uploaded", leftover.page.taken.includes('already a database called "afterwrd"')
+check("a leftover Worker called afterwrd asks for another name before anything is uploaded", leftover.page.taken.includes('already a site called "afterwrd"')
   && uploadsBefore === 0 && !calls.some((c) => c.startsWith("tok-leftover") && c.includes("/scripts/afterwrd/assets-upload-session")), leftover.page.taken);
-check("…and installs under the new name", state["tok-leftover"].deployed[0]?.script === "second" && leftover.next?.startsWith(NEW_SITE), leftover.error);
+check("…and installs under the new name, never asking about databases", state["tok-leftover"].deployed[0]?.script === "second" && leftover.next?.startsWith(NEW_SITE)
+  && !calls.some((c) => c.startsWith("tok-leftover") && c.includes("/d1/")), leftover.error);
 
 // Started from afterwrd.app's Install button: straight to Cloudflare, no page here first.
 const front = createServer((req, res) => { res.setHeader("Content-Type", "text/html"); res.end(`<a id="install" href="${BASE}/connect">Install</a>`); });
@@ -422,6 +427,9 @@ signing.releases = realSigning;
   // A group's key is kept only if the owner says it's a group's site: planted on a person's site, it goes (J2).
   await step({ name: "walkers", group: true });
   check("a group's key is kept when the owner says it's a group's site", !(state["tok-repair"].removedSecrets ?? []).includes("walkers/GROUP_KEY"));
+  const walkers = state["tok-repair"].deployed.filter((d) => d.script === "walkers").at(-1);
+  check("…and so is its D1 database, how its owner's site knows the Worker is still the group's (deploy.js isGroupWorker)",
+    Boolean(walkers?.metadata.bindings.some((b) => b.type === "d1" && b.name === "DB" && b.id === "site-db")), JSON.stringify(walkers?.metadata.bindings ?? null));
   await step({ name: "walkers", group: false });
   check("…and taken away when they say it's their own site", (state["tok-repair"].removedSecrets ?? []).includes("walkers/GROUP_KEY"));
   state["tok-repair"].removedSecrets = undefined;
@@ -431,8 +439,8 @@ signing.releases = realSigning;
     .catch(async () => { throw new Error(`Repair didn't finish: ${await page.$eval("#error", (e) => e.textContent)}`); });
   const put = state["tok-repair"].deployed.slice(beforeSite);
   const meta = put[0]?.metadata ?? {};
-  check("it puts the signed release over that site's code, keeping its database and its own secrets", put.length === 1 && put[0].script === "afterwrd"
-    && meta.bindings.some((b) => b.type === "d1" && b.id === "site-db") && meta.keep_bindings?.includes("secret_text") && !meta.migrations,
+  check("it puts the signed release over that site's code, keeping its own secrets and leaving its old D1 database behind", put.length === 1 && put[0].script === "afterwrd"
+    && !meta.bindings.some((b) => b.type === "d1") && meta.keep_bindings?.includes("secret_text") && !meta.migrations,
     JSON.stringify(meta).slice(0, 300));
   check("…removing every secret afterwrd doesn't use (25, over two requests), and making the key to its objects afresh",
     state["tok-repair"].removedSecrets?.length === 25 && state["tok-repair"].removedSecrets.every((x) => x.startsWith("afterwrd/"))

@@ -85,8 +85,10 @@ Since 0.57.0 your site keeps everything in its own Durable Object. Unlike a D1 d
 to query it from outside: reaching it means deploying code to your site, which friends' checks look at. Another
 Worker in the same account can be bound to your site's objects, but every call to them must carry a random key only
 your site's own Worker holds (a secret, added at install or at the first update that finds it missing), so it gets
-nothing; friends' checks report such a Worker too. The D1 permission remains for the database sites kept everything
-in before then (left as it was, a safety copy), and for groups, until a later version stops needing it.
+nothing; friends' checks report such a Worker too. The D1 permission remains for groups: each group's site gets an
+empty D1 database, which is how your site knows a group's Worker is the one it made before it updates or deletes it.
+A site no longer gets one (since 3.0.0); one installed earlier may still have the database it kept everything in
+before 0.57.0, which its first update from 3.0.0 on leaves in your account, unused, for you to delete.
 
 Someone who could change Workers in your account, even briefly, could have deployed code that read your site's own
 key: the one your friends' and groups' sites go by to know a call is from your site. Putting the code right doesn't

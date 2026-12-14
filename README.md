@@ -158,9 +158,10 @@ it), so keeping it safe is up to you. See [worker/selfhost/README.md](worker/sel
 itself: your browser reads the Facebook download and uploads only the sections you choose. Everything goes into your
 site's own Durable Objects (SQLite inside each): the posts, people and the rest into the site's own object, which
 builds its pages right next to them, and photos and videos into a set of their own. Cloudflare's free plan covers it
-with no card needed: Workers and SQLite-backed Durable Objects only, no R2 or Zero Trust. (A site still gets a D1
-database, which sites from before 0.57.0 kept everything in; it's left as it was, a safety copy, and a later version
-stops making it.)
+with no card needed: Workers and SQLite-backed Durable Objects only, no R2 or Zero Trust. (Each group's site also gets
+an empty D1 database, which is how your site knows the group's Worker is the one it made. A site installed before
+3.0.0 may still have a D1 database too, from before 0.57.0, when sites kept everything in it: from 3.0.0 it's left
+in your account, unused, and you can delete it.)
 
 Once it's installed, nothing needs the terminal:
 

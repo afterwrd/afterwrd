@@ -36,13 +36,5 @@
 	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["MediaStore", "Outbox"] }],
 	// The ID of the deployed version, which the site says at /_version (a friend's check compares it with
 	// Cloudflare's; src/checks.js). The installer and Update page add the same binding (src/deploy.js).
-	"version_metadata": { "binding": "VERSION" },
-	// Found by name, or created on first deploy. (The installer creates its own, named after the Worker.)
-	"d1_databases": [
-		{
-			"binding": "DB",
-			"database_name": "afterwrd",
-			"migrations_dir": "migrations"
-		}
-	]
+	"version_metadata": { "binding": "VERSION" }
 }

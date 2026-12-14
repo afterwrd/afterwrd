@@ -148,8 +148,9 @@ non-technical version, see <a href="/compared/">how afterwrd is different from F
     who's asking and hands the request to your site's own object, next to its database.</p></div>
     <div class="box"><strong>Durable Objects: the database</strong><p>An SQLite database, in one of Cloudflare's
     SQLite-backed objects, holding your posts, comments, albums, the people named in your Facebook download, your
-    friends, and the site's own keys. Another object keeps the notes waiting to go to friends' sites. (Your account also
-    has a D1 database with your site's name: older sites kept their data there, and on a new site it stays empty.)</p></div>
+    friends, and the site's own keys. Another object keeps the notes waiting to go to friends' sites. (Each group you
+    start also gets an empty D1 database with its name, which is how your site knows the group's Worker is the one it
+    made.)</p></div>
     <div class="box"><strong>Durable Objects: the photos</strong><p>Photos and videos, stored by the fingerprint of their
     contents in objects of their own. They're only ever served through the Worker.</p></div>
     <div class="box"><strong>Static files</strong><p>The stylesheet, fonts and the browser-side scripts (import,

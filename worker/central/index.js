@@ -17,7 +17,7 @@
 // (afterwrd.app/check/) and a friend's check (src/checks.js) are the second key.
 import pkg from "../package.json";
 import { CLIENT_ID, CODE_RE, exchangeCode, pkce, SCOPES, testingHere } from "../src/cloudflare.js";
-import { api, databaseInUse, databaseToKeep, deployVersion, FILES_AT_ONCE, findOrCreateDatabase, GROUP_SECRETS, loadRelease, SITE_SECRETS,
+import { api, databaseToKeep, deployVersion, FILES_AT_ONCE, GROUP_SECRETS, loadRelease, SITE_SECRETS,
   uploadAssets, useApiBase, workerKind, workerSettings } from "../src/deploy.js";
 import { signedList } from "../src/signing.js";
 import { randomHex, readCookie, withCookie } from "../src/util.js";
@@ -212,14 +212,10 @@ const STEPS = {
     const site = siteName(name);
     const domain = await workersDev(token, account);
     if (!domain) throw new Error("This account needs a workers.dev name first.");
-    const leftover = "(If it's left over from an earlier try and you don't need it, you could instead delete it in Cloudflare, ";
     if (await workerSettings(token, account, site)) {
       return { taken: `There's already a site called "${site}" in this Cloudflare account. Choose another name for this one. `
-        + `${leftover}under Workers & Pages, and keep this name.)` };
-    }
-    if ((await databaseInUse(token, account, site))?.tables) {
-      return { taken: `There's already a database called "${site}" with things in it in this Cloudflare account, probably from `
-        + `an earlier afterwrd. Choose another name for this site. ${leftover}under Storage & databases → D1, and keep this name.)` };
+        + "(If it's left over from an earlier try and you don't need it, you could instead delete it in Cloudflare, under "
+        + "Workers & Pages, and keep this name.)" };
     }
     return { version: await latestVersion(here), site: siteAddress(here, site, domain) };
   },
@@ -238,9 +234,8 @@ const STEPS = {
     if (!domain) throw new Error("This account needs a workers.dev name first.");
     if (await workerSettings(token, account, site)) throw new Error(`There's already a Worker called "${site}" in this Cloudflare account.`);
     if (typeof jwt !== "string" || !jwt) throw new Error("The site files weren't uploaded. Try again.");
-    const database = await findOrCreateDatabase(token, account, site);
     const setupCode = randomHex(24);
-    await deployVersion(token, account, site, await release(here, version), { jwt, databaseId: database.uuid, settings: {}, secrets: { SETUP_CODE: setupCode } });
+    await deployVersion(token, account, site, await release(here, version), { jwt, settings: {}, secrets: { SETUP_CODE: setupCode } });
     // A Worker made through the API isn't on its workers.dev address until it's switched on.
     await api(token, `/accounts/${account}/workers/scripts/${site}/subdomain`, { method: "POST", body: JSON.stringify({ enabled: true, previews_enabled: false }) });
     const address = siteAddress(here, site, domain);
@@ -299,7 +294,8 @@ const STEPS = {
     await ownAccount(token, account);
     const script = siteName(name);
     const settings = await workerSettings(token, account, script);
-    if (!workerKind(settings)) throw new Error("That Worker doesn't look like an afterwrd site, so it wasn't changed.");
+    const kind = workerKind(settings);
+    if (!kind) throw new Error("That Worker doesn't look like an afterwrd site, so it wasn't changed.");
     if (typeof jwt !== "string" || !jwt) throw new Error("The site files weren't uploaded. Try again.");
     const logging = (await api(token, `/accounts/${account}/workers/scripts/${script}/script-settings`)) ?? {};
     const elsewhere = [(logging.tail_consumers ?? []).length && "a tail Worker", logging.logpush && "Logpush",
@@ -315,7 +311,10 @@ const STEPS = {
     }
     if (planted.length > now_.length) return { ok: false, more: true, removed: now_ };
     const fresh = randomHex();
-    await deployVersion(token, account, script, await release(here, version), { jwt, databaseId: databaseToKeep(settings),
+    // A group's site keeps its D1 database: it's how its owner's site knows the Worker is still the group's (deploy.js
+    // isGroupWorker). A person's site has no use for one (left from before 0.57.0, if it has one): it's left behind.
+    const databaseId = group === true || kind === "group" ? databaseToKeep(settings) : null;
+    await deployVersion(token, account, script, await release(here, version), { jwt, databaseId,
       settings: { ...settings, bindings: settings.bindings.filter((b) => !planted.includes(b.name)) }, secrets: { OUTBOX_KEY: fresh } });
     return { ok: true, removed: now_ };
   },

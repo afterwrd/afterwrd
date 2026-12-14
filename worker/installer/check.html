@@ -72,9 +72,9 @@ same browser, with the account you installed into.</p>
     <li><b><a href="https://dash.cloudflare.com/?to=/:account/workers-and-pages" target="_blank" rel="noopener">Workers &amp; Pages</a></b>:
     your site, under the name you chose (<code>afterwrd</code> unless you changed it). Each group you start later appears
     here as a Worker of its own.</li>
-    <li><b><a href="https://dash.cloudflare.com/?to=/:account/workers/d1" target="_blank" rel="noopener">D1</a></b>: one database with
-    your site's name (and later one per group). On a new site it stays empty: your site keeps its data in its Worker's own
-    storage (Durable Objects).</li>
+    <li><b><a href="https://dash.cloudflare.com/?to=/:account/workers/d1" target="_blank" rel="noopener">D1</a></b>: nothing for your
+    site, which keeps its data in its Worker's own storage (Durable Objects). Each group you start later gets one empty
+    database with its name.</li>
     <li>Nothing else you didn't make yourself. afterwrd doesn't use custom domains or any other Cloudflare product.
     The one scheduled (cron) trigger it sets, once a day on your site's Worker, is there only if you've turned on
     automatic updates.</li>
@@ -90,7 +90,6 @@ same browser, with the account you installed into.</p>
     <li>For a brand-new account only: the account's workers.dev name being set</li>
     <li>Create Worker Assets Upload Session</li>
     <li>Upload Worker Assets (a few times)</li>
-    <li>Create D1 Database</li>
     <li>Upload Worker</li>
     <li>Update Worker Script Subdomain</li>
   </ol>
