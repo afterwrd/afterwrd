@@ -79,7 +79,7 @@ const refused = await cat.evaluate(async (g, item) => {
   const res = await fetch(`/_groups/${g}/pin`, { method: "POST", body, redirect: "manual" });
   return { status: res.status, text: await res.text() };
 }, catGroup, lifts);
-check("…and the group refuses one from her", refused.status >= 400 && refused.text.includes("admins can do that") && sql(stateG, "SELECT pinned FROM groups")[0].pinned === null,
+check("…and the group refuses one from her", refused.status >= 400 && refused.text.includes("admins can do that") && sql(stateG, "SELECT pinned FROM groups")[0].pinned === "[]",
   `${refused.status}`);
 
 // --- pinning ---------------------------------------------------------------------------------------------------------

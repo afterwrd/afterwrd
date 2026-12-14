@@ -1,4 +1,4 @@
-// Birthdays (PROTOCOL.md 7.11, migrations/0070). The owner may let their friends know their birthday (day and month,
+// Birthdays (PROTOCOL.md 7.11). The owner may let their friends know their birthday (day and month,
 // never the year), and have a birthday post put up on their page on the day, where friends' wishes go as comments, all in
 // one place. Nothing else: no reminders, no notifications, nothing asking anyone to reply or like.
 //

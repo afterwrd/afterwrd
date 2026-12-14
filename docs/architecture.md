@@ -231,7 +231,7 @@ offline page. It never makes requests itself, so it can't get round the `Origin`
 | Kind | Which | Rule |
 |---|---|---|
 | **Public**, served before anyone signs in | `signed.js`, `browserkey.js` (`PUBLIC_SIGNING` in `src/static.js`), the fonts and the home-screen app | Code only, the same for every site. May import only other public files, and holds nothing site-specific: an import of anything else would serve that file to everyone and break the sign-in page only in a signed-out browser. |
-| **Shared with the Worker** | `signed.js`, `records.js`, `labels.js`, `activity.js` (imported by `src/` and by migration 0013), `onward.js` (the tabs a tab-switch cookie may go on to: `app.js`, `nav.js` and `ui/tabs.js` all read it) | Touch no `window`, `document`, `localStorage`, `IndexedDB` or `fetch`, or the Worker fails to load. |
+| **Shared with the Worker** | `signed.js`, `records.js`, `labels.js`, `activity.js` (imported by `src/`), `onward.js` (the tabs a tab-switch cookie may go on to: `app.js`, `nav.js` and `ui/tabs.js` all read it) | Touch no `window`, `document`, `localStorage`, `IndexedDB` or `fetch`, or the Worker fails to load. |
 | **Browser only**, behind sign-in | everything else | Free to use the page. |
 
 ## Adding a page
@@ -322,11 +322,12 @@ unexpected-500 path is the one exception: the stack is the log's only copy of wh
 - Reaching the site's objects (`site`, `outbox`, `vault`, the media shards) and the one check of the site's own key: `src/objects.js`. It imports nothing, so feature files use it without importing the classes' files.
 - The owner: `src/owner.js` holds the readers of `own_identity` and the owner's name (`ownIdentity`, `ownPerson`, `ownHost`, `ownOrigin`, `ownMove`, `hasIdentity`, `ownerName`, `profileToSign`). Writes to the row stay in `keys.js`. Read only the column you need.
 - The `settings` table: every key is named in `src/settings.js`, and a plain read, write or removal goes through its helpers (`getSetting`, `setSetting`, `setSettingIfNone`, `removeSetting`). A write that claims, merges JSON or compares first stays written where it is used.
-  Migrations live in `worker/migrations/NNNN_name.sql` and are registered in `src/migrate.js`. In a `.sql` migration
-  don't put semicolons inside strings, and don't use triggers: `migrate.js` splits the file on `;`. A migration that
-  has to work something out from the rows, or that makes a trigger, is a `.js` module instead, returning whole
-  statements to run. Four do (`0024_group_counts`, `0025_feed_changed`, `0044_learnt`, `0081_members_changed`): their
-  triggers keep a count or a "changed" marker in step with their table, and `test/triggers.mjs` checks what they leave.
+  Migrations live in `worker/migrations/NNNN_name.sql` and are registered in `src/migrate.js`. A new site starts from
+  `0000_baseline.sql` (the 87 migrations before 3.0.0, folded; `migrate.js` keeps their names, so a site that ran them
+  isn't taken for a newer version's, and one with only some of them is refused as too old). Each file is split into
+  statements at `;` (`src/statements.js`), except inside a trigger's `BEGIN … END`: don't put semicolons inside strings
+  or comments that matter. Triggers keep a count or a "changed" marker in step with their table, and
+  `test/triggers.mjs` checks what they leave.
 - **SQL is written where it's used**, in the loader or action that needs it, never in a view. There is no general data
   layer, on purpose: a query beside the code that wants it is the easiest thing to read. When the same statement, or
   the same settings key, turns up in a third place, give it a name in the module that owns the table: the owner's row

@@ -905,21 +905,11 @@ export async function fetchGroupItem(env, from, group, id, people = []) {
   return kept ? groupCopy(env, group, id, people) : null;
 }
 
-/** The albums a group last listed (membership.js refresh), as kept in its row here. */
-function albumsHere(group) {
-  try {
-    const all = JSON.parse(String(group.albums ?? "[]"));
-    return Array.isArray(all) ? all : [];
-  } catch { return []; }
-}
+/** The albums a group last listed (membership.js refresh), as kept in its row here: a list, checked as it was kept. */
+const albumsHere = (group) => JSON.parse(group.albums);
 
-/** The posts a group last said are pinned (membership.js refresh), as kept in its row here. */
-function pinnedHere(group) {
-  try {
-    const ids = JSON.parse(String(group.pinned ?? "[]"));
-    return Array.isArray(ids) ? ids.filter(isId) : [];
-  } catch { return []; }
-}
+/** The posts a group last said are pinned (membership.js refresh), as kept in its row here: ids, checked as they were kept. */
+const pinnedHere = (group) => JSON.parse(group.pinned);
 
 /**
  * A group's pinned posts (`ids`, newest pin first), as pages show them: each from what's kept here, or read from the

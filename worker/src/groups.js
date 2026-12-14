@@ -107,7 +107,7 @@ const byName = (a, b) => {
 
 /**
  * The group's members as groupObject last read them, and the count of changes to them then (members_changed, which the
- * database moves on itself: migration 0081), in this object's memory.
+ * database moves on itself, by a trigger), in this object's memory.
  */
 let membersKept = null;
 
@@ -160,13 +160,7 @@ export async function groupObject(db, site, group, member) {
  * newest pin first.
  */
 const pinnedQuery = (db, group) => db.prepare(`SELECT i.id FROM json_each(?) j JOIN items i ON i.id = j.value
-  WHERE i.type = 'post' ORDER BY j.key`).bind(pinnedIds(group));
-const pinnedIds = (group) => {
-  try {
-    const ids = JSON.parse(String(group.pinned ?? "[]"));
-    return JSON.stringify(Array.isArray(ids) ? ids.filter((id) => typeof id === "string").slice(0, MAX_PINNED) : []);
-  } catch { return "[]"; }
-};
+  WHERE i.type = 'post' ORDER BY j.key`).bind(group.pinned);
 
 /** Clears up what a removed member wrote (groupposts.js clearUp), a go at a time; marked while there's more to go. */
 async function clearing(env, person) {

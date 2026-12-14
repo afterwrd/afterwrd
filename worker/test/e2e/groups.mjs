@@ -156,9 +156,6 @@ await ann.click("#make");
 await ann.waitForSelector("#link:not([hidden])");
 const link = await ann.$eval("#link-url", (i) => i.value);
 check("invite link made, on the group's site", /^http:\/\/localhost:8790\/_join\/[\w-]{40,}$/.test(link), link.slice(0, 40));
-// afterwrd 1's way of calling a group, with a key it was given (gone in 2.7), gets nothing.
-const oldMember = await fetch(`${G}/_group/posts`, { headers: { Authorization: `Bearer ${"k".repeat(43)}` } });
-check("afterwrd 1's way of calling a group gets nothing", oldMember.status === 401, String(oldMember.status));
 
 const stranger = await (await browser.createBrowserContext()).newPage();
 await stranger.goto(link);

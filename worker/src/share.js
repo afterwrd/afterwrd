@@ -127,7 +127,7 @@ export async function ownerActor(env, site, name) {
 
 /**
  * What friends may see of the Facebook download: "posts", "photos", both or neither, as the owner chose (on Memories, or
- * when importing; migrations/0059), and only of what's published here at all.
+ * when importing; the friends_see setting), and only of what's published here at all.
  * @param {D1Database} db @returns {Promise<string[]>}
  */
 export async function friendsSee(db) {

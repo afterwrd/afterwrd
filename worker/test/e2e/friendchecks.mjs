@@ -240,8 +240,6 @@ sql(stateA, "DELETE FROM check_tokens");
 
 // --- check links are gone (2.4): checks are friends' automatic ones only -----------------------------------------------
 check("a friend's site asking for a check by hand finds nothing there (404)", (await fromSam("/_p/check-request", { type: "CheckRequest" })).status === 404);
-check("…and the tables check links used are gone", sql(stateA, "SELECT name FROM sqlite_master WHERE name IN ('site_checks', 'check_requests')").length === 0
-  && sql(stateA, "SELECT 1 FROM d1_migrations WHERE name = '0065_no_check_links.sql'").length === 1);
 const oldLink = await fetch(`${A}/_check/${"a".repeat(43)}`, { redirect: "manual" });
 check("an old check link, opened by someone not signed in, is sent to sign in like any page the site doesn't show the public",
   oldLink.status === 302 && new URL(oldLink.headers.get("location")).pathname === "/_auth/login", `${oldLink.status} ${oldLink.headers.get("location")}`);

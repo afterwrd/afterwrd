@@ -4,24 +4,13 @@
 // - removing a friend leaves nothing of theirs behind, whichever of the four ways it happens, and only they go;
 // - `declined` is the one difference: the owner's removing, declining or blocking stops them asking again without a link.
 //   node --no-warnings test/forgetting.mjs
-import { readdirSync, readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { FORGOTTEN, KEPT, forgetFriend } from "../src/forgetting.js";
+import { freshDatabase } from "../scripts/schema.mjs";
 
-const worker = fileURLToPath(new URL("..", import.meta.url));
-const db = new DatabaseSync(":memory:");
-const statements = (sql) => sql.split("\n").map((line) => line.replace(/--.*$/, "")).join("\n").split(";").map((s) => s.trim()).filter(Boolean);
+const db = freshDatabase();
 const prepared = (sql, params = []) => ({ sql, params, bind: (...values) => prepared(sql, values),
   all: async () => ({ results: db.prepare(sql).all(...params) }), first: async () => db.prepare(sql).get(...params) ?? null,
   run: async () => db.prepare(sql).run(...params) });
-for (const file of readdirSync(`${worker}migrations`).sort()) {
-  if (file.endsWith(".sql")) for (const s of statements(readFileSync(`${worker}migrations/${file}`, "utf8"))) db.exec(s);
-  else if (file.endsWith(".js")) {
-    const { default: migration } = await import(pathToFileURL(`${worker}migrations/${file}`).href);
-    for (const s of await migration({ prepare: (sql) => prepared(sql) })) db.prepare(s.sql).run(...s.params);
-  }
-}
 // One batch is one transaction, as D1's is.
 const d1 = { prepare: (sql) => prepared(sql),
   async batch(list) { db.exec("BEGIN"); try { const out = list.map((s) => ({ results: db.prepare(s.sql).all(...s.params) })); db.exec("COMMIT"); return out; } catch (e) { db.exec("ROLLBACK"); throw e; } } };

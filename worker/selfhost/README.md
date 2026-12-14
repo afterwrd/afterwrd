@@ -69,7 +69,10 @@ To delete a group, delete it on your site first (its members are told), then rem
   the published afterwrd and tell you if it isn't. Nothing outside your server can say what runs on it, so a
   self-hosted site can't be checked, and friends' sites say so. Keeping it safe is up to you: keep the server updated,
   and keep who can get into it to yourself.
-- **No automatic updates.** Pull the new image when your site says there's one.
+- **No automatic updates.** Pull the new image when your site says there's one. From 3.0.0, a site updates only from
+  2.11.0 or later (it says its database is too old otherwise, and changes nothing): if yours is older, set the image in
+  `compose.yaml` to `ghcr.io/afterwrd/afterwrd:2.14.0`, `docker compose pull && docker compose up -d` and open your
+  site once, then set it back to `latest` and do the same again.
 - **Calls out go to public addresses only.** Your site never connects to your home network, the server's own local
   addresses or a cloud server's metadata address, whatever address a friend's site gives it, as on Cloudflare.
 - **Keep afterwrd's container to itself.** Don't publish its port 8080, or run it with `network_mode: host` or in a

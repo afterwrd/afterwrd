@@ -326,7 +326,7 @@ export async function memories(ctx) {
 export async function onThisDay(ctx, limit) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" })
     .formatToParts(new Date()).map(({ type, value }) => [type, value]));
-  // Before this year (in UTC, as the day is), by the posts_day index (migrations/0022): the same expression exactly.
+  // Before this year (in UTC, as the day is), by the posts_day index: the same expression exactly.
   const rows = await all(ctx.db, `${POST_SQL} WHERE strftime('%m-%d', p.created_at, 'unixepoch') = ?
     AND p.created_at < ? ORDER BY p.created_at DESC LIMIT ?`, [`${parts.month}-${parts.day}`, Date.UTC(Number(parts.year), 0, 1) / 1000, limit]);
   return loadPosts(ctx.db, rows, { linked: false });

@@ -24,7 +24,6 @@ export const TABLES = {
   settings: { columns: "key, value", where: "key IN ('sections', 'friends_see', 'profile_hash', 'cover_hash', 'birthday', 'diary_check')" },
   // Photos and albums, made on afterwrd and from the Facebook download (`source` says which), and Facebook's posts.
   albums: { columns: "*" },
-  // Not changed_at: when friends' sites were last told about a change (migrations/0025), which means nothing elsewhere.
   posts: { columns: POST_COLUMNS },
   media: { columns: "*" },
   // Facebook's record of the owner's life there.

@@ -1,40 +1,15 @@
-// What the database keeps for itself (migrations/0024_group_counts.js), on the real migrations in an in-memory SQLite
-// database, run as src/migrate.js runs them:
+// What the database keeps for itself, by its own triggers, on the real migrations in an in-memory SQLite database
+// (scripts/schema.mjs), as a new site makes them:
 //   node --no-warnings test/triggers.mjs
-// - groups kept without keys, and nothing left counting old groups' posts (step 6e);
-// - the old feed's bookkeeping (0025_feed_changed.js) is gone again (0034_signed_friends.sql).
-import { readdirSync, readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath, pathToFileURL } from "node:url";
+// - who's in a group is counted as it changes (members_changed);
+// - a group's pinned posts and albums are lists, never missing (migration 0088).
+import { freshDatabase } from "../scripts/schema.mjs";
 
-const worker = fileURLToPath(new URL("..", import.meta.url));
-const db = new DatabaseSync(":memory:");
-const statements = (sql) => sql.split("\n").map((line) => line.replace(/--.*$/, "")).join("\n").split(";").map((s) => s.trim()).filter(Boolean);
-const prepared = (sql, params = []) => ({ sql, params, bind: (...values) => prepared(sql, values),
-  all: async () => ({ results: db.prepare(sql).all(...params) }), first: async () => db.prepare(sql).get(...params) ?? null,
-  run: async () => db.prepare(sql).run(...params) });
-for (const file of readdirSync(`${worker}migrations`).sort()) {
-  if (file.endsWith(".sql")) for (const s of statements(readFileSync(`${worker}migrations/${file}`, "utf8"))) db.exec(s);
-  else if (file.endsWith(".js")) {
-    const { default: migration } = await import(pathToFileURL(`${worker}migrations/${file}`).href);
-    for (const s of await migration({ prepare: (sql) => prepared(sql) })) db.prepare(s.sql).run(...s.params);
-  }
-}
-
+const db = freshDatabase();
 const results = [];
 const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
-// The old feed's bookkeeping (migrations/0025_feed_changed.js) went with the old feed (0034_signed_friends.sql): no
-// trigger left to write rows nothing reads.
-check("the old feed's triggers and table are gone", db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'feed%'").get().n === 0
-  && !db.prepare("SELECT sql FROM sqlite_master WHERE name = 'posts'").get().sql.includes("changed_at"));
-check("…and friends are kept without passwords", !/their_key|key_hash/.test(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'connections'").get().sql));
 
-// Groups (step 6e): signed only, so kept without keys; old groups' posts are read-only, with nothing left counting them.
-check("groups and their members are kept without keys", !/their_key|key_hash/.test(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'groups'").get().sql)
-  && !/their_key|key_hash/.test(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'group_members'").get().sql));
-check("…and no triggers count old groups' posts", db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'group%'").get().n === 0);
-
-// Who's in a group (migration 0081): the count the members kept in memory go by (groups.js groupObject) moves on with
+// Who's in a group: the count the members kept in memory go by (groups.js groupObject) moves on with
 // every change to who's in, by the database itself, and not with a change nothing kept shows (a role).
 const changes = () => db.prepare("SELECT n FROM members_changed WHERE id = 1").get().n;
 const cols = db.prepare("PRAGMA table_info(group_members)").all();
@@ -53,6 +28,14 @@ db.prepare("DELETE FROM group_members WHERE origin = 'https://sam2.example'").ru
 check("who's in a group is counted as it changes: someone asking, let in, moving, gone", at1 === at0 + 1 && at2 === at1 + 1 && at3 === at2 + 1 && changes() === at4 + 1,
   [at0, at1, at2, at3, at4, changes()].join());
 check("…but not a role, which nothing kept shows", at4 === at3);
+
+// A group's pinned posts and albums (3d2-19): '[]' until the group says otherwise, and never NULL.
+db.prepare("INSERT INTO groups (name, created_at) VALUES ('Walkers', 1)").run();
+const walkers = db.prepare("SELECT pinned, albums FROM groups WHERE name = 'Walkers'").get();
+let nullRefused = false;
+try { db.prepare("UPDATE groups SET pinned = NULL WHERE name = 'Walkers'").run(); } catch { nullRefused = true; }
+check("a group's pinned posts and albums start as empty lists, and can't be missing", walkers.pinned === "[]" && walkers.albums === "[]" && nullRefused,
+  JSON.stringify(walkers));
 
 const failed = results.filter((ok) => !ok).length;
 console.log(failed ? `${failed} of ${results.length} failed` : `${results.length}/${results.length} passed`);

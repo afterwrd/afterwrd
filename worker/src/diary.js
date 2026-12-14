@@ -1,4 +1,4 @@
-// The diary (PROTOCOL.md 7.12, migrations/0072): the owner's posts for nobody but them, locked in their browser
+// The diary (PROTOCOL.md 7.12): the owner's posts for nobody but them, locked in their browser
 // (public/static/diary.js) before they're signed, so this site keeps and passes on only what it can't read. Its key is
 // never here: only copies, each locked with something the site never has (the owner's recovery code, or a passkey's own
 // secret), for the owner's browsers to unlock it with.

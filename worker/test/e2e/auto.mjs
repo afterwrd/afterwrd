@@ -94,9 +94,11 @@ const server = createServer(async (req, res) => {
     if (token.revoked.has(p.refresh_token)) return send(400, { error: "invalid_grant" });
     return send(200, { access_token: `tok-auto-${++token.n}`, refresh_token: `ref-auto-${token.n}`, token_type: "bearer", expires_in: 3600 });
   }
-  // The new version's health, as the site's switch asks for it (TEST_HEALTH_URL).
+  // The new version's health, as the site's switch asks for it (TEST_HEALTH_URL). With cf.realHealth, the site's own,
+  // passed on: what this code answers on the database as it is.
   if (url.pathname === "/health") {
     if (cf.unhealthy.has(cf.live)) return send(500, "Error 1101", "text/plain");
+    if (cf.realHealth && !(await fetch(`${BASE}/_version?health=1`).then((r) => r.ok, () => false))) return send(503, { id: cf.live, ok: false });
     return send(200, { id: cf.live, ok: true });
   }
   if (url.pathname === "/signatures/index.json") {
@@ -354,6 +356,40 @@ check("Home says what happened", (await text()).includes("failed its checks afte
 cf.deployments.push = realPost;
 drop("99.0.5");
 cf.live = beforeKept;
+cf.versions.length = 0; cf.deployments.length = 0;
+
+// --- a database too old for the release (from before 2.11: migrate.js): refused, and the update put back ------------
+// The switch is told the site's own health this time, on a database made to list only half of the 87 migrations folded
+// into the baseline (every other one), as a site some releases behind would.
+const FOLDED = readFileSync(new URL("../../src/migrate.js", import.meta.url), "utf8").match(/export const FOLDED = \[([^\]]*)\]/)[1]
+  .match(/"[^"]+"/g).map((name) => JSON.parse(name));
+const listedNow = sql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name);
+const listed = () => sql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name).join();
+const listing = (names) => sql(`DELETE FROM d1_migrations; INSERT INTO d1_migrations (name) VALUES ${names.map((n) => `('${n}')`).join(", ")}`);
+const half = FOLDED.filter((_, i) => i % 2 === 0);
+release("99.0.13", { signedAgo: 5 * 86400 });
+const beforeOld = cf.live;
+cf.realHealth = true;
+listing(half);
+const tooOld = await fetch(`${BASE}/_version?health=1`);
+check("a database listing half the folded migrations: its health says it isn't ready", FOLDED.length === 87 && tooOld.status === 503
+  && (await tooOld.json()).ok === false, String(tooOld.status));
+s = await dailyRun();
+check("…so an update to it is put back as it was", s.last?.version === "99.0.13" && s.last?.result === "unhealthy" && cf.live === beforeOld,
+  JSON.stringify(s.last));
+check("…and nothing in the database was changed", listed() === half.join());
+drop("99.0.13");
+cf.versions.length = 0; cf.deployments.length = 0;
+// Listing all 87, as every site from 2.11.0 to 2.14 does: ready, and an update counts.
+release("99.0.14", { signedAgo: 5 * 86400 });
+listing(FOLDED);
+check("a database listing all 87 folded migrations: its health says it's ready", await fetch(`${BASE}/_version?health=1`).then((r) => r.json()).then((h) => h.ok === true));
+s = await dailyRun();
+check("…and an update to it counts", s.last?.version === "99.0.14" && s.last?.result === "done", JSON.stringify(s.last));
+listing(listedNow);
+cf.realHealth = false;
+drop("99.0.14");
+cf.live = beforeOld;
 cf.versions.length = 0; cf.deployments.length = 0;
 
 // --- signatures that don't match, the wait, and new stores -------------------------------------------------------

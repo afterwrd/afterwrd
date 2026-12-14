@@ -68,18 +68,6 @@ const [samHere] = sql(stateA, `SELECT id FROM connections WHERE origin = '${B}'`
 // A signed call from Sam's site to Ann's, as it makes them.
 const fromSam = (path, body) => siteCall(stateB, B, `${A}${path}`, body);
 
-// --- the messages that were here are gone --------------------------------------------------------------------------------
-
-await ann.goto(`${A}/`);
-check("the menu has no Messages", (await ann.$('header.site a[href="/messages"]')) === null);
-check("…and Messages isn't there", (await ann.goto(`${A}/messages`)).status() === 404);
-await ann.goto(`${A}/friend/${samHere.id}/posts`);
-check("a friend's page has no Message button", (await ann.$(`a[href="/friend/${samHere.id}/message"]`)) === null);
-const oldMessage = await fromSam("/_peer/message", { type: "Create", object: { type: "Note", id: `${B}/messages/${"a".repeat(16)}`, content: "Hi" } });
-check("there's nowhere for a friend's site to send a message", ![200, 202].includes(oldMessage.status), String(oldMessage.status));
-check("…and the site's own chat calls are gone too", [404, 405].includes((await call(ann, "/_messages/1/send", { text: "Hi" })).status));
-check("the tables went with them", n(stateA, "sqlite_master WHERE name IN ('chats', 'messages', 'group_chat')") === 0);
-
 // --- turning notifications on ---------------------------------------------------------------------------------------------
 
 // A stand-in push service, and a "phone" whose keys only this test has: what reaches it is decrypted as a phone would,

@@ -470,10 +470,13 @@ check("a comment slipped in after closing is spotted, though the host signed it"
     } },
     transactionSync(fn) { raw.exec("BEGIN"); try { const r = fn(); raw.exec("COMMIT"); return r; } catch (e) { raw.exec("ROLLBACK"); throw e; } },
   };
-  for (const statement of readFileSync(new URL("../../migrations/0029_lists.sql", import.meta.url), "utf8").split(";").map((t) => t.trim()).filter((t) => t && !/^(--[^\n]*\n?)*$/.test(t))) {
+  // The lists' own tables, as a site has them (migrations/0000_baseline.sql).
+  const { statements } = await import("../../src/statements.js");
+  const listTables = /^CREATE (TABLE (lists|list_pages|checkpoints) |(UNIQUE )?INDEX \w+ ON (lists|list_pages|checkpoints)\()/;
+  for (const statement of statements(readFileSync(new URL("../../migrations/0000_baseline.sql", import.meta.url), "utf8")).filter((s) => listTables.test(s))) {
     raw.exec(statement);
   }
-  // The host's index of others' records (migration 0041: sentchecks.js), which taking a record writes to.
+  // The host's index of others' records (sentchecks.js), which taking a record writes to.
   raw.exec("CREATE TABLE authored (fp TEXT PRIMARY KEY, author TEXT, list TEXT NOT NULL, n INTEGER NOT NULL, taken INTEGER NOT NULL)");
   // …and the part of `items` it reads: whether comments are turned off.
   raw.exec("CREATE TABLE items (id TEXT PRIMARY KEY, author TEXT, comments_off_at INTEGER)");

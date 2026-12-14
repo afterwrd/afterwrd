@@ -175,7 +175,7 @@ export async function refresh(db, group, info) {
   const pinned = JSON.stringify(info.pinned ?? []);
   const albums = JSON.stringify(info.albums ?? []);
   if (info.name === group.name && info.about === group.about && info.role === group.role && (info.owner ?? group.host_name) === group.host_name
-    && pinned === (group.pinned ?? "[]") && albums === (group.albums ?? "[]")) return;
+    && pinned === group.pinned && albums === group.albums) return;
   Object.assign(group, { name: info.name, about: info.about, role: info.role, host_name: info.owner ?? group.host_name, pinned, albums });
   await db.prepare("UPDATE groups SET name = ?, about = ?, role = ?, host_name = ?, pinned = ?, albums = ? WHERE id = ?")
     .bind(group.name, group.about, group.role, group.host_name, pinned, albums, group.id).run();

@@ -464,8 +464,6 @@ check("an unsigned call gets nothing", (await fetch(`${B}/_p/items`)).status ===
   && (await fetch(`${B}/_p/posts`, { headers: { "Afterwrd-From": A } })).status === 401);
 check("…nor does one sent again after 5 minutes", (await fromAnn("/_p/items", null, { at: Math.floor(Date.now() / 1000) - 400 })).status === 401);
 check("…nor one signed by Ann's site but claiming to be from another", (await fromAnn("/_p/items", null, { headers: { "Afterwrd-From": C } })).status === 401);
-check("the old routes between friends are gone", ![200, 202].includes((await fetch(`${B}/_peer/feed`, { redirect: "manual" })).status)
-  && ![200, 202].includes((await fromAnn("/_peer/comments", { type: "Note", content: "x" })).status));
 // "Friends can see" on Memories: with his Facebook posts and photos switched off, Ann's site gets none of them, not even a
 // photo by its fingerprint; switched on again, it does.
 await bob.goto(`${B}/memories`);

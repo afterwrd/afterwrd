@@ -32,7 +32,7 @@ import { vault } from "./objects.js";
 import pkg from "../package.json";
 import { allowLink, allowPage, CLIENT_ID, exchangeCode, grantClient, oneRefresh, testingHere, CODE_RE, donePage } from "./cloudflare.js";
 import { FILES_AT_ONCE, findWorker, isGroupWorker, liveVersion, loadRelease, ownSecrets, stageVersion, switchTo, uploadAssets, useApiBase, workerKind, api } from "./deploy.js";
-import { checkNewer, ensureSchema } from "./migrate.js";
+import { checkNewer, databaseTooOld, ensureSchema } from "./migrate.js";
 import { releaseKey, signedList } from "./signing.js";
 import { askFriendsToCheckSoon, checkGrant, friendCheckStep } from "./friendchecks.js";
 import { groupsBehind } from "./update.js";
@@ -686,8 +686,12 @@ export function healthCheck(env, origin) {
   };
 }
 
-/** GET /_version?health=1: the migrations have run (every request runs them first) and typical reads work. */
+/**
+ * GET /_version?health=1: the migrations have run (every request runs them first) and typical reads work. Not on a
+ * database from before 2.11 (migrate.js TooOld), asked afresh each time: this version can't bring it up to date.
+ */
 export async function health(env) {
+  if (await databaseTooOld(env)) return { id: env.VERSION?.id ?? null, ok: false };
   for (const table of ["users", "connections", "posts", "items", "groups", "settings"]) {
     await env.DB.prepare(`SELECT 1 FROM ${table} LIMIT 1`).all();
   }

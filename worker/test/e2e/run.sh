@@ -3,7 +3,7 @@
 # passkey authenticator. See README.md.
 #   npm run test:e2e                     everything
 #   npm run test:e2e -- <suite>…         some (README.md lists every suite and what it covers)
-#   npm run test:e2e -- upgrade v2.0.0   an earlier afterwrd 2 release's sites (v2.6.1 if not given), updated to this code
+#   npm run test:e2e -- upgrade v2.12.0  an earlier afterwrd 2 release's sites (v2.11.1 if not given), updated to this code
 set -uo pipefail
 
 # Kept awake while it runs (macOS): a laptop going to sleep part-way through stops the sites and loses Chrome's tabs.
@@ -169,7 +169,7 @@ run_events() { three_sites events.mjs group; }
 # Who sees a post: chosen friends, Only me, and friend lists (src/friendlists.js).
 run_audiences() { three_sites audiences.mjs; }
 # Older posts (a friend's from their site, Home, Posts), and groups' posts on Home.
-run_older() { three_sites older.mjs group; }
+run_older-posts() { three_sites older-posts.mjs group; }
 # Likes: one kind, signed, kept apart, seen only by whoever wrote what's liked (src/likes.js).
 run_likes() { three_sites likes.mjs group; }
 # Birthdays: the owner's signed say-so, one words-free post on the day, wishes together (src/birthdays.js).
@@ -199,8 +199,8 @@ run_hostile() {
 run_hosts() { EXTRA_C="--var TEST_SENT_SECONDS:8" three_sites hosts.mjs group; }
 # Updating from an earlier afterwrd 2 release (upgrade.mjs): Ann's site, Bob's and a group's Worker on that release's
 # code (a worktree of its tag), then all three on this code, with the same databases.
-run_upgrade() { # $1: an earlier release's tag (default v2.6.1)
-  local tag="${1:-v2.6.1}"
+run_upgrade() { # $1: an earlier release's tag (default v2.11.1, the oldest a site can update from: migrate.js)
+  local tag="${1:-v2.11.1}"
   rm -rf "$OUT/old"
   git -C "$WORKER" worktree add -q --detach "$OUT/old" "$tag" || { FAILED=1; return; }
   ln -s "$WORKER/node_modules" "$OUT/old/worker/node_modules"
@@ -272,13 +272,13 @@ run_forged() { # everything without a browser (test/quick.sh): logic, hostile in
   "$WORKER/test/quick.sh" || FAILED=1
 }
 
-if [ $# -eq 0 ]; then set -- core fresh albums notifications update auto friendchecks feed move groups polls mentions safety limits events audiences older likes birthdays labels pinned groupphotos hostile upgrade hosts selfhosted recover central forged; fi
+if [ $# -eq 0 ]; then set -- core fresh albums notifications update auto friendchecks feed move groups polls mentions safety limits events audiences older-posts likes birthdays labels pinned groupphotos hostile upgrade hosts selfhosted recover central forged; fi
 RUN_START=$SECONDS
 while [ $# -gt 0 ]; do
   name="$1"; t0=$SECONDS
   case "$1" in
     upgrade) if [[ "${2:-}" =~ ^v[0-9] ]]; then shift; run_upgrade "$1"; else run_upgrade; fi ;;
-    core|fresh|albums|update|auto|friendchecks|feed|move|groups|recover|central|forged|screenshots|notifications|polls|mentions|safety|limits|events|audiences|older|likes|birthdays|labels|pinned|groupphotos|hostile|hosts|selfhosted) "run_$1" ;;
+    core|fresh|albums|update|auto|friendchecks|feed|move|groups|recover|central|forged|screenshots|notifications|polls|mentions|safety|limits|events|audiences|older-posts|likes|birthdays|labels|pinned|groupphotos|hostile|hosts|selfhosted) "run_$1" ;;
     *) echo "Unknown suite: $1" >&2; FAILED=1 ;;
   esac
   echo "$name: $((SECONDS - t0))s" >> "$TIMES/summary.txt"

@@ -1,4 +1,4 @@
-// Likes (PROTOCOL.md 7.10, migrations/0069): one kind, on posts and photos, never comments. A like is a signed record
+// Likes (PROTOCOL.md 7.10): one kind, on posts and photos, never comments. A like is a signed record
 // (`like`, or `unlike` to take it back), made in the liker's browser like anything else they write, but never on the
 // item's list: the list is read and checked by everyone who can see the item, so likes kept there would be counted by
 // all. Its host keeps them apart (`likes`), and only ever shows them to whoever wrote what's liked: on a person's site

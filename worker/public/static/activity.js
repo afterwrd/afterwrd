@@ -1,4 +1,4 @@
-// Kind of file: shared with the Worker (src/ and migration 0013 import it), behind sign-in. The one rule: it can't touch
+// Kind of file: shared with the Worker (src/ imports it), behind sign-in. The one rule: it can't touch
 // window, document, localStorage, IndexedDB or fetch, or the Worker fails to load.
 // The ActivityStreams 2.0 shapes afterwrd speaks, shared by the Worker (what connected sites send each other,
 // src/friendhost.js, src/friendcalls.js) and the browser (Download everything, export/main.js). Everything has a
@@ -26,15 +26,6 @@ function fingerprint(text) {
  */
 export const facebookPostKey = (p) =>
   `post-${p.created_at}-${fingerprint([p.kind, p.title, p.text, p.link_url, p.group_name].map((v) => v ?? "").join("\0"))}`;
-
-/**
- * A new afterwrd post's address: its time and 8 random hex digits, nothing to do with what it says or shows. Only
- * migration 0013 uses it.
- */
-export function newPostKey(createdAt) {
-  const bytes = crypto.getRandomValues(new Uint8Array(4));
-  return `post-${createdAt}-${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
-}
 
 export const POST_KEY_RE = /^post-\d+-[0-9a-f]{8}$/;
 

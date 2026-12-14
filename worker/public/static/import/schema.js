@@ -4,7 +4,7 @@
 // Each import uploads every table into an empty <table>_next copy, then swaps them in at once (one transaction):
 // - `merged` tables (posts, media, albums) also hold what's made on afterwrd (source 'afterwrd'). Their Facebook
 //   rows (source 'facebook') are replaced; their afterwrd rows stay. The live tables have more columns than here
-//   (source, and albums.role/created_at): see migrations/0013_one_set_of_tables.js.
+//   (source, and albums.role/created_at): see migrations/0000_baseline.sql.
 // - the facebook_* tables are Facebook's record of the owner's life there, and are replaced whole.
 // Ids in an upload start from 1. Merged rows move above the ids already in use, and `refs` (the columns pointing
 // at a merged table's rows) move with them. No foreign keys: the tables refer to each other in a circle.

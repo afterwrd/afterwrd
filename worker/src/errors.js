@@ -1,4 +1,4 @@
-// What went wrong lately (migrations/0068): when something fails that afterwrd didn't expect, the site keeps a note of
+// What went wrong lately (the errors table): when something fails that afterwrd didn't expect, the site keeps a note of
 // it (keepError), so the owner can copy the last few from Help and send them to whoever's helping (views/help.js).
 // Only where it happened (the page, with every id, number, hash and link blanked) and what the error said (with any
 // address blanked): never names, words, who's asking or the site's own address. At most KEEP, for a week.

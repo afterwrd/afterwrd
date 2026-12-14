@@ -25,7 +25,7 @@ import { handleGroupItems } from "./groupposts.js";
 import { HASH_RE } from "./media.js";
 import { mediaStore } from "./objects.js";
 import { handleGroupActions, handleMember } from "./membership.js";
-import { checkNewer, databaseIsNewer, ensureSchema } from "./migrate.js";
+import { checkNewer, databaseIsNewer, ensureSchema, TooOld } from "./migrate.js";
 import { friendCallRoute, handleFriendCalls } from "./friendcalls.js";
 import { messagePage } from "./views/pages.js";
 import { keepError, logError, placeOf } from "./errors.js";
@@ -88,6 +88,8 @@ export const handle = (request, env, work) => measure(async () => {
   } catch (error) {
     // A site past its allowance here today (allowances.js): refused until the day ends, and told when that is.
     if (error instanceof OverAllowance) response = json({ error: error.message, ...error.more }, 429);
+    // A database from before 2.11 (migrate.js): refused, and nothing written to it, not even a note of the error.
+    else if (error instanceof TooOld) response = withNonce(nonce, () => unavailable(request, error.message, { retryAfter: 3600 }));
     // A newer version may have changed the database under this one (migrate.js): say so, rather than fail.
     else if (await checkNewer(env)) response = withNonce(nonce, () => beingUpdated(request));
     // Anything else afterwrd didn't expect: kept, for the owner to copy from Help (errors.js), and said plainly.

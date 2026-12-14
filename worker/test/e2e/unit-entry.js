@@ -38,6 +38,9 @@ export { keepSentKeys } from "../../src/groupcopies.js";
 // What lists.mjs tests of trimming copies (security review 2026-12 D3, E2).
 export { trimCopies, copyAllowance, countCopies, friendCopies, groupCopies } from "../../src/friendcopies.js";
 export { ensureSchema } from "../../src/migrate.js";
+// What migrate.mjs tests: a database from before 2.11 refused, one with all 87 folded migrations taken on.
+export { FOLDED, TooOld } from "../../src/migrate.js";
+export { health } from "../../src/auto.js";
 export { Outbox } from "../../src/outbox.js";
 // What lists.mjs tests of what friends are shown of the Facebook download (security review 2026-12 G1).
 export { sharePosts, shareAlbum, sharePhoto, shareAlbums } from "../../src/share.js";
@@ -56,7 +59,6 @@ export { messageOf, placeOf } from "../../src/errors.js";
 export { OFF_LIST, audienceOf } from "../../public/static/records.js";
 export { encode } from "../../public/static/signed.js";
 export { birthdayPostFits } from "../../src/birthdays.js";
-export { default as afterwrd1Gone } from "../../migrations/0075_afterwrd_1_gone.js";
 // What lists.mjs tests of a group finding a member who calls from somewhere else (security review 2026-12 F2).
 export { signedMember } from "../../src/groupmembers.js";
 export { withWork } from "../../src/later.js";

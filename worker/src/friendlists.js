@@ -1,4 +1,4 @@
-// Friend lists (migrations/0066): the owner's own names for groups of friends ("Family", "Close friends"), for choosing
+// Friend lists (friend_lists): the owner's own names for groups of friends ("Family", "Close friends"), for choosing
 // who sees a post. Nobody else ever sees a list, its name or who's on it. A list is copied onto a post as it's posted
 // (items.js createItem: the post's guests, item_guests), so changing a list doesn't change who sees posts already made,
 // with one exception: someone taken off a list can be taken off its earlier posts too (hideEarlier). That only narrows

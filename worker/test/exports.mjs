@@ -5,25 +5,11 @@
 // secret, a token, a setup code, a session or a hash of one, unless it is on the short list below of columns that are
 // public, or locked with the recovery code, each with its reason. Also: every table named exists, and so does every column.
 //   node --no-warnings test/exports.mjs   (after test/quick.sh has built $OUT/bundle.mjs)
-import { readdirSync, readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
+import { freshDatabase } from "../scripts/schema.mjs";
 
 const { TABLES } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
-const worker = fileURLToPath(new URL("..", import.meta.url));
-const db = new DatabaseSync(":memory:");
-const statements = (sql) => sql.split("\n").map((line) => line.replace(/--.*$/, "")).join("\n").split(";").map((s) => s.trim()).filter(Boolean);
-const prepared = (sql, params = []) => ({ sql, params, bind: (...values) => prepared(sql, values),
-  all: async () => ({ results: db.prepare(sql).all(...params) }), first: async () => db.prepare(sql).get(...params) ?? null,
-  run: async () => db.prepare(sql).run(...params) });
-const d1 = { prepare: (sql) => prepared(sql), batch: async (list) => list.map((s) => db.prepare(s.sql).run(...s.params)) };
-for (const file of readdirSync(`${worker}migrations`).sort()) {
-  if (file.endsWith(".sql")) for (const s of statements(readFileSync(`${worker}migrations/${file}`, "utf8"))) db.exec(s);
-  else if (file.endsWith(".js")) {
-    const { default: migration } = await import(pathToFileURL(`${worker}migrations/${file}`).href);
-    for (const s of await migration(d1)) db.prepare(s.sql).run(...s.params);
-  }
-}
+const db = freshDatabase();
 
 const results = [];
 const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };

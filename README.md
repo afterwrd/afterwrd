@@ -326,8 +326,7 @@ updated `public/static/licenses.txt`, which carries the licences of everything i
 won't build while it's out of date, or if the Worker bundles a package it doesn't cover.
 
 **Developing and testing.** In `worker/`: `npm install`. To try the site locally: `npm run dev` (the site brings its
-database up to date on its first request: apply migrations that way, not with `wrangler d1 migrations apply`, which
-only knows the `.sql` ones), then `npm run owner -- "Test" --local`, open the device link it prints and make a passkey,
+database up to date on its first request), then `npm run owner -- "Test" --local`, open the device link it prints and make a passkey,
 and import at `http://localhost:8787/_admin/import`. Passkeys work on `localhost` but not on `127.0.0.1`.
 `npm run check` runs the type checks (also run on every push), and `npm run test:e2e` the end-to-end tests (see
 [worker/test/e2e/README.md](worker/test/e2e/README.md)).
@@ -373,7 +372,7 @@ your Facebook download stays as it came, in tables of its own, and an import rep
 | `facebook_reactions`     | Your likes and reactions on Facebook                                          |
 | `facebook_tagged_photos` | Other people's photos you're tagged in (links only, no images)                |
 
-The rest are in [worker/migrations/](worker/migrations/).
+The rest are in [worker/migrations/0000_baseline.sql](worker/migrations/0000_baseline.sql), and any migrations after it.
 
 ## Known limitations
 

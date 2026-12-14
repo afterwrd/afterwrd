@@ -3,11 +3,11 @@
 //   node upgrade.mjs before <fixtures dir> <A state> <B state> <G state>   (on the older release)
 //   node upgrade.mjs after  <fixtures dir> <A state> <B state> <G state>   (on this code)
 // Before: Ann and Bob, friends; Ann's post with a photo, and Bob's comment on it from his site; a group Ann runs, with
-// Bob in it and his post there with a photo; Ann's diary with an entry. And, in Ann's database, afterwrd 1's leftovers
-// as a long-lived site has them (a post from before signing with a comment, an old event), beside a Facebook post.
-// After: every migration ran on all three; afterwrd 1's leftovers are gone and the Facebook post stayed; signing in
-// again works (a new browser, the same passkeys); everything made before shows, photos load, and both of them can carry
-// on: a new comment across sites, and a new post in the group, each seen by the other.
+// Bob in it and his post there with a photo; Ann's diary with an entry; a Facebook post in Ann's database.
+// After: the databases, which had every migration folded into the baseline (src/migrate.js), are taken as they are and
+// brought up to date (the baseline isn't run on them); every group's pinned posts and albums are lists; the Facebook
+// post stayed; signing in again works (a new browser, the same passkeys); everything made before shows, photos load,
+// and both of them can carry on: a new comment across sites, and a new post in the group, each seen by the other.
 import { readFileSync, writeFileSync } from "node:fs";
 import puppeteer from "puppeteer-core";
 import { befriend, letInto, newOwner, settled, siteSql as sql, setUpDiary, signedGroupPost, startSignedGroup } from "./helpers.mjs";
@@ -69,12 +69,6 @@ if (stage === "before") {
     return res.status;
   });
   check("Ann writes in her diary", diaryEntry === 200, String(diaryEntry));
-  // afterwrd 1's leftovers, as a site that came over from it still has them (only in a release before 2.7.0: later ones
-  // had already taken them away, so there is nothing for this update to do, and the table isn't there).
-  if (sql(stateA, "SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'comments'")[0].n) {
-    sql(stateA, "INSERT INTO posts (key, source, created_at, text) VALUES ('post-1700000000-0ldf1e5d', 'afterwrd', 1700000000, 'Written on afterwrd 1')");
-    sql(stateA, "INSERT INTO comments (target, author_name, text, created_at) VALUES ('post-1700000000-0ldf1e5d', 'Bob Example', 'Old comment', 1700000100)");
-  }
   sql(stateA, "INSERT INTO posts (key, source, created_at, text) VALUES ('post-1600000000-fb0057ed', 'facebook', 1600000000, 'From Facebook')");
   // Their passkeys, for the browser after the update; and what's here, to compare.
   const passkeys = async (page) => (await page.authenticator.cdp.send("WebAuthn.getCredentials", { authenticatorId: page.authenticator.authenticatorId })).credentials;
@@ -83,13 +77,16 @@ if (stage === "before") {
   check("all made on the older release", sql(stateG, "SELECT COUNT(*) AS n FROM items WHERE type = 'post'")[0].n === 1);
 } else {
   const was = JSON.parse(readFileSync(SAVED, "utf8"));
-  const migrated = (state) => sql(state, "SELECT COUNT(*) AS n FROM d1_migrations WHERE name = '0075_afterwrd_1_gone'")[0].n === 1;
+  const names = (state) => sql(state, "SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name);
+  const migrated = (state) => names(state).includes("0088_pinned_albums.sql");
   // The sites run their migrations on the first request each gets.
   for (const site of [A, B, G]) await fetch(`${site}/_version`).catch(() => null);
   check("the update's migrations ran on both people's sites and the group's", await waitFor(() => migrated(stateA) && migrated(stateB) && migrated(stateG)));
-  check("afterwrd 1's tables are gone", ["comments", "polls", "events", "group_posts"].every((t) => sql(stateA, `SELECT COUNT(*) AS n FROM sqlite_master WHERE name = '${t}'`)[0].n === 0));
-  check("…with Ann's post from afterwrd 1, while her Facebook post stays",
-    sql(stateA, "SELECT group_concat(source) AS s FROM posts")[0].s === "facebook", sql(stateA, "SELECT group_concat(source) AS s FROM posts")[0].s);
+  check("…on from the 87 they had, without the baseline", [stateA, stateB, stateG].every((s) => names(s).length === 88 && !names(s).includes("0000_baseline.sql")),
+    [stateA, stateB, stateG].map((s) => names(s).length).join());
+  check("every group's pinned posts and albums are lists", [stateA, stateB, stateG].every((s) => sql(s, "SELECT COUNT(*) AS n FROM groups WHERE pinned IS NULL OR albums IS NULL")[0].n === 0)
+    && sql(stateB, "SELECT COUNT(*) AS n FROM groups")[0].n === 1);
+  check("Ann's Facebook post stays", sql(stateA, "SELECT group_concat(source) AS s FROM posts")[0].s === "facebook", sql(stateA, "SELECT group_concat(source) AS s FROM posts")[0].s);
   check("nothing signed was lost, on her site or the group's", sql(stateA, "SELECT COUNT(*) AS n FROM items")[0].n === was.items.A
     && sql(stateG, "SELECT COUNT(*) AS n FROM items")[0].n === was.items.G);
 
@@ -118,7 +115,6 @@ if (stage === "before") {
 
   await ann.goto(`${A}/`);
   check("Ann's post is on her Home, its photo loading", (await text(ann)).includes("Ann before the update") && await photoLoads(ann, "article.own .collage"));
-  check("…and nothing from afterwrd 1", !(await text(ann)).includes("Written on afterwrd 1"));
   await bob.goto(`${B}/`);
   check("Bob's Home has Ann's post, its photo loading from her site", await waitFor(async () => (await bob.goto(`${B}/`),
     (await text(bob)).includes("Ann before the update"))) && await photoLoads(bob, "article.from-friend .collage"));

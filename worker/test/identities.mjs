@@ -240,7 +240,7 @@ served.set(DAVE, { chain: longer });
 st = await identities.fetchIdentity(older, DAVE);
 check("…and from a site that doesn't say, nothing is learnt", st === null);
 
-// What a reader saw before 2.8.0 (noted with confirmed_at 0 by migration 0076) settles by its 7 days, as it did then.
+// What a reader saw before 2.8.0 (noted with confirmed_at 0 by a migration in 2.8.0) settles by its 7 days, as it did then.
 const before = reader();
 await sawIt(before, removed, 8);
 await before.DB.prepare("UPDATE identity_seen SET confirmed_at = 0").run();
