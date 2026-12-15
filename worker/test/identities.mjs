@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import * as signed from "../public/static/signed.js";
 import * as records from "../public/static/records.js";
 import * as identities from "../src/identities.js";
+import { makeStamp } from "../src/records.js";
 import * as signedcalls from "../src/signedcalls.js";
 
 const { b64url, concat, encode, fingerprintOf, fromB64url, newKeyPair, publicKeyText, recoveryKey, newRecoveryCode, sha256, signAs, statementsChallenge, utf8 } = signed;
@@ -106,8 +107,10 @@ const bk = await newKeyPair(false);
 const bkPub = await publicKeyText(bk.publicKey);
 const delegation = encode({ v: 2, kind: "delegation", person: m.id, key: bkPub, origin: MAL, expires: Math.floor(Date.now() / 1000) + 30 * 86400 });
 const dProof = await m.pk.sign([await fingerprintOf("delegation", delegation)]);
-const { sent } = await records.makeRecord({ kind: "comment", author: m.id, host: "A".repeat(43), item: "B".repeat(43), seen: null, prev: null },
+const made = await records.makeRecord({ kind: "comment", author: m.id, host: "A".repeat(43), item: "B".repeat(43), seen: null, prev: null },
   { text: "hi" }, { privateKey: bk.privateKey, publicKey: bkPub });
+// Stamped by "its site" (Mallory's hosting key), as every site stamps what it passes on (records.js).
+const sent = { ...made.sent, stamp: await makeStamp(m.hosting.privateKey, made.fp, Math.floor(Date.now() / 1000)) };
 const entries = [{ n: 2, taken: Math.floor(Date.now() / 1000), sent }];
 await identities.learnPeopleIn(env, { [m.id]: { chain: wire(m.chain) } }, identities.signersIn(entries),
   { delegations: { [bkPub]: { bytes: b64url(delegation), proof: dProof } }, by: "M".repeat(43), kind: "friend" });
