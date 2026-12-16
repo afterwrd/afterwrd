@@ -1,12 +1,12 @@
 // The service worker for the home-screen app: the small script the phone or computer keeps for this site. It's what
 // lets the site be installed as an app, and the phone wakes it, even while asleep, when the site sends a notification
-// about an event: an invitation, or a change to one the owner hasn't said no to (src/push.js). It shows the
+// about an event: an invitation, or a change to one the owner hasn't said no to (src/owner/push.js). It shows the
 // notification, and opens that event when it's tapped.
 // It also says when the site can't be reached: with no signal or Wi-Fi, a page that won't load gets a short page of its
 // own (offlinePage) in place of the browser's error. No pages are kept on the device (a phone may be shared, and pages
 // are private), and it never fetches a page itself: the browser does (navigation preload), as it would with no
 // service worker, so the site sees exactly where a request came from (its Origin and Sec-Fetch-Site checks).
-// A notification is encrypted for this device by its own site (src/webpush.js): { title, body, url, tag }. tag: which
+// A notification is encrypted for this device by its own site (src/owner/webpush.js): { title, body, url, tag }. tag: which
 // event it's about, so a change takes the place of the invitation still showing, rather than adding another.
 
 /** This worker's own scope, as what it is (for the type checks: tsconfig.sw.json). @type {ServiceWorkerGlobalScope} */
@@ -43,7 +43,7 @@ sw.addEventListener("fetch", (event) => {
  * Its colours copy style.css's :root and its look script nav.js look(): change them together.
  */
 function offlinePage() {
-  // Its script runs by a nonce made for this one page, as the site's own pages' do (src/nonce.js).
+  // Its script runs by a nonce made for this one page, as the site's own pages' do (src/base/nonce.js).
   const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18)))).replace(/\+/g, "-").replace(/\//g, "_");
   const page = `<!doctype html>
 <html lang="en-GB">

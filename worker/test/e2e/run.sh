@@ -71,7 +71,7 @@ restore() {
 }
 trap restore EXIT
 
-# Every page's data is checked as it's made (src/util.js pageData): plain, and never carrying a key. Every site has the
+# Every page's data is checked as it's made (src/base/util.js pageData): plain, and never carrying a key. Every site has the
 # key its objects' calls carry, as an installed one has (objects.js checkKey: without it they refuse every call).
 CHECKS="--var CHECK_PAGE_DATA:1 --var OUTBOX_KEY:local-test-outbox-key ${TEST_VARS:-}" # TEST_VARS: settings for every test site, e.g. "--var TEST_DAY_SECONDS:60"
 wait_for() { for _ in $(seq 1 450); do curl -s -o /dev/null "http://localhost:$1/_auth/login" && return 0; sleep 0.2; done; echo "Site on $1 didn't start" >&2; return 1; }
@@ -131,19 +131,19 @@ three_sites() { # $1: the suite, run against three sites, each with its own data
 }
 # Ann's site checks what she sent with a "day" of 8 seconds (TEST_SENT_SECONDS, local sites only: sentchecks.js).
 run_feed() { EXTRA_A="--var TEST_SENT_SECONDS:8" three_sites feed.mjs; }
-# A whole site moved to a new one, with its identity (src/move.js, src/movein.js): a change of address waits 30 seconds
+# A whole site moved to a new one, with its identity (src/move/move.js, src/move/movein.js): a change of address waits 30 seconds
 # here rather than 7 days (TEST_SLOW_SECONDS, local sites only), so the test sees it take effect.
 # Bob's group (G) follows Ann to her new site.
 run_move() { local slow="--var TEST_SLOW_SECONDS:30"; EXTRA_A="$slow" EXTRA_B="$slow" EXTRA_C="$slow" EXTRA_G="$slow" three_sites move.mjs group; }
-run_selfhosted() { # a self-hosted site (A, HOSTING=self: src/hosting.js) next to one on Cloudflare (B), and a group's site
+run_selfhosted() { # a self-hosted site (A, HOSTING=self: src/base/hosting.js) next to one on Cloudflare (B), and a group's site
   local close="--var TEST_CLOSE_SECONDS:10" # a closed group goes 10 seconds after, here (groups.js)
   EXTRA_A="--var HOSTING:self $close" EXTRA_B="--var TEST_SELF_HOSTED:http://localhost:8787" EXTRA_G="$close" three_sites selfhosted.mjs group
   suite selfhosttools.mjs # the server itself (selfhost/): workerd, its router and tools, and new-group
 }
-run_notifications() { # notifications on the owner's devices (src/push.js), their encryption (src/webpush.js), the app
+run_notifications() { # notifications on the owner's devices (src/owner/push.js), their encryption (src/owner/webpush.js), the app
   echo "== webpush"
   (cd "$WORKER" && node test/webpush.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
-  echo "== sqlite" # the database layer's whole numbers (src/sqlite.js)
+  echo "== sqlite" # the database layer's whole numbers (src/base/sqlite.js)
   (cd "$WORKER" && node test/sqlite.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
   (cd "$WORKER" && node --no-warnings test/triggers.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
   echo "== identities" # an identity's address is believed only once fetched from there (security review 2026-11 H1)
@@ -158,7 +158,7 @@ run_groups() {
 run_polls() { three_sites polls.mjs group; }
 run_mentions() { three_sites mentions.mjs group; }
 run_safety() { three_sites safety.mjs group; } # docs/safety-plan.md: removing comments, comments off, mute
-# Daily limits (src/allowances.js, docs/signed-conversations.md step 8), small enough to reach (TEST_LIMITS, local sites
+# Daily limits (src/base/allowances.js, docs/signed-conversations.md step 8), small enough to reach (TEST_LIMITS, local sites
 # only: limits.js): Bob's site, 40 calls a caller and a day of 30 seconds; Cat's, 3 records a writer and 2 notices from
 # one writer (1 to the phone); the group's, 3 records a member.
 run_limits() {
@@ -166,13 +166,13 @@ run_limits() {
     EXTRA_G="--var TEST_LIMITS:records=3" three_sites limits.mjs group
 }
 run_events() { three_sites events.mjs group; }
-# Who sees a post: chosen friends, Only me, and friend lists (src/friendlists.js).
+# Who sees a post: chosen friends, Only me, and friend lists (src/friends/friendlists.js).
 run_audiences() { three_sites audiences.mjs; }
 # Older posts (a friend's from their site, Home, Posts), and groups' posts on Home.
 run_older-posts() { three_sites older-posts.mjs group; }
-# Likes: one kind, signed, kept apart, seen only by whoever wrote what's liked (src/likes.js).
+# Likes: one kind, signed, kept apart, seen only by whoever wrote what's liked (src/posts/likes.js).
 run_likes() { three_sites likes.mjs group; }
-# Birthdays: the owner's signed say-so, one words-free post on the day, wishes together (src/birthdays.js).
+# Birthdays: the owner's signed say-so, one words-free post on the day, wishes together (src/posts/birthdays.js).
 run_birthdays() { three_sites birthdays.mjs; }
 # Labels on posts, the owner's and a group's (public/static/labels.js), and the diary.
 run_labels() { three_sites labels.mjs group; }
@@ -248,7 +248,7 @@ run_auto() { # automatic updates: one site, the daily run started by /__schedule
     --var TEST_SIGNATURE2_FROM:5
   suite auto.mjs; stop
 }
-run_friendchecks() { # friends' automatic checks (src/friendchecks.js): Ann's site (A, 8787) lets friends check it, Sam's
+run_friendchecks() { # friends' automatic checks (src/update/friendchecks.js): Ann's site (A, 8787) lets friends check it, Sam's
   # (B, 8788) checks it in its daily run (/__scheduled); stand-ins on 8799 for Cloudflare, GitHub and the signatures
   stop
   local common="--var ALLOW_LOCAL_SITES:1 --var OAUTH_TOKEN_URL:http://127.0.0.1:8799/token

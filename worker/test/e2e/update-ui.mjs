@@ -21,7 +21,7 @@ const results = [];
 const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  [${mode}] ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
 
-// The signed list of releases (src/signing.js) for the "behind" site (run.sh gives it the test key): GitHub's real
+// The signed list of releases (src/update/signing.js) for the "behind" site (run.sh gives it the test key): GitHub's real
 // latest release, signed with the test key, so the Update page offers it as a signed release.
 const TEST_KEY = createPrivateKey({ key: Buffer.from("MC4CAQAwBQYDK2VwBCIEIAwWlXoAziEK+W2opIfh92LiKpJBYhziPl8FbhGjYWvi", "base64"), format: "der", type: "pkcs8" });
 let signedIndex = null;

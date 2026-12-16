@@ -1,6 +1,6 @@
 // The server's tools (tools.js) reach a self-hosted site's database through the object that holds it, the site's
-// Outbox named "site" (src/objects.js), with this small client: it sends statements to the object's query() and gives
-// back what the site's own code expects (src/sqlite.js gives the site the same interface). It covers only what the
+// Outbox named "site" (src/base/objects.js), with this small client: it sends statements to the object's query() and gives
+// back what the site's own code expects (src/base/sqlite.js gives the site the same interface). It covers only what the
 // tools use: prepare().bind(), first(), all(), run(), raw() and batch() (one transaction), with D1's result shapes.
 
 /** D1 gives blobs back as arrays of byte values; Durable Objects give ArrayBuffers. */

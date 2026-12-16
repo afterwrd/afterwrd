@@ -40,7 +40,7 @@ export default {
     const [database, site, key = ""] = sites[host];
     // A visit first, so a brand-new site has made its tables (migrate.js runs on every site's first request).
     await (await env[site].fetch(`https://${host}/_version`)).body?.cancel();
-    // The site's database is in its own object (an Outbox named "site": src/sqlite.js), which answers statements
+    // The site's database is in its own object (an Outbox named "site": src/base/sqlite.js), which answers statements
     // carrying the site's own key, as the site's own calls do.
     const db = siteDatabase(env[database], key);
     const owner = await db.prepare("SELECT id, name FROM users LIMIT 1").first();

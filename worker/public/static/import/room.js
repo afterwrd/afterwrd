@@ -1,4 +1,4 @@
-// Before an import or a move: whether Cloudflare's free plan has room for what it will write today (src/importer.js
+// Before an import or a move: whether Cloudflare's free plan has room for what it will write today (src/move/importer.js
 // writesCheck, security review 2026-12 H4). Too much for a day at all: refused, with why. Enough that today's might
 // run out, which stops the site and its groups saving anything until midnight UTC: asked first.
 import { askFirst } from "../ui/confirm.js";

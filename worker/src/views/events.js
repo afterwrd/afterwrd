@@ -1,8 +1,8 @@
 // Events (events.js, calendar.js): an event on a post, its answers and guests, the form, and the calendars (Events,
 // and a group's). Views only draw: they read nothing and change nothing.
-import { nonce } from "../nonce.js";
+import { nonce } from "../base/nonce.js";
 
-import { dateKey, datesOf, dayName, eventDay, eventDays, eventTime, eventWhen, finishedAt, monthAround, monthWeeks, repeatChoices, repeatWords, today, weekAround } from "../calendar.js";
+import { dateKey, datesOf, dayName, eventDay, eventDays, eventTime, eventWhen, finishedAt, monthAround, monthWeeks, repeatChoices, repeatWords, today, weekAround } from "../posts/calendar.js";
 import { icon } from "./icons.js";
 import { tabLink } from "./nav.js";
 import { html, raw } from "./html.js";

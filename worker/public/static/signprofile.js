@@ -1,4 +1,4 @@
-// The owner's profile (their name) and birthday say-so (signBirthday), signed by this browser's key in the background (src/keys.js), so
+// The owner's profile (their name) and birthday say-so (signBirthday), signed by this browser's key in the background (src/owner/keys.js), so
 // friends' sites can show it knowing it's theirs. No prompt: the browser key already signs for the owner. A browser
 // without one (not signed in since signing was set up, or it can't make keys) leaves it for another that has.
 import { decode, signAs, fromB64url } from "./signed.js";
@@ -14,7 +14,7 @@ export async function signProfile(bytes) {
 }
 
 /**
- * Signs the owner's birthday say-so (`bytes`, base64url, as the site made it: src/birthdays.js) and hands it back. With
+ * Signs the owner's birthday say-so (`bytes`, base64url, as the site made it: src/posts/birthdays.js) and hands it back. With
  * `chosen` ({on, month, day, post}: what the owner just saved on its page), only if it says exactly that; without, it's
  * the same say-so again as its key runs out, which the site only asks for when nothing's changed (birthdayToSign).
  */

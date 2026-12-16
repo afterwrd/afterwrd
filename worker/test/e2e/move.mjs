@@ -1,4 +1,4 @@
-// Moving a whole site with its identity (src/move.js, src/movein.js, src/keys.js; docs/signed-conversations.md "4f in
+// Moving a whole site with its identity (src/move/move.js, src/move/movein.js, src/owner/keys.js; docs/signed-conversations.md "4f in
 // detail"): Ann's site A (a Facebook import, signed posts with photos, her comment and her friend Bob's) moves to a new
 // site, C. C's passkey asks; Ann agrees on A (once cancelled, then again); the change of address waits 7 days (moved
 // on in the databases here), while Bob's site hears of it; then A's Download everything goes into C, every list
@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
 import { befriend, count, letInto, newOwner, settled, setUpDiary, setUpSigning, signedGroupPost, siteCall, siteSql as sql, startSignedGroup } from "./helpers.mjs";
-import { signCall } from "../../src/signedcalls.js";
+import { signCall } from "../../src/signed/signedcalls.js";
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 

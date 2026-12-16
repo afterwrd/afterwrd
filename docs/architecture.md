@@ -16,7 +16,7 @@ The rest of this page explains each rule, why it's there, and where the code doe
 ## A request, from the top
 
 [`src/index.js`](../worker/src/index.js) is only the front door: it hands each request to the site's own object
-(`Outbox`, in [`src/outbox.js`](../worker/src/outbox.js)), which holds the database, so a page's queries are made right
+(`Outbox`, in [`src/base/outbox.js`](../worker/src/base/outbox.js)), which holds the database, so a page's queries are made right
 next to the data. (Updates and the daily run are the exception: the Worker answers them itself, outside the object,
 reaching the database through it, as switching versions restarts the object. So is `GET /_version`, the Worker's
 own version id: only its `?health=1` part is asked of the object.) The object passes the request to `route` in
@@ -35,7 +35,7 @@ own version id: only its `?health=1` part is asked of the object.) The object pa
   Handlers further down don't repeat the check, and nobody can forget it.
 
 Most of what the owner sees goes through `renderArchive` in
-[`src/archive/routes.js`](../worker/src/archive/routes.js). The other signed-in areas (`/_admin`, `/_cloudflare/`,
+[`src/pages/routes.js`](../worker/src/pages/routes.js). The other signed-in areas (`/_admin`, `/_cloudflare/`,
 `/_push/`, `/_groups/`, and so on) have a handler each, which follows the action rules below.
 
 ## 1. Loaders: data, never HTML
@@ -58,7 +58,7 @@ share in `data.js`.
   - `null`, for "not found".
 - **view**: draws the data. `null` when the loader always answers with a `Response`.
 
-Every loader's data passes through `pageData()` in [`src/util.js`](../worker/src/util.js). When tests run
+Every loader's data passes through `pageData()` in [`src/base/util.js`](../worker/src/base/util.js). When tests run
 (`CHECK_PAGE_DATA`, which `test/e2e/run.sh` sets on every site), it **refuses anything that isn't plain data, and any
 secret column** (`their_key`, `key_hash`, tokens and so on: `SECRET_FIELDS`). This keeps two promises:
 
@@ -94,7 +94,7 @@ all: some loaders start before the header's lookups are done, so nothing the hea
 zone, `chosen` as a list), with no database and no secrets. A loader tells the router something only through its data
 (`activity`'s `markedSeen` clears the menu's count), never by changing `ctx`.
 
-A page with many parts gathers them by name, not by position: `together({ a: …, b: … })` in `archive/data.js` waits
+A page with many parts gathers them by name, not by position: `together({ a: …, b: … })` in `pages/data.js` waits
 for them all at once and gives back an object, so one added in the middle can't put the rest out of step (Home's
 `home` is the example: its stream, notices, friends, On this day and composer).
 
@@ -240,7 +240,7 @@ offline page. It never makes requests itself, so it can't get round the `Origin`
 
 | Kind | Which | Rule |
 |---|---|---|
-| **Public**, served before anyone signs in | `signed.js`, `browserkey.js` (`PUBLIC_SIGNING` in `src/static.js`), the fonts and the home-screen app | Code only, the same for every site. May import only other public files, and holds nothing site-specific: an import of anything else would serve that file to everyone and break the sign-in page only in a signed-out browser. |
+| **Public**, served before anyone signs in | `signed.js`, `browserkey.js` (`PUBLIC_SIGNING` in `src/base/static.js`), the fonts and the home-screen app | Code only, the same for every site. May import only other public files, and holds nothing site-specific: an import of anything else would serve that file to everyone and break the sign-in page only in a signed-out browser. |
 | **Shared with the Worker** | `signed.js`, `records.js`, `labels.js`, `activity.js` (imported by `src/`), `onward.js` (the tabs a tab-switch cookie may go on to: `tabswitch.js`, `nav.js` and `ui/tabs.js` all read it) | Touch no `window`, `document`, `localStorage`, `IndexedDB` or `fetch`, or the Worker fails to load. |
 | **Browser only**, behind sign-in | everything else | Free to use the page. |
 
@@ -285,7 +285,7 @@ These parts are step-by-step flows or protocols, not pages and actions, and are 
 
 ## Small helpers
 
-Look in [`src/util.js`](../worker/src/util.js) before writing one; it imports nothing, so any file may use it.
+Look in [`src/base/util.js`](../worker/src/base/util.js) before writing one; it imports nothing, so any file may use it.
 It holds: the answers (`json`, `htmlResponse`: a page as the reply, not the escaping `html` tag of `views/html.js`), page data and `Refusal`, time (`now()`, `HOUR`, `DAY`; a limit a test shrinks
 goes through `limits.js` `rateWindow` and `dayOf` instead), text (`escape`, `cleanText`), hashing and encoding
 (`sha256` for bytes, `sha256Hex` for text or bytes as hex, `randomToken`, `randomHex`, `toBase64` and `toBase64Url` with
@@ -295,7 +295,7 @@ arrives from someone else and should be one is tested with `isId(value)` (or `id
 never with a pattern written out again; a longer pattern with an id in it is built from `ID_PATTERN`. (The browser's
 `public/static/records.js` and `signed.js` have their own, as the browser can't import `util.js`: `signed.js` `hex` is
 `toHex`'s twin.)
-Which version is newer, and what a version looks like, is [`src/version.js`](../worker/src/version.js) (also imported by
+Which version is newer, and what a version looks like, is [`src/base/version.js`](../worker/src/base/version.js) (also imported by
 `central/` and `scripts/release.mjs`). The check of the site's own key is `objects.js` `checkKey`. Files in
 `selfhost/` are copied, not bundled, so they can't import any of this.
 
@@ -322,7 +322,7 @@ rules say whether they want each entry's words (`readsContent`) rather than the 
 `has`, `among`, `all` and the add/remove form (POST only); `blocks.js` and `mutes.js` add only what is different (blocking
 ends a friendship first). A third list is a third `personList`, not a third copy.
 
-**Failing quietly has a rule** ([`src/errors.js`](../worker/src/errors.js)). Dropping an error with `catch {}` is fine for
+**Failing quietly has a rule** ([`src/base/errors.js`](../worker/src/base/errors.js)). Dropping an error with `catch {}` is fine for
 reading something that may not be there (a JSON parse, storage, a URL) and for a call to another site that may be down
 (the friend who "hasn't answered" is recorded by whoever asked). Work that is best-effort but is *this site's own* code
 (a pull's bookkeeping, a comparison, a job after the answer has gone) goes through `attempt(env, "what", job)` (waits,
@@ -333,14 +333,14 @@ unexpected-500 path is the one exception: the stack is the log's only copy of wh
 
 ## The database
 
-- SQLite, in the site's own object (`src/sqlite.js` gives it D1's interface, so the code reads `env.DB` as before).
-- Reaching the site's objects (`site`, `outbox`, `vault`, the media shards) and the one check of the site's own key: `src/objects.js`. It imports nothing, so feature files use it without importing the classes' files.
-- The owner: `src/owner.js` holds the readers of `own_identity` and the owner's name (`ownIdentity`, `ownPerson`, `ownHost`, `ownOrigin`, `ownMove`, `hasIdentity`, `ownerName`, `profileToSign`). Writes to the row stay in `keys.js`. Read only the column you need.
-- The `settings` table: every key is named in `src/settings.js`, and a plain read, write or removal goes through its helpers (`getSetting`, `setSetting`, `setSettingIfNone`, `removeSetting`). A write that claims, merges JSON or compares first stays written where it is used.
-  Migrations live in `worker/migrations/NNNN_name.sql` and are registered in `src/migrate.js`. A new site starts from
+- SQLite, in the site's own object (`src/base/sqlite.js` gives it D1's interface, so the code reads `env.DB` as before).
+- Reaching the site's objects (`site`, `outbox`, `vault`, the media shards) and the one check of the site's own key: `src/base/objects.js`. It imports nothing, so feature files use it without importing the classes' files.
+- The owner: `src/owner/owner.js` holds the readers of `own_identity` and the owner's name (`ownIdentity`, `ownPerson`, `ownHost`, `ownOrigin`, `ownMove`, `hasIdentity`, `ownerName`, `profileToSign`). Writes to the row stay in `keys.js`. Read only the column you need.
+- The `settings` table: every key is named in `src/base/settings.js`, and a plain read, write or removal goes through its helpers (`getSetting`, `setSetting`, `setSettingIfNone`, `removeSetting`). A write that claims, merges JSON or compares first stays written where it is used.
+  Migrations live in `worker/migrations/NNNN_name.sql` and are registered in `src/base/migrate.js`. A new site starts from
   `0000_baseline.sql` (the 87 migrations before 3.0.0, folded; `migrate.js` keeps their names, so a site that ran them
   isn't taken for a newer version's, and one with only some of them is refused as too old). Each file is split into
-  statements at `;` (`src/statements.js`), except inside a trigger's `BEGIN … END`: don't put semicolons inside strings
+  statements at `;` (`src/base/statements.js`), except inside a trigger's `BEGIN … END`: don't put semicolons inside strings
   or comments that matter. Triggers keep a count or a "changed" marker in step with their table, and
   `test/triggers.mjs` checks what they leave.
 - **SQL is written where it's used**, in the loader or action that needs it, never in a view. There is no general data
@@ -352,7 +352,7 @@ unexpected-500 path is the one exception: the stack is the log's only copy of wh
   (a friend who is paused) is added in one place. The group's own people (its owner's row, who is in among some person
   ids) are read through `groupOwner`, `membersAmong` and the like in `groupmembers.js`. Where two requests at once
   could both pass a limit, put the limit in the same statement as the change.
-- **A friend going is forgotten in one place**: `forgetFriend` in `src/forgetting.js` (the owner removing, declining
+- **A friend going is forgotten in one place**: `forgetFriend` in `src/friends/forgetting.js` (the owner removing, declining
   or blocking them, and their removing this site, all call it). A new table with a `connection_id` column goes on its
   `FORGOTTEN` list, or on `KEPT` with the reason; `test/forgetting.mjs` fails for one that is on neither.
 - Migrations may change or drop things when the design calls for it. The code copes with a database newer than
@@ -363,7 +363,7 @@ unexpected-500 path is the one exception: the stack is the log's only copy of wh
 
 ## Limits
 
-`src/limits.js` holds a number only when more than one file, a test, or another site's behaviour depends on it. A cap
+`src/base/limits.js` holds a number only when more than one file, a test, or another site's behaviour depends on it. A cap
 used in one place stays beside the code it caps, as a named constant with a comment saying what it protects. If a
 number is copied between a view and the code that enforces it, declare it once in the file that enforces it and
 import it (the browser scripts keep their own copy, with a comment naming the server's).
@@ -371,7 +371,7 @@ import it (the browser scripts keep their own copy, with a comment naming the se
 **A limit is checked in the same statement that does the change**, never read and then written (two calls at once can
 both pass a count that was read first). For the log tables (`ask_log`, `introduce_log`, `passed_on`, `check_tokens`,
 `here_log`: one row per thing a sender did, one sender's limit and everyone's) that statement is `takeLog` in
-`src/counted.js`; a new one is added to its list of tables, and `test/counted.mjs` is its test. Limits of another shape (a
+`src/base/counted.js`; a new one is added to its list of tables, and `test/counted.mjs` is its test. Limits of another shape (a
 table's size, a count of things in a state, `likes_taken`'s per-person day) are written by hand as one `INSERT … SELECT …
 WHERE (count) < limit`, with a comment saying which limit is in which clause. One exception is written where it is: a
 group's new post reads its member's counts first and writes after (`checkRoom` in `groupposts.js`), which holds only while

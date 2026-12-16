@@ -10,9 +10,9 @@ import puppeteer from "puppeteer-core";
 import { makeRecord } from "../../public/static/records.js";
 import { b64url, concat, encode, fingerprintOf, fromB64url, newKeyPair, newRecoveryCode, publicKeyText, recoveryKey, sha256, signAs,
   statementsChallenge, utf8 } from "../../public/static/signed.js";
-import { headOf, PAGE, signHead } from "../../src/lists.js";
-import { signCall } from "../../src/signedcalls.js";
-import { makeStamp, stampKept } from "../../src/records.js";
+import { headOf, PAGE, signHead } from "../../src/signed/lists.js";
+import { signCall } from "../../src/signed/signedcalls.js";
+import { makeStamp, stampKept } from "../../src/signed/records.js";
 import { befriend, count as n, letInto, newOwner, settled, setUpSigning, siteCall, siteSql as sql, startSignedGroup } from "./helpers.mjs";
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 

@@ -1,7 +1,7 @@
-// Download everything (src/export.js): reads every table a page at a time, turns it into ActivityStreams
+// Download everything (src/move/export.js): reads every table a page at a time, turns it into ActivityStreams
 // documents (../activity.js), and writes them and every photo and video into a zip, straight to a file where
 // the browser allows it (Chrome, Edge) and in memory otherwise. The rows themselves go in too (site/), with the
-// thumbnails, so another afterwrd site can take the whole site in (src/move.js, ../import/move.js).
+// thumbnails, so another afterwrd site can take the whole site in (src/move/move.js, ../import/move.js).
 /* global zip */
 import {
   actorId, CONTEXT, editedFields, groupId, groupPostId, iso, mediaObject, postId, tidy,
@@ -89,7 +89,7 @@ function documents(t) {
     const c = t.connections.find((x) => x.id === id);
     return c ? { type: "Person", id: actorId(c.origin), name: c.name } : { type: "Person", name: "A friend you're no longer connected with" };
   };
-  // Signed posts and photos (src/items.js). Each one's comments are worked out from its list, as its pages
+  // Signed posts and photos (src/posts/items.js). Each one's comments are worked out from its list, as its pages
   // do: in order, with each comment's words now and what they were; deleted and removed ones left out. A signed
   // comment's address is its item's, then # and the record's fingerprint, the same in whoever's download it's in.
   const ownPerson = t.own_identity[0]?.person ?? null;
@@ -126,7 +126,7 @@ function documents(t) {
     const photos = t.item_photos.filter((p) => p.post === i.id).sort((a, b) => a.position - b.position).map((p) => signedMedia(p.photo)).filter(Boolean);
     const tally = i.tally ? JSON.parse(i.tally) : null;
     // A signed poll, with how many chose each option (who chose what is in signed.json's lists), and a signed event,
-    // with who was invited and what each answered (src/itemkinds.js).
+    // with who was invited and what each answered (src/posts/itemkinds.js).
     const votes = Object.values(tally?.votes ?? {});
     const poll = content.poll && { type: "Question", [content.poll.multiple ? "anyOf" : "oneOf"]: content.poll.options.map((name, n) => ({
       type: "Note", name, replies: { type: "Collection", totalItems: votes.filter((m) => m & (1 << n)).length } })),
@@ -170,7 +170,7 @@ function documents(t) {
     ...media(m),
     "afterwrd:album": albums.get(m.album_id)?.name,
     "afterwrd:postedWith": m.item_id ? postId(site, t.item_photos.find((p) => p.photo === m.item_id)?.post ?? "") : postIds.get(m.post_id),
-    // A photo in a signed post has its own signed comments (src/items.js), at its own item's address.
+    // A photo in a signed post has its own signed comments (src/posts/items.js), at its own item's address.
     ...(m.item_id && { "afterwrd:item": postId(site, m.item_id), replies: signedReplies(m.item_id) }),
   }));
 
@@ -368,7 +368,7 @@ form.addEventListener("submit", async (event) => {
     const response = await fetch("/_admin/export/about");
     if (!response.ok) throw new Error(`Couldn't read the site (it said ${response.status}).`);
     const about = await response.json();
-    // Every table the site gives (src/export.js TABLES): the documents read some, and site/ has them all.
+    // Every table the site gives (src/move/export.js TABLES): the documents read some, and site/ has them all.
     const t = {};
     for (const table of about.tables) t[table] = await rows(table);
 

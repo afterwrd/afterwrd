@@ -1,5 +1,5 @@
 // Formatting helpers, ported from the template filters in afterwrd/app.py so pages read the same.
-import { escape } from "../util.js";
+import { escape } from "../base/util.js";
 import { unescaped } from "./html.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

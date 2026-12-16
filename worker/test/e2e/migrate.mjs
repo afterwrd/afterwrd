@@ -1,4 +1,4 @@
-// The oldest database a site can update from (src/migrate.js), on the real migrations over Node's SQLite, as the site's
+// The oldest database a site can update from (src/base/migrate.js), on the real migrations over Node's SQLite, as the site's
 // object has them. Each case is a new process's first ensureSchema (it runs once a process, once it has worked), so the
 // refusal comes first.
 //   node --no-warnings migrate.mjs   (after test/quick.sh has built $OUT/bundle.mjs)
@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { statements } from "../../src/statements.js";
+import { statements } from "../../src/base/statements.js";
 
 const { ensureSchema, FOLDED, TooOld, health, local } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 const results = [];

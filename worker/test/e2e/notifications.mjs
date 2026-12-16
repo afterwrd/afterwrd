@@ -1,5 +1,5 @@
-// Notifications on the owner's own devices (src/push.js), and Add to home screen. Ann (A, 8787) and Sam (B, 8788) are
-// friends; Sam makes signed events and posts on his site, whose notes reach Ann's (src/notes.js). Run here too: a stand-in push service (8795)
+// Notifications on the owner's own devices (src/owner/push.js), and Add to home screen. Ann (A, 8787) and Sam (B, 8788) are
+// friends; Sam makes signed events and posts on his site, whose notes reach Ann's (src/copies/notes.js). Run here too: a stand-in push service (8795)
 // that decrypts what it's sent, as a phone would. Turning notifications on (only from the owner's own pages, only to a
 // push service), the Home notice, Your devices; a notification for an invitation, a change and calling off, with or
 // without the details, and none for posts, comments, an event Ann said no to, or one taken back; trying a push service

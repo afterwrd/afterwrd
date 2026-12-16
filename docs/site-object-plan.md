@@ -17,7 +17,7 @@ there, next to the data. Why: docs/speed-and-scale-plan.md, "Deep dive" and "The
 - **One object holds the site.** It's an Outbox object named `site`. That avoids a new kind of object, which updates
   can't install carefully (scripts/release.mjs).
   - It keeps the site's tables in its own SQLite.
-  - It answers every request with app.js, its env.DB being that SQLite (src/sqlite.js `local`).
+  - It answers every request with app.js, its env.DB being that SQLite (src/base/sqlite.js `local`).
 - **The Worker is a thin front door** (index.js). It hands each request to the object, with the visitor's time zone
   in a header it always sets itself. Updates and the daily run are answered in the Worker instead, because switching
   versions restarts every object.
@@ -50,7 +50,7 @@ An independent review found these, all fixed before release:
 
 ## Release A: the data moves, and nothing else has to
 
-1. **One database layer** (src/sqlite.js) for Cloudflare and self-hosting. selfhost/d1.js goes, apart from what the
+1. **One database layer** (src/base/sqlite.js) for Cloudflare and self-hosting. selfhost/d1.js goes, apart from what the
    copy reads from.
    - Whole numbers are written into the SQL as literals, safely: they're only ever digits. The object's SQLite binds
      every number as a decimal (`5.0`, and in a text column `"5.0"`) and won't take BigInt. D1 stores them as

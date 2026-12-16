@@ -6,7 +6,7 @@
 //   node older.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
 import puppeteer from "puppeteer-core";
 import { befriend, count as n, letInto, newOwner, setUpDiary, setUpSigning, signedGroupPost, siteSql as sql, startSignedGroup } from "./helpers.mjs";
-import { signCall } from "../../src/signedcalls.js";
+import { signCall } from "../../src/signed/signedcalls.js";
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const [, , stateA, stateB, stateC] = process.argv.slice(2);

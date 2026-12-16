@@ -1,4 +1,4 @@
-// Signs a published afterwrd release, so sites install it by themselves (src/signing.js, src/auto.js):
+// Signs a published afterwrd release, so sites install it by themselves (src/update/signing.js, src/update/auto.js):
 //
 //   node scripts/sign.mjs 0.40.0            (on the release's tag, with `npm ci` done: run it after the Action)
 //
@@ -8,7 +8,7 @@
 // 2. Works out the release's etag, Cloudflare's fingerprint of its code (the same in every account): uploads the
 //    published code, checked against the manifest, as a version of the Worker "afterwrd-etag" in your Cloudflare
 //    account (a placeholder that answers nothing; never made live), with wrangler's sign-in (or CLOUDFLARE_API_TOKEN),
-//    and reads it back. Releases in the list without one get theirs too. Friends' checks use them (src/signing.js).
+//    and reads it back. Releases in the list without one get theirs too. Friends' checks use them (src/update/signing.js).
 // 3. Asks for the key's passphrase and signs with ~/.afterwrd/release-signing-key.pem
 //    (made by scripts/release-key.mjs).
 // 4. Writes signatures/index.json at the top of the repository: the whole list of releases sites may take, signed
@@ -55,14 +55,14 @@ export function askHidden(question) {
   });
 }
 
-// The texts the signatures cover: the same as src/signing.js signedText() and signedText2().
+// The texts the signatures cover: the same as src/update/signing.js signedText() and signedText2().
 const signedText = ({ seq, releases }) =>
   `afterwrd releases\n${seq}\n${releases.map((r) => `${r.version} ${r.manifest_sha256} ${r.signed_at}\n`).join("")}`;
 const signedText2 = ({ seq, releases }) =>
   `afterwrd releases 2\n${seq}\n${releases.map((r) => `${r.version} ${r.manifest_sha256} ${r.signed_at} ${r.etag ?? "-"}\n`).join("")}`;
 const SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 const publicKeyOf = (raw) => createPublicKey({ key: Buffer.concat([SPKI_PREFIX, Buffer.from(raw ?? "", "base64")]), format: "der", type: "spki" });
-const SIGNATURE2_FROM = 9; // as src/signing.js: from this list on, the second signature must be there
+const SIGNATURE2_FROM = 9; // as src/update/signing.js: from this list on, the second signature must be there
 export const checks = (list, raw) => {
   try {
     const good = (text, signature) => edVerify(null, Buffer.from(text), publicKeyOf(raw), Buffer.from(signature ?? "", "base64"));
@@ -217,7 +217,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(`The published release matches the rebuild (manifest ${manifestSha.slice(0, 12)}…).`);
     const signedAt = new Date().toISOString().replace(/\.\d+Z$/, "Z");
     next = [{ version, manifest_sha256: manifestSha, signed_at: signedAt }, ...releases.filter((r) => r.version !== version)]
-      .sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true })).slice(0, 200); // as src/signing.js MAX_RELEASES
+      .sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true })).slice(0, 200); // as src/update/signing.js MAX_RELEASES
   }
 
   // 2. Each release's etag (Cloudflare's fingerprint of its code), for any that hasn't got one yet.

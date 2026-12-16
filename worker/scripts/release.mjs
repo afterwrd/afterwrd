@@ -16,7 +16,7 @@ import { extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NOTICES_PATH, notices, runtimePackages } from "./notices.mjs";
 import { assetHashes } from "./asset-hashes.mjs";
-import { isLaterVersion, VERSION_RE } from "../src/version.js";
+import { isLaterVersion, VERSION_RE } from "../src/base/version.js";
 
 const worker = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
@@ -126,7 +126,7 @@ if (securityFix !== undefined && !(VERSION_RE.test(securityFix) && !isLaterVersi
   throw new Error(`afterwrd.securityFix in package.json (${securityFix}) must be a version no newer than ${version}.`);
 }
 
-// The code checks every static file against the hashes built into it (src/static.js): they must be exactly the
+// The code checks every static file against the hashes built into it (src/base/static.js): they must be exactly the
 // files being published, or every site would refuse them.
 const built = readFileSync(join(worker, "generated", "asset-hashes.json"), "utf8");
 if (built !== assetHashes() || built !== `${JSON.stringify(Object.fromEntries(assets.map((a) => [a.path, a.sha256])

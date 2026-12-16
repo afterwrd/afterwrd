@@ -1,6 +1,6 @@
 // The birthday page (src/views/birthday.js): saving the owner's choices, then signing the say-so that tells friends'
 // sites, here, as they press Save, and only if it says what they chose (signprofile.js signBirthday). A new birthday is
-// never signed in the background (src/birthdays.js birthdayToSign).
+// never signed in the background (src/posts/birthdays.js birthdayToSign).
 import { signBirthday } from "./signprofile.js";
 
 const form = /** @type {HTMLFormElement | null} */ (document.querySelector(".birthday-form"));

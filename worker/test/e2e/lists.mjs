@@ -1,4 +1,4 @@
-// afterwrd 2's records and lists (docs/signed-conversations.md, section 2): src/records.js, src/lists.js and
+// afterwrd 2's records and lists (docs/signed-conversations.md, section 2): src/signed/records.js, src/signed/lists.js and
 // public/static/records.js, through the real code bundled by run.sh. Ann hosts a post; Bob and Cat write on it from
 // their browsers (real browser keys, allowed by software passkeys). Then bad writers try their luck with the host, and a
 // bad host tries its luck with readers.
@@ -81,7 +81,7 @@ const ann = await person("https://ann.example");
 const bob = await person("https://bob.example");
 const cat = await person("https://cat.example");
 
-// --- Ann's site, hosting her post (what src/lists.js's Rules let a host take) -----------------------------------------
+// --- Ann's site, hosting her post (what src/signed/lists.js's Rules let a host take) -----------------------------------------
 
 class Host {
   constructor(owner) { this.owner = owner; this.entries = []; this.rules = null; this.list = null; }
@@ -458,7 +458,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
 // --- the host's own storage (hosted.js), on real SQLite through the site's database layer --------------------------
 
 {
-  // A Durable Object's storage, as far as src/sqlite.js uses it, over Node's SQLite.
+  // A Durable Object's storage, as far as src/base/sqlite.js uses it, over Node's SQLite.
   const raw = new DatabaseSync(":memory:");
   const total = () => raw.prepare("SELECT total_changes() AS t").get().t;
   const storage = {
@@ -471,7 +471,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
     transactionSync(fn) { raw.exec("BEGIN"); try { const r = fn(); raw.exec("COMMIT"); return r; } catch (e) { raw.exec("ROLLBACK"); throw e; } },
   };
   // The lists' own tables, as a site has them (migrations/0000_baseline.sql).
-  const { statements } = await import("../../src/statements.js");
+  const { statements } = await import("../../src/base/statements.js");
   const listTables = /^CREATE (TABLE (lists|list_pages|checkpoints) |(UNIQUE )?INDEX \w+ ON (lists|list_pages|checkpoints)\()/;
   for (const statement of statements(readFileSync(new URL("../../migrations/0000_baseline.sql", import.meta.url), "utf8")).filter((s) => listTables.test(s))) {
     raw.exec(statement);
@@ -566,7 +566,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
     && members.entries[0].sent && !read.problem && read.rules.roleOf(cat.id) === null, `${tookJoin.refused} ${tookIn.refused} ${tookOut.refused} ${read.problem}`);
 }
 
-// --- a group's members list (step 6b: src/members.js) ------------------------------------------------------------------
+// --- a group's members list (step 6b: src/groupsite/members.js) ------------------------------------------------------------------
 // The group G (its id is its members list's) is owned by Ann; Bob and Cat ask to join; Dave too, later.
 {
   const dave = await person("https://dave.example");
@@ -657,7 +657,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
     seen: { n: 2, h: rules.heads.get(2) }, prev: C }, fp: "e".repeat(43) }, NOW) === null);
 }
 
-// --- names (step 7b: src/names.js): look-alikes fold to the same ---------------------------------------------------
+// --- names (step 7b: src/signed/names.js): look-alikes fold to the same ---------------------------------------------------
 {
   const { fold } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
   check("names fold case, accents, spaces and signs", fold("  Zoë   O'Brien ") === fold("zoe obrien"));

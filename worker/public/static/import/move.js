@@ -1,6 +1,6 @@
-// Moving a whole afterwrd site here (src/move.js): reads another site's Download everything zip on this computer,
+// Moving a whole afterwrd site here (src/move/move.js): reads another site's Download everything zip on this computer,
 // then sends this site its photos, videos and thumbnails (skipping any already here), its rows, and asks it to put
-// them all in at once, so nothing is half-moved. Before that, a site with an identity moves it (src/movein.js): this
+// them all in at once, so nothing is half-moved. Before that, a site with an identity moves it (src/move/movein.js): this
 // site's passkey asks, and the owner agrees on their old site.
 /* global zip */
 import { MEDIA_TYPES } from "./schema.js";
@@ -97,7 +97,7 @@ async function run() {
   step("Reading your download");
   const { download, tables, data } = await readDownload(chosen);
   const { about } = download;
-  // Whether Cloudflare's free plan has room for it today (src/importer.js writesCheck).
+  // Whether Cloudflare's free plan has room for it today (src/move/importer.js writesCheck).
   const rows = Object.fromEntries(tables.map((t) => [t, data[t].length]));
   if (!(await roomToGo("/move/size", rows, data.media.length, "This move"))) return;
 
@@ -108,7 +108,7 @@ async function run() {
   await api("/move/start", { about });
   await sendRows("/move/rows", tables.map((t) => [t, data[t]]));
 
-  // Every post's list is checked against the identity before anything is taken (src/movein.js).
+  // Every post's list is checked against the identity before anything is taken (src/move/movein.js).
   step("Checking your posts and comments");
   await checkLists(about, data);
 
@@ -166,7 +166,7 @@ async function sendFiles(download, data) {
   }
 }
 
-/** Has the site check every list it was sent, 20 at a time (src/movein.js). */
+/** Has the site check every list it was sent, 20 at a time (src/move/movein.js). */
 async function checkLists(about, data) {
   let after = "";
   let lists = 0;

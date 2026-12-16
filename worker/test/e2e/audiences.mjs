@@ -1,4 +1,4 @@
-// Who sees a post (PROTOCOL.md 7.7, src/friendlists.js): three people's sites (Ann on 8787, Bob on 8788, Cat on 8789).
+// Who sees a post (PROTOCOL.md 7.7, src/friends/friendlists.js): three people's sites (Ann on 8787, Bob on 8788, Cat on 8789).
 // Ann is friends with Bob and with Cat. She makes a list, "Family", with Bob on it, and posts: for herself only, for
 // Family, for Cat picked by hand (saved as a list), and for everyone. Each post reaches exactly those it's for, by any
 // route a friend's site can ask (its feed, the post by its id, its photos, comments, notes, mentions), and nobody else
@@ -8,7 +8,7 @@
 import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
 import { befriend, chooseAudience, count as n, newOwner, settled, setUpDiary, setUpSigning, siteSql as sql } from "./helpers.mjs";
-import { signCall } from "../../src/signedcalls.js";
+import { signCall } from "../../src/signed/signedcalls.js";
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 

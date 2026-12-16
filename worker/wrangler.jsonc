@@ -2,7 +2,7 @@
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "afterwrd",
 	"main": "src/index.js",
-	// Records each static file's hash for the code to check (scripts/asset-hashes.mjs, src/static.js); runs before
+	// Records each static file's hash for the code to check (scripts/asset-hashes.mjs, src/base/static.js); runs before
 	// every build, and again when public/ changes under `wrangler dev`.
 	"build": {
 		"command": "node scripts/asset-hashes.mjs",
@@ -26,15 +26,15 @@
 		"html_handling": "none",
 		"not_found_handling": "none"
 	},
-	// Migration files are bundled as text: the Worker applies them itself (src/migrate.js).
+	// Migration files are bundled as text: the Worker applies them itself (src/base/migrate.js).
 	"rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
-	// Photos and videos, stored by hash in SQLite-backed Durable Objects (src/media.js), and notes waiting to go to
-	// friends' sites (src/outbox.js).
+	// Photos and videos, stored by hash in SQLite-backed Durable Objects (src/base/media.js), and notes waiting to go to
+	// friends' sites (src/base/outbox.js).
 	"durable_objects": {
 		"bindings": [{ "name": "MEDIA", "class_name": "MediaStore" }, { "name": "OUTBOX", "class_name": "Outbox" }]
 	},
 	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["MediaStore", "Outbox"] }],
 	// The ID of the deployed version, which the site says at /_version (a friend's check compares it with
-	// Cloudflare's; src/checks.js). The installer and Update page add the same binding (src/deploy.js).
+	// Cloudflare's; src/update/checks.js). The installer and Update page add the same binding (src/update/deploy.js).
 	"version_metadata": { "binding": "VERSION" }
 }

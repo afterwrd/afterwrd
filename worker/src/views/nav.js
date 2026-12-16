@@ -1,8 +1,8 @@
 // The site header shared by every signed-in page: the logo, the main menu (Home, Photos, Friends, Groups, Notifications),
 // and the person's picture, behind which sits everything else (profile, Memories, the owner's tools, Sign out).
-import { nonce } from "../nonce.js";
+import { nonce } from "../base/nonce.js";
 import pkg from "../../package.json";
-import { now } from "../util.js";
+import { now } from "../base/util.js";
 import { dataScript, html, raw, scriptJson } from "./html.js";
 import { asset, importMap, integrity, UI_PRELOAD } from "./assets.js";
 import { icon } from "./icons.js";
@@ -88,7 +88,7 @@ export const tabLink = (href, current, content) => html`<a href="${href}"${curre
  */
 export function siteHeader({ main, menu, current, face = {}, updateKnown = true }) {
   const badge = (b) => (b === true ? html`<span class="dot" aria-hidden="true"></span>`
-    : b ? html`<span class="count">${Number(b) >= 100 ? "99+" : Number(b)}<span class="hidden"> new</span></span>` : null); // archive/comments.js NEW_COUNT_MAX
+    : b ? html`<span class="count">${Number(b) >= 100 ? "99+" : Number(b)}<span class="hidden"> new</span></span>` : null); // pages/comments.js NEW_COUNT_MAX
   const link = ({ key, label, href, badge: b }) =>
     tabLink(href, key === current, html`${icon(key)}<span>${label}</span>${badge(b)}`);
   const waiting = menu.some((i) => i.badge);

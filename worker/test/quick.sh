@@ -16,7 +16,7 @@ mkdir -p "$OUT"
 FAILED=0
 run() { echo "== $1"; (cd "$2" && node --no-warnings "$1") | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1; }
 
-node "$WORKER/scripts/asset-hashes.mjs" # the static file hashes src/static.js bundles
+node "$WORKER/scripts/asset-hashes.mjs" # the static file hashes src/base/static.js bundles
 "$WORKER/node_modules/.bin/esbuild" "$E2E/unit-entry.js" --bundle --format=esm --platform=node --loader:.json=json \
   --loader:.sql=text --alias:cloudflare:workers="$E2E/workers-stub.js" --outfile="$OUT/bundle.mjs" --log-level=error \
   || { echo "FAIL  the code for the quick tests didn't build (see above)"; exit 1; }

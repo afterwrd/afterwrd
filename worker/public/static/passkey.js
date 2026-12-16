@@ -1,4 +1,4 @@
-// Passkey signatures on the owner's own pages (src/keys.js), such as changing their identity from Your
+// Passkey signatures on the owner's own pages (src/owner/keys.js), such as changing their identity from Your
 // devices. One prompt signs a list of fingerprints at once (signed.js statementsChallenge), with one of the passkeys in
 // `allow`. The sign-in pages have their own copy of credentialJSON (views/pages.js), as they run before signing in.
 import { b64url, fromB64url, statementsChallenge } from "./signed.js";

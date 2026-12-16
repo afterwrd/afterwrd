@@ -72,7 +72,7 @@ export async function signForm(form, body) {
   if (!key) throw new Error(CANT_SIGN);
   const d = form.dataset;
   if (d.sign.startsWith("event-")) return /** @type {Record<string, string>} */ (await signEvent(form, body, key));
-  // A like, or taking one back (src/likes.js): it names only what it's about, since it never goes on its list.
+  // A like, or taking one back (src/posts/likes.js): it names only what it's about, since it never goes on its list.
   if (d.sign === "like" || d.sign === "unlike") {
     return { sent: JSON.stringify((await makeRecord({ kind: d.sign, author: key.person, host: d.signHost, item: d.signItem }, undefined, key)).sent) };
   }

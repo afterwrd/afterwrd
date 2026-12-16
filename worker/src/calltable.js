@@ -2,13 +2,13 @@
 // asks the right one). PROTOCOL.md's "Appendix: every call" is the same list, with who may make each call. A call
 // added to the protocol is a row here; anything under /_p/ not in a table isn't answered (app.js: a plain 404, never
 // the sign-in page). Who may call is checked by each handler, not here: this only says where a call goes.
-import { handleFriendCalls, SHARED } from "./friendcalls.js";
-import { handleFriendItems } from "./friendhost.js";
-import { handleGroupItems } from "./groupposts.js";
-import { answerNewSite } from "./movein.js";
-import { receiveNotes } from "./notes.js";
-import { receiveReceipt } from "./receipts.js";
-import { handleReportCheck } from "./reports.js";
+import { handleFriendCalls, SHARED } from "./friends/friendcalls.js";
+import { handleFriendItems } from "./friends/friendhost.js";
+import { handleGroupItems } from "./groupsite/groupposts.js";
+import { answerNewSite } from "./move/movein.js";
+import { receiveNotes } from "./copies/notes.js";
+import { receiveReceipt } from "./copies/receipts.js";
+import { handleReportCheck } from "./groupsite/reports.js";
 
 /** @typedef {(request: Request, env: any, url: URL, work: any) => Promise<Response>} Answer */
 /**

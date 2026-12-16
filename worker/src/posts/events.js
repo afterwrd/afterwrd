@@ -1,0 +1,81 @@
+// Events (docs/events-plan.md). The owner's own events are signed items (items.js, itemkinds.js): the browser signs each
+// form, after this site has read it exactly as it will check it (POST /_admin/events/read, below). Friends' events reach
+// this site as signed posts too (friendcopies.js).
+import { finishedAt, readEventForm } from "./calendar.js";
+import { cleanText, now, Refusal } from "../base/util.js";
+import { MAX_POST_TEXT } from "../base/limits.js";
+import { MAX_GUESTS } from "./items.js";
+import { friendSql } from "../copies/predicates.js";
+
+// --- the owner's forms ------------------------------------------------------------------------------------------------
+
+export async function handleEvents(request, env, url) {
+  if (request.method !== "POST" || url.pathname !== "/_admin/events/read") return new Response("Not found", { status: 404 });
+  return readForSigning(env, await request.formData().catch(() => new FormData()), request.cf?.timezone);
+}
+
+/**
+ * POST /_admin/events/read (signed events, itemkinds.js): what the owner's browser is to sign for one of the
+ * event forms, worked out here exactly as the site will check it. `op`: new (the form), change (the form, for `item`),
+ * cancel, invite (`guest`… more) or uninvite (`guest`) on `item`. Answers {event, text, guests?: [{id, person}]} (guests
+ * only when who's invited changes), or {error}.
+ */
+async function readForSigning(env, form, zone) {
+  const db = env.DB;
+  const op = String(form.get("op") ?? "");
+  const group = Number(form.get("group") ?? 0) || null;
+  const fail = (error) => Response.json({ error }, { status: 400 });
+  // In a signed group, an event may repeat: its rule goes with it.
+  const plain = ({ title, starts_at, ends_at, all_day, time_zone, place, rrule }) => ({ title, starts_at, ends_at, all_day, time_zone, place,
+    ...(group && rrule ? { rrule } : {}) });
+  const words = (value) => {
+    const text = cleanText(value);
+    return text.length > MAX_POST_TEXT ? null : text;
+  };
+  // Friends with an identity, as invitations name them; anyone without one can't be invited to a signed event yet.
+  const people = async (ids) => {
+    const list = [...new Set(ids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];
+    if (list.length > MAX_GUESTS) throw new Refusal(`You can invite up to ${MAX_GUESTS} friends to an event.`);
+    const { results } = list.length ? await db.prepare(`SELECT id, name, identity FROM connections WHERE ${friendSql()} AND id IN (SELECT value FROM json_each(?))`)
+      .bind(JSON.stringify(list)).all() : { results: [] };
+    const missing = results.find((r) => !r.identity);
+    if (missing) throw new Refusal(`${missing.name}'s site needs updating before they can be invited.`);
+    return results.map((r) => ({ id: Number(r.id), person: String(r.identity) }));
+  };
+  try {
+    if (op === "new") {
+      const read = readEventForm(form, zone, { repeats: Boolean(group) });
+      if (read.error) return fail(read.error);
+      if (finishedAt(read.event) <= now()) return fail("That's already over: pick a time still to come.");
+      const text = words(form.get("text"));
+      if (text === null) return fail(`The words about it can be up to ${MAX_POST_TEXT} characters.`);
+      // In a signed group, an event is for everyone in it: nobody is picked.
+      if (group) return Response.json({ event: plain(read.event), text });
+      return Response.json({ event: plain(read.event), text, guests: await people(form.getAll("guest").map(String)) });
+    }
+    const item = group
+      ? await db.prepare("SELECT content FROM copies WHERE id = ? AND group_id = ?").bind(String(form.get("item") ?? ""), group).first()
+      : await db.prepare("SELECT content FROM items WHERE id = ? AND audience = 'invited' AND json_extract(content, '$.type') = 'event'").bind(String(form.get("item") ?? "")).first();
+    if (!item) return fail("That event isn't there any more.");
+    const content = JSON.parse(String(item.content));
+    const was = plain(content.event);
+    if (op === "change") {
+      const read = readEventForm(form, zone, { repeats: Boolean(group) });
+      if (read.error) return fail(read.error);
+      const text = words(form.get("text"));
+      if (text === null) return fail(`The words about it can be up to ${MAX_POST_TEXT} characters.`);
+      return Response.json({ event: plain(read.event), text });
+    }
+    if (op === "cancel") return Response.json({ event: { ...was, cancelled: true }, text: content.text ?? "" });
+    if (group) return fail("That didn't work.");
+    const { results } = await db.prepare("SELECT connection_id FROM item_guests WHERE item = ?").bind(String(form.get("item"))).all();
+    const now_ = results.map((r) => Number(r.connection_id));
+    const picked = form.getAll("guest").map(Number);
+    const ids = op === "invite" ? [...now_, ...picked] : op === "uninvite" ? now_.filter((c) => !picked.includes(c)) : null;
+    if (!ids) return fail("That didn't work.");
+    return Response.json({ event: was, text: content.text ?? "", guests: await people(ids) });
+  } catch (error) {
+    if (error instanceof Refusal) return fail(error.message);
+    throw error;
+  }
+}

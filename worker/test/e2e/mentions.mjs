@@ -9,8 +9,8 @@ import { createECDH, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import puppeteer from "puppeteer-core";
 import { befriend, count as n, letInto, newOwner, settled, setUpSigning, signedGroupPost, signedGroupRecord, siteCall, siteSql as sql, startSignedGroup } from "./helpers.mjs";
-import { signCall } from "../../src/signedcalls.js";
-import { signHead } from "../../src/lists.js";
+import { signCall } from "../../src/signed/signedcalls.js";
+import { signHead } from "../../src/signed/lists.js";
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const [, , stateA, stateB, stateC, stateG] = process.argv.slice(2);

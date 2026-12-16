@@ -2,8 +2,8 @@
 // this site). When it worked (the site sends you on), that page comes back in the same answer instead, marked
 // Afterwrd-Redrawn: one trip over a slow phone network, not two. Anything else is answered as it was. Only after the
 // owner's own action has passed app.js's checks (signed in, sent from this site's own page).
-import { safeNext } from "./auth.js";
-import { renderArchive } from "./archive/routes.js";
+import { safeNext } from "./owner/auth.js";
+import { renderArchive } from "./pages/routes.js";
 
 /**
  * `answer` (what the owner's action came to), or, if it sends them on and the form asked for a page to be redrawn,

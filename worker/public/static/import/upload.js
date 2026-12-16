@@ -3,7 +3,7 @@
 // Cloudflare, and the progress box both pages have (#progress: #steps, #bar, #status; #go starts, #error says why not).
 import { roomFor } from "./room.js";
 
-/** How many bytes of rows go in one request (src/importer.js and src/move.js take them a request at a time). */
+/** How many bytes of rows go in one request (src/move/importer.js and src/move/move.js take them a request at a time). */
 const ROWS_PER_REQUEST_BYTES = 150_000;
 /** How many files are sent at once. */
 export const PARALLEL = 4;

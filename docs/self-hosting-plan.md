@@ -87,7 +87,7 @@ could point at the router, the NAS or the server itself. workerd's outbound netw
 only (`allow = ["public"]`, no `private`/`local`). Tried (Trial notes): 127.0.0.1, ::1, 10.x, 192.168.x,
 169.254.169.254 and a public name resolving to 127.0.0.1 are all refused, by the address actually connected to.
 
-**"Where am I running?"** `worker/src/hosting.js`. The setting `HOSTING = "self"` (config.mjs gives it every
+**"Where am I running?"** `worker/src/base/hosting.js`. The setting `HOSTING = "self"` (config.mjs gives it every
 self-hosted site) tells the code it isn't on Cloudflare: Connect, automatic updates, checks both ways and the
 Cloudflare recovery answer `404` (one list in `index.js`); the Update page is its own short view (what's out, the
 commands to update, "can't be checked"); sign-in's "Lost your device?" gives the `recover` command; Home has no
@@ -110,7 +110,7 @@ buttons, can't be asked or given a check link, and their friend page says "self-
 **Releases.** `.github/workflows/image.yml` builds the image (`worker/selfhost/Dockerfile`) from each release tag on
 an x86 and an ARM runner, with the Docker already there (no other actions), and publishes
 `ghcr.io/afterwrd/afterwrd:<version>` and `:latest`. Not yet: the image checking its own code against the signed list
-(`worker/src/signing.js`) at start-up. That wouldn't stop someone with root changing it; it would stop a wrong or
+(`worker/src/update/signing.js`) at start-up. That wouldn't stop someone with root changing it; it would stop a wrong or
 tampered download.
 
 ## Tidying the do-it-yourself Cloudflare install

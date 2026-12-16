@@ -1,7 +1,7 @@
 // Kind of file: shared with the Worker (src/ imports it), behind sign-in. The one rule: it can't touch
 // window, document, localStorage, IndexedDB or fetch, or the Worker fails to load.
 // Records (docs/signed-conversations.md, section 2), shared by the browser, which makes and signs the
-// owner's records with its browser key, and the Worker, which checks every record that arrives (src/records.js).
+// owner's records with its browser key, and the Worker, which checks every record that arrives (src/signed/records.js).
 //
 // A record is the exact bytes its writer signed (UTF-8 JSON, never rebuilt), with these fields:
 //   v: 2, kind              what it is (KINDS below)
@@ -16,7 +16,7 @@
 //   role_at {n, h}          for an admin's action in a group: the point in its members list at which they held the role
 //   version                 for vote and answer: the fingerprint of the item's version they answer
 //   date                    for answer and calloff on one date of a repeating event (a group's): that date, YYYY-MM-DD
-//                           where it's held (its list is "<item>/<date>": src/lists.js dateList)
+//                           where it's held (its list is "<item>/<date>": src/signed/lists.js dateList)
 //   mentions                person ids it mentions
 //   audience                for item and change: who it's for, {kind: "invited", fp} (an event's guests: audienceOf),
 //                           never the list itself; none for everyone the writer's friends with
@@ -25,20 +25,20 @@
 //   at                      when the writer says they wrote it (shown nowhere: hosts' "taken at" times are)
 //   (like and unlike: v, kind, author, key, host, item and at only: never on a list, so no seen or prev)
 //   before                  for item and comment carried over from unsigned posts: when it was first
-//                           written, shown in place of the host's time. No host takes a new one now (src/hosted.js),
+//                           written, shown in place of the host's time. No host takes a new one now (src/signed/hosted.js),
 //                           but lists keep those taken then, so they're still read and checked
 // A record's fingerprint (fingerprintOf("record", bytes)) is its id: the same bytes sent twice are the same record.
 import { b64url, concat, decode, encode, fingerprint, fingerprintOf, fromB64url, signAs, utf8 } from "./signed.js";
 
 // `end`: a poll's owner ending its voting (comments carry on); `close` closes a whole item.
-// A group's members list (src/members.js): `join` (by the member; content {name}, as they call themselves),
+// A group's members list (src/groupsite/members.js): `join` (by the member; content {name}, as they call themselves),
 // `approve` and `remove` (by an admin), `role` (by the owner: content {role: "admin" | "member"}), `leave` (by the member).
 // In a group's post, an admin's `remove` and `calloff` (an event called off, about the event) carry `role_at`.
 // `like` and `unlike` (PROTOCOL.md 7.10): a writer liking a post or photo, or taking it back. Signed like any record, but
-// never on a list: its host keeps it apart, for the item's writer alone (src/likes.js).
+// never on a list: its host keeps it apart, for the item's writer alone (src/posts/likes.js).
 export const KINDS = /** @type {const} */ (["item", "change", "comment", "edit", "delete", "vote", "answer", "close", "remove", "end",
   "join", "approve", "leave", "role", "calloff", "like", "unlike"]);
-/** Kinds that never go on an item's list: kept apart by its host (src/likes.js). */
+/** Kinds that never go on an item's list: kept apart by its host (src/posts/likes.js). */
 export const OFF_LIST = new Set(["like", "unlike"]);
 /** Kinds that carry content (and so a body). */
 export const WITH_CONTENT = new Set(["item", "change", "comment", "edit", "vote", "answer", "role", "join"]);
@@ -90,7 +90,7 @@ export const writtenAt = (record, taken) => (Number.isSafeInteger(record?.before
 
 /**
  * The record in `bytes`, if it's well-formed for its kind; null if not. (Its signature, writer and content are checked
- * by src/records.js.)
+ * by src/signed/records.js.)
  * @param {Uint8Array} bytes
  */
 export function parseRecord(bytes) {

@@ -1,4 +1,4 @@
-// Notifications (routes in archive/routes.js): comments and mentions on posts, friends' invitations and changes to events,
+// Notifications (routes in pages/routes.js): comments and mentions on posts, friends' invitations and changes to events,
 // reports and what became of them, and a mention or record another site doesn't bear out. Every notice is one `notice()`
 // (the article, its New badge and its time) around the sentence; a kind says only what it says. Views only draw: they
 // read nothing and change nothing.

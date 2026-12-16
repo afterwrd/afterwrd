@@ -7,7 +7,7 @@
      This page hands the one-time code to that site (in the fragment, which no server or log sees); only that site holds
      the PKCE secret, so only it can turn the code into a token. A look-alike site (afterwrd.sam-tay1or.workers.dev)
      would get the person's Cloudflare access that way, so for a site this browser hasn't connected before, it first
-     shows the address and asks (M10). afterwrd never sends anyone here from a link. See worker/src/cloudflare.js. -->
+     shows the address and asks (M10). afterwrd never sends anyone here from a link. See worker/src/update/cloudflare.js. -->
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
@@ -69,10 +69,10 @@
 
   // The site's own return paths, and nothing else: so a link can't send someone's code to an address elsewhere, or to
   // a page of the site that does something else with it. What Cloudflare is asked for on each, the site asks itself.
-  //   /_cloudflare/done  a site installing or updating itself (worker/src/cloudflare.js SCOPES).
-  //   /_cloudflare/auto-done  your own site keeping itself up to date (worker/src/auto.js).
-  //   /_cloudflare/checks-done  your own site letting friends' sites check it by themselves (worker/src/friendchecks.js).
-  //   /_auth/recover/done  getting back into your own site without a passkey (worker/src/recover.js).
+  //   /_cloudflare/done  a site installing or updating itself (worker/src/update/cloudflare.js SCOPES).
+  //   /_cloudflare/auto-done  your own site keeping itself up to date (worker/src/update/auto.js).
+  //   /_cloudflare/checks-done  your own site letting friends' sites check it by themselves (worker/src/update/friendchecks.js).
+  //   /_auth/recover/done  getting back into your own site without a passkey (worker/src/owner/recover.js).
   const PATHS = new Set(["/_cloudflare/done", "/_cloudflare/auto-done", "/_cloudflare/checks-done", "/_auth/recover/done"]);
   // An afterwrd site at its workers.dev address (the only kind Cloudflare's sign-in is for), at one of those paths.
   const HOST_RE = /^[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/;

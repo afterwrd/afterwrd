@@ -1,4 +1,4 @@
-// Notifications on this device (Your devices; src/push.js): turning them on and off, whether the lock screen shows
+// Notifications on this device (Your devices; src/owner/push.js): turning them on and off, whether the lock screen shows
 // what it's about or only who it's from, and whether mentions buzz it too. They're only for invitations, changes to
 // events the owner hasn't said no to, and (unless turned off here) someone mentioning them, or @here in a group. On an iPhone or iPad this needs afterwrd added to the home screen first; Android and computers can do it in
 // the browser too.

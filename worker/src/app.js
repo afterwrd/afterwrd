@@ -6,38 +6,38 @@
 // calls under /_p/ (calltable.js; friends' are signed: calls.js), and groups the owner's in, which carry a key
 // (membership.js). A group's own Worker (with the secret GROUP_KEY) is afterwrd in group mode: it answers only its
 // members' sites and invite links (groups.js), and serves nothing else at all.
-import { withWork } from "./later.js";
-import { contentSecurityPolicy, newNonce, withNonce } from "./nonce.js";
-import { handleIdentity } from "./identities.js";
-import { testSlowSeconds } from "./identity.js";
-import { handleAdmin } from "./admin.js";
-import { renderArchive } from "./archive/routes.js";
-import { currentUser, handleAuth } from "./auth.js";
-import { handleCloudflare } from "./cloudflare.js";
-import { handleConnectLink } from "./connect.js";
-import { handleGroupApi, handleJoinLink } from "./groups.js";
-import { testCloseSeconds } from "./predicates.js";
-import { HASH_RE } from "./media.js";
-import { mediaStore } from "./objects.js";
-import { handleGroupActions, handleMember } from "./membership.js";
-import { checkNewer, databaseIsNewer, ensureSchema, TooOld } from "./migrate.js";
+import { withWork } from "./base/later.js";
+import { contentSecurityPolicy, newNonce, withNonce } from "./base/nonce.js";
+import { handleIdentity } from "./signed/identities.js";
+import { testSlowSeconds } from "./signed/identity.js";
+import { handleAdmin } from "./owner/admin.js";
+import { renderArchive } from "./pages/routes.js";
+import { currentUser, handleAuth } from "./owner/auth.js";
+import { handleCloudflare } from "./update/cloudflare.js";
+import { handleConnectLink } from "./friends/connect.js";
+import { handleGroupApi, handleJoinLink } from "./groupsite/groups.js";
+import { testCloseSeconds } from "./copies/predicates.js";
+import { HASH_RE } from "./base/media.js";
+import { mediaStore } from "./base/objects.js";
+import { handleGroupActions, handleMember } from "./groups/membership.js";
+import { checkNewer, databaseIsNewer, ensureSchema, TooOld } from "./base/migrate.js";
 import { messagePage } from "./views/pages.js";
-import { keepError, logError, placeOf } from "./errors.js";
-import { signedFor } from "./share.js";
-import { PUBLIC_APP, PUBLIC_FONT, PUBLIC_SIGNING, serveStatic, strangeWorker } from "./static.js";
+import { keepError, logError, placeOf } from "./base/errors.js";
+import { signedFor } from "./posts/share.js";
+import { PUBLIC_APP, PUBLIC_FONT, PUBLIC_SIGNING, serveStatic, strangeWorker } from "./base/static.js";
 import { redrawn } from "./redrawn.js";
 import { onwardPage, onwardTab } from "./tabswitch.js";
-import { htmlResponse, json } from "./util.js";
-import { bodyBytes } from "./calls.js";
+import { htmlResponse, json } from "./base/util.js";
+import { bodyBytes } from "./signed/calls.js";
 import { callFor, cloudflareOnlyCall, GROUP_CALLS, SITE_CALLS } from "./calltable.js";
-import { countRequest, testLimits } from "./limits.js";
-import { chargeRequest, OverAllowance } from "./allowances.js";
-import { handleLive } from "./live.js";
-import { handlePush } from "./push.js";
-import { autoState, handleAutoConnect, handleAutoStep, health, runAuto } from "./auto.js";
-import { handleChecksConnect, runFriendChecks } from "./friendchecks.js";
-import { noteAddress, selfHosted } from "./hosting.js";
-import { measure, measured, showTiming, timingHeader } from "./timing.js";
+import { countRequest, testLimits } from "./base/limits.js";
+import { chargeRequest, OverAllowance } from "./base/allowances.js";
+import { handleLive } from "./base/live.js";
+import { handlePush } from "./owner/push.js";
+import { autoState, handleAutoConnect, handleAutoStep, health, runAuto } from "./update/auto.js";
+import { handleChecksConnect, runFriendChecks } from "./update/friendchecks.js";
+import { noteAddress, selfHosted } from "./base/hosting.js";
+import { measure, measured, showTiming, timingHeader } from "./base/timing.js";
 
 export const HEADERS = {
   // Scripts only from this site's files, plus (set per answer in handle) the page's own, which carry its nonce

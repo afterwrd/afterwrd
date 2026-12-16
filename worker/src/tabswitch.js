@@ -3,9 +3,9 @@
 // the way (unless the browser kept it), with a short cookie saying which page and where to: instead of drawing it, a
 // page with nothing to show takes the browser straight on, in its place, and the cookie goes. Only to one of the tabs,
 // and only for the page named, opened as a page (not a prefetch). Asked by app.js ownerRoute, for the signed-in owner.
-import { nonce } from "./nonce.js";
+import { nonce } from "./base/nonce.js";
 import { ONWARD_COOKIE, TABS } from "../public/static/onward.js";
-import { htmlResponse, readCookie } from "./util.js";
+import { htmlResponse, readCookie } from "./base/util.js";
 
 /** Where a tab switch is going, if this request is for the page it's passing through, or null. */
 export function onwardTab(request, url) {

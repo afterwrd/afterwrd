@@ -1,7 +1,7 @@
 // Home, Memories and Add to home screen. Views only draw: they read nothing and change nothing.
 import { friendItemCard, groupItemCard, itemCard } from "./items.js";
 import { summary, thumbUrl } from "./format.js";
-import { nonce } from "../nonce.js";
+import { nonce } from "../base/nonce.js";
 
 import { asset, integrity } from "./assets.js";
 import { icon } from "./icons.js";
@@ -36,7 +36,7 @@ const SIDE_FRIENDS = 12; // on Home; the rest are on Friends
 
 /**
  * The owner's Home: write something, then your posts and your friends' together, newest first; beside them, anything
- * that needs you (views/notices.js), your friends and On this day. `data` is archive/home.js home's.
+ * that needs you (views/notices.js), your friends and On this day. `data` is pages/home.js home's.
  * @param {any} ctx
  * @param {{ stream: { own: any[], friendOwn?: any[], groupOwn?: any[], next?: number | null }, older?: boolean,
  *   notices?: any, friends?: { shown: any[], unreachable: any[], waiting: any[] }, onThisDay?: any[],

@@ -2,7 +2,7 @@
 //
 // The sites are listed in <data>/sites.json: {"sites": [{"host": "me.example.com"}, {"host": "walkers.example.com",
 // "group": true, "key": "<its GROUP_KEY>"}]}. The first time, it's made from AFTERWRD_ADDRESS (your site's address).
-// Each site also has an "outboxKey": the key every call to its objects carries (src/objects.js; the tools
+// Each site also has an "outboxKey": the key every call to its objects carries (src/base/objects.js; the tools
 // send it too), made with the site (here for the first, by afterwrd.mjs new-group for a group's). A site without one
 // would refuse every call to its objects, so it isn't started.
 // Each site's data is in <data>/sites/<host>/. When sites.json changes (afterwrd.mjs new-group, delete-group),

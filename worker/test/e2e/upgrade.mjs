@@ -4,7 +4,7 @@
 //   node upgrade.mjs after  <fixtures dir> <A state> <B state> <G state>   (on this code)
 // Before: Ann and Bob, friends; Ann's post with a photo, and Bob's comment on it from his site; a group Ann runs, with
 // Bob in it and his post there with a photo; Ann's diary with an entry; a Facebook post in Ann's database.
-// After: the databases, which had every migration folded into the baseline (src/migrate.js), are taken as they are and
+// After: the databases, which had every migration folded into the baseline (src/base/migrate.js), are taken as they are and
 // brought up to date (the baseline isn't run on them); every group's pinned posts and albums are lists; the Facebook
 // post stayed; signing in again works (a new browser, the same passkeys); everything made before shows, photos load,
 // and both of them can carry on: a new comment across sites, and a new post in the group, each seen by the other.

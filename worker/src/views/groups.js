@@ -1,13 +1,13 @@
 // Groups, each its own Worker, read from there (membership.js, groupcopies.js): a group's posts, photos and members,
 // making, joining and closing one. Views only draw: they read nothing and change nothing.
-import { nonce } from "../nonce.js";
-import { connectLink } from "../cloudflare.js";
-import { closingOf } from "../predicates.js";
+import { nonce } from "../base/nonce.js";
+import { connectLink } from "../update/cloudflare.js";
+import { closingOf } from "../copies/predicates.js";
 
 import { count } from "./format.js";
 import { asset } from "./assets.js";
 import { icon } from "./icons.js";
-import { host } from "../sites.js";
+import { host } from "../signed/sites.js";
 import { html, raw, scriptJson } from "./html.js";
 import { page } from "./layout.js";
 import { blockButton, composer, faceFor, feed, justified, labelShown, whoTags } from "./parts.js";
@@ -661,7 +661,7 @@ ${endOfGroup(g, { owner, shut, gone, connected, deleteCommand })}
 ${membersScript(g)}`);
 }
 
-/** Why a group's page couldn't be drawn. `kind`: "waiting" (not let in yet) or "gone" (not in it any more, or it has closed), from archive/groups.js problemKind; otherwise the site just couldn't be read. */
+/** Why a group's page couldn't be drawn. `kind`: "waiting" (not let in yet) or "gone" (not in it any more, or it has closed), from pages/groups.js problemKind; otherwise the site just couldn't be read. */
 export function groupProblem(ctx, { membership: g, message, kind = null }) {
   const waiting = kind === "waiting";
   const gone = kind === "gone";

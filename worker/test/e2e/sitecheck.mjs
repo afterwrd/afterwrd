@@ -1,4 +1,4 @@
-// Checking a site's code and setup from what Cloudflare hands over (src/checks.js checkSite), the heart of friends'
+// Checking a site's code and setup from what Cloudflare hands over (src/update/checks.js checkSite), the heart of friends'
 // automatic checks (friendchecks.js, tested end to end in friendchecks.mjs), through the real code bundled by run.sh,
 // with a stand-in for Cloudflare's API, GitHub's release downloads and the site itself (checkSite takes the fetch it
 // calls them with). Each kind of account below is one way a site can be set up wrong, or tampered with.

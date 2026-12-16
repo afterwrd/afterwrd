@@ -60,7 +60,7 @@ These are Cloudflare's published limits as of Nov 2026. Check them again before 
 
 ## 2. Measure (built 17 Nov 2026, uncommitted)
 
-- **A `Server-Timing` header** on the owner's own pages and actions (src/timing.js). Friends' sites, groups and anyone
+- **A `Server-Timing` header** on the owner's own pages and actions (src/base/timing.js). Friends' sites, groups and anyone
   signed out never get it. It shows in Chrome's devtools (Network → a request → Timing), including remote debugging
   on an Android phone:
   - `db`: time with a query waiting, and how many statements ran (a batch counts each one).
@@ -297,7 +297,7 @@ What that points to:
 - **What was built:**
   - With `SITE_STORE=object`, the Worker hands every request to an Outbox object named `site`. There's no new kind of
     object (scripts/release.mjs).
-  - That object holds the site's database in its own SQLite (src/sqlite.js, a D1-shaped layer like
+  - That object holds the site's database in its own SQLite (src/base/sqlite.js, a D1-shaped layer like
     selfhost/d1.js) and runs app.js on it.
   - The other objects (the outbox) reach the database through it.
   - The visitor's `request.cf` goes along in an `Afterwrd-Cf` header that the Worker always sets.

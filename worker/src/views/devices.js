@@ -1,6 +1,6 @@
 // Your devices (admin.js): the owner's passkeys, adding a device with a one-hour link, signing out everywhere, and
 // notifications: turning them on for this device, and the devices that have them.
-import { nonce } from "../nonce.js";
+import { nonce } from "../base/nonce.js";
 import { dataScript, html, scriptJson } from "./html.js";
 import { asset, integrity } from "./assets.js";
 import { count } from "./format.js";

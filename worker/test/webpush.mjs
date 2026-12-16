@@ -1,9 +1,9 @@
-// Checks src/webpush.js: encryption against RFC 8291's worked example, a round trip decrypted the way a device does it
+// Checks src/owner/webpush.js: encryption against RFC 8291's worked example, a round trip decrypted the way a device does it
 // (with Node's own crypto, not the code under test), the signing header, and which push addresses are allowed.
 //   node test/webpush.mjs
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, verify } from "node:crypto";
-import { encryptMessage, makeVapidKeys, pushEndpoint, vapidAuthorization } from "../src/webpush.js";
-import { fromBase64Url, toBase64Url } from "../src/util.js";
+import { encryptMessage, makeVapidKeys, pushEndpoint, vapidAuthorization } from "../src/owner/webpush.js";
+import { fromBase64Url, toBase64Url } from "../src/base/util.js";
 
 const results = [];
 const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };

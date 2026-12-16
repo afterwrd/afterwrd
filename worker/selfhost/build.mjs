@@ -1,7 +1,7 @@
 // Makes the build folder a self-hosted server runs (config.mjs, serve.mjs):
 //   node selfhost/build.mjs <build dir>
 // The code is bundled exactly as for Cloudflare (wrangler's own bundling, with nothing uploaded), and the site files
-// are copied straight after, so each matches the hash the bundle carries (src/static.js refuses one that doesn't).
+// are copied straight after, so each matches the hash the bundle carries (src/base/static.js refuses one that doesn't).
 import { execFileSync } from "node:child_process";
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";

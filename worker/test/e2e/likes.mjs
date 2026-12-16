@@ -1,4 +1,4 @@
-// Likes (PROTOCOL.md 7.10, src/likes.js): three people's sites (Ann on 8787, Bob on 8788, Cat on 8789) and a group's
+// Likes (PROTOCOL.md 7.10, src/posts/likes.js): three people's sites (Ann on 8787, Bob on 8788, Cat on 8789) and a group's
 // Worker (G, 8790). Ann is friends with Bob and Cat. Bob likes Ann's post and its photo, signed in his browser: the
 // heart fills in for him, Ann sees how many and who, and Cat sees no count, by any route. Taking it back works, an
 // older like sent again can't undo that, nobody can like as someone else, and a like never goes on a post's list. In
@@ -8,7 +8,7 @@ import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { befriend, count as n, letInto, newOwner, settled, setUpSigning, signedGroupPost, siteSql as sql, startSignedGroup } from "./helpers.mjs";
-import { signCall } from "../../src/signedcalls.js";
+import { signCall } from "../../src/signed/signedcalls.js";
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 

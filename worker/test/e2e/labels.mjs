@@ -137,7 +137,7 @@ const met = await write("Met the new manager.", "Work");
 const stored = sql(stateA, `SELECT content FROM items WHERE id = '${ran}'`)[0]?.content ?? "";
 check("an entry is kept locked: her site has no words or labels of it", JSON.parse(stored).sealed?.v === 1 && !stored.includes("five miles") && !stored.includes("Health"));
 check("…for her alone", n(stateA, `item_guests WHERE item = '${ran}'`) === 0 && (await (async () => {
-  const { signCall } = await import("../../src/signedcalls.js");
+  const { signCall } = await import("../../src/signed/signedcalls.js");
   const person = sql(stateB, "SELECT person FROM own_identity")[0].person;
   const privateKey = await crypto.subtle.importKey("pkcs8", Buffer.from(sql(stateB, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"), { name: "Ed25519" }, false, ["sign"]);
   const url = `${A}/_p/items/${ran}`;

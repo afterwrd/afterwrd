@@ -159,7 +159,7 @@ Every call between sites is signed with the caller's hosting key, using RFC 9421
 - The key must belong to a friend, a member, or someone with a record in the list being asked about (section 7).
 - There are no per-friend passwords, and ending a friendship is forgetting a key.
 - **Everything signed starts with what kind it is** (`afterwrd record 2`, `afterwrd head 2`, `afterwrd delegation 2`
-  and so on), as `src/signing.js` already does for releases. A signature for one kind can never pass as another.
+  and so on), as `src/update/signing.js` already does for releases. A signature for one kind can never pass as another.
 
 ## 2. Items, records and lists
 
@@ -540,13 +540,13 @@ It will be a breaking migration: a holding page, and no rollback.
 
    Test a lost device, a recovery, a takeover attempt and a site move.
    **How step 2 is being built** (branch `afterwrd-2`, from `scale-fixes`, 20 Nov):
-   - **2a.** The signing library, shared by browser and Worker (`public/static/signed.js`), plus `src/identity.js`
+   - **2a.** The signing library, shared by browser and Worker (`public/static/signed.js`), plus `src/signed/identity.js`
      for checking chains, with unit tests that include a software passkey. **Done 20 Nov:** 45 tests in
      `test/e2e/keys.mjs`, run with the `forged` suite; type checks clean.
    - **2b.** New tables and the hosting key. **Done 20 Nov:** migration `0026_keys.sql` adds `own_identity`,
      `identity_seen` and `delegations`. The name `people` was already taken by the Facebook archive, so others' identity
      documents will get their own table in 2e. The hosting key is in `settings` (`hosting_key`), with the site's other
-     keys, so it's never in a download. `src/keys.js` holds all of it.
+     keys, so it's never in a download. `src/owner/keys.js` holds all of it.
    - **2c.** Setup and sign-in. **Done 20 Nov**, and tested end to end in Chrome with a virtual passkey:
      - **A site's first passkey goes on to a "Your recovery code" page** (`/_admin/keys`). The browser makes the
        code and shows it once. After a tick ("I've kept it"), **one passkey prompt** signs the first identity document
@@ -564,7 +564,7 @@ It will be a breaking migration: a holding page, and no rollback.
        the identity (2d).
      - **Two files are now public:** `/static/signed.js` and `/static/browserkey.js`, because the sign-in page needs
        them. Friends' sites from before afterwrd 2 will report them as unexpected in their checks.
-   - **2d.** Changes to the identity. **Built 20 Nov** (`src/keys.js`, Your devices, `public/static/passkey.js`,
+   - **2d.** Changes to the identity. **Built 20 Nov** (`src/owner/keys.js`, Your devices, `public/static/passkey.js`,
      migration 0027), with 14 end-to-end checks in `admin.mjs`. How it turned out:
      - **"Add a device" on a device that signs** asks for one prompt, which signs the link's enrolment. The new device
        makes its passkey, then gets a "One more step" page: one prompt signs the identity document adding it and its
@@ -591,7 +591,7 @@ It will be a breaking migration: a holding page, and no rollback.
      - **`/_p/profile`** answers only signed calls from friends' sites. Until step 3's ties replace friendships, a
        friend is a site the owner approved, recognised by its address. That address is checked before anything else,
        so a stranger can't make the site fetch anything.
-     - **Signed calls** (`src/signedcalls.js`) use RFC 9421 with Ed25519. They cover the method, the full address, an
+     - **Signed calls** (`src/signed/signedcalls.js`) use RFC 9421 with Ed25519. They cover the method, the full address, an
        `Afterwrd-From` header naming the caller's site, and a digest of the body, all checked against the receiver's own
        address. Clocks may differ by up to 5 minutes. The signature base can't be mistaken for afterwrd's own signed
        things, because of its structure and its `tag="afterwrd"`.
@@ -623,10 +623,10 @@ It will be a breaking migration: a holding page, and no rollback.
 
    Include a full suite of bad hosts and bad writers, and many records at once.
    **How step 3 is being built** (branch `afterwrd-2`, 20 Nov):
-   - **3a.** Records (`src/records.js`, pure): making one in the browser (signed by the browser key, with the
+   - **3a.** Records (`src/signed/records.js`, pure): making one in the browser (signed by the browser key, with the
      content and its salt beside it) and checking one anywhere: the shape, the signature, the delegation behind it,
      and the content against its salted fingerprint.
-   - **3b.** Lists (`src/lists.js`, pure):
+   - **3b.** Lists (`src/signed/lists.js`, pure):
      - the running fingerprint;
      - receipts (the host's signature on a head);
      - what a reader checks: every running fingerprint from a checkpoint or its last point, the signed head, each
@@ -643,7 +643,7 @@ It will be a breaking migration: a holding page, and no rollback.
      hosts (a record dropped, one changed, the list re-ordered, a head that doesn't match, a list that no longer
      contains what a reader saw). Plus many records arriving at once.
 
-   **Built 20 Nov** (uncommitted): `public/static/records.js`, `src/records.js`, `src/lists.js`, `src/hosted.js`,
+   **Built 20 Nov** (uncommitted): `public/static/records.js`, `src/signed/records.js`, `src/signed/lists.js`, `src/signed/hosted.js`,
    migration 0029, and `test/e2e/lists.mjs` (47 tests, in the `forged` suite). Not yet connected to any page or route:
    that's step 4. What building it changed:
    - **Records are checked against the writer's identity as it was when the host took them** (identity.js gained a
@@ -708,7 +708,7 @@ It will be a breaking migration: a holding page, and no rollback.
      **4a progress (20 Nov, uncommitted on `afterwrd-2`):**
      - **Built:**
        - migration 0030 (`items`, with `author_last` for the signed forms);
-       - `src/items.js`: creating items, records on them (`/_admin/items`, `/_admin/items/<id>/records`), working
+       - `src/posts/items.js`: creating items, records on them (`/_admin/items`, `/_admin/items/<id>/records`), working
          each item out again from its list, the thread, and the lists for Home and Posts;
        - `src/views/items.js`: the item card and thread, the same markup as today, comments behind the button, every
          form signed;
@@ -800,11 +800,11 @@ It will be a breaking migration: a holding page, and no rollback.
      **4b progress (20 Nov, uncommitted):**
      - **Built:**
        - migration 0031 (`connections.identity`, `items_since`, `items_checked_at`; `copies`; `sent`);
-       - `src/calls.js`: signed friend calls; `friendPerson` ties a friend to their identity lazily, at their address;
+       - `src/signed/calls.js`: signed friend calls; `friendPerson` ties a friend to their identity lazily, at their address;
          `friendCalling` checks the caller's address is a friend's first;
-       - `src/friendhost.js`: `/_p/items?since`, `/_p/items/<id>`, `/_p/records`, which keeps friends' delegations
+       - `src/friends/friendhost.js`: `/_p/items?since`, `/_p/items/<id>`, `/_p/records`, which keeps friends' delegations
          in `known_delegations` and takes only the calling site's own owner's records;
-       - `src/friendcopies.js`:
+       - `src/friends/friendcopies.js`:
          - `pullItems`, `pullFriends` (hourly, in the background after Home) and `pullNew` (while Home waits, for
            friends never fetched);
          - `friendThread` (reads the list from the friend's site, learns everyone's identity and signed name, runs
@@ -891,7 +891,7 @@ It will be a breaking migration: a holding page, and no rollback.
      **4c progress (20 Nov, uncommitted):**
      - **Built:**
        - migration 0032 (`notices`);
-       - `src/notes.js`: `POST /_p/notes` (`item` and `comment` notes, checked on arrival), queueing them, building
+       - `src/copies/notes.js`: `POST /_p/notes` (`item` and `comment` notes, checked on arrival), queueing them, building
          each for its recipient, and notices for comments on your own posts;
        - the Outbox's `fat_notes` and `note_retries` (`sendNotes`), sharing each run's 40 calls with the old queues;
        - mentions by identity: the @ list carries `person`, the composer and comment forms sign them into the record
@@ -952,7 +952,7 @@ It will be a breaking migration: a holding page, and no rollback.
      - **Built:**
        - migration 0033 (`items.tally`, `audience`, `version`; `item_guests` with each invitation's delivery;
          `item_uninvited`; `copies.tally`, `list_n`, `list_head`);
-       - `src/itemkinds.js`: the poll and event rules, working an item out from its list (`workOut`), and how pages
+       - `src/posts/itemkinds.js`: the poll and event rules, working an item out from its list (`workOut`), and how pages
          show them;
        - `records.js`: the `end` kind and `audienceOf`;
        - `lists.js`: `end` (owner only, once; no votes after);
@@ -1013,7 +1013,7 @@ It will be a breaking migration: a holding page, and no rollback.
        - **Who's calling** (`calls.js friendCalling`): a stranger, an unsigned call and one signed by anyone but that
          friend all get the same 401 ("Not connected."), so nobody can learn who the owner is friends with or asked by;
          a friend not yet approved gets 403, except for `/_p/disconnect`.
-       - **`src/friendcalls.js`**: `/_p/disconnect`, `/_p/introduce`, the five check calls (Cloudflare only), and the
+       - **`src/friends/friendcalls.js`**: `/_p/disconnect`, `/_p/introduce`, the five check calls (Cloudflare only), and the
          shared Facebook archive (`/_p/posts`, `/_p/posts/<key>`, `/_p/albums`, `/_p/albums/<key>`, `/_p/photos/<hash>`).
          `peers.js` is gone; its helpers are `sites.js`.
        - **share.js** shows friends only Facebook's posts (if shared) and albums: never a post written before signing,
@@ -1156,7 +1156,7 @@ It will be a breaking migration: a holding page, and no rollback.
 5. **Notes and the Outbox:** fat notes, mention receipts, one row per note, retries for about two days.
    Fat notes, one Outbox row per note and the retries were built in 4c. **Step 5 in detail (21 Nov; built, choices for
    Ste to check):** the mention receipt (decision 18).
-   - **Sending** (`src/receipts.js`): when a comment of the owner's on a friend's post is taken and mentions people other
+   - **Sending** (`src/copies/receipts.js`): when a comment of the owner's on a friend's post is taken and mentions people other
      than the host, the Outbox sends each of them a `receipt` note (`POST /_p/mention`, signed with this site's hosting
      key) at the address this site knows for them, retried for about two days. It carries the comment as signed, the
      host's receipt, the delegation behind it, the writer's identity and signed name, and, for a photo, which post and
@@ -1233,7 +1233,7 @@ It will be a breaking migration: a holding page, and no rollback.
      passkey; no passkeys of its own; moving waits 7 days; a new hosting key at once; the owner can't change; the
      recovery code); `groups.mjs` checks Ann's site signs and ties the group, and the group publishes both chains.
    **6b progress (21 Nov, committed 287a6f4):**
-   - **The members list** (`src/members.js`, `MemberRules`, the same rules for the group taking and readers checking):
+   - **The members list** (`src/groupsite/members.js`, `MemberRules`, the same rules for the group taking and readers checking):
      a list hosted by the group, its id the group's own. `join` (by the joiner, with their name signed in its content),
      `approve` and `remove` (by an admin, with `role_at`; removing an admin is the owner's), `role` (by the owner:
      admin or member), `leave` (by the member, or someone waiting taking back their request), `close` (the owner; 6e).
@@ -1310,11 +1310,11 @@ It will be a breaking migration: a holding page, and no rollback.
      - `lists.js`: `GroupRules` (a post in a group: `remove` and `calloff` by the group's admins at `role_at`, or its
        owner, never by the post's writer; an admin can't take down the owner's; not held to the 20-entries cap), and
        Rules' `actTrouble`/`uncapped` hooks; `hosted.js` takes `group`, and a `remove` of a whole post tombstones it;
-     - `src/groupposts.js` (the group's site): `/_p/items` new posts (photos as items, copied from the member's site by
+     - `src/groupsite/groupposts.js` (the group's site): `/_p/items` new posts (photos as items, copied from the member's site by
        signed links, today's limits), `since`, `before`, `id`; `/_p/items/<id>` with the owner's signed `role` records
        for admins who removed or called off; `/_p/records`; notes (comment, mention, @here, change, calloff, gone)
        through the Outbox to members (`groupNoteFor`, `callMember`), with members' names as its list has them;
-     - `src/groupcopies.js` (members' sites): pulling (`pullGroup`, kept to the newest 50 plus events to come and what
+     - `src/groups/groupcopies.js` (members' sites): pulling (`pullGroup`, kept to the newest 50 plus events to come and what
        the owner's acted on in 30 days), pages, threads checked with `GroupRules`, posting (`postSigned`), passing on
        records (`relayToGroup`), receiving the group's notes (`receiveGroupNote`);
      - pages: `groupItemCard` (Edit and Delete on your own, Remove for admins and the owner, signed), the post page, the
@@ -1401,7 +1401,7 @@ It will be a breaking migration: a holding page, and no rollback.
      bearer keys both ends (`memberFrom`, `/_member/hello`, `their_key`/`key_hash` dropped by making `group_members`
      and `groups` again), the Outbox's `member_notes` queue and `notify.js`'s note senders and receivers, `answer_log`,
      the unsigned pages and loaders (`loadGroup`, `loadEvents`, `loadGroupPost`, `keepPlans`, `markMine`'s callers,
-     `groupEventBlock`, `repeatingBlock`), and the old routes in `archive/routes.js`.
+     `groupEventBlock`, `repeatingBlock`), and the old routes in `pages/routes.js`.
    - **Groups made on afterwrd 1 (Ste, 21 Nov: kept, read-only):** the group's Worker keeps its `group_*` tables
      untouched for migration (step 10); members' sites stop calling it, and each member sees it on Groups as "from
      before signing" with their own posts and comments there (`group_mine`), read-only, as 4e does for old posts.
@@ -1499,7 +1499,7 @@ It will be a breaking migration: a holding page, and no rollback.
      4. **Commits.** Recommended: three, 7a, 7b, 7c, each after the full suite is green. Or one for all of step 7.
    **7 progress (21 Nov, building, not committed):**
    - **7a built:** migration 0041 (`sent` gains `state`, `removed_by`, `next_at`, `checked_at`; `authored`, the host's
-     index of others' records by fingerprint and writer; `notices.about`, `dismissed_at`; `blocks`); `src/sentchecks.js`
+     index of others' records by fingerprint and writer; `notices.about`, `dismissed_at`; `blocks`); `src/friends/sentchecks.js`
      (keeping what's sent, the host's `POST /_p/records/check` answer, `mine` in pulls, the round from Home, resending
      deletes and leaves, comparing threads and pulls with `sent`, Home's box); `hosted.js` indexes each record taken
      (not the owner's own), keeps the marker's fingerprint on an emptied entry, and forgets whose it was; moves rebuild
@@ -1509,12 +1509,12 @@ It will be a breaking migration: a holding page, and no rollback.
      (so it's never mistaken for one signed elsewhere) and dropped quietly if the host never took it; one plainly
      refused isn't kept (the owner was told), except a delete or leave, which waits to be sent again. A host on Home's
      own posts can't yet remove friends' comments from the page (only groups have Remove); the tests sign one.
-   - **7b built:** `src/names.js` (`fold`: case, accents, spaces, signs and a short table of look-alike letters;
+   - **7b built:** `src/signed/names.js` (`fold`: case, accents, spaces, signs and a short table of look-alike letters;
      `peopleShown`: friends by their approved name, "now calling themselves …", "friend of Ann" on friends' posts, "your
      friend" in groups, "not your friend Bob" and "not Ann, the group's owner" / "an admin"; `friendsAmong`). Threads,
      group members, poll and event counts ("2 people answered, 1 you know"; "8 going (3 you know)"). A friend's signed
      name now comes with each pull (`profile` in `/_p/items?since`), and their page offers "Call them …".
-   - **7c built:** `src/blocks.js` (block by key, from a comment's menu, a group's members, or a friend request on Home
+   - **7c built:** `src/friends/blocks.js` (block by key, from a comment's menu, a group's members, or a friend request on Home
      and Friends; Friends → Blocked to unblock). Dropped: notes, replies, mentions, @here, mention receipts, asks (as if
      declined), introductions of them; their records on the owner's posts refused ("That wasn't taken."); comments and
      group posts folded ("Hidden: someone you've blocked"); polls and events count them as "someone you've blocked".
@@ -1596,7 +1596,7 @@ It will be a breaking migration: a holding page, and no rollback.
         there too; most never see it. Or: only sites that own a group.
      4. **Commits.** Recommended: one for all of step 8, after the full suite is green.
    **8 progress (21 Nov, built, not committed):**
-   - **8a:** `src/allowances.js` (`admit`, `settle`, `OverAllowance`); `limits.js` holds `LIMITS`, `ACCOUNT`, the day
+   - **8a:** `src/base/allowances.js` (`admit`, `settle`, `OverAllowance`); `limits.js` holds `LIMITS`, `ACCOUNT`, the day
      (`dayOf`, `nextDayAt`) and today's usage counters; rows per call come from the request's own timing (`timing.js`
      `noteCaller`, `requestCaller`), which already added up `rows_read`. Admitted in `friendCalling`, `siteCalling`,
      `signedMember` (not the group's owner) and `signedGroup`; `app.js` answers `OverAllowance` with 429 and `retry`.
@@ -1843,7 +1843,7 @@ It will be a breaking migration: a holding page, and no rollback.
    **9c progress (21 Nov, measured on Cloudflare):** two throwaway Workers in the project account (`9d5fae7c…`, which
    also runs the installer and the sign-in app; a few thousand of its 100,000 daily requests), `afterwrd-limits-probe`
    (with an object) and `afterwrd-limits-slow` (answers after `?ms=`). The probe checks a real 50-entry thread page
-   (5 writers, made in Node with afterwrd's own code) with `src/lists.js`, and Cloudflare's own CPU time per request
+   (5 writers, made in Node with afterwrd's own code) with `src/signed/lists.js`, and Cloudflare's own CPU time per request
    comes from `wrangler tail`.
    - **6 calls at once, confirmed:** 40 calls to a site answering in 0.6 s took 4.3 s from a request and 4.25 s from an
      alarm, ending in waves of 6 every 0.6 s; 12 took 1.2 s. With the Outbox's 5-second timeout a hanging friend holds
@@ -2257,7 +2257,7 @@ It will be a breaking migration: a holding page, and no rollback.
            the group comes over, or the writer's site hears it's too late.
          - **Download everything** has whatever's still there; nothing to change in `export.js`.
        - **Not in 10f:**
-         - **Dropping the empty tables and the code that reads them** (the read-only views in `archive/routes.js`,
+         - **Dropping the empty tables and the code that reads them** (the read-only views in `pages/routes.js`,
            `events.js`, `membership.js` and `views/groups.js`; `edits.js`; the old tables in `export.js` and `move.js`):
            a later release (question 5).
          - **An afterwrd 1 download imported after the update** (moving a site, `move.js`): its posts land in `posts`
@@ -2412,7 +2412,7 @@ It will be a breaking migration: a holding page, and no rollback.
      (so no pointer to v0.58.2 and no bring-over section); one commit. No test vectors for now: examples in the text
      are real output from the code.
    - **11 progress.** Drafted section by section from the code by seven agents, assembled and edited, then checked by
-     three fresh agents against the code. `GET /_group/ping` now says protocol 2 (`src/sites.js` `PROTOCOL` and the
+     three fresh agents against the code. `GET /_group/ping` now says protocol 2 (`src/signed/sites.js` `PROTOCOL` and the
      unused `KEY_RE` removed; groups.js takes `PROTOCOL` from signed.js). README's protocol sentences fixed.
    - **Found while writing it** (left out of `PROTOCOL.md`, which is public; for the security review, step 12):
      1. **Identity first-seen before checking** (`identities.js` `learnIdentity`: `seenTimes` runs before `cleanest`).
@@ -2479,7 +2479,7 @@ It will be a breaking migration: a holding page, and no rollback.
    ship, whole, against `PROTOCOL.md` and docs/threat-model.md, by reviewers who haven't seen how it was built.
    - **What's reviewed** (everything a 2.0.0 site runs or trusts):
      1. **Signing and identity:** `public/static/signed.js`, `records.js`, `browserkey.js`, `passkey.js`;
-        `src/identity.js`, `identities.js`, `keys.js`, `movein.js`, `recover.js`, `auth.js` (passkeys, sessions).
+        `src/signed/identity.js`, `identities.js`, `keys.js`, `movein.js`, `recover.js`, `auth.js` (passkeys, sessions).
      2. **Records and lists:** `records.js`, `lists.js`, `hosted.js`, `members.js`, `itemkinds.js`, `threads.js`.
      3. **Between friends:** `signedcalls.js`, `calls.js`, `connect.js`, `friendhost.js`, `friendcalls.js`,
         `friendcopies.js`, `friends.js`, `share.js`, `blocks.js`, `sentchecks.js`, `names.js`.

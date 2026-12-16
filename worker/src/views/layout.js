@@ -1,4 +1,4 @@
-// The frame every signed-in page is drawn in (routes in archive/routes.js): the header, the main column and, for
+// The frame every signed-in page is drawn in (routes in pages/routes.js): the header, the main column and, for
 // the Facebook download's pages, the Memories tabs. Views only draw: they read nothing and change nothing.
 
 

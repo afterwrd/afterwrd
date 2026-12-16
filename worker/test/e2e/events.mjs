@@ -1,4 +1,4 @@
-// Personal events (src/events.js, docs/events-plan.md): three people's sites (Ann on 8787, Bob on 8788, Cat on 8789) and
+// Personal events (src/posts/events.js, docs/events-plan.md): three people's sites (Ann on 8787, Bob on 8788, Cat on 8789) and
 // a group's Worker (G, 8790). Ann is friends with Bob and with Cat. Ann makes an event and invites Bob: only Bob sees
 // it, by any route, until she invites Cat too. They answer from their own sites, see who's going, and hear about changes
 // unless they said no. Ann takes an invitation back, calls it off, deletes it. Everyone's Events page shows a month's
@@ -10,7 +10,7 @@ import { createServer } from "node:http";
 import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
 import { befriend, count as n, letInto, newOwner, settled, setUpSigning, siteSql as sql, startSignedGroup } from "./helpers.mjs";
-import { signCall } from "../../src/signedcalls.js";
+import { signCall } from "../../src/signed/signedcalls.js";
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 

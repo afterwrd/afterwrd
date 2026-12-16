@@ -1,4 +1,4 @@
-// The import page: read the export here, then upload the chosen sections to this site (src/importer.js).
+// The import page: read the export here, then upload the chosen sections to this site (src/move/importer.js).
 // Files go first (the slow part, and skipped when already stored), then the rows, then one swap so visitors
 // never see a half-finished import.
 import { ingest } from "./ingest.js";
@@ -57,7 +57,7 @@ async function run() {
     { locations });
   for (const [path, size] of tooBig) note(`Left out ${path} (${sizeText(size)}): too big for the site.`);
 
-  // Whether Cloudflare's free plan has room for it today (src/importer.js writesCheck).
+  // Whether Cloudflare's free plan has room for it today (src/move/importer.js writesCheck).
   const rows = Object.fromEntries(Object.entries(publish).map(([table, list]) => [table, list.length]));
   if (!(await roomToGo("/check", rows, publish.media.length, "Bringing this in"))) return;
 

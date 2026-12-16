@@ -1,8 +1,8 @@
-// Checks src/sqlite.js inlineIntegers: whole numbers are written into the SQL (a Durable Object's SQLite would store
+// Checks src/base/sqlite.js inlineIntegers: whole numbers are written into the SQL (a Durable Object's SQLite would store
 // them as decimals), everything else stays bound and renumbered, and anything that only looks like a placeholder
 // (in quotes, names in brackets, comments) is left alone.
 //   node test/sqlite.mjs
-import { frontIsNewer, inlineIntegers } from "../src/sqlite.js";
+import { frontIsNewer, inlineIntegers } from "../src/base/sqlite.js";
 
 const results = [];
 const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };

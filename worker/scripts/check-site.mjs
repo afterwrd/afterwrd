@@ -1,7 +1,7 @@
 // Downloads the code an afterwrd site is running, from Cloudflare, and compares it file by file with a release.
 // Only reads: it needs an API token with "Workers Scripts: Read" for the account, in CF_TOKEN, and never prints it.
-// The code carries the hash of every static file the site serves (src/static.js), so matching code covers those too.
-// It doesn't look at how the Worker is set up (bindings, logging, deployments); a friend's check (src/checks.js) does.
+// The code carries the hash of every static file the site serves (src/base/static.js), so matching code covers those too.
+// It doesn't look at how the Worker is set up (bindings, logging, deployments); a friend's check (src/update/checks.js) does.
 //
 //   read -rs CF_TOKEN && export CF_TOKEN                     (paste the token, press Enter; nothing shows)
 //   node worker/scripts/check-site.mjs <worker name>         (compared with the newest signed release)
@@ -10,7 +10,7 @@
 //   …add --account <id> if the token can see more than one account.
 //
 // A release is compared by the manifest afterwrd's signed list names (its SHA-256), checked against the release key in
-// package.json, as sites do (src/signing.js): never by whatever GitHub serves as the release's manifest.
+// package.json, as sites do (src/update/signing.js): never by whatever GitHub serves as the release's manifest.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { checks } from "./sign.mjs";

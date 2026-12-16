@@ -95,7 +95,7 @@ check("the server says the same", (await signPoll(ann, "Q", { options: ["a"], mu
   && (await signPoll(ann, "Q", { options: ["a", "A"], multiple: 0, closes_at: null })) === 400
   && (await signPoll(ann, "Q", { options: [" a", "b"], multiple: 0, closes_at: null })) === 400);
 
-// Ann asks: a signed post with its poll (step 4d: src/itemkinds.js).
+// Ann asks: a signed post with its poll (step 4d: src/posts/itemkinds.js).
 const personOf = (state) => sql(state, "SELECT person FROM own_identity")[0].person;
 const tallyOf = (state, id) => JSON.parse(sql(state, `SELECT tally FROM items WHERE id = '${id}'`)[0]?.tally ?? "null");
 await ann.goto(`${A}/posts`);

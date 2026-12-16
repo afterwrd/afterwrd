@@ -1,6 +1,6 @@
 // How a friend's check of a site is shown (checks.js does the checking): the result, everything from Cloudflare
 // escaped, when the site was last checked, and the Update page's card for friends' checks.
-import { when } from "../checks.js";
+import { when } from "../update/checks.js";
 import { shortDay as day } from "./format.js";
 import { html } from "./html.js";
 

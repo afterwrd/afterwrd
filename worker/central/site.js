@@ -1,11 +1,11 @@
 // afterwrd.app itself, served by the installer's Worker (central/index.js) rather than GitHub Pages, so whoever controls
 // GitHub can't change what people read before installing, or the Connect page every site's sign-in goes through. The
 // pages are installer/*.html, as in the repository, bundled when the installer is deployed (by hand, from the project's
-// Cloudflare account). The install page names the newest release signed with afterwrd's own key (src/signing.js):
+// Cloudflare account). The install page names the newest release signed with afterwrd's own key (src/update/signing.js):
 // the one the installer installs.
 //
 //   /               the install page
-//   /connect/       the Connect page: where Cloudflare's sign-in sends people back to (src/cloudflare.js RELAY)
+//   /connect/       the Connect page: where Cloudflare's sign-in sends people back to (src/update/cloudflare.js RELAY)
 //   /how-it-works/  /compared/  /check/  /help/
 // www.afterwrd.app sends people to afterwrd.app.
 import pkg from "../package.json";
@@ -15,7 +15,7 @@ import HOW from "../installer/how-it-works.html";
 import COMPARED from "../installer/compared.html";
 import CHECK from "../installer/check.html";
 import HELP from "../installer/help.html";
-import { randomToken } from "../src/util.js";
+import { randomToken } from "../src/base/util.js";
 import { helpBody } from "../src/views/help.js";
 
 export const SITE_HOST = pkg.afterwrd.site;

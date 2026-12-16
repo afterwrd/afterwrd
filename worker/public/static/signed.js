@@ -1,4 +1,4 @@
-// Kind of file: public (served before sign-in: src/static.js PUBLIC_SIGNING) and shared with the Worker. The one rule: it
+// Kind of file: public (served before sign-in: src/base/static.js PUBLIC_SIGNING) and shared with the Worker. The one rule: it
 // imports nothing, and touches no window, document, storage or network.
 // Signing (docs/signed-conversations.md), shared by the browser and the Worker. The browser signs the
 // owner's records with its browser key (made at sign-in, never leaving the browser); the Worker checks everything that
@@ -12,7 +12,7 @@
 // - Checks never throw: anything malformed is simply "doesn't check".
 
 export const PROTOCOL = 2;
-// `birthday`: the owner's signed say-so about their birthday (src/birthdays.js): kept apart from `profile`, which reaches
+// `birthday`: the owner's signed say-so about their birthday (src/posts/birthdays.js): kept apart from `profile`, which reaches
 // people who aren't their friends. `diary`: making the keys that lock the owner's diary (public/static/diary.js). Nothing
 // is signed with it.
 export const KINDS = /** @type {const} */ (["record", "head", "delegation", "identity", "profile", "statements", "recovery", "request", "audience", "move",

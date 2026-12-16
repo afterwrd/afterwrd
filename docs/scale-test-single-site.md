@@ -12,7 +12,7 @@ whether one account fits, only that account's site needs to be real, and the tra
 ## The idea
 
 - **The site under test** runs the real code in workerd (self-hosted image, `TEST_SCALE`), so its rows read and
-  written are counted as Cloudflare counts them (`src/timing.js`). That's the part that has to be exact.
+  written are counted as Cloudflare counts them (`src/base/timing.js`). That's the part that has to be exact.
 - **Its friends (500 to 2,000) are one Node program** pretending to be their sites:
   - answers the real site's asks for their posts (`GET /_peer/feed`), with generated feeds the size real ones are;
   - does to the real site what friends do: asks for its posts (as their Home visits and notes would), comments on

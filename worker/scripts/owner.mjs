@@ -1,5 +1,5 @@
 // The site's owner, from the terminal, for a site on this computer (`npm run dev`) and for tests. It writes to the
-// site's database file directly (in the site's object: src/sqlite.js).
+// site's database file directly (in the site's object: src/base/sqlite.js).
 // A deployed site's database is in its own object, which wrangler can't reach (docs/site-object-plan.md): there, use
 // Your devices on a signed-in device, or get back in through Cloudflare from the sign-in page.
 //
@@ -21,7 +21,7 @@ const local = take("--local");
 const siteUrl = (option("--url") ?? process.env.AFTERWRD_URL ?? (local ? "http://localhost:8787" : "")).replace(/\/$/, "");
 const [name] = args;
 const now = Math.floor(Date.now() / 1000);
-// Tests only: a local site's database, in its object (src/sqlite.js), or (self-hosted) the site object's file.
+// Tests only: a local site's database, in its object (src/base/sqlite.js), or (self-hosted) the site object's file.
 const findObjectDatabase = async () => (await import("../test/e2e/helpers.mjs")).objectFile(process.env.AFTERWRD_SELFHOST
   ? join(process.env.AFTERWRD_SELFHOST, "outbox") : join(process.cwd(), ".wrangler", "state", "v3", "do"));
 let objectDatabase = local || process.env.AFTERWRD_SELFHOST ? await findObjectDatabase() : null;

@@ -1,13 +1,13 @@
 // The owner's composer on Home and Posts: text and up to 20 photos (prepared and uploaded by upload.js), and perhaps a
-// poll (the text is its question; src/polls.js), then the post is signed here and saved (src/items.js). In a group
-// (data-host), the form says where it goes and how many photos it takes (src/groups.js), and the post is hosted by the
-// group (src/groupcopies.js).
+// poll (the text is its question; src/posts/polls.js), then the post is signed here and saved (src/posts/items.js). In a group
+// (data-host), the form says where it goes and how many photos it takes (src/groupsite/groups.js), and the post is hosted by the
+// group (src/groups/groupcopies.js).
 import { call, picker, uploadPhotos } from "./upload.js";
 import { MAX_LABEL, MAX_LABELS, readLabels } from "./labels.js";
 
 const form = /** @type {HTMLFormElement} */ (document.getElementById("composer"));
-const MAX_PHOTOS = Number(form.dataset.max) || 20; // as src/posts.js MAX_PHOTOS; a group's says its own (data-max)
-const MAX_OPTIONS = 10; // as src/polls.js MAX_OPTIONS
+const MAX_PHOTOS = Number(form.dataset.max) || 20; // as src/posts/posts.js MAX_PHOTOS; a group's says its own (data-max)
+const MAX_OPTIONS = 10; // as src/posts/polls.js MAX_OPTIONS
 const HOST = form.dataset.host || null; // a group's identity: its posts are signed here and hosted by the group
 const ACTION = form.dataset.action || null; // where a group's post goes (only with HOST)
 // Adding photos to one of a group's albums (PROTOCOL.md 10.16): up to PICK_MAX at once, posted MAX_PHOTOS at a time.
@@ -23,7 +23,7 @@ const picked = picker(input, /** @type {HTMLElement} */ (form.querySelector(".pi
 });
 
 // Who it's for (the owner's own posts only): every friend unless chosen otherwise, which signs a salted fingerprint of
-// who into the post (records.js audienceOf) and sends the site who, to check against it (src/items.js createItem).
+// who into the post (records.js audienceOf) and sends the site who, to check against it (src/posts/items.js createItem).
 // Mentions are offered only from those (ui/mentions.js, data-mention-only).
 const choices = (() => {
   try { return JSON.parse(document.getElementById("audience-choices")?.textContent ?? "null"); } catch { return null; }
@@ -120,7 +120,7 @@ addOption.addEventListener("click", () => {
   const n = options.children.length + 1;
   if (n > MAX_OPTIONS) return;
   const item = document.createElement("li");
-  const box = Object.assign(document.createElement("input"), { name: "option", maxLength: 100, placeholder: `Option ${n}` }); // src/polls.js MAX_OPTION
+  const box = Object.assign(document.createElement("input"), { name: "option", maxLength: 100, placeholder: `Option ${n}` }); // src/posts/polls.js MAX_OPTION
   box.setAttribute("aria-label", `Option ${n}`);
   item.append(box);
   options.append(item);
@@ -219,8 +219,8 @@ async function postOne(text, files, say, { question, labels, audience }) {
   say("Posting…");
   // Who it mentions, as picked (ui/mentions.js): the site keeps those whose @name is still in the words.
   const mentions = /** @type {HTMLInputElement | null} */ (form.querySelector("input[name=mentions]"))?.value ?? null;
-  // A post (and any poll in it) is a record signed here, with this browser's key: the owner's own (src/items.js), or
-  // one in a group (src/groupcopies.js), hosted by the group.
+  // A post (and any poll in it) is a record signed here, with this browser's key: the owner's own (src/posts/items.js), or
+  // one in a group (src/groups/groupcopies.js), hosted by the group.
   const [{ audienceOf, makeRecord, pickedMentions, says }, { signingKey, CANT_SIGN }, { b64url }] = await Promise.all([import("./records.js"),
     import("./browserkey.js"), import("./signed.js")]);
   const key = await signingKey();

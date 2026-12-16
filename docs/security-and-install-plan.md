@@ -16,7 +16,7 @@ Guiding aims, from that conversation:
 
 - README correction: friends see what you've written on afterwrd **plus any parts of your Facebook download you
   chose to publish when importing**. The README used to say an imported archive is never shared, which was wrong
-  (see `postShared` / `photoShared` in `worker/src/share.js`).
+  (see `postShared` / `photoShared` in `worker/src/posts/share.js`).
 
 ## 1. A small security release (released as 0.23.0, 7 Nov 2026)
 
@@ -61,7 +61,7 @@ All ten are in the working tree, with end-to-end checks. Notes on how they turne
 8. **New-device notice on Home** when a passkey is added: "A new device was added on 7 Nov. Not you? Remove it."
    An intruder's best move is adding their own passkey to stay in after a fix; this makes it visible.
 9. **Require user verification up front:** `userVerification: "required"` in the passkey options in
-   `worker/src/auth.js` (the server check already requires it via the library's default; this makes it explicit).
+   `worker/src/owner/auth.js` (the server check already requires it via the library's default; this makes it explicit).
 10. **Delete the old `UPDATE_TOKEN` secret automatically during an update** (pre-0.20 sites that ticked Remember
     still keep a long-lived, powerful token; 0.20+ only uses it to delete itself via Forget). The update already
     has a fresh token to do this with.
@@ -84,7 +84,7 @@ Findings so far (7 Nov 2026, Ste installing 0.23.0 on his phone into a spare acc
   at the top. Until the phone installer exists, afterwrd.app step 3 should say this for phones. (Done in the
   working tree, for the next release.)
 - **Bug:** the first install failed with Error 1101, "D1_ERROR: table users already exists": the installer's
-  `findOrCreateDatabase` (src/deploy.js) reused a database of the same name left by a pre-0.17 test install, whose
+  `findOrCreateDatabase` (src/update/deploy.js) reused a database of the same name left by a pre-0.17 test install, whose
   migrations bookkeeping didn't know 0001_schema.sql. A leftover database from 0.17+ would instead be silently taken
   over (old owner, setup link refused). After deleting the Worker and old database, the reinstall worked. Proposed
   fix: reuse a same-named database only if it's empty (a retried install); otherwise stop and say so (choose
@@ -171,13 +171,13 @@ Install the same release into a spare Cloudflare account (and compare with an ex
 5. **Friend-vouched updates**, building on 3. **Deferred (7 Nov, Ste):** he accepts the risk of a GitHub takeover
    for now and will come back to it. Until then, the rebuild check (SECURITY.md) is the only defence against it.
 
-Progress: **1 built** (src/static.js, scripts/asset-hashes.mjs run by wrangler's build.command into the git-ignored
+Progress: **1 built** (src/base/static.js, scripts/asset-hashes.mjs run by wrangler's build.command into the git-ignored
 worker/generated/; release.mjs refuses a build whose hashes don't match public/; ETag = the file's hash, 304
 without re-reading; tamper tests in forged.mjs; full suite passed 7 Nov). **2 built** (installer/check.html →
 afterwrd.app/check/, linked from the install page and How it works; worker/scripts/check-site.mjs; SECURITY.md).
 Neither released yet.
 
-**3 built** (7 Nov, unreleased): src/checks.js, migration 0005_site_checks, relay scope by return path
+**3 built** (7 Nov, unreleased): src/update/checks.js, migration 0005_site_checks, relay scope by return path
 (`/_check/done` → `workers-scripts.content_read account-settings.read`, the scope ids from GET /client/v4/oauth/scopes),
 Friends page "Make a check link" / "Check their site", test/e2e/checks.mjs with stand-ins. Ste ticked Content Read on
 the OAuth client. Known limit: the account's workers.dev name needs Workers Scripts Read, which the client isn't offered,
@@ -393,7 +393,7 @@ happen with nobody doing anything, without giving up the two keys.
    pull a bad release. Updating by hand keeps working as today.
 3. **Staged, not live.** The site uploads the release as a new *version* of its own Worker without deploying it
    (Cloudflare Worker versions), so the code doesn't run and the database isn't touched (migrations run on the first
-   request, src/migrate.js). Version preview URLs must be off, or the unchecked code could run against the live data.
+   request, src/base/migrate.js). Version preview URLs must be off, or the unchecked code could run against the live data.
    Not a second Worker: the workers.dev address belongs to the Worker's name, and a second Worker on the same
    database is what the check flags.
 4. **Checked by friends' Workers, automatically.** The site refreshes its check grant for a one-hour, read-only
@@ -410,7 +410,7 @@ happen with nobody doing anything, without giving up the two keys.
    "Switching and rolling back"). If no check comes, the update waits; after a week a quiet line on Home says so. A
    failed check shows on both Homes; the checker's copy is the one that counts (a tampered site could hide its own).
 6. **Releases that add a store are never automatic.** Cloudflare refuses to stage a version with a Durable Object
-   migration (test 3), so those go live the moment they're uploaded. The site knows (newClasses in src/deploy.js is
+   migration (test 3), so those go live the moment they're uploaded. The site knows (newClasses in src/update/deploy.js is
    non-empty): it says an update is waiting for the owner, who updates by hand as today; the friends' check follows.
 
 ### Switching and rolling back
@@ -433,7 +433,7 @@ Rules that make code-only rollback safe:
 - ~~**Migrations only add.**~~ **Dropped on 11 Nov 2026** (Ste: it bakes in rot early on). Migrations may change
   anything (0013_one_set_of_tables renames and drops tables). Instead (0.41.0): an older version on a newer database
   shows "being updated" and writes nothing, and a switch never puts the old version back once the new one has
-  changed the database (src/migrate.js, src/index.js, src/auto.js switchCarefully). See [recovery.md](recovery.md).
+  changed the database (src/base/migrate.js, src/index.js, src/update/auto.js switchCarefully). See [recovery.md](recovery.md).
 - **Newer code copes with rows written by older code** (new columns left empty).
 - **Rollback only ever goes back one version, automatically only within minutes of a failed switch, and never past a
   security fix.** Rolling back brings back old bugs, which is why updates otherwise only go forward.
@@ -503,7 +503,7 @@ Results:
     non-versioned deployment"). So a release that adds a store can't be staged: it goes live the moment it's uploaded.
     Proposal: such releases (two so far, MediaStore and Outbox) are never automatic; the owner updates by hand as
     today, and the friends' check follows. The site can tell by itself: deployVersion already works out the classes
-    the Worker hasn't got yet (newClasses in src/deploy.js); a non-empty list means "by hand".
+    the Worker hasn't got yet (newClasses in src/update/deploy.js); a non-empty list means "by hand".
   - **Cron works on this plan.** A new schedule (`* * * * *`, PUT …/schedules) first ran ~5 minutes after it was set
     (21:54:25 → 21:59:38), then each minute. The run made 10 outside calls (~260 ms wall time) and wrote to a Durable
     Object. So a daily cron can start an update; the steps (check, assets, upload version, ask friends, deploy) still
@@ -638,10 +638,10 @@ back) for ~3 minutes after deploying a new version of its own Worker?
   that, then answered normally (34 s in all, 4 self-calls). So the switch-and-roll-back step can run in one request of
   the old code, as planned.
 
-**Phase 1 built (10–11 Nov, unreleased, nothing committed):** src/auto.js (turning on/off, the daily run, the steps
-at /_auto/step behind a vault key, switchCarefully, health), src/signing.js (Ed25519 check against
-package.json afterwrd.releaseKey, signatures from raw.githubusercontent.com/…/main/signatures/), src/deploy.js
-(stageVersion, liveVersion, switchTo; deployVersion unchanged in effect), the outbox's vault table (src/outbox.js),
+**Phase 1 built (10–11 Nov, unreleased, nothing committed):** src/update/auto.js (turning on/off, the daily run, the steps
+at /_auto/step behind a vault key, switchCarefully, health), src/update/signing.js (Ed25519 check against
+package.json afterwrd.releaseKey, signatures from raw.githubusercontent.com/…/main/signatures/), src/update/deploy.js
+(stageVersion, liveVersion, switchTo; deployVersion unchanged in effect), the outbox's vault table (src/base/outbox.js),
 src/index.js (scheduled(), /_auto/, /_version?health=1, /_cloudflare/auto-*), the relay's third return path and its
 own wording (installer/connect.html), the Update page section and Home lines, the hand update now staged and switched
 carefully too (update.js), scripts/release-key.mjs and scripts/sign.mjs, signatures/index.json (empty), words in
@@ -776,18 +776,18 @@ worked out before any site installs it, independent of the Worker, account and b
 afterwrd-etag, read the etag and sign it into the list. Next: build that (signature2), then the friend checks.
 
 **12 Nov, built (uncommitted, unreleased), steps (2) and (3) of section 7:**
-- *One way to update* (src/auto.js, src/update.js, src/views/update.js): with automatic updates on, the Update page
+- *One way to update* (src/update/auto.js, src/update/update.js, src/views/update.js): with automatic updates on, the Update page
   says when the newest signed release installs itself and offers "Install it now" (the run, no wait, signed only,
   progress lines via GET /_admin/update/progress); groups follow in the same run (the old version asks its own address
   for step "groups", which only the new version answers); "Look for an update now" and the unsigned hand update are
   gone; hand steps that use the background grant only install signed manifests (site and groups). Auto off: the hand
   update carries straight on to the groups (?go=groups on the new version's page).
-- *Etags in the signed list* (src/signing.js, scripts/sign.mjs): `etag` per release under `signature2`
+- *Etags in the signed list* (src/update/signing.js, scripts/sign.mjs): `etag` per release under `signature2`
   (signedText2, "afterwrd releases 2"); sites require signature2 from list seq 9 (SIGNATURE2_FROM) on, so the next
   signing MUST be done with the new sign.mjs (it will be: it's in the next release's tag). sign.mjs gets etags with
   wrangler's sign-in by uploading to afterwrd-etag (never deployed) and backfills missing ones; checked: 0.43.0 and
   0.42.1 match Ste's live versions.
-- *Friends' automatic checks* (src/friendchecks.js, migration 0016, PROTOCOL 5.16–5.18, relay path
+- *Friends' automatic checks* (src/update/friendchecks.js, migration 0016, PROTOCOL 5.16–5.18, relay path
   /_cloudflare/checks-done): as agreed above. Checking needs automatic updates on (the cron and the step key). Home
   shows a friend's failed check of your site, your site's finding about a friend's, and 3 refusals in a row (after a
   friend once allowed it). Tests: test/e2e/friendchecks.mjs (two sites), auto.mjs (60).

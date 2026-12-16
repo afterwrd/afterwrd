@@ -2,11 +2,11 @@
 // pictures and pagers. Views only draw: they read nothing and change nothing.
 import { aspect, EMOJI, fmtDate, fmtDatetime, linkify, mediaUrl, number, safeUrl, summary, thumbUrl } from "./format.js";
 
-import { MAX_OPTION } from "../polls.js";
+import { MAX_OPTION } from "../posts/polls.js";
 import { asset, integrity } from "./assets.js";
 import { icon } from "./icons.js";
 import { initial } from "./nav.js";
-import { nonce } from "../nonce.js";
+import { nonce } from "../base/nonce.js";
 import { dataScript, html, raw } from "./html.js";
 import { pageDocument } from "./layout.js";
 import { signPlain } from "./sign.js";

@@ -1,6 +1,6 @@
 // Shapes that several files share, for the type checks (`npm run check`; the code itself is plain JavaScript).
 
-/** Automatic updates, as the Update page and Home show them (src/auto.js autoState). */
+/** Automatic updates, as the Update page and Home show them (src/update/auto.js autoState). */
 interface AutoState {
   on: boolean;
   later?: boolean;
@@ -22,7 +22,7 @@ interface AutoState {
   early?: boolean;
 }
 
-/** Whether friends' sites may check this one by themselves (src/friendchecks.js). */
+/** Whether friends' sites may check this one by themselves (src/update/friendchecks.js). */
 interface CheckGrant {
   on?: boolean;
   later?: boolean;
@@ -45,7 +45,7 @@ interface ReleaseInfo {
 }
 
 // The site's database: no Cloudflare binding (since 3.0.0 a site has no D1), but the D1-shaped client to its own
-// object that the Worker and every object put in env.DB (src/sqlite.js local and remote).
+// object that the Worker and every object put in env.DB (src/base/sqlite.js local and remote).
 interface Env {
   DB: D1Database;
 }

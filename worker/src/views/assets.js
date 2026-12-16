@@ -1,10 +1,10 @@
 // What every page's head needs to load its scripts and styles safely: each file's address with its fingerprint, its
 // integrity value, the import map, and the browser parts to fetch early. All from the release's own list of file
 // hashes (scripts/asset-hashes.mjs).
-import { nonce } from "../nonce.js";
+import { nonce } from "../base/nonce.js";
 import pkg from "../../package.json";
 import HASHES from "../../generated/asset-hashes.json";
-import { toBase64 } from "../util.js";
+import { toBase64 } from "../base/util.js";
 import { html, scriptJson } from "./html.js";
 
 /**

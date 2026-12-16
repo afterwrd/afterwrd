@@ -1,4 +1,4 @@
-// Friends' automatic checks (src/friendchecks.js), end to end on two local sites: Ann's (A, 8787) lets her friends'
+// Friends' automatic checks (src/update/friendchecks.js), end to end on two local sites: Ann's (A, 8787) lets her friends'
 // sites check it; Sam's (B, 8788) checks it in its daily run (started with /__scheduled; TEST_CHECK_EVERYONE makes it
 // check every friend due, not about three a week). Stand-ins on 8799: Cloudflare's token endpoint and API (Ann's
 // account, whose workers.dev name is "ann", TEST_SUBDOMAIN), GitHub's release downloads and the signed list. Cloudflare's

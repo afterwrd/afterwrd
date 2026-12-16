@@ -89,7 +89,7 @@ What's missing:
 
 ### 3.2 Mute — built 25 Nov, branch `safety`
 
-- **One mute per person, by key,** as Block is (`mutes` table, migration 0055; src/mutes.js). That covers group
+- **One mute per person, by key,** as Block is (`mutes` table, migration 0055; src/friends/mutes.js). That covers group
   members who aren't friends, and holds if they move site. (The plan had a separate "mute in this group"; one mute is
   simpler and does both.)
 - **Where:** "Mute Ann" in the ⌄ menu on a friend's post on Home, on their page (beside Remove friend), and on a
@@ -112,7 +112,7 @@ What changed from the plan, and why:
 - **No per-phone switch** for "might be illegal": it's rare and serious, so it goes to every phone with notifications
   on, as event notices do. 3 a day per group at most, and the same for a person's own site.
 
-As built (src/reports.js, migration 0056, views/reports.js):
+As built (src/groupsite/reports.js, migration 0056, views/reports.js):
 - **Where:** "Tell the admins" in the ⌄ menu on others' posts and comments in a group; "Tell Ann" on other people's
   comments on Ann's post (not Ann's own). It opens a short form: what's wrong (5 reasons), anything to add, and
   "Let the admins see it was me", ticked.

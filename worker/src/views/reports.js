@@ -1,6 +1,6 @@
 // Telling whoever runs a space about something (reports.js; docs/safety-plan.md 3.3): the form, and what's been raised,
 // for those who look after it (the owner's own posts at /reports; a group's admins at /groups/<id>/reports).
-import { MAX_REPORT_NOTE, MAX_REPORT_WORD } from "../limits.js";
+import { MAX_REPORT_NOTE, MAX_REPORT_WORD } from "../base/limits.js";
 import { count, fmtAgo, fmtDatetime } from "./format.js";
 import { html } from "./html.js";
 import { page } from "./layout.js";

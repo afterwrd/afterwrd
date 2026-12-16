@@ -1,9 +1,9 @@
 -- afterwrd's database as every release from 2.11.0 to 2.14 left it: the 87 migrations from 0001_schema.sql to
 -- 0087_allowance_writes.sql, folded into one in 3.0.0. A new site's database starts from this; a site that already
--- had all 87 is the same, and src/migrate.js knows their names (FOLDED), so it starts from here without running this.
+-- had all 87 is the same, and src/base/migrate.js knows their names (FOLDED), so it starts from here without running this.
 -- How each table came to be as it is: the migrations, in git history before 3.0.0 (git log -- worker/migrations).
 --
--- Statements are split as src/statements.js splits them: at semicolons, outside a trigger's BEGIN … END.
+-- Statements are split as src/base/statements.js splits them: at semicolons, outside a trigger's BEGIN … END.
 
 -- One row: only the owner signs in.
 CREATE TABLE users (
@@ -190,7 +190,7 @@ CREATE TABLE checked (
     problems       TEXT
 );
 
--- The owner's phones and computers that said yes to notifications about messages (src/push.js, src/webpush.js): each
+-- The owner's phones and computers that said yes to notifications about messages (src/owner/push.js, src/owner/webpush.js): each
 -- one's address at its push service (Apple's, Google's, Mozilla's, Microsoft's) and the keys to encrypt for it.
 CREATE TABLE push_devices (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -284,7 +284,7 @@ CREATE TABLE albums (
 );
 CREATE UNIQUE INDEX albums_role ON albums(role) WHERE role IS NOT NULL;
 
--- Each version of afterwrd this site has run, noted by the version itself when it first starts (src/migrate.js):
+-- Each version of afterwrd this site has run, noted by the version itself when it first starts (src/base/migrate.js):
 -- when, and the version before it (NULL for the first noted). The
 -- Update page lists them. If an update goes wrong, this says when, which is what a database restore (D1 Time Travel)
 -- needs: see docs/recovery.md.
@@ -345,7 +345,7 @@ CREATE TABLE own_identity (
 );
 
 -- When this site first saw each identity document: a slow change takes effect 7 days after that, never after a time
--- written in it (src/identity.js).
+-- written in it (src/signed/identity.js).
 CREATE TABLE identity_seen (
     fp            TEXT PRIMARY KEY,
     first_seen    INTEGER NOT NULL,
@@ -370,7 +370,7 @@ CREATE TABLE delegations (
 CREATE INDEX delegations_session ON delegations(session_hash);
 CREATE INDEX delegations_credential ON delegations(credential_id);
 
--- Other people's identities (src/identities.js), learnt as this site meets them: from their own site's
+-- Other people's identities (src/signed/identities.js), learnt as this site meets them: from their own site's
 -- /.well-known/afterwrd, or passed along by a site that holds something they wrote. When this site first saw each of
 -- their documents is in identity_seen, as for the owner's own.
 CREATE TABLE identities (
@@ -398,7 +398,7 @@ CREATE INDEX identities_origin ON identities(origin);
 CREATE INDEX identities_moving ON identities(moving_to);
 CREATE INDEX identities_updated ON identities(updated_at);
 
--- Lists (src/lists.js, src/hosted.js): every item this site hosts has a numbered list of signed records,
+-- Lists (src/signed/lists.js, src/signed/hosted.js): every item this site hosts has a numbered list of signed records,
 -- with a running fingerprint this site signs. Entries are kept 50 to a row, so reading a long list is a few rows, not
 -- one per entry (rows read and written are what the free plan counts).
 CREATE TABLE lists (
@@ -443,7 +443,7 @@ CREATE TABLE known_delegations (
 );
 CREATE INDEX known_delegations_learnt ON known_delegations(learnt_at);
 
--- Items (src/items.js): one row for each post (later, each photo, poll and event) this site hosts, as
+-- Items (src/posts/items.js): one row for each post (later, each photo, poll and event) this site hosts, as
 -- its pages show it. What happened to it, and what proves it, is its list (lists, list_pages): this row is worked out
 -- again from that list after every record, so pages read one row an item, and a thread only when it's opened.
 CREATE TABLE items (
@@ -799,7 +799,7 @@ CREATE TABLE mutes (
     created_at  INTEGER NOT NULL
 );
 
--- Telling whoever runs a space about something in it (docs/safety-plan.md 3.3; src/reports.js).
+-- Telling whoever runs a space about something in it (docs/safety-plan.md 3.3; src/groupsite/reports.js).
 --
 -- On the site holding what's reported (a person's, for a comment on one of their posts; a group's, for a post or comment
 -- in it): one row a report. `about` is the record's fingerprint, `item` the list it's on, `author` who wrote it, `copy`

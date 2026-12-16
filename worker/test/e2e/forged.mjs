@@ -128,7 +128,7 @@ check("…but gives up after three tries", await outcome("down") === "Couldn't d
 check("…and doesn't try again when it isn't there", await outcome("missing") === "Couldn't download the release (404)." && asked["/missing/manifest.json"] === 1);
 github.close();
 
-// Static files are checked against the hashes built into the code before they're sent (src/static.js).
+// Static files are checked against the hashes built into the code before they're sent (src/base/static.js).
 {
   const { createHash } = await import("node:crypto");
   const real = Buffer.from("body { color: green; }");

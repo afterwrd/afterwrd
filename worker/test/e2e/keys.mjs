@@ -1,5 +1,5 @@
 // afterwrd 2's keys (docs/signed-conversations.md, section 1): the shared signing library (public/static/signed.js)
-// and identity checks (src/identity.js), through the real code bundled by run.sh, with a software passkey standing in
+// and identity checks (src/signed/identity.js), through the real code bundled by run.sh, with a software passkey standing in
 // for a phone: it makes real WebAuthn assertions (P-256), as a browser would hand to the site.
 import { pathToFileURL } from "node:url";
 const { signed, checkDelegation, checkPasskeyProof, forked, readIdentity, SLOW_SECONDS, checkCall, signCall, CLOCK_SECONDS, checkProfile, parseChain,

@@ -14,13 +14,13 @@
 //                      to the page it started from
 //   POST /step/<name>  one step at a time with that token (steps.js); finish drops the token
 //
-// What it installs is the newest release signed with afterwrd's own key (src/signing.js), its manifest exactly as
-// signed and every file checked against that manifest (src/deploy.js), so GitHub alone can't choose what new sites
+// What it installs is the newest release signed with afterwrd's own key (src/update/signing.js), its manifest exactly as
+// signed and every file checked against that manifest (src/update/deploy.js), so GitHub alone can't choose what new sites
 // get. Revoking in Cloudflare doesn't end a token already given, so the hour is the real limit: "Check your install"
-// (afterwrd.app/check/) and a friend's check (src/checks.js) are the second key.
-import { CLIENT_ID, CODE_RE, exchangeCode, pkce, SCOPES, testingHere } from "../src/cloudflare.js";
-import { useApiBase } from "../src/deploy.js";
-import { readCookie, withCookie } from "../src/util.js";
+// (afterwrd.app/check/) and a friend's check (src/update/checks.js) are the second key.
+import { CLIENT_ID, CODE_RE, exchangeCode, pkce, SCOPES, testingHere } from "../src/update/cloudflare.js";
+import { useApiBase } from "../src/update/deploy.js";
+import { readCookie, withCookie } from "../src/base/util.js";
 import { installPage, repairPage } from "./pages.js";
 import { forSite, sitePage } from "./site.js";
 import { newestSigned, STEPS } from "./steps.js";

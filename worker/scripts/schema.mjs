@@ -1,10 +1,10 @@
 // The database a new site makes, on Node's SQLite in memory: every migration in migrations/, in order, split as the
-// Worker splits them (src/statements.js). For the tools and tests that need the real tables without a site running:
+// Worker splits them (src/base/statements.js). For the tools and tests that need the real tables without a site running:
 // scripts/row-types.mjs, test/triggers.mjs, test/exports.mjs, test/forgetting.mjs.
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { statements } from "../src/statements.js";
+import { statements } from "../src/base/statements.js";
 
 const folder = fileURLToPath(new URL("../migrations/", import.meta.url));
 

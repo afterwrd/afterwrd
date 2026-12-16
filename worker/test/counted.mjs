@@ -1,9 +1,9 @@
-// The "count, then write, in one statement" helper (src/counted.js), on a real SQLite database: a sender over its limit is
+// The "count, then write, in one statement" helper (src/base/counted.js), on a real SQLite database: a sender over its limit is
 // refused, everyone together over theirs is refused, a window lets rows age out, and many calls at once (as a site's
 // object may take) can't add up to more than the limit, because the count and the insert are one statement.
 //   node --no-warnings test/counted.mjs
 import { DatabaseSync } from "node:sqlite";
-import { takeLog } from "../src/counted.js";
+import { takeLog } from "../src/base/counted.js";
 
 const db = new DatabaseSync(":memory:");
 db.exec(`CREATE TABLE ask_log (at INTEGER NOT NULL, origin TEXT NOT NULL);

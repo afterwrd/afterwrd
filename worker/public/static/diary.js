@@ -1,4 +1,4 @@
-// The diary, in the owner's browser (src/diary.js, PROTOCOL.md 7.12): posts for nobody but them, locked here before
+// The diary, in the owner's browser (src/posts/diary.js, PROTOCOL.md 7.12): posts for nobody but them, locked here before
 // they're signed, so their site keeps and passes on only what it can't read.
 //
 // One diary key (AES-GCM, 256 bits) locks every entry. The site keeps copies of it, each locked in turn: one with the
@@ -40,7 +40,7 @@ async function keep(/** @type {BufferSource} */ raw, /** @type {boolean} */ byPa
   const key = await crypto.subtle.importKey("raw", raw, AES, !byPasskey, ["encrypt", "decrypt"]);
   await store("readwrite", (s) => s.put(key, "diary"));
 }
-/** The diary key's own fingerprint, which every copy the site keeps must have (src/diary.js): it says nothing of the key. */
+/** The diary key's own fingerprint, which every copy the site keeps must have (src/posts/diary.js): it says nothing of the key. */
 const keyCheck = async (/** @type {Uint8Array} */ raw) => b64url(await sha256(tagged("diary", concat(utf8("check\n"), raw))));
 /** Locks the diary on this browser: the key goes (its locked copies stay with the site). */
 export const lock = () => store("readwrite", (s) => s.delete("diary"));

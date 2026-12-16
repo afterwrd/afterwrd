@@ -5,9 +5,9 @@
 import { DatabaseSync } from "node:sqlite";
 import * as signed from "../public/static/signed.js";
 import * as records from "../public/static/records.js";
-import * as identities from "../src/identities.js";
-import { makeStamp } from "../src/records.js";
-import * as signedcalls from "../src/signedcalls.js";
+import * as identities from "../src/signed/identities.js";
+import { makeStamp } from "../src/signed/records.js";
+import * as signedcalls from "../src/signed/signedcalls.js";
 
 const { b64url, concat, encode, fingerprintOf, fromB64url, newKeyPair, publicKeyText, recoveryKey, newRecoveryCode, sha256, signAs, statementsChallenge, utf8 } = signed;
 const results = [];

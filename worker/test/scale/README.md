@@ -19,11 +19,11 @@ Cloudflare.
   `elsewhere`), all inside the container.
 - **Calls between sites are as slow as on Cloudflare** (`selfhost/outbound.js`, `TEST_NET`): 0.5–0.7 s, 5% take
   1.5 s, 2% hang for 30 s and 1% fail. Nothing else goes out.
-- **Each site counts as Cloudflare does** (`src/timing.js`, sites with `TEST_SCALE` set): every run of an object (a
+- **Each site counts as Cloudflare does** (`src/base/timing.js`, sites with `TEST_SCALE` set): every run of an object (a
   request, an alarm, a call from another object) has its own 50 calls out, and the 51st fails. Each run logs one line,
   with its calls, the rows it read and wrote, and how long it took. `start.mjs` collects them in `out/stats.log`.
 - **A day squeezed** (`--squeeze`, `TEST_SQUEEZE`): rate limits' short windows, the hourly pulls of friends' and groups'
-  sites, and the background checks' schedule all shrink by as much (`src/limits.js` `rateWindow`), so 3 hours at 8
+  sites, and the background checks' schedule all shrink by as much (`src/base/limits.js` `rateWindow`), so 3 hours at 8
   behave like a day. Daily limits stay as they are: the squeezed day is one day.
 - **Everyone signs as their browser would** (`drive.mjs`): owners sign in with passkeys made in Node (`lib.mjs`),
   through the real device-link steps, then set up signing as the recovery-code page does (one passkey prompt signs

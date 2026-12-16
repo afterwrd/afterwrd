@@ -32,7 +32,7 @@ const MANIFEST = {
   migrations: { new_tag: "v1", new_sqlite_classes: ["MediaStore", "Outbox"] },
 };
 
-// --- the signed list of releases (src/signing.js), signed with the test key run.sh gives the installer --------------
+// --- the signed list of releases (src/update/signing.js), signed with the test key run.sh gives the installer --------------
 const TEST_KEY = createPrivateKey({ key: Buffer.from("MC4CAQAwBQYDK2VwBCIEIAwWlXoAziEK+W2opIfh92LiKpJBYhziPl8FbhGjYWvi", "base64"), format: "der", type: "pkcs8" });
 const signing = { releases: [{ version: "9.9.9", manifest_sha256: sha(Buffer.from(JSON.stringify(MANIFEST))), signed_at: "2026-11-01T00:00:00Z" }] };
 const signedIndex = () => {
@@ -54,7 +54,7 @@ const accountsFor = (token) => (token === "tok-twoaccounts"
 const fail = (status, message) => ({ status, body: { success: false, errors: [{ code: 1, message }], result: null } });
 const ok = (result) => ({ status: 200, body: { success: true, errors: [], result } });
 
-// An afterwrd site's Worker as Cloudflare describes it (src/deploy.js), for putting a site back as released: one from
+// An afterwrd site's Worker as Cloudflare describes it (src/update/deploy.js), for putting a site back as released: one from
 // before 3.0.0, with the D1 database it had before 0.57.0 (a group's site has one too, made with it).
 const SITE_BINDINGS = [{ type: "d1", name: "DB", id: "site-db" }, { type: "durable_object_namespace", name: "MEDIA", class_name: "MediaStore" },
   { type: "durable_object_namespace", name: "OUTBOX", class_name: "Outbox" }, { type: "secret_text", name: "OUTBOX_KEY" }, { type: "secret_text", name: "SETUP_CODE" }];
@@ -340,7 +340,7 @@ const flaky = await install("flakyname");
 check("a hiccup reading the workers.dev name stops it, without setting one", flaky.error.includes("Couldn't read this account's workers.dev name")
   && !calls.some((c) => c.startsWith("tok-flakyname PUT")), flaky.error);
 
-// Only a release signed with afterwrd's own key, exactly as signed (src/signing.js): GitHub alone can't choose.
+// Only a release signed with afterwrd's own key, exactly as signed (src/update/signing.js): GitHub alone can't choose.
 const realSigning = signing.releases;
 signing.releases = [];
 const unsigned = await install("unsigned");

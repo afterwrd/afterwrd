@@ -1,7 +1,7 @@
 // Kind of file: shared with the Worker (src/ imports it), behind sign-in. The one rule: it can't touch
 // window, document, localStorage, IndexedDB or fetch, or the Worker fails to load.
 // The ActivityStreams 2.0 shapes afterwrd speaks, shared by the Worker (what connected sites send each other,
-// src/friendhost.js, src/friendcalls.js) and the browser (Download everything, export/main.js). Everything has a
+// src/friends/friendhost.js, src/friends/friendcalls.js) and the browser (Download everything, export/main.js). Everything has a
 // permanent address on the site it belongs to, so two sites, or two people's downloads, agree on what replied to what:
 //   the owner          <site>/                        Person
 //   a post             <site>/posts/<post key>        Note; the key is kept with the post (posts.key), never worked out again

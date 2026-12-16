@@ -9,8 +9,8 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
 import { newOwner, settled, setUpSigning, siteCall, siteSql as sql } from "./helpers.mjs";
-import { signCall } from "../../src/signedcalls.js";
-import { headOf, PAGE } from "../../src/lists.js";
+import { signCall } from "../../src/signed/signedcalls.js";
+import { headOf, PAGE } from "../../src/signed/lists.js";
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 

@@ -1,4 +1,4 @@
-// Getting back in without a passkey (src/recover.js), end to end on one local site, with a stand-in on 8799 for
+// Getting back in without a passkey (src/owner/recover.js), end to end on one local site, with a stand-in on 8799 for
 // Cloudflare's token endpoint and API. run.sh starts the site with ALLOW_LOCAL_SITES=1, OAUTH_TOKEN_URL,
 // CLOUDFLARE_API_URL, TEST_SUBDOMAIN=ann (the stand-in account's workers.dev name) and TEST_VERSION_ID (in case
 // wrangler doesn't say which version is running). Cloudflare's Allow page is stood in for (helpers.mjs): the test

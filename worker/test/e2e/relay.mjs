@@ -1,6 +1,6 @@
 // afterwrd.app's Connect page (installer/connect.html), the relay between Cloudflare's Allow page and a site, in a
 // real browser: afterwrd.app, Cloudflare and the site are all stood in for, so nothing leaves this computer.
-// Sites send the browser to Cloudflare themselves and name their return address in the state (src/cloudflare.js
+// Sites send the browser to Cloudflare themselves and name their return address in the state (src/update/cloudflare.js
 // allowLink); this page hands Cloudflare's answer back, asking first for a site this browser hasn't been back to. The
 // old way out through this page (?to=…, for sites before 2.4) is gone.
 import puppeteer from "puppeteer-core";

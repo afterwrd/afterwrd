@@ -1,6 +1,6 @@
 // The self-hosted server itself (selfhost/): the release built as build.mjs builds it, run by serve.mjs in workerd, and
 // the server's tools (tools.js) as `docker compose exec afterwrd owner|recover|new-group` reach them. Each site gets a
-// key its objects' calls carry (OUTBOX_KEY: src/sqlite.js), kept in sites.json, and the tools carry it too, so
+// key its objects' calls carry (OUTBOX_KEY: src/base/sqlite.js), kept in sites.json, and the tools carry it too, so
 // owner and recover work on the site's database.
 //   node selfhosttools.mjs   (from test/e2e; OUT is its output folder)
 import { execFileSync, spawn } from "node:child_process";

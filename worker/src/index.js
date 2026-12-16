@@ -7,12 +7,12 @@
 // would stop half-way, its health check and switching back included. The daily run (automatic updates, friends'
 // checks) is here for the same reason.
 import { daily, handle, unavailable } from "./app.js";
-import { FRONT_HEADER, OLDER_CODE, remote, ZONE_HEADER } from "./sqlite.js";
-import { siteObject } from "./objects.js";
-import { json } from "./util.js";
+import { FRONT_HEADER, OLDER_CODE, remote, ZONE_HEADER } from "./base/sqlite.js";
+import { siteObject } from "./base/objects.js";
+import { json } from "./base/util.js";
 
-export { MediaStore } from "./media.js";
-export { Outbox } from "./outbox.js";
+export { MediaStore } from "./base/media.js";
+export { Outbox } from "./base/outbox.js";
 
 const UPDATES = /^\/(_auto|_admin\/update)(\/|$)/;
 const outside = new WeakMap();

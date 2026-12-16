@@ -1,13 +1,13 @@
 // A friend's page (their signed posts, and the Facebook archive and albums they share: friendcopies.js, friends.js), and
 // Friends. Views only draw: they read nothing and change nothing.
-import { nonce } from "../nonce.js";
+import { nonce } from "../base/nonce.js";
 import { friendItemCard } from "./items.js";
 import { dateRange, fmtAgo, fmtDate, fmtDatetime, linkify, number, safeUrl, summary } from "./format.js";
 
 import { icon } from "./icons.js";
 import { initial, tabLink } from "./nav.js";
-import { isQuiet } from "../predicates.js";
-import { host } from "../sites.js";
+import { isQuiet } from "../copies/predicates.js";
+import { host } from "../signed/sites.js";
 import { html } from "./html.js";
 import { page } from "./layout.js";
 import { blockButton, collage, composer, feed, friendFace, friendPicker, justified, published, labelShown, moreMenu, muteButton, olderLink, pager, viewer } from "./parts.js";

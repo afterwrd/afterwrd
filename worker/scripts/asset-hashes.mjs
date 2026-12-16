@@ -1,5 +1,5 @@
 // Records the SHA-256 of every static file (public/) in generated/asset-hashes.json, which the Worker's code bundles
-// (src/static.js), so the code checks each file before sending it. Wrangler runs this before every build, deploy and
+// (src/base/static.js), so the code checks each file before sending it. Wrangler runs this before every build, deploy and
 // `wrangler dev` (build.command in wrangler.jsonc), and again when public/ changes during `wrangler dev`.
 // The file is only rewritten when something changed, so it doesn't set off another rebuild.
 import { createHash } from "node:crypto";

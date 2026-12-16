@@ -1,10 +1,10 @@
-// Forgetting a friend (src/forgetting.js), on the real migrations in an in-memory SQLite database:
+// Forgetting a friend (src/friends/forgetting.js), on the real migrations in an in-memory SQLite database:
 // - every table with a `connection_id` column is either forgotten or listed as kept, with a reason (so a table added
 //   later has to be put on one list or the other);
 // - removing a friend leaves nothing of theirs behind, whichever of the four ways it happens, and only they go;
 // - `declined` is the one difference: the owner's removing, declining or blocking stops them asking again without a link.
 //   node --no-warnings test/forgetting.mjs
-import { FORGOTTEN, KEPT, forgetFriend } from "../src/forgetting.js";
+import { FORGOTTEN, KEPT, forgetFriend } from "../src/friends/forgetting.js";
 import { freshDatabase } from "../scripts/schema.mjs";
 
 const db = freshDatabase();

@@ -4,10 +4,10 @@
 // answers itself (it drops the token). What either installs is the newest release signed with afterwrd's own key.
 import pkg from "../package.json";
 import { api, databaseToKeep, deployVersion, FILES_AT_ONCE, GROUP_SECRETS, loadRelease, SITE_SECRETS,
-  uploadAssets, workerKind, workerSettings } from "../src/deploy.js";
-import { signedList } from "../src/signing.js";
-import { randomHex } from "../src/util.js";
-import { isLaterVersion, VERSION_RE } from "../src/version.js";
+  uploadAssets, workerKind, workerSettings } from "../src/update/deploy.js";
+import { signedList } from "../src/update/signing.js";
+import { randomHex } from "../src/base/util.js";
+import { isLaterVersion, VERSION_RE } from "../src/base/version.js";
 
 const REPO = pkg.afterwrd.releases;
 const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;

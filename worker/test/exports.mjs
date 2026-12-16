@@ -1,4 +1,4 @@
-// "No keys in exports" (src/export.js), checked rather than trusted. Download everything gives a table's columns as the
+// "No keys in exports" (src/move/export.js), checked rather than trusted. Download everything gives a table's columns as the
 // list says, and most of the 19 say `*`, so a column added to one of them later (by a migration whose writer won't be
 // thinking of the download) would be handed over at once. This builds the real tables from the real migrations, in an
 // in-memory SQLite database, as scripts/row-types.mjs does, and fails if any exported column is named like a key, a

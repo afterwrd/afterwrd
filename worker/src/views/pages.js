@@ -1,6 +1,6 @@
 // The only pages served to people who aren't signed in. Styles and script are inline because /static is
 // behind the login too (apart from the fonts, which are public: see index.js).
-import { nonce } from "../nonce.js";
+import { nonce } from "../base/nonce.js";
 import { asset, importMap } from "./assets.js";
 import { headParts, LOGO } from "./nav.js";
 import { dataScript, html, raw, unescaped } from "./html.js";

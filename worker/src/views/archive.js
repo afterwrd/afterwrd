@@ -1,4 +1,4 @@
-// The archive's pages (routes in archive/routes.js): the Facebook download (Overview, Timeline, Comments, Likes,
+// The archive's pages (routes in pages/routes.js): the Facebook download (Overview, Timeline, Comments, Likes,
 // Photos, albums, Facebook friends and people) and Posts. The other signed-in pages are by area beside this: home.js,
 // friends.js, groups.js, events.js, notifications.js; layout.js and parts.js are what they share. Each view is given `ctx`,
 // the page's frame (routes.js frame(): who's signed in, the request URL, their picture, the published sections and the
@@ -272,7 +272,7 @@ function photoTools(ctx, m, signed) {
 }
 
 /**
- * A photo's page (the photo loader in archive/facebook.js): `photo` among its `set` ({key, title, prev, next, index, total,
+ * A photo's page (the photo loader in pages/facebook.js): `photo` among its `set` ({key, title, prev, next, index, total,
  * albumPage, back, stay}: an album, or the photos of the post it was opened from, `back` being where ✕ goes then); the
  * Facebook `post` or `comment` it came with, if it did; and, for a photo in a signed post, `signed` ({post, item}: that
  * post, and the photo's own item with its comments).

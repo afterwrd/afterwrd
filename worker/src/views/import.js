@@ -95,7 +95,7 @@ what you imported before (never what you've posted on afterwrd); the old version
 <script type="module" src="${asset("/static/import/main.js")}" integrity="${integrity("/static/import/main.js")}"></script>`);
 }
 
-// Moving a whole afterwrd site here (src/move.js, src/movein.js): first the owner's identity, by a change of address
+// Moving a whole afterwrd site here (src/move/move.js, src/move/movein.js): first the owner's identity, by a change of address
 // their old site signs, which waits 7 days; then everything else, from Download everything. The work happens in the
 // browser (public/static/import/move.js).
 const day = (at) => new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });

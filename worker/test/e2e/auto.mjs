@@ -1,4 +1,4 @@
-// Automatic updates (src/auto.js, src/signing.js), end to end on one local site with stand-ins on 8799 for
+// Automatic updates (src/update/auto.js, src/update/signing.js), end to end on one local site with stand-ins on 8799 for
 // Cloudflare's token endpoint and API, GitHub's release downloads, the signatures in the repository and the new
 // version's health. run.sh starts the site with --test-scheduled, so the daily run is started by asking for
 // /__scheduled, and with ALLOW_LOCAL_SITES=1 and the stand-ins' addresses. Cloudflare's Allow page is stood in for
@@ -361,7 +361,7 @@ cf.versions.length = 0; cf.deployments.length = 0;
 // --- a database too old for the release (from before 2.11: migrate.js): refused, and the update put back ------------
 // The switch is told the site's own health this time, on a database made to list only half of the 87 migrations folded
 // into the baseline (every other one), as a site some releases behind would.
-const FOLDED = readFileSync(new URL("../../src/migrate.js", import.meta.url), "utf8").match(/export const FOLDED = \[([^\]]*)\]/)[1]
+const FOLDED = readFileSync(new URL("../../src/base/migrate.js", import.meta.url), "utf8").match(/export const FOLDED = \[([^\]]*)\]/)[1]
   .match(/"[^"]+"/g).map((name) => JSON.parse(name));
 const listedNow = sql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name);
 const listed = () => sql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name).join();

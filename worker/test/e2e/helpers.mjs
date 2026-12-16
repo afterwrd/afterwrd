@@ -49,13 +49,13 @@ export function steady(page, prepare) {
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { signCall } from "../../src/signedcalls.js";
+import { signCall } from "../../src/signed/signedcalls.js";
 import { fileURLToPath } from "node:url";
 
 const WORKER = fileURLToPath(new URL("../..", import.meta.url));
 
 /**
- * The SQLite file behind a local test site's database, in its object (src/sqlite.js), or null if it hasn't made it
+ * The SQLite file behind a local test site's database, in its object (src/base/sqlite.js), or null if it hasn't made it
  * yet. With AFTERWRD_SELFHOST set (the only site's data folder), the sites are self-hosted ones (selfhost/), whose
  * objects are in <data folder>/outbox.
  */
@@ -65,7 +65,7 @@ function databaseFile(state) {
 }
 
 /**
- * The SQLite file of the site's object (src/sqlite.js): the Outbox object that has the site's tables (the others hold
+ * The SQLite file of the site's object (src/base/sqlite.js): the Outbox object that has the site's tables (the others hold
  * the outbox and the vault), or null if it hasn't made them yet. Exported for scripts/owner.mjs.
  * @param {string} dir a local site's v3/do folder (its objects are in *-Outbox), or a self-hosted site's outbox folder
  */
@@ -128,7 +128,7 @@ export const sql = (query) => siteSql(null, query);
 export const count = (state, from) => siteSql(state, `SELECT COUNT(*) AS n FROM ${from}`)[0].n;
 
 /**
- * afterwrd 2: after a site's first passkey comes the recovery code (src/keys.js, views/pages.js keysPage): ticked as
+ * afterwrd 2: after a site's first passkey comes the recovery code (src/owner/keys.js, views/pages.js keysPage): ticked as
  * kept, then one passkey prompt signs the owner's identity and this browser's key. `waitFor` is what that leads to.
  */
 export async function setUpSigning(page, waitFor = () => page.waitForNavigation({ timeout: 30_000 })) {
@@ -154,7 +154,7 @@ export const browserKeyOf = (page) => page.evaluate(() => new Promise((resolve) 
 
 /**
  * A call from the site whose database is at `state` (its address `from`) to `url`, signed with that site's hosting
- * key, as its own code would make it (src/calls.js callFriend): what friends' sites say to each other. `body` (an
+ * key, as its own code would make it (src/signed/calls.js callFriend): what friends' sites say to each other. `body` (an
  * object) makes it a POST. `headers` adds or replaces any. Returns the Response.
  */
 export async function siteCall(state, from, url, body = null, { headers = {}, at } = {}) {
@@ -238,7 +238,7 @@ export const signedGroupRecord = (page, groupId, fields, content = null) => page
 }, groupId, fields, content);
 
 // --- connecting to Cloudflare, stood in for -------------------------------------------------------------------------
-// A site sends the browser to Cloudflare's Allow page itself, with an address it builds (src/cloudflare.js allowLink),
+// A site sends the browser to Cloudflare's Allow page itself, with an address it builds (src/update/cloudflare.js allowLink),
 // from a page of its own first (allowPage: "Continue to Cloudflare"). Cloudflare then sends the browser back through
 // afterwrd.app's relay page (installer/connect.html), which reads the site's return address from `state`.
 

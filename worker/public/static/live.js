@@ -1,5 +1,5 @@
 // Keeps an open page up to date, quietly. Every 30 seconds while the tab is in view, it asks the site what's changed
-// since the page was made (src/live.js): the header's counts change in place, and if there are new posts or
+// since the page was made (src/base/live.js): the header's counts change in place, and if there are new posts or
 // comments a small bar offers to show them. Nothing moves until you choose to, nothing pops up, nothing makes a
 // sound, and nothing runs while the tab is hidden.
 (() => {
@@ -24,7 +24,7 @@
       link.append(count);
     }
     count.innerHTML = "";
-    count.append(n >= 100 ? "99+" : String(n)); // the site counts no further (archive/comments.js NEW_COUNT_MAX)
+    count.append(n >= 100 ? "99+" : String(n)); // the site counts no further (pages/comments.js NEW_COUNT_MAX)
     const hidden = document.createElement("span");
     hidden.className = "hidden";
     hidden.textContent = " new";

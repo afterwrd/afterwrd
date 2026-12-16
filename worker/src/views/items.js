@@ -3,7 +3,7 @@
 // behind a button: "Comments" when there are some, "Comment" when there are none. Every form that changes something
 // is signed in the browser before it's sent (ui/sign.js, from the form's data-sign-* attributes): the comment box, Edit
 // and Delete on a comment, and Edit and Delete on the post itself.
-import { MAX_COMMENT, MAX_POST_TEXT } from "../limits.js";
+import { MAX_COMMENT, MAX_POST_TEXT } from "../base/limits.js";
 import { count, fmtAgo, fmtDatetime, linkify } from "./format.js";
 import { asset, integrity } from "./assets.js";
 import { icon } from "./icons.js";
@@ -12,7 +12,7 @@ import { signAttrs } from "./sign.js";
 import { page } from "./layout.js";
 import { blockButton, collage, composer, edited, feed, friendFace, friendPicker, labelChips, likeButton, likesFor, moreMenu, menuEdit, muteButton, ownerFace, personFace, pollBlock, viewer, whoTags } from "./parts.js";
 import { eventBlock, eventForm, repeatingSigned } from "./events.js";
-import { eventFormValues, finishedAt } from "../calendar.js";
+import { eventFormValues, finishedAt } from "../posts/calendar.js";
 
 const PUBLIC_POLL = "Everyone who can see this poll can see who chose what.";
 
@@ -495,7 +495,7 @@ export function groupItemEventForm(g, item, list) {
 }
 
 /**
- * The diary (static/diary.js, src/diary.js): the owner's posts for nobody but them, locked in their browser. Setting it
+ * The diary (static/diary.js, src/posts/diary.js): the owner's posts for nobody but them, locked in their browser. Setting it
  * up, unlocking it on this device and locking it again (static/diarypage.js), writing in it, and its entries, opened in
  * place, by label.
  */

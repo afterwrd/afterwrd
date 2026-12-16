@@ -1,11 +1,11 @@
 // Home's notices: anything that needs the owner, or that they'd want to know, drawn above what they write
-// (homeNotices), and the lines about friends' sites below it (friendsNotices). Their data is archive/home.js
+// (homeNotices), and the lines about friends' sites below it (friendsNotices). Their data is pages/home.js
 // homeNotices'. Views only draw: they read nothing and change nothing.
 import { identityChange as identityChangeWords } from "./devices.js";
 import { fmtDate } from "./format.js";
-import { isId } from "../util.js";
+import { isId } from "../base/util.js";
 import { asset, integrity } from "./assets.js";
-import { host } from "../sites.js";
+import { host } from "../signed/sites.js";
 import { html } from "./html.js";
 import { askedBecause, introductionCard } from "./connections.js";
 import { blockButton } from "./parts.js";

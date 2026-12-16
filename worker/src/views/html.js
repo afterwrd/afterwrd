@@ -1,6 +1,6 @@
 // A tagged template for HTML: every interpolated value is escaped unless it's already HTML (another html``
 // result or raw()), arrays are joined, and null/undefined/false render as nothing.
-import { escape } from "../util.js";
+import { escape } from "../base/util.js";
 
 class Html {
   constructor(text) {

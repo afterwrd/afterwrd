@@ -1,4 +1,4 @@
-// The Add photos page (src/photos.js): photos into a new or existing album, or one photo as the profile picture or
+// The Add photos page (src/posts/photos.js): photos into a new or existing album, or one photo as the profile picture or
 // cover.
 import { call, picker, uploadPhotos } from "./upload.js";
 

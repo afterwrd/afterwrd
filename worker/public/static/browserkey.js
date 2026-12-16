@@ -1,8 +1,8 @@
-// Kind of file: public (served before sign-in: src/static.js PUBLIC_SIGNING), for browsers only. The one rule: it may import
+// Kind of file: public (served before sign-in: src/base/static.js PUBLIC_SIGNING), for browsers only. The one rule: it may import
 // only other public files (today signed.js), or the sign-in page fails in a signed-out browser.
 // This browser's key (docs/signed-conversations.md, section 1). It's made here at sign-in, kept in
 // IndexedDB, and can never be copied out, not even by this page: the browser keeps the private half and only signs
-// with it. One passkey prompt at sign-in lets it sign for the owner for 30 days (src/keys.js); everything it signs
+// with it. One passkey prompt at sign-in lets it sign for the owner for 30 days (src/owner/keys.js); everything it signs
 // goes out through the owner's own site, which stops passing on what it signs as soon as the browser signs out.
 //
 // Without IndexedDB (some private windows) the key lasts only as long as the page: signing in again makes another.
@@ -45,7 +45,7 @@ export const CANT_SIGN = "This browser can't sign for you yet. Choose Let this b
 
 /**
  * The key, only if it may sign for the owner now: this browser has one, the site has allowed it, and its 30 days
- * (src/keys.js) haven't run out. The one place that is tested; callers that must sign throw `CANT_SIGN` on null.
+ * (src/owner/keys.js) haven't run out. The one place that is tested; callers that must sign throw `CANT_SIGN` on null.
  * @returns {Promise<(BrowserKey & { person: string }) | null>}
  */
 export async function signingKey() {

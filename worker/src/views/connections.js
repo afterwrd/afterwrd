@@ -1,6 +1,6 @@
 // Adding and introducing friends (connect.js): Add a friend, confirming a friend link, and introductions.
-import { nonce } from "../nonce.js";
-import { host } from "../sites.js";
+import { nonce } from "../base/nonce.js";
+import { host } from "../signed/sites.js";
 import { html, raw } from "./html.js";
 import { ownerPage } from "./layout.js";
 

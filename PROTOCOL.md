@@ -10,7 +10,7 @@ written for anyone who wants to examine the design or build a compatible site in
 byte is pinned down exactly enough for a second implementation to make the same bytes, signatures and fingerprints.
 It describes how afterwrd stores things only where that changes what goes over the wire.
 
-References name files under `worker/` and the functions in them (`src/lists.js` `checkList`), not line numbers.
+References name files under `worker/` and the functions in them (`src/signed/lists.js` `checkList`), not line numbers.
 Examples marked as made by running the code are real output; anything shown as `<…>` is a placeholder.
 
 ## 1. Goals and non-goals
@@ -46,7 +46,7 @@ design. Protection from whoever runs the hardware (section 12).
 
 Sites talk to each other over HTTPS, with JSON both ways. Only two methods are used between sites: `GET` for a call
 with no body and `POST` for a call with one. The calling site picks the method from whether it has a body
-(`src/calls.js` `callFriend`).
+(`src/signed/calls.js` `callFriend`).
 
 | What | Value |
 |---|---|
@@ -62,7 +62,7 @@ to show its owner, and the status as what the other site said. Status `0` means 
 all (a network failure or a timeout).
 
 Every reply a site makes carries these headers (`src/app.js` `HEADERS`, set in `handle`), apart from `GET /_version`,
-which the front Worker answers itself. `<nonce>` is made fresh for each reply (`src/nonce.js`): a page's own inline
+which the front Worker answers itself. `<nonce>` is made fresh for each reply (`src/base/nonce.js`): a page's own inline
 scripts carry it, so nothing else inline runs.
 
 ```http
@@ -72,12 +72,12 @@ X-Content-Type-Options: nosniff
 X-Robots-Tag: noindex, nofollow
 ```
 
-JSON replies also carry `Content-Type: application/json` and `Cache-Control: no-store` (`src/util.js` `json`). The one
+JSON replies also carry `Content-Type: application/json` and `Cache-Control: no-store` (`src/base/util.js` `json`). The one
 exception is `GET /.well-known/afterwrd`, which is public: `Cache-Control: public, max-age=60` and
 `Access-Control-Allow-Origin: *`. No other reply allows cross-origin reads.
 
-Source: `src/calls.js` `callFriend`, `bodyBytes`; `src/sites.js` `callSite`, `readLimited`; `src/app.js` `route`,
-`handle`; `src/identities.js` `fetchIdentity`, `handleIdentity`; `src/outbox.js`.
+Source: `src/signed/calls.js` `callFriend`, `bodyBytes`; `src/signed/sites.js` `callSite`, `readLimited`; `src/app.js` `route`,
+`handle`; `src/signed/identities.js` `fetchIdentity`, `handleIdentity`; `src/base/outbox.js`.
 
 ### 2.2 Site addresses
 
@@ -85,7 +85,7 @@ A site is known by its **address**: an origin, written the way the WHATWG URL pa
 lower-case host, no path, no trailing slash, and no port if the port is the default one. For example,
 `https://sam.example.workers.dev`.
 
-An address is accepted only if (`src/sites.js` `siteOrigin`):
+An address is accepted only if (`src/signed/sites.js` `siteOrigin`):
 
 - the scheme is `https:` (plain `http:` is allowed for `localhost` and `127.0.0.1` only on test sites, with
   `ALLOW_LOCAL_SITES`);
@@ -101,7 +101,7 @@ over. On Cloudflare that is the Worker's own route. On a self-hosted server it i
 server's router for the hosts it serves and nothing else. A receiver never takes its own address from anything the
 caller says.
 
-Source: `src/sites.js` `siteOrigin`; `src/signedcalls.js` `checkCall`; `selfhost/router.js`.
+Source: `src/signed/sites.js` `siteOrigin`; `src/signed/signedcalls.js` `checkCall`; `selfhost/router.js`.
 
 ### 2.3 Signed calls
 
@@ -143,7 +143,7 @@ The **signature base** is those lines, in that order, joined with `\n`, with no 
 2.5). Each line is `"<name>": <value>`. The signature is Ed25519 over the base's UTF-8 bytes. It has **no**
 `afterwrd <kind> 2\n` prefix: the `tag="afterwrd"` parameter does that job here.
 
-**Worked example.** This was made by running `src/signedcalls.js` `signCall` with the fixed example key from section
+**Worked example.** This was made by running `src/signed/signedcalls.js` `signCall` with the fixed example key from section
 3.5, `created=1795000000`, from `https://sam.example.workers.dev` to `https://ann.example.workers.dev`. The person id is
 the real fingerprint of the example identity document in section 3.5. The body is the exact bytes sent:
 
@@ -195,7 +195,7 @@ signature is `sig1=:yFMfaQFvlh0ZulPCB00lMZJv/OXZQUJbjFZWOwnIJFmXCkfU6F7DygJXK2NI
 
 The result is `{person, from}`: who signed the call, and the address they signed it from.
 
-**Finding the caller's hosting key** (`src/identities.js` `hostingKeyFor`). Given `person` and `from`:
+**Finding the caller's hosting key** (`src/signed/identities.js` `hostingKeyFor`). Given `person` and `from`:
 
 - If the receiver already holds that person's identity, it reads with no problem, and the address in effect is `from`
   (and confirmed, 4.6), the receiver uses the hosting key in effect (section 4) without fetching anything.
@@ -216,18 +216,18 @@ They look up `Afterwrd-From` among the sites they know first, and only then chec
 
 | Receiver path | Who it accepts | Refused with |
 |---|---|---|
-| Friends' calls (`src/calls.js` `friendCalling`): `/_p/items…`, `/_p/records…`, `/_p/report`, `/_p/notes`, the calls in `src/friendcalls.js` | A connected friend at `Afterwrd-From`, signing as the identity tied to that connection (it's tied at the first signed call if it wasn't already). Also a friend calling from the new address their identity is moving to, once that move is in effect here. | `401 {"error": "Not connected."}`. This is the same for a stranger, an unsigned call and a call signed by anyone else, so nobody can learn who the owner is friends with (the `409`s below come before the signature is checked). `403` if the owner hasn't approved the friend yet (except `POST /_p/disconnect`). `409 {"error": "Not moved here yet.", "moving": true}` for a move not yet in effect here. `410 {"error": "Moved.", "moved": "<new address>"}` once this site's owner has moved away; this is sent before any check. |
+| Friends' calls (`src/signed/calls.js` `friendCalling`): `/_p/items…`, `/_p/records…`, `/_p/report`, `/_p/notes`, the calls in `src/friends/friendcalls.js` | A connected friend at `Afterwrd-From`, signing as the identity tied to that connection (it's tied at the first signed call if it wasn't already). Also a friend calling from the new address their identity is moving to, once that move is in effect here. | `401 {"error": "Not connected."}`. This is the same for a stranger, an unsigned call and a call signed by anyone else, so nobody can learn who the owner is friends with (the `409`s below come before the signature is checked). `403` if the owner hasn't approved the friend yet (except `POST /_p/disconnect`). `409 {"error": "Not moved here yet.", "moving": true}` for a move not yet in effect here. `410 {"error": "Moved.", "moved": "<new address>"}` once this site's owner has moved away; this is sent before any check. |
 | Sites not yet known (`siteCalling`): asking to be friends, claiming a group and sending its identity, joining by invite link | Any identity whose address in effect is `Afterwrd-From`. Used only after the call has earned a fetch: a working link, a reason to ask, or a matching record. | Each handler's own answer: `400` or `403` when asking to be friends, `401` when joining a group. |
 | Mention receipts (`knownCalling`): `POST /_p/mention` | An identity the receiver already holds, whose address in effect is `Afterwrd-From`. Nothing is fetched, so a stranger's call can't make the receiver reach out. | A quiet `202`, whatever happens. |
-| A group's site (`src/groupmembers.js` `signedMember`) | A member at `Afterwrd-From` who joined with an identity, signing as that identity. | `401 {"error": "Not a member of this group."}` |
-| A member's site called by a group (`src/groupjoin.js` `signedGroup`): `/_member/…`, `/_p/notes` | A joined group at `Afterwrd-From`, signing as the group's identity. | `401 {"error": "Not a member."}` |
+| A group's site (`src/groupsite/groupmembers.js` `signedMember`) | A member at `Afterwrd-From` who joined with an identity, signing as that identity. | `401 {"error": "Not a member of this group."}` |
+| A member's site called by a group (`src/groups/groupjoin.js` `signedGroup`): `/_member/…`, `/_p/notes` | A joined group at `Afterwrd-From`, signing as the group's identity. | `401 {"error": "Not a member."}` |
 
 > Note: the profile is deliberately narrow. A general RFC 9421 library that orders parameters differently, uses
 > another label, adds `expires` or `nonce`, or sends two signatures will be refused.
 
-Source: `src/signedcalls.js` `signCall`, `checkCall`; `src/calls.js` `friendCalling`, `siteCalling`, `knownCalling`;
-`src/identities.js` `hostingKeyFor`, `knownHostingKey`, `fetchIdentity`; `src/later.js`; `src/groupmembers.js` `signedMember`, `callMember`;
-`src/groupjoin.js` `signedGroup`.
+Source: `src/signed/signedcalls.js` `signCall`, `checkCall`; `src/signed/calls.js` `friendCalling`, `siteCalling`, `knownCalling`;
+`src/signed/identities.js` `hostingKeyFor`, `knownHostingKey`, `fetchIdentity`; `src/base/later.js`; `src/groupsite/groupmembers.js` `signedMember`, `callMember`;
+`src/groups/groupjoin.js` `signedGroup`.
 
 ### 2.4 Calls that aren't signed
 
@@ -246,8 +246,8 @@ could know yet:
 
 `POST /_group/claim` is signed, and also carries the group's setup key (section 10).
 
-Source: `src/app.js` `route`, `routeGroup`; `src/sites.js` `callSite`; `src/connect.js` `handleConnectLink`;
-`src/groups.js` `handleJoinLink`, `handleGroupApi`; `src/reports.js` `handleReportCheck`.
+Source: `src/app.js` `route`, `routeGroup`; `src/signed/sites.js` `callSite`; `src/friends/connect.js` `handleConnectLink`;
+`src/groupsite/groups.js` `handleJoinLink`, `handleGroupApi`; `src/groupsite/reports.js` `handleReportCheck`.
 
 ### 2.5 Errors
 
@@ -259,7 +259,7 @@ A refusal is a non-`2xx` status with a JSON object body:
 
 `error` is always a sentence in English, meant to be shown to the other site's owner. Callers must not depend on its
 wording, with one exception: `409 {"error": "duplicate"}` means "already taken". A site that sent a record and gets
-this treats it as delivered (`src/friendcopies.js`, `src/groupcopies.js`, `src/sentchecks.js`, `src/groupjoin.js`).
+this treats it as delivered (`src/friends/friendcopies.js`, `src/groups/groupcopies.js`, `src/friends/sentchecks.js`, `src/groups/groupjoin.js`).
 Some refusals carry more fields beside `error`:
 
 | Field | With | Meaning |
@@ -289,8 +289,8 @@ How callers react: `401` from a friend's site means it no longer knows this one 
 `403`, `409`, `410` and `429` mean the site is there. Anything else, including `0`, counts as the site not answering.
 Notes (section 9) are sent again on `0`, any `5xx`, `429` or `409`, and never on other statuses.
 
-Source: `src/util.js` `json`, `Refusal`; `src/app.js` `handle`, `beingUpdated`; `src/index.js` `toSite`;
-`src/friendcopies.js` `noteAnswer`; `src/outbox.js`.
+Source: `src/base/util.js` `json`, `Refusal`; `src/app.js` `handle`, `beingUpdated`; `src/index.js` `toSite`;
+`src/friends/friendcopies.js` `noteAnswer`; `src/base/outbox.js`.
 
 ### 2.6 Limits and allowances
 
@@ -317,7 +317,7 @@ determined one. A caller that gets `429` with `retry` doesn't ask that site agai
 | Cap | Value | Answer |
 |---|---|---|
 | Records one writer may leave on one site, across every list, in the last 24 hours (rolling, not the UTC day). `delete`, `leave`, `remove` and `calloff` don't count, nor does a group's members list. | 200 | `429 {"error": "That's a lot for one day here. Try again tomorrow."}` |
-| Records one writer may have on one list (`src/lists.js` `PER_AUTHOR`) | 20 | Refused (section 6) |
+| Records one writer may have on one list (`src/signed/lists.js` `PER_AUTHOR`) | 20 | Refused (section 6) |
 | Notices one writer may raise for the owner, across all friends' sites and groups, a day | 20 | Dropped quietly, not refused |
 | Phone notifications one writer may set off, a day | 5 | Dropped quietly, not refused |
 
@@ -325,8 +325,8 @@ Other per-call caps (friend requests waiting, asks an hour, invite link uses) ar
 
 > Note: `429` replies carry `retry` in the body but no `Retry-After` header.
 
-Source: `src/allowances.js` `admit`, `settle`, `OverAllowance`; `src/limits.js` `LIMITS`, `dayOf`, `nextDayAt`;
-`src/hosted.js` `overDailyRecords`; `src/notes.js` `keepNotice`; `src/notify.js` `writerMayBuzz`.
+Source: `src/base/allowances.js` `admit`, `settle`, `OverAllowance`; `src/base/limits.js` `LIMITS`, `dayOf`, `nextDayAt`;
+`src/signed/hosted.js` `overDailyRecords`; `src/copies/notes.js` `keepNotice`; `src/owner/notify.js` `writerMayBuzz`.
 
 ### 2.7 Protocol version
 
@@ -340,7 +340,7 @@ This is protocol version **2**. There is no version header and no negotiation. T
 `tag="afterwrd"` in a signed call names the application, not a version. `/_version` gives the Worker's build id, not
 the protocol. Section 13 covers how the version changes.
 
-Source: `public/static/signed.js` `PROTOCOL`, `tagged`; `src/groups.js` `handleGroupApi`.
+Source: `public/static/signed.js` `PROTOCOL`, `tagged`; `src/groupsite/groups.js` `handleGroupApi`.
 
 ## 3. Signing
 
@@ -394,7 +394,7 @@ kinds (`KINDS`) are fixed:
 `tagged` throws for any kind not in the list.
 
 Source: `public/static/signed.js` `KINDS`, `tagged`; callers of `signAs`, `checkAs` and `fingerprintOf` in
-`public/static/records.js`, `src/records.js`, `src/lists.js`, `src/identity.js`, `src/keys.js`, `src/identities.js`,
+`public/static/records.js`, `src/signed/records.js`, `src/signed/lists.js`, `src/signed/identity.js`, `src/owner/keys.js`, `src/signed/identities.js`,
 `public/static/signprofile.js`.
 
 ### 3.3 Fingerprints
@@ -415,7 +415,7 @@ When this document says "fingerprint" without a kind, it means `fingerprintOf` w
 > content bytes are never compared with fingerprints of other kinds, which they aren't.
 
 Source: `public/static/signed.js` `fingerprint`, `fingerprintOf`; `public/static/records.js` `bodyOf`, `audienceOf`;
-`src/lists.js` `headOf`.
+`src/signed/lists.js` `headOf`.
 
 ### 3.4 Ed25519 keys and signatures
 
@@ -433,7 +433,7 @@ All keys other than passkeys are Ed25519 (RFC 8032), used through WebCrypto (`{n
 | **Recovery key** | Worked out from the recovery code wherever it's typed (section 3.7) | Nowhere: only its public key is stored, in the identity document | Identity documents, as `identity` (section 4) |
 
 Source: `public/static/signed.js` `newKeyPair`, `publicKeyText`, `importPublicKey`, `signAs`, `checkAs`;
-`public/static/browserkey.js`; `src/keys.js` `hostingKey`.
+`public/static/browserkey.js`; `src/owner/keys.js` `hostingKey`.
 
 ### 3.5 Worked example
 
@@ -526,7 +526,7 @@ The passkey it is checked against comes from an identity document (section 4): `
 credential's COSE public key in base64url, as registered. Registration takes the WebAuthn library's default algorithms (EdDSA, ES256 and RS256),
 and requires a discoverable credential and user verification.
 
-**Checking a proof** (`src/identity.js` `checkPasskeyProof(proof, passkey, statement)`). It is true only if:
+**Checking a proof** (`src/signed/identity.js` `checkPasskeyProof(proof, passkey, statement)`). It is true only if:
 
 1. `proof.credential` equals `passkey.id`, and `statement` is one of `proof.statements`;
 2. `authenticatorData`, `clientDataJSON` and `signature` are all base64url text;
@@ -559,7 +559,7 @@ Which statements are signed together:
 | A group's identity | the group's identity document (`identity`), signed by its owner's passkey |
 
 Source: `public/static/signed.js` `statementsChallenge`; `public/static/passkey.js` `passkeySigns`, `credentialJSON`;
-`src/identity.js` `checkPasskeyProof`; `src/keys.js` `proofFrom`, `start`, `finish`; `src/auth.js` `loginOptions`,
+`src/signed/identity.js` `checkPasskeyProof`; `src/owner/keys.js` `proofFrom`, `start`, `finish`; `src/owner/auth.js` `loginOptions`,
 `loginVerify`, `withChallenge`, `readChallenge`, `spendChallenge`, `registerOptions`.
 
 ### 3.7 The recovery code and recovery key
@@ -618,7 +618,7 @@ id = base64url( SHA-256( "afterwrd identity 2\n" || bytes of document 0 ) )     
 Records, lists, delegations and profiles name a person by this id (their `person`, `author` or `host` fields). It never
 changes, so a reader that has met a person once knows them at any later address.
 
-Source: `src/identity.js` `readIdentity`; `public/static/signed.js` `fingerprintOf`.
+Source: `src/signed/identity.js` `readIdentity`; `public/static/signed.js` `fingerprintOf`.
 
 ### 4.2 The identity document
 
@@ -664,7 +664,7 @@ A real document 0, made by running the repo's own code (a software passkey stood
 
 Its id, `SHA-256("afterwrd identity 2\n" + those bytes)` in base64url, is `5ZlwuPHaLz8_MkVydNmRkhkDh_ca2f9LOgW7ciEBP0w`.
 
-Source: `src/identity.js` `parseIdentity`; `src/keys.js` `start`, `nextDocument`.
+Source: `src/signed/identity.js` `parseIdentity`; `src/owner/keys.js` `start`, `nextDocument`.
 
 ### 4.3 How a document is signed
 
@@ -708,7 +708,7 @@ A proof is valid for every statement in its list, so one prompt can sign several
 signature}`: as above, and an Ed25519 signature over the same bytes by the `hosting` key of the document in effect
 before it. Only for a new hosting key (4.4).
 
-Source: `src/identity.js` `checkPasskeyProof`; `public/static/signed.js` `statementsChallenge`, `checkAs`.
+Source: `src/signed/identity.js` `checkPasskeyProof`; `public/static/signed.js` `statementsChallenge`, `checkAs`.
 
 ### 4.4 Reading a chain
 
@@ -780,7 +780,7 @@ confirmed if that was earlier; a cancel from when it was first seen; document 0 
 
 > Note: a pending change blocks every other change, including fast ones, until it settles or is cancelled.
 
-Source: `src/identity.js` `readIdentity`, `classify`, `documentAt`, `SLOW_SECONDS`; `src/identities.js` `readChain`.
+Source: `src/signed/identity.js` `readIdentity`, `classify`, `documentAt`, `SLOW_SECONDS`; `src/signed/identities.js` `readChain`.
 
 ### 4.5 GET /.well-known/afterwrd
 
@@ -810,7 +810,7 @@ Access-Control-Allow-Origin: *
 
 A site that has moved away keeps answering with the whole chain, whose last document names the new address.
 
-Source: `src/identities.js` `handleIdentity`; `src/app.js` (both routers).
+Source: `src/signed/identities.js` `handleIdentity`; `src/app.js` (both routers).
 
 ### 4.6 Learning, checking and remembering identities
 
@@ -880,8 +880,8 @@ theirs has changed, a signed call doesn't check), and also whenever it reads an 
 own `effectiveAt`: then the identity's own site is fetched after the answer has gone, at most hourly for that person
 (`confirmLater`). A friend's site following a move asks at once.
 
-Source: `src/identities.js` `fetchIdentity`, `fetchServed`, `confirmFrom`, `confirmLater`, `learnIdentity`, `learnPeopleIn`, `signersIn`, `parseChain`, `cleanest`,
-`seenTimes`; `src/identity.js` `forked`.
+Source: `src/signed/identities.js` `fetchIdentity`, `fetchServed`, `confirmFrom`, `confirmLater`, `learnIdentity`, `learnPeopleIn`, `signersIn`, `parseChain`, `cleanest`,
+`seenTimes`; `src/signed/identity.js` `forked`.
 
 ### 4.7 Changes the owner's site makes
 
@@ -928,7 +928,7 @@ it, with a passkey (`public/static/passkey.js` `passkeySigns`) or with the recov
 > to take a site over faster than the slow path allows. A reader that hasn't yet seen the new document finds a call
 > signed with the new key fails once, and fetches the identity again (2.3).
 
-Source: `src/keys.js` `start`, `finish`, `changeStart`, `changeFinish`, `recoverStart`, `recoverFinish`, `nextDocument`,
+Source: `src/owner/keys.js` `start`, `finish`, `changeStart`, `changeFinish`, `recoverStart`, `recoverFinish`, `nextDocument`,
 `appendDocument`; `src/views/devices.js`.
 
 ### 4.8 Recovery
@@ -950,11 +950,11 @@ slow, and only the recovery key can cancel it. In practice it does two things: p
 place of the listed ones (`devices`), after losing every device; or cancels a pending change, including one a stolen
 passkey made.
 
-**Getting back into the site without a passkey** (through the Cloudflare account the site runs in, `src/recover.js`) is
+**Getting back into the site without a passkey** (through the Cloudflare account the site runs in, `src/owner/recover.js`) is
 not part of the protocol. It ends with a new passkey on the site, which can sign in but does not sign for the owner. To
 make it sign, the owner still needs the recovery code (`devices`). Without the code, a lost identity stays lost.
 
-Source: `public/static/signed.js` `newRecoveryCode`, `tidyRecoveryCode`, `recoveryKey`; `src/keys.js` `recoverStart`,
+Source: `public/static/signed.js` `newRecoveryCode`, `tidyRecoveryCode`, `recoveryKey`; `src/owner/keys.js` `recoverStart`,
 `recoverFinish`.
 
 ### 4.9 Adding a device
@@ -970,7 +970,7 @@ a new passkey can't add itself, however it came to be on the site.
 
 The link is never part of the identity, so whoever later finds a used link learns nothing that lets them sign.
 
-Source: `src/keys.js` `changeStart` (`allow`), `signingNow`, `browserStart`, `browserFinish`; `src/views/pages.js` `joinPage`.
+Source: `src/owner/keys.js` `changeStart` (`allow`), `signingNow`, `browserStart`, `browserFinish`; `src/views/pages.js` `joinPage`.
 
 ### 4.10 Browser keys and delegations
 
@@ -1022,8 +1022,8 @@ records from a browser key only while that key's delegation is live there: not e
 > stamps only what a delegation live there allowed, so for a stamped record the time checked is the owner's site's
 > (5.1, 5.3), not the host's "taken at".
 
-Source: `src/identity.js` `checkDelegation`; `src/keys.js` `loginDelegation`, `sentDelegation`, `holdsKey`, `keepDelegation`,
-`DELEGATION_SECONDS`; `src/auth.js` `loginOptions`, `loginVerify`; `public/static/browserkey.js`.
+Source: `src/signed/identity.js` `checkDelegation`; `src/owner/keys.js` `loginDelegation`, `sentDelegation`, `holdsKey`, `keepDelegation`,
+`DELEGATION_SECONDS`; `src/owner/auth.js` `loginOptions`, `loginVerify`; `public/static/browserkey.js`.
 
 ### 4.11 The hosting key
 
@@ -1039,7 +1039,7 @@ A reader checks a host's signature against `hosting` in the document in effect, 
 (a site that has moved signed its earlier removals with its old key). A group's site has a hosting key of its own, just
 like a person's.
 
-Source: `src/keys.js` `hostingKey`; `src/records.js` `HOST_KINDS`, `checkRecord`; `src/identities.js` `hostingKeyFor`.
+Source: `src/owner/keys.js` `hostingKey`; `src/signed/records.js` `HOST_KINDS`, `checkRecord`; `src/signed/identities.js` `hostingKeyFor`.
 
 ### 4.12 Signed profiles and names
 
@@ -1088,8 +1088,8 @@ with a note if their signed name has since changed. Anyone else is shown by thei
 looks like a friend's (or, in a group, the owner's or an admin's) once case, accents, spaces and look-alike letters are
 folded.
 
-Source: `src/identities.js` `checkProfile`, `handleIdentity`; `src/keys.js` `keepProfile`; `src/owner.js` `profileToSign`
-`profileToSign`; `public/static/signprofile.js`; `src/names.js` `peopleShown`.
+Source: `src/signed/identities.js` `checkProfile`, `handleIdentity`; `src/owner/keys.js` `keepProfile`; `src/owner/owner.js` `profileToSign`
+`profileToSign`; `public/static/signprofile.js`; `src/signed/names.js` `peopleShown`.
 
 ### 4.13 Moving to a new address
 
@@ -1150,9 +1150,9 @@ check):
 
 If the old site doesn't answer, nothing is brought over: it must stay up, on 2.11.0 or later, until it's done.
 
-Source: `src/keys.js` `moveRequest`, `moveCheck`, `changeStart`; `src/owner.js` `ownMove`, `ownOrigin`; `src/movein.js` `start`, `finish`,
-`fetchMove`, `answerNewSite`, `verifyLists`, `identityStatements`; `src/identity.js` `moveOf`; `src/calls.js` `friendCalling`;
-`src/friendcopies.js`.
+Source: `src/owner/keys.js` `moveRequest`, `moveCheck`, `changeStart`; `src/owner/owner.js` `ownMove`, `ownOrigin`; `src/move/movein.js` `start`, `finish`,
+`fetchMove`, `answerNewSite`, `verifyLists`, `identityStatements`; `src/signed/identity.js` `moveOf`; `src/signed/calls.js` `friendCalling`;
+`src/friends/friendcopies.js`.
 
 ### 4.14 A group's identity
 
@@ -1204,8 +1204,8 @@ once (4.4) is a person's only.
 
 > Note: no code makes any other later document for a group (no passkey change, move or close).
 
-Source: `src/identity.js` `readIdentity`, `ownerOf`; `src/identities.js` `readChain`, `learnIdentity`, `handleIdentity`;
-`src/groupidentity.js` `handleGroupIdentity`, `newGroupKey`, `groupNewKey`, `setGroupIdentity`; `src/groups.js`
+Source: `src/signed/identity.js` `readIdentity`, `ownerOf`; `src/signed/identities.js` `readChain`, `learnIdentity`, `handleIdentity`;
+`src/groupsite/groupidentity.js` `handleGroupIdentity`, `newGroupKey`, `groupNewKey`, `setGroupIdentity`; `src/groupsite/groups.js`
 (`/_group/ping`, `/_group/admin/key/…`).
 
 ## 5. Records
@@ -1256,8 +1256,8 @@ beside the record, never inside it: in a write call as `delegation: {bytes, proo
 same way, as a `people` map from person id to `{chain, profile?}`.
 
 Source: `public/static/records.js` `makeRecord`, `bodyOf`, `contentOf`, `MAX_RECORD`, `MAX_CONTENT`;
-`public/static/signed.js` `signAs`, `fingerprintOf`; `src/records.js` `makeStamp`; `src/keys.js` `stampSent`;
-`src/hosted.js` `takeRecord`.
+`public/static/signed.js` `signAs`, `fingerprintOf`; `src/signed/records.js` `makeStamp`; `src/owner/keys.js` `stampSent`;
+`src/signed/hosted.js` `takeRecord`.
 
 ### 5.2 The envelope
 
@@ -1289,12 +1289,12 @@ Every record is a JSON object with these fields. "Required" is what `parseRecord
 nothing reads them.
 
 Source: `public/static/records.js` `parseRecord`, `KINDS`, `WITH_CONTENT`, `ABOUT`, `VERSIONED`, `DATED`, `BROUGHT`,
-`writtenAt`; `src/hosted.js` `takeRecord`.
+`writtenAt`; `src/signed/hosted.js` `takeRecord`.
 
 ### 5.3 When a record checks
 
 The same check runs at the host when a record arrives and at every reader for every entry it is shown. A record checks
-when all of these hold (`src/records.js` `checkRecord`, which never throws):
+when all of these hold (`src/signed/records.js` `checkRecord`, which never throws):
 
 1. Its bytes decode from base64url and pass `parseRecord` (5.2): shape, size and the per-kind fields.
 2. The author's identity is known (or can be fetched, section 4), and isn't closed.
@@ -1330,7 +1330,7 @@ the key at the stamp's time.
 > Note: no code path in this version signs a record with a hosting key. Hosts and readers accept such a `remove` or
 > `close`, but the owner's removals are signed by their browser key like everything else.
 
-Source: `src/records.js` `checkRecord`, `recordTrouble`, `HOST_KINDS`, `stampKeys`; `src/identity.js`
+Source: `src/signed/records.js` `checkRecord`, `recordTrouble`, `HOST_KINDS`, `stampKeys`; `src/signed/identity.js`
 `checkDelegation`, `documentAt`.
 
 ### 5.4 Which list a record goes on
@@ -1341,7 +1341,7 @@ Source: `src/records.js` `checkRecord`, `recordTrouble`, `HOST_KINDS`, `stampKey
 
 A group's members list is the list whose id is the group's own person id, so its records have `item` equal to `host`.
 
-Source: `src/lists.js` `listOf`, `dateList`, `parseListId`.
+Source: `src/signed/lists.js` `listOf`, `dateList`, `parseListId`.
 
 ### 5.5 The kinds
 
@@ -1409,8 +1409,8 @@ Kind by kind:
 - **`join`**, **`approve`**, **`role`**, **`leave`**: only on a group's members list, never on an item's. `join`
   content `{name}`; `role` content `{role: "admin" | "member"}`, `about` a member's `join`. See section 10.
 
-Source: `public/static/records.js` `KINDS`; `src/lists.js` `Rules.refuse`, `GroupRules.actTrouble`; `src/members.js`;
-`src/items.js` `recordOn`, `kindPlan`, `wrongMentions`; `src/groupposts.js` `memberRecord`; `src/itemkinds.js`.
+Source: `public/static/records.js` `KINDS`; `src/signed/lists.js` `Rules.refuse`, `GroupRules.actTrouble`; `src/groupsite/members.js`;
+`src/posts/items.js` `recordOn`, `kindPlan`, `wrongMentions`; `src/groupsite/groupposts.js` `memberRecord`; `src/posts/itemkinds.js`.
 
 ### 5.6 Order: `seen` and `prev`
 
@@ -1430,7 +1430,7 @@ Two fields tie each record to its place, and both host and readers check them fo
 `edit` or `delete` is allowed when its `about` is in that chain (this record's `prev` included) or is a record the list
 still shows as theirs. So a reader can tell that a delete was its writer's even after the record it deleted is gone.
 
-Source: `src/lists.js` `Rules.order`, `Rules.refuse`, `Rules.add`.
+Source: `src/signed/lists.js` `Rules.order`, `Rules.refuse`, `Rules.add`.
 
 ### 5.7 What a host checks before taking a record
 
@@ -1464,8 +1464,8 @@ Success is `{ok: true, receipt, n}`: `n` the entry's number and `receipt` the si
 deleted or removed the whole item, no receipt is given: a person's site answers `{ok: true, receipt: null, n: null}`,
 a group's `{ok: true, deleted: true, n}`.
 
-Source: `src/friendhost.js` (`POST /_p/records`); `src/groupposts.js` `memberRecord`; `src/groupmembers.js`
-`takeMemberRecord`, `theirs`; `src/hosted.js` `takeRecord`; `src/sentchecks.js` `keepSent`.
+Source: `src/friends/friendhost.js` (`POST /_p/records`); `src/groupsite/groupposts.js` `memberRecord`; `src/groupsite/groupmembers.js`
+`takeMemberRecord`, `theirs`; `src/signed/hosted.js` `takeRecord`; `src/friends/sentchecks.js` `keepSent`.
 
 ### 5.8 What a reader checks
 
@@ -1475,7 +1475,7 @@ A reader is shown a record only inside a list (6.9) or a note carrying one entry
 not trusted. Any other failure, or a record that checks but breaks a list rule, means the host took or passed on
 something no honest host would: the reader stops there and says so.
 
-Source: `src/lists.js` `checkList`.
+Source: `src/signed/lists.js` `checkList`.
 
 ## 6. Lists
 
@@ -1495,7 +1495,7 @@ host would have taken.
 A date's list starts when its first record is taken; until then, reading it gives `{v: 2, empty: true}`. A members
 list exists, empty, from the group's creation.
 
-Source: `src/lists.js` `dateList`, `listOf`, `parseListId`; `src/hosted.js` `rulesKind`; `src/groupidentity.js`.
+Source: `src/signed/lists.js` `dateList`, `listOf`, `parseListId`; `src/signed/hosted.js` `rulesKind`; `src/groupsite/groupidentity.js`.
 
 ### 6.2 Entries
 
@@ -1513,7 +1513,7 @@ Hosts may include their own bookkeeping fields: `by_host: 1` on an entry signed 
 fingerprint) and `by_n` (the number) of the delete or remove that emptied an entry. Readers ignore them and work these
 things out for themselves.
 
-Source: `src/lists.js` (header comment), `src/hosted.js` `take`.
+Source: `src/signed/lists.js` (header comment), `src/signed/hosted.js` `take`.
 
 ### 6.3 The running head
 
@@ -1532,7 +1532,7 @@ afterwrd head 2\n<host>\n<list>\n<head(n-1)>\n<n>\n<fp>\n<taken>
 the entry's record fingerprint. For entry 1 the third line is empty. Neither the record's bytes nor its content are in
 the head, only `fp`, so emptying an entry doesn't change any head.
 
-Source: `src/lists.js` `headOf`.
+Source: `src/signed/lists.js` `headOf`.
 
 ### 6.4 Signed heads
 
@@ -1557,7 +1557,7 @@ with the host's current hosting key.
 The same object serves three purposes: the `signedHead` sent with every list read (the host's word on where the list
 ends now), a **receipt** (6.5), and a **checkpoint** (6.6).
 
-Source: `src/lists.js` `signHead`, `checkHead`.
+Source: `src/signed/lists.js` `signHead`, `checkHead`.
 
 ### 6.5 Receipts
 
@@ -1580,8 +1580,8 @@ A receipt is used to catch a host that shows different people different lists:
 - **Leaving a group while waiting.** Someone still waiting to be let into a group can't read its members list; their
   `leave` uses their join's receipt as its `seen` and the join's fingerprint as its `prev`.
 
-Source: `src/hosted.js` `take`; `src/receipts.js`; `src/sentchecks.js` `compareThread`, `answerCheck`;
-`src/groupjoin.js` `waitingPoint`.
+Source: `src/signed/hosted.js` `take`; `src/copies/receipts.js`; `src/friends/sentchecks.js` `compareThread`, `answerCheck`;
+`src/groups/groupjoin.js` `waitingPoint`.
 
 ### 6.6 Checkpoints
 
@@ -1597,7 +1597,7 @@ still match.
 A group's members list is always sent whole, from entry 1, never from a checkpoint: who is in follows from every join
 and approval since the start.
 
-Source: `src/hosted.js` `readList`, `take`; `src/lists.js` `CHECKPOINT`, `Rules.refuse` (`checkpointed`),
+Source: `src/signed/hosted.js` `readList`, `take`; `src/signed/lists.js` `CHECKPOINT`, `Rules.refuse` (`checkpointed`),
 `Rules.startAt`.
 
 ### 6.7 Deleted and removed records
@@ -1637,7 +1637,7 @@ the list is marked deleted for good, so the same id can't be used again. Reading
 found."}` on a person's site (the item, and so the caller's right to see it, has gone), and 410 `{error: "Deleted.",
 deleted: true}` on a group's.
 
-Source: `src/hosted.js` `take`, `readList`, `tombstone`; `src/lists.js` `checkList`; `src/sentchecks.js`
+Source: `src/signed/hosted.js` `take`, `readList`, `tombstone`; `src/signed/lists.js` `checkList`; `src/friends/sentchecks.js`
 `answerCheck`, `checkMarker`, `removersAt`.
 
 ### 6.8 Caps
@@ -1652,8 +1652,8 @@ Source: `src/hosted.js` `take`, `readList`, `tombstone`; `src/lists.js` `checkLi
 A writer's `delete`s count towards their 20 but are never refused by it. Readers check the 20-per-writer cap and the
 list caps; the daily cap is the host's alone. A local test site may set smaller daily limits.
 
-Source: `src/lists.js` `MAX_ENTRIES`, `MAX_ENDINGS`, `PER_AUTHOR`, `Rules.refuse`; `src/members.js` `MAX_MEMBER_ENTRIES`;
-`src/hosted.js` `overDailyRecords`; `src/limits.js` `LIMITS`.
+Source: `src/signed/lists.js` `MAX_ENTRIES`, `MAX_ENDINGS`, `PER_AUTHOR`, `Rules.refuse`; `src/groupsite/members.js` `MAX_MEMBER_ENTRIES`;
+`src/signed/hosted.js` `overDailyRecords`; `src/base/limits.js` `LIMITS`.
 
 ### 6.9 Reading a list
 
@@ -1701,8 +1701,8 @@ An empty members list (a group with nobody but its owner) has no entries and a s
 `checkHead` would refuse; readers accept an empty members list when its `owner` is the group identity's owner, without
 checking a head.
 
-Source: `src/hosted.js` `readList`; `src/friendhost.js`; `src/groupposts.js` `handleGroupItems`, `roleProofs`;
-`src/groupmembers.js` `signedMembers`; `src/groups.js`; `src/groupjoin.js` `checkMembers`.
+Source: `src/signed/hosted.js` `readList`; `src/friends/friendhost.js`; `src/groupsite/groupposts.js` `handleGroupItems`, `roleProofs`;
+`src/groupsite/groupmembers.js` `signedMembers`; `src/groupsite/groups.js`; `src/groups/groupjoin.js` `checkMembers`.
 
 ### 6.10 How a reader checks a list
 
@@ -1752,7 +1752,7 @@ admin by the `roles` the group sent: a `join` by that person on this group, and 
 > Note: if a writer's identity is later closed, their records stop passing `checkRecord` and show as `failed` to
 > readers who read the list again.
 
-Source: `src/lists.js` `checkList`, `Rules`, `GroupRules`; `src/groupposts.js` `groupRules`; `src/groupcopies.js`
+Source: `src/signed/lists.js` `checkList`, `Rules`, `GroupRules`; `src/groupsite/groupposts.js` `groupRules`; `src/groups/groupcopies.js`
 `checkRoles`.
 
 ### 6.11 Reading again, and noticing a fork
@@ -1775,8 +1775,8 @@ With a list read and checked, the writer's site compares it with what it sent:
 | A record taken before the read (by its receipt) and at or after the first entry shown, not in the list | "missing". |
 | A record that checks, by the owner, that their site never sent | "forged": said on Home (a stolen key used elsewhere). |
 
-Source: `src/friendcopies.js` `friendThread`; `src/groupcopies.js` `groupThread`; `src/threads.js`;
-`src/sentchecks.js` `compareThread`.
+Source: `src/friends/friendcopies.js` `friendThread`; `src/groups/groupcopies.js` `groupThread`; `src/copies/threads.js`;
+`src/friends/sentchecks.js` `compareThread`.
 
 ### 6.12 Worked example
 
@@ -1853,7 +1853,7 @@ which puts the comment in Sam's chain even though the reader never sees the comm
 `prev: null` would be refused, "That's out of order.", since his newest record here is the delete.
 
 Source: made by running `public/static/records.js`, `public/static/signed.js` and
-`src/lists.js`.
+`src/signed/lists.js`.
 
 ## 7. Items
 
@@ -1879,8 +1879,8 @@ what a host checks before it takes one, who may see it, and the object a host se
 
 The browser signs every item. The site never makes an item record for its owner.
 
-Source: `public/static/records.js` `makeRecord`, `parseRecord`, `writtenAt`; `src/lists.js` `Rules.refuse`, `listOf`;
-`src/items.js` `checkNewPost`; `src/hosted.js` `takeRecord`.
+Source: `public/static/records.js` `makeRecord`, `parseRecord`, `writtenAt`; `src/signed/lists.js` `Rules.refuse`, `listOf`;
+`src/posts/items.js` `checkNewPost`; `src/signed/hosted.js` `takeRecord`.
 
 ### 7.2 Posts
 
@@ -1915,8 +1915,8 @@ most 16 KiB.
 
 > Note: the host does not refuse unknown keys in a post's content. It stores and passes them on.
 
-Source: `src/items.js` `checkNewPost`, `wrongMentions`; `src/edits.js` `MAX_POST_TEXT`;
-`public/static/records.js` `MAX_RECORD`, `MAX_CONTENT`, `pickedMentions`; `src/groupposts.js` `postTrouble`.
+Source: `src/posts/items.js` `checkNewPost`, `wrongMentions`; `src/edits.js` `MAX_POST_TEXT`;
+`public/static/records.js` `MAX_RECORD`, `MAX_CONTENT`, `pickedMentions`; `src/groupsite/groupposts.js` `postTrouble`.
 
 ### 7.3 Photos
 
@@ -1966,9 +1966,9 @@ post has to go.
 
 **Seeing a photo.** A friend may see a photo item, and read its list, exactly when they may see the post it is in.
 
-Source: `src/items.js` `checkNewPost`, `takePost`, `removePhoto`; `src/posts.js` `checkPhotos`; `src/media.js`
-`MediaStore.receive`, `serve`; `src/share.js` `signedFile`, `signedFor`; `src/friendhost.js` `itemForFriend`,
-`mayCallerSee`; `src/friendcopies.js` `keepCopy`, `signedNow`; `public/static/compose.js`; `public/static/upload.js`.
+Source: `src/posts/items.js` `checkNewPost`, `takePost`, `removePhoto`; `src/posts/posts.js` `checkPhotos`; `src/base/media.js`
+`MediaStore.receive`, `serve`; `src/posts/share.js` `signedFile`, `signedFor`; `src/friends/friendhost.js` `itemForFriend`,
+`mayCallerSee`; `src/friends/friendcopies.js` `keepCopy`, `signedNow`; `public/static/compose.js`; `public/static/upload.js`.
 
 ### 7.4 Polls
 
@@ -2027,8 +2027,8 @@ Polls are public: everyone who can see a poll can see who chose what. A friend's
 checked list when the post is opened, provided it read the list from entry 1 rather than from a checkpoint. If its
 count differs from the host's tally, the page says so.
 
-Source: `src/polls.js` `readPoll`, `choicesMask`; `src/itemkinds.js` `pollTrouble`, `workOut`, `pollShown`;
-`src/items.js` `kindPlan`; `src/archive/routes.js` `friendItemPost`.
+Source: `src/posts/polls.js` `readPoll`, `choicesMask`; `src/posts/itemkinds.js` `pollTrouble`, `workOut`, `pollShown`;
+`src/posts/items.js` `kindPlan`; `src/pages/routes.js` `friendItemPost`.
 
 ### 7.5 Events
 
@@ -2097,9 +2097,9 @@ A change that also changes who is invited carries a new `audience` (7.7). `cance
 good. A change to an event that is off is refused. Readers show the host's taken time of that change as
 `cancelled_at`.
 
-Source: `src/calendar.js` `cleanEvent`, `parseEvent`, `validZone`, `finishedAt`, `eventChanged`; `src/itemkinds.js`
-`eventTrouble`, `workOut`, `eventShown`, `CHANGE_SECONDS`; `src/items.js` `checkNewPost`, `createItem`, `kindPlan`,
-`recordOn`, `MAX_GUESTS`; `src/events.js` `readForSigning`.
+Source: `src/posts/calendar.js` `cleanEvent`, `parseEvent`, `validZone`, `finishedAt`, `eventChanged`; `src/posts/itemkinds.js`
+`eventTrouble`, `workOut`, `eventShown`, `CHANGE_SECONDS`; `src/posts/items.js` `checkNewPost`, `createItem`, `kindPlan`,
+`recordOn`, `MAX_GUESTS`; `src/posts/events.js` `readForSigning`.
 
 ### 7.6 Repeating events and their dates
 
@@ -2150,9 +2150,9 @@ For example, an event starting on Tuesday 1 December 2026 with `FREQ=MONTHLY;BYD
   `GET /_p/items/<id>/dates/<date>` (section 10).
 - **Deleting.** Deleting a repeating event also deletes its date lists.
 
-Source: `src/calendar.js` `parseRule`, `ruleFits`, `ruleDates`, `occurrences`, `readRepeat`, `hasDate`;
-`src/lists.js` `dateList`, `parseListId`, `Rules.refuse`, `GroupRules.actTrouble`; `src/itemkinds.js` `workOut`,
-`dateTally`; `src/items.js` `kindPlan`, `refreshDate`, `dateOver`; `src/groupposts.js` `memberItem`.
+Source: `src/posts/calendar.js` `parseRule`, `ruleFits`, `ruleDates`, `occurrences`, `readRepeat`, `hasDate`;
+`src/signed/lists.js` `dateList`, `parseListId`, `Rules.refuse`, `GroupRules.actTrouble`; `src/posts/itemkinds.js` `workOut`,
+`dateTally`; `src/posts/items.js` `kindPlan`, `refreshDate`, `dateOver`; `src/groupsite/groupposts.js` `memberItem`.
 
 ### 7.7 Audiences: who may see an item
 
@@ -2225,9 +2225,9 @@ The host uses the salt for that one check and doesn't keep it, so the fingerprin
 moment the host takes the record.
 
 Source: `public/static/records.js` `audienceOf`, `parseRecord`; `public/static/ui/sign.js` `signEvent`;
-`public/static/compose.js`; `src/friendlists.js`;
-`src/items.js` `guestsFor`, `createItem`, `kindPlan`, `recordOn`; `src/friendhost.js` `SEES`, `mayCallerSee`,
-`handleFriendItems`; `src/friendcopies.js` `keepCopy`; `src/notes.js` `queueItemNote`, `noteFor`.
+`public/static/compose.js`; `src/friends/friendlists.js`;
+`src/posts/items.js` `guestsFor`, `createItem`, `kindPlan`, `recordOn`; `src/friends/friendhost.js` `SEES`, `mayCallerSee`,
+`handleFriendItems`; `src/friends/friendcopies.js` `keepCopy`; `src/copies/notes.js` `queueItemNote`, `noteFor`.
 
 ### 7.8 Edits and deletes on items
 
@@ -2251,8 +2251,8 @@ The record shapes are in section 5, and the list rules in section 6. As they app
 - **Groups.** An admin's `remove` of the item works like a delete. A host's own `remove` or `close`, signed with its
   hosting key, is described in sections 5 and 10.
 
-Source: `src/items.js` `recordOn`, `itemFromList`, `itemGone`, `removePhoto`; `src/lists.js` `Rules.refuse`;
-`src/hosted.js` `take`, `tombstone`, `tombstoneDates`.
+Source: `src/posts/items.js` `recordOn`, `itemFromList`, `itemGone`, `removePhoto`; `src/signed/lists.js` `Rules.refuse`;
+`src/signed/hosted.js` `take`, `tombstone`, `tombstoneDates`.
 
 ### 7.9 An item as a friend's site is sent it
 
@@ -2303,8 +2303,8 @@ In both, each item is the object below (`itemForFriend`). A group's site sends t
 The reader also caps what it keeps: `text` at 5,000 characters, 20 photos, 20 `earlier` entries, and the newest 60
 `records`.
 
-Source: `src/friendhost.js` `itemForFriend`, `handleFriendItems`, `delegationsFor`; `src/friendcopies.js` `keepItem`,
-`keepCopy`, `signedNow`, `cleanTally`, `stripCancelled`; `src/notes.js` `noteFor`; `src/groupposts.js` `memberItem`.
+Source: `src/friends/friendhost.js` `itemForFriend`, `handleFriendItems`, `delegationsFor`; `src/friends/friendcopies.js` `keepItem`,
+`keepCopy`, `signedNow`, `cleanTally`, `stripCancelled`; `src/copies/notes.js` `noteFor`; `src/groupsite/groupposts.js` `memberItem`.
 
 ### 7.10 Likes
 
@@ -2345,8 +2345,8 @@ news: no note, notice or notification.
 **Photos of a post for chosen friends** (7.7) are seen only through that post: never in an album a friend's site is
 shown (8.13), nor by their fingerprint (`GET /_p/photos/<sha256>`).
 
-Source: `public/static/records.js` `OFF_LIST`, `parseRecord`; `src/likes.js` `takeLike`, `likesOf`, `relayLike`;
-`src/lists.js` `refuse`; `src/friendhost.js`; `src/groupposts.js` `memberItem`.
+Source: `public/static/records.js` `OFF_LIST`, `parseRecord`; `src/posts/likes.js` `takeLike`, `likesOf`, `relayLike`;
+`src/signed/lists.js` `refuse`; `src/friends/friendhost.js`; `src/groupsite/groupposts.js` `memberItem`.
 
 ### 7.11 Birthdays
 
@@ -2390,8 +2390,8 @@ So the most a site could do with this is put up the fixed birthday post on the d
 **Quiet by design.** A comment on a birthday post isn't noted to the owner one by one, nor to the others who commented,
 unless it mentions them (9.2).
 
-Source: `src/birthdays.js`; `src/records.js` `recordTrouble`; `src/friendcopies.js` `keepCopy`, `pullItems`;
-`src/friendhost.js`; `src/notes.js` `noticeOwn`, `queueCommentNote`; `public/static/signprofile.js` `signBirthday`.
+Source: `src/posts/birthdays.js`; `src/signed/records.js` `recordTrouble`; `src/friends/friendcopies.js` `keepCopy`, `pullItems`;
+`src/friends/friendhost.js`; `src/copies/notes.js` `noticeOwn`, `queueCommentNote`; `public/static/signprofile.js` `signBirthday`.
 
 ### 7.12 The diary
 
@@ -2434,7 +2434,7 @@ So a site, or anyone with its database or a download of it, sees that there is a
 how it's labelled. Losing every device loses nothing while the owner has their recovery code; losing the code too
 loses the diary.
 
-Source: `src/diary.js`; `src/items.js` `checkNewPost`, `recordOn`; `public/static/diary.js`; `public/static/compose.js`.
+Source: `src/posts/diary.js`; `src/posts/items.js` `checkNewPost`, `recordOn`; `public/static/diary.js`; `public/static/compose.js`.
 
 ## 8. Friends
 
@@ -2468,7 +2468,7 @@ section 11).
 | `GET /_p/photos/<sha256>` | an approved friend, signed | one photo or video |
 | `GET /files/<sha256>?exp=&sig=` | a browser, unsigned | a file, by a link the owner's site signed |
 
-Source: `src/app.js` `route`; `src/friendcalls.js`; `src/friendhost.js`; `src/connect.js`.
+Source: `src/app.js` `route`; `src/friends/friendcalls.js`; `src/friends/friendhost.js`; `src/friends/connect.js`.
 
 ### 8.1 The friend gate
 
@@ -2497,11 +2497,11 @@ The gate, in order:
 So a stranger, an unsigned call and a call signed by the wrong identity all get the same 401, and nobody can learn
 from this site who its owner is friends with.
 
-A calling site reads these answers as follows (`src/friendcopies.js` `noteAnswer`): 401 means the friend has removed
+A calling site reads these answers as follows (`src/friends/friendcopies.js` `noteAnswer`): 401 means the friend has removed
 this site (its copies of their posts are dropped at once); 403 means their owner has not approved yet; 409, 410 and 429
 mean their site is there; anything else, or no answer, means it is away.
 
-Source: `src/calls.js` `friendCalling`, `switchConnection`; `src/friendcopies.js` `noteAnswer`, `pullItems`.
+Source: `src/signed/calls.js` `friendCalling`, `switchConnection`; `src/friends/friendcopies.js` `noteAnswer`, `pullItems`.
 
 ### 8.2 Making friends with a Connect link
 
@@ -2567,8 +2567,8 @@ identity A just fetched, and only the profile inside it is checked.
 > Note: neither side calls the other back to confirm. B learns A's identity from the signed call; A learns B's from B's
 > address. Each binds the connection to that identity, and every later call is checked against it.
 
-Source: `src/connect.js` `handleConnectLink`, `accept`, `signedName`, `handshake`, `makeFriendLink`, `parseLink`;
-`src/calls.js` `siteCalling`.
+Source: `src/friends/connect.js` `handleConnectLink`, `accept`, `signedName`, `handshake`, `makeFriendLink`, `parseLink`;
+`src/signed/calls.js` `siteCalling`.
 
 ### 8.3 Asking without a link: `POST /_connect/ask`
 
@@ -2611,7 +2611,7 @@ Answer, 200: `{"name", "profile"}` as in 8.2. A's side is the same `handshake`, 
 B keeps why it was asked, to show its owner: the group, the introducer, or (for an introduction marked `asked`) the
 friend in common, shown as "You're both friends with <name>".
 
-Source: `src/connect.js` `ask`, `reasonFor`, `liveIntroduction`, `askToBeFriends`.
+Source: `src/friends/connect.js` `ask`, `reasonFor`, `liveIntroduction`, `askToBeFriends`.
 
 ### 8.4 Waiting, approved, declined
 
@@ -2633,7 +2633,7 @@ A site remembers origins it must not take a linkless ask from again (`declined_a
 its owner declined, and an origin its owner removed (8.6). Asking that origin itself, or approving it, clears the mark.
 A Connect link still works.
 
-Source: `src/connect.js` `decideRequest`, `approve`, `askToBeFriends`, `removeFriend`; `src/friendcopies.js`
+Source: `src/friends/connect.js` `decideRequest`, `approve`, `askToBeFriends`, `removeFriend`; `src/friends/friendcopies.js`
 `waitingFor`, `noteAnswer`.
 
 ### 8.5 Introductions: `POST /_p/introduce`
@@ -2665,7 +2665,7 @@ with, has turned down or has blocked (since 2.3.2).
 On the sending side, an owner may introduce up to 10 friends to each other at once; each call tells one friend about
 one other, and a request makes at most 9 calls. Only friends both ways can be introduced.
 
-Source: `src/connect.js` `receiveIntroduction`, `introduceFriend`, `introduceTogether`, `introducible`.
+Source: `src/friends/connect.js` `receiveIntroduction`, `introduceFriend`, `introduceTogether`, `introducible`.
 
 #### Passing on a request: `POST /_p/ask-through`
 
@@ -2685,7 +2685,7 @@ doesn't say whether that worked. A's site asks C once more a few seconds later i
 not C is B's friend, so A can't find out who B's owner is friends with by asking: only A's request to C (8.3, with
 `via: { "introduction": true }`), which C's owner then sees, shows it. A site makes that request straight after a 200.
 
-Source: `src/connect.js` `passOnAsk`, `askToBeFriends`.
+Source: `src/friends/connect.js` `passOnAsk`, `askToBeFriends`.
 
 ### 8.6 Ending it: `POST /_p/disconnect`
 
@@ -2699,7 +2699,7 @@ mark the caller as declined. Neither side deletes records already on the other's
 
 After this, the caller's calls get 401 (8.1), and per-friend links to files stop working at once (8.12).
 
-Source: `src/friendcalls.js` `handleFriendCalls`; `src/connect.js` `removeFriend`, `decideRequest`; `src/events.js`
+Source: `src/friends/friendcalls.js` `handleFriendCalls`; `src/friends/connect.js` `removeFriend`, `decideRequest`; `src/posts/events.js`
 `friendGone`.
 
 ### 8.7 Reading posts: `GET /_p/items?since=<t>`
@@ -2759,8 +2759,8 @@ background from Home; friends never yet pulled (or still waiting) are pulled whi
 seconds. A friend whose site said 429 is not asked again until its `retry`. Calls time out after 8 seconds and replies
 over 2,000,000 bytes are not read.
 
-Source: `src/friendhost.js` `handleFriendItems`, `itemForFriend`, `mayCallerSee`, `delegationsFor`;
-`src/friendcopies.js` `pullItems`, `pullFriends`, `pullNew`, `keepCopy`; `src/calls.js` `callFriend`.
+Source: `src/friends/friendhost.js` `handleFriendItems`, `itemForFriend`, `mayCallerSee`, `delegationsFor`;
+`src/friends/friendcopies.js` `pullItems`, `pullFriends`, `pullNew`, `keepCopy`; `src/signed/calls.js` `callFriend`.
 
 #### Older posts: `GET /_p/items?before=<t>`
 
@@ -2779,12 +2779,12 @@ before `t` that the caller may see (7.7), newest first by when they were written
 
 The reader keeps what it's sent for a day, so each post opens like any other, then trims it as usual.
 
-Source: `src/friendhost.js` `handleFriendItems`; `src/friendcopies.js` `olderItems`, `trimFriend`.
+Source: `src/friends/friendhost.js` `handleFriendItems`; `src/friends/friendcopies.js` `olderItems`, `trimFriend`.
 
 ### 8.8 Reading one item: `GET /_p/items/<id>[?after=<n>]`
 
 `<id>` is a 43-character item id: a post, or a photo in one (a photo goes by its post). The whole list of that item,
-or only entries after `n`, for a reader that has already checked up to `n` (`src/threads.js`).
+or only entries after `n`, for a reader that has already checked up to `n` (`src/copies/threads.js`).
 
 | Condition | Answer |
 |---|---|
@@ -2800,8 +2800,8 @@ them, so the reader can check and name people it doesn't know.
 The reader checks the whole list against the host's hosting key (section 6). If what's new doesn't follow on from the
 point it checked before, it reads the whole list again and tells its owner if what it checked before has changed.
 
-Source: `src/friendhost.js` `handleFriendItems`, `peopleFor`; `src/hosted.js` `readList`; `src/friendcopies.js`
-`friendThread`; `src/threads.js`.
+Source: `src/friends/friendhost.js` `handleFriendItems`, `peopleFor`; `src/signed/hosted.js` `readList`; `src/friends/friendcopies.js`
+`friendThread`; `src/copies/threads.js`.
 
 ### 8.9 The owner's signed name
 
@@ -2809,7 +2809,7 @@ There's no call for it on its own. A friend's site gets the owner's signed profi
 `POST /_connect/<token>/accept` and `POST /_connect/ask` (8.2, 8.3) and in every `GET /_p/items` answer (8.7), and
 keeps it only if it checks and is newer than the one it holds.
 
-Source: `src/connect.js` `accept`, `ask`; `src/friendhost.js` `handleFriendItems`; `src/friendcopies.js` `pullItems`.
+Source: `src/friends/connect.js` `accept`, `ask`; `src/friends/friendhost.js` `handleFriendItems`; `src/friends/friendcopies.js` `pullItems`.
 
 ### 8.10 Writing: `POST /_p/records`
 
@@ -2856,8 +2856,8 @@ delegation is one it holds and still good), and keeps each in its `sent` table w
 except a `delete`, which is kept to send again. If there was no answer or a 5xx, it is kept as "unsure" and the next
 check (8.11) finds out.
 
-Source: `src/friendhost.js` `handleFriendItems`; `src/items.js` `recordOn`; `src/hosted.js` `takeRecord`,
-`overDailyRecords`; `src/friendcopies.js` `relayRecord`; `src/sentchecks.js` `keepSent`.
+Source: `src/friends/friendhost.js` `handleFriendItems`; `src/posts/items.js` `recordOn`; `src/signed/hosted.js` `takeRecord`,
+`overDailyRecords`; `src/friends/friendcopies.js` `relayRecord`; `src/friends/sentchecks.js` `keepSent`.
 
 ### 8.11 What became of a record: `POST /_p/records/check`
 
@@ -2912,8 +2912,8 @@ friend isn't asked.
 Opening a thread (8.8) also settles records: the writer compares the checked list with its `sent` table, and a record
 the host gave a receipt for, at a point the reader was shown, that isn't in the list, counts as `missing`.
 
-Source: `src/sentchecks.js` `answerCheck`, `mineSince`, `checkSentRound`, `checkHost`, `checkMarker`, `removersAt`,
-`settle`, `compareThread`, `compareMine`; `src/friendhost.js` `handleFriendItems`.
+Source: `src/friends/sentchecks.js` `answerCheck`, `mineSince`, `checkSentRound`, `checkHost`, `checkMarker`, `removersAt`,
+`settle`, `compareThread`, `compareMine`; `src/friends/friendhost.js` `handleFriendItems`.
 
 ### 8.12 Photos and videos: links to files
 
@@ -2944,7 +2944,7 @@ expires, friend or not.
 A reader of the Facebook archive (8.13) takes a link only if it is exactly `<friend's origin>/files/<sha256>?exp=<1–12
 digits>&sig=<43 characters>` for the file it describes.
 
-Source: `src/share.js` `signedFile`, `signedFor`; `src/app.js` `signedFile`, `serveFile`; `src/friends.js`
+Source: `src/posts/share.js` `signedFile`, `signedFor`; `src/app.js` `signedFile`, `serveFile`; `src/move/friends.js`
 `signedLink`.
 
 ### 8.13 The shared Facebook archive and albums
@@ -2976,8 +2976,8 @@ Photos of signed posts are in the album "Posted on afterwrd", which every friend
 The reader keeps only what it can check: every address must be on the friend's own site, every link exactly as in
 8.12, and it reads at most 100 posts, 2,000 albums and 500 photos per answer, and drops any text longer than it expects.
 
-Source: `src/friendcalls.js`; `src/share.js` `sharePosts`, `sharePost`, `shareAlbums`, `shareAlbum`, `sharePhoto`,
-`ownerActor`, `photoShared`; `src/friends.js`; `public/static/activity.js`.
+Source: `src/friends/friendcalls.js`; `src/posts/share.js` `sharePosts`, `sharePost`, `shareAlbums`, `shareAlbum`, `sharePhoto`,
+`ownerActor`, `photoShared`; `src/move/friends.js`; `public/static/activity.js`.
 
 ### 8.14 Blocking
 
@@ -2998,8 +2998,8 @@ is signed and can't leave entries out); the owner's own pages fold them away. Th
 count. The owner can still make friends with them again by using a Connect link of theirs, without unblocking; their
 records are then still refused.
 
-Source: `src/blocks.js` `handleBlocks`, `isBlocked`; `src/connect.js` `accept`, `ask`, `receiveIntroduction`;
-`src/friendhost.js` `handleFriendItems`.
+Source: `src/friends/blocks.js` `handleBlocks`, `isBlocked`; `src/friends/connect.js` `accept`, `ask`, `receiveIntroduction`;
+`src/friends/friendhost.js` `handleFriendItems`.
 
 ### 8.15 Telling the owner: `POST /_p/report`, `POST /_p/reports/check`
 
@@ -3056,7 +3056,7 @@ hourly at most, the longest-unasked first, and says what became of it in Notific
 A group's `report` note (10.12) reaches its admins' sites through their own notice budget (20 a day from a group),
 apart from the one other notices share, so neither crowds out the other.
 
-Source: `src/reports.js`; `src/friendhost.js`, `src/groupposts.js` (the calls); `src/groups.js` (`/_group/admin/reports`).
+Source: `src/groupsite/reports.js`; `src/friends/friendhost.js`, `src/groupsite/groupposts.js` (the calls); `src/groupsite/groups.js` (`/_group/admin/reports`).
 
 ## 9. Notes
 
@@ -3097,7 +3097,7 @@ A site that has moved answers `410`, and one part-way through a move answers `40
 
 The sender reads only the status. 2xx means delivered. Retries are described in 9.6.
 
-Source: `src/notes.js` `receiveNotes`; `src/groupjoin.js` `signedGroup`; `src/calls.js` `friendCalling`; `src/app.js`.
+Source: `src/copies/notes.js` `receiveNotes`; `src/groups/groupjoin.js` `signedGroup`; `src/signed/calls.js` `friendCalling`; `src/app.js`.
 
 ### 9.2 Notes from a friend's site
 
@@ -3180,8 +3180,8 @@ called off, unless they had answered "no".
 it. There is nothing to check: it only touches what that friend's own site sent. If `cancelled` is `true` (the sender says the event
 was still to come), the copy is an event not already called off, and the owner hadn't answered "no", it keeps a "cancelled" notice and may tell their phones.
 
-Source: `src/notes.js` `queueItemNote`, `queueChangeNotes`, `queueCommentNote`, `noteFor`, `receiveItem`,
-`receiveComment`, `receiveChange`, `receiveGone`; `src/friendcopies.js` `keepItem`, `keepCopy`; `src/friendhost.js`
+Source: `src/copies/notes.js` `queueItemNote`, `queueChangeNotes`, `queueCommentNote`, `noteFor`, `receiveItem`,
+`receiveComment`, `receiveChange`, `receiveGone`; `src/friends/friendcopies.js` `keepItem`, `keepCopy`; `src/friends/friendhost.js`
 `itemForFriend`, `delegationsFor`, `peopleFor`.
 
 ### 9.3 Notes from a group's site
@@ -3205,7 +3205,7 @@ Checks 1, 2 and 4 of 9.2 apply, with the group's hosting key and the group as ho
 differently: `"That isn't a post in this group."` for an `item`, `"That doesn't check."` for a record, and `"The
 group's identity couldn't be checked."`.
 
-Source: `src/groupcopies.js` `receiveGroupNote`, `groupClosed`, `dateCalledOff`; `src/groupposts.js` `groupNoteFor`,
+Source: `src/groups/groupcopies.js` `receiveGroupNote`, `groupClosed`, `dateCalledOff`; `src/groupsite/groupposts.js` `groupNoteFor`,
 `queueToPeople`.
 
 ### 9.4 Mention receipts: POST /_p/mention
@@ -3265,8 +3265,8 @@ entry `n` there has the same `fp` and running head, the receipt is `ok`. If it d
 the owner gets a notice saying the host isn't showing them what it told the writer it took. If the host can't be
 reached, it is asked again next time. After 2 days it is left unchecked.
 
-Source: `src/receipts.js` `queueReceipts`, `receiptFor`, `sendReceipt`, `receiveReceipt`, `checkReceipts`,
-`checkGroupReceipts`; `src/calls.js` `knownCalling`.
+Source: `src/copies/receipts.js` `queueReceipts`, `receiptFor`, `sendReceipt`, `receiveReceipt`, `checkReceipts`,
+`checkGroupReceipts`; `src/signed/calls.js` `knownCalling`.
 
 ### 9.5 Mentions and @here on the wire
 
@@ -3287,7 +3287,7 @@ Who hears about a mention:
 group sends an `item` note with `here: true` to every member. The receiver treats it as @here only if both the note's
 `here` and the signed content's `here` are `true`.
 
-Source: `public/static/records.js` `pickedMentions`, `says`; `src/notes.js`; `src/groupcopies.js` `receiveGroupNote`.
+Source: `public/static/records.js` `pickedMentions`, `says`; `src/copies/notes.js`; `src/groups/groupcopies.js` `receiveGroupNote`.
 
 ### 9.6 Notices, phones and limits on the receiving side
 
@@ -3311,8 +3311,8 @@ own VAPID key and encrypted for each device, to the devices the owner has turned
 @here, invitations, changes and calling off of events, and reports that something might be illegal (8.15, 9.3). A friend's note can at most make the receiving site decide
 to do this, within the limits above.
 
-Source: `src/notes.js` `keepNotice`, `tellMention`; `src/notify.js` `pushAllowed`, `writerMayBuzz`, `MENTION_PUSH`;
-`src/limits.js` `LIMITS`; `src/push.js`.
+Source: `src/copies/notes.js` `keepNotice`, `tellMention`; `src/owner/notify.js` `pushAllowed`, `writerMayBuzz`, `MENTION_PUSH`;
+`src/base/limits.js` `LIMITS`; `src/owner/push.js`.
 
 ### 9.7 Delivery: the Outbox
 
@@ -3343,8 +3343,8 @@ A `410` (moved) counts as final: the friend sees the post at their next read, fr
 than a site takes (64 KiB) is sent without the post's `records` (its edits and changes: the friend's next read brings
 them), and not at all if it's still too big.
 
-Source: `src/outbox.js` `Outbox.sendNote`, `Outbox.sendNotes`, `prepareNotes`, `NOTE_RETRY_SECONDS`;
-`src/receipts.js` `sendReceipt`; `src/calls.js` `callFriend`.
+Source: `src/base/outbox.js` `Outbox.sendNote`, `Outbox.sendNotes`, `prepareNotes`, `NOTE_RETRY_SECONDS`;
+`src/copies/receipts.js` `sendReceipt`; `src/signed/calls.js` `callFriend`.
 
 ## 10. Groups
 
@@ -3392,15 +3392,15 @@ Limits that apply throughout:
 
 | Limit | Value | Where |
 |---|---|---|
-| Members besides the owner | 1,000 | `src/groups.js` `MAX_MEMBERS` |
+| Members besides the owner | 1,000 | `src/groupsite/groups.js` `MAX_MEMBERS` |
 | Requests waiting at once | 50 | `MAX_WAITING` |
 | An unanswered request is dropped from the site's table after | 7 days | `WAITING_SECONDS` |
 | An invite link lasts | 14 days | `LINK_SECONDS` |
 | Requests one invite link can carry | 100 | `LINK_REQUESTS` |
-| Entries in a members list | 20,000 | `src/members.js` `MAX_MEMBER_ENTRIES` |
+| Entries in a members list | 20,000 | `src/groupsite/members.js` `MAX_MEMBER_ENTRIES` |
 | Group name / about / rules | 100 / 1,000 / 2,000 characters | `MAX_GROUP_NAME`, `MAX_GROUP_ABOUT`, `MAX_GROUP_RULES` |
 | A post's text | 5,000 characters | `MAX_GROUP_TEXT` |
-| A comment's text | 2,000 characters | `src/archive/comments.js` `MAX_COMMENT` |
+| A comment's text | 2,000 characters | `src/pages/comments.js` `MAX_COMMENT` |
 | Photos in one post | 8 | `MAX_GROUP_PHOTOS` |
 | One photo / one thumbnail | 8,000,000 / 1,000,000 bytes | `PHOTO_BYTES`, `THUMB_BYTES` |
 | All the group's photos | 1,000,000,000 bytes | `GROUP_BYTES` |
@@ -3408,7 +3408,7 @@ Limits that apply throughout:
 | @here | 3 a day per member, 10 a day for the group | `HERE_LIMITS` |
 | A closed group goes on answering for | 30 days | `CLOSE_SECONDS` |
 
-Source: `src/app.js` `route`, `routeGroup`; `src/groups.js` (constants).
+Source: `src/app.js` `route`, `routeGroup`; `src/groupsite/groups.js` (constants).
 
 ### 10.2 Setting up: ping, claim, identity
 
@@ -3446,7 +3446,7 @@ this address is how the owner is recognised, and only for `POST /_group/identity
 ```
 
 The bytes are `JSON.stringify` of exactly these fields in this order (section 3). `passkeys` is always empty and there
-is no `recovery`: a document with `owner` and any passkey or recovery key is refused (`src/identity.js`). The owner
+is no `recovery`: a document with `owner` and any passkey or recovery key is refused (`src/signed/identity.js`). The owner
 signs it in their browser with one of their passkeys registered at their own site's address: a passkey statement
 (section 3) over the single fingerprint `fingerprintOf("identity", bytes)`, with a nonce from their site. The chain
 sent is one entry: `{"bytes": "<base64url>", "sig": {"passkey": <statement>}}`. The group's person id is that
@@ -3473,8 +3473,8 @@ its owner the owner's person id) and records the owner's person id on the owner'
 From then on the group publishes `{v: 2, chain, owner}` at `/.well-known/afterwrd` (section 4), and a reader checks the
 group's chain with the owner's.
 
-Source: `src/groups.js` `handleGroupApi`, `claim`; `src/groupidentity.js` `handleGroupIdentity`, `setGroupIdentity`;
-`src/membership.js` `claimGroup`; `src/identity.js` `parseIdentity`, `readIdentity`.
+Source: `src/groupsite/groups.js` `handleGroupApi`, `claim`; `src/groupsite/groupidentity.js` `handleGroupIdentity`, `setGroupIdentity`;
+`src/groups/membership.js` `claimGroup`; `src/signed/identity.js` `parseIdentity`, `readIdentity`.
 
 ### 10.3 The members list
 
@@ -3497,7 +3497,7 @@ Its records (section 5 for the envelope):
 | `leave` | the member, or someone waiting | none | none | they're out |
 | `close` | the owner | none | none | the group is closed (10.13) |
 
-The rules, from `src/members.js` `MemberRules.refuse`. These rules are used both by the group when it takes a record and
+The rules, from `src/groupsite/members.js` `MemberRules.refuse`. These rules are used both by the group when it takes a record and
 by a member's site when it reads the list. A record is refused if:
 
 - it would be entry 20,001 or later (22,001 for a `leave`, `remove` or `close`, so a full list can still end: each
@@ -3542,7 +3542,7 @@ Its content is `{"name":"Sam Taylor"}`, sent beside it with its salt. The group'
 
 (The ids here are fingerprints of placeholder bytes, not of real identity documents.)
 
-Source: `src/members.js` `MemberRules`; `src/lists.js` `Rules.order`; `src/hosted.js` `rulesKind`, `readList`, `take`;
+Source: `src/groupsite/members.js` `MemberRules`; `src/signed/lists.js` `Rules.order`; `src/signed/hosted.js` `rulesKind`, `readList`, `take`;
 `public/static/ui/groupsign.js`.
 
 ### 10.4 Invite links and joining
@@ -3603,8 +3603,8 @@ The joiner's name comes from the `join`'s checked content: trimmed and cut to 10
 The joiner's site keeps the `join` and its receipt (10.14). The joiner now waits. They can make one call: take the
 request back with a `leave` (10.7).
 
-Source: `src/groups.js` `linkedGroup`, `handleJoinLink`; `src/groupmembers.js` `takeJoin`, `theirs`;
-`src/membership.js` `linkInfo`; `src/groupjoin.js` `joinPoint`, `joinSigned`.
+Source: `src/groupsite/groups.js` `linkedGroup`, `handleJoinLink`; `src/groupsite/groupmembers.js` `takeJoin`, `theirs`;
+`src/groups/membership.js` `linkInfo`; `src/groups/groupjoin.js` `joinPoint`, `joinSigned`.
 
 ### 10.5 Members' sites and the group, calling each other
 
@@ -3659,9 +3659,9 @@ The group makes two kinds of call:
   is the one in `receipt`, signed by the group's current hosting key. It never forgets a group it made itself. It
   answers `{"ok": true}` either way.
 
-Source: `src/groupmembers.js` `signedMember`, `identityAgain`, `callMember`; `src/membership.js` `tellGroupsIdentity`;
-`src/groups.js` `tellRemoved`; `src/groupjoin.js`
-`signedGroup`; `src/membership.js` `handleMember`, `removedForSure`; `src/notes.js` `receiveNotes`.
+Source: `src/groupsite/groupmembers.js` `signedMember`, `identityAgain`, `callMember`; `src/groups/membership.js` `tellGroupsIdentity`;
+`src/groupsite/groups.js` `tellRemoved`; `src/groups/groupjoin.js`
+`signedGroup`; `src/groups/membership.js` `handleMember`, `removedForSure`; `src/copies/notes.js` `receiveNotes`.
 
 ### 10.6 Reading who's in
 
@@ -3735,8 +3735,8 @@ site that has checked the list before asks only for what's after where it got to
 stood. If what comes back doesn't follow on, it reads the list whole again. Replies to the members calls may be up to
 8 MB (others, 2 MB): a whole list at 1,000 members is about 4.6 MB.
 
-Source: `src/groups.js` `groupObject`, `groupMembers`; `src/groupmembers.js` `signedMembers`; `src/groupjoin.js`
-`checkMembers`, `checkedMembers`; `src/membership.js` `parseGroup`, `parseGroupMembers`, `call`.
+Source: `src/groupsite/groups.js` `groupObject`, `groupMembers`; `src/groupsite/groupmembers.js` `signedMembers`; `src/groups/groupjoin.js`
+`checkMembers`, `checkedMembers`; `src/groups/membership.js` `parseGroup`, `parseGroupMembers`, `call`.
 
 ### 10.7 `POST /_group/records`
 
@@ -3772,8 +3772,8 @@ The member's site keeps what it sent with the receipt (10.14). If a `leave` does
 again in the background, for up to 30 days (section 8), to the same path. An answer of 409 `"duplicate"` counts as
 taken.
 
-Source: `src/groupmembers.js` `takeMemberRecord`; `src/groups.js` `handleGroupApi`; `src/groupjoin.js`
-`membersPoint`, `waitingPoint`, `relayGroupRecord`; `src/sentchecks.js` `resend`.
+Source: `src/groupsite/groupmembers.js` `takeMemberRecord`; `src/groupsite/groups.js` `handleGroupApi`; `src/groups/groupjoin.js`
+`membersPoint`, `waitingPoint`, `relayGroupRecord`; `src/friends/sentchecks.js` `resend`.
 
 ### 10.8 Admin calls
 
@@ -3796,7 +3796,7 @@ signed call. A pinned post is still its writer's signed post: the group chooses 
 
 Anything else under `/_group/` is 404 `{"error": "Not found."}`.
 
-Source: `src/groups.js` `handleGroupApi`; `src/membership.js` `admin`, `handleGroupActions`.
+Source: `src/groupsite/groups.js` `handleGroupApi`; `src/groups/membership.js` `admin`, `handleGroupActions`.
 
 ### 10.9 Posts on a group's site
 
@@ -3808,7 +3808,7 @@ signed by its owner. The calls have the same paths as a person's site's (section
 - **What a post may be.** Content `type` is `"post"` or `"event"`. Its text must already be normalised (CRLF to LF,
   trimmed): if it isn't, the post is refused. At most 5,000 characters. A post needs text or photos; a poll needs its
   question. An event has no photos or poll and may repeat. Up to 20 photos (`afterwrd:maxPhotos`).
-- **The list rules** are `src/lists.js` `GroupRules`. Their `remove` and `calloff` differ from section 6:
+- **The list rules** are `src/signed/lists.js` `GroupRules`. Their `remove` and `calloff` differ from section 6:
   - `remove` (an entry or the whole post) comes from the group's owner or an admin, not the post's writer.
   - `calloff`, about an event, comes from an admin or the owner, or for one date of a repeating event, also from the
     event's writer.
@@ -3868,8 +3868,8 @@ signed by its owner. The calls have the same paths as a person's site's (section
 - **`POST /_p/report`** and **`POST /_p/reports/check`** are as in 8.15. A member may report any member's post or
   comment but their own.
 
-Source: `src/groupposts.js` `handleGroupItems`, `postTrouble`, `newPost`, `takeGroupPost`, `memberRecord`,
-`memberItem`, `roleProofs`, `groupRules`; `src/lists.js` `GroupRules`; `src/groupcopies.js` `pullGroup`, `fillGaps`,
+Source: `src/groupsite/groupposts.js` `handleGroupItems`, `postTrouble`, `newPost`, `takeGroupPost`, `memberRecord`,
+`memberItem`, `roleProofs`, `groupRules`; `src/signed/lists.js` `GroupRules`; `src/groups/groupcopies.js` `pullGroup`, `fillGaps`,
 `groupThread`, `checkRoles`.
 
 ### 10.10 Photos in groups
@@ -3905,8 +3905,8 @@ The group gives each member their own links to its files in what it sends them: 
 These are friend-style links (section 8) keyed by the member's row number. They last until the end of the next UTC day
 and work only while that member is in. Anyone else's request for a file is refused.
 
-Source: `src/groupposts.js` `newPost`; `src/groups.js` `copyPhotos`; `src/groupcopies.js` `postSigned`;
-`src/friends.js` `signedLink`; `src/share.js` `signedFile`, `signedFor`.
+Source: `src/groupsite/groupposts.js` `newPost`; `src/groupsite/groups.js` `copyPhotos`; `src/groups/groupcopies.js` `postSigned`;
+`src/move/friends.js` `signedLink`; `src/posts/share.js` `signedFile`, `signedFor`.
 
 ### 10.11 Mentions and @here
 
@@ -3929,7 +3929,7 @@ A post with @here goes as an `item` note with `here: true` to every member (10.1
 note only to those it mentions. Mention receipts (section 9) are sent by the writer's own site, with the group's
 receipt, not by the group.
 
-Source: `src/groupposts.js` `wrongMentions`, `takeHere`, `newPost`; `src/groupcopies.js` `relayToGroup`.
+Source: `src/groupsite/groupposts.js` `wrongMentions`, `takeHere`, `newPost`; `src/groups/groupcopies.js` `relayToGroup`.
 
 ### 10.12 Notes a group sends
 
@@ -3974,8 +3974,8 @@ the group's identity names them). An `item` note's item is checked as a pull's a
 A group never sends a plain `gone` for a post that was deleted or removed. Members learn of those from the next pull's
 `gone`.
 
-Source: `src/groupposts.js` `groupNoteFor`, `sameForMembers`, `queueToPeople`, `queueComment`, `answering`;
-`src/outbox.js` `prepareNotes`, `sendNote`; `src/groupcopies.js` `receiveGroupNote`, `groupClosed`, `dateCalledOff`.
+Source: `src/groupsite/groupposts.js` `groupNoteFor`, `sameForMembers`, `queueToPeople`, `queueComment`, `answering`;
+`src/base/outbox.js` `prepareNotes`, `sendNote`; `src/groups/groupcopies.js` `receiveGroupNote`, `groupClosed`, `dateCalledOff`.
 
 ### 10.13 Closing a group
 
@@ -4002,8 +4002,8 @@ Worker. After the group has gone, `end` answers `{"ok": true}` to any caller, me
 
 Members' sites stop pulling from a group 30 days after it closed, and delete their copies of its posts then.
 
-Source: `src/groups.js` `closed`, `empty`, `groupGone`, `handleGroupApi`; `src/groupsites.js` `askToEnd`;
-`src/groupcopies.js` `pullGroups`, `groupClosed`.
+Source: `src/groupsite/groups.js` `closed`, `empty`, `groupGone`, `handleGroupApi`; `src/groups/groupsites.js` `askToEnd`;
+`src/groups/groupcopies.js` `pullGroups`, `groupClosed`.
 
 ### 10.14 What a member's site keeps
 
@@ -4031,8 +4031,8 @@ The site forgets the group, its copies and notices, when the group takes its `le
 removed. Once the group has gone, it's forgotten when the owner here takes it off their list. The site's own copies of
 what it sent stay.
 
-Source: `src/groupjoin.js` `keepSent`, `relayGroupRecord`; `src/groupcopies.js` `pullGroup`, `trim`, `pullGroups`,
-`postSigned`, `relayToGroup`; `src/membership.js` `refresh`, `forgetGroup`; `src/sentchecks.js` `keepSent`.
+Source: `src/groups/groupjoin.js` `keepSent`, `relayGroupRecord`; `src/groups/groupcopies.js` `pullGroup`, `trim`, `pullGroups`,
+`postSigned`, `relayToGroup`; `src/groups/membership.js` `refresh`, `forgetGroup`; `src/friends/sentchecks.js` `keepSent`.
 
 ### 10.15 Rules, removed members, and clearing up
 
@@ -4052,7 +4052,7 @@ Added for safety (docs/safety-plan.md 3.4); a group's site from before answers a
   removed by the group. They aren't held to the per-person cap. The member is out before any of it starts; it goes 300
   at a time, carrying on whenever an admin next reads `GET /_group/admin/members`.
 
-Source: `src/groups.js`, `src/groupmembers.js` `takeJoin`, `takeMemberRecord`; `src/groupposts.js` `clearUp`.
+Source: `src/groupsite/groups.js`, `src/groupsite/groupmembers.js` `takeJoin`, `takeMemberRecord`; `src/groupsite/groupposts.js` `clearUp`.
 
 ### 10.16 Albums
 
@@ -4081,8 +4081,8 @@ sends them as several posts, the words with the first.
 before `before` (or now), newest first, with `more`. `GET /_p/items?photos=1` does the same for every post with photos,
 for the group's Photos. Members' sites check each post as they would any other, and don't keep them.
 
-Source: `src/groups.js` `albumCall`, `groupObject`; `src/groupposts.js` `newPost`, `handleGroupItems`;
-`src/membership.js` `albumsOf`; `src/groupcopies.js` `groupPhotoPosts`; `public/static/compose.js`.
+Source: `src/groupsite/groups.js` `albumCall`, `groupObject`; `src/groupsite/groupposts.js` `newPost`, `handleGroupItems`;
+`src/groups/membership.js` `albumsOf`; `src/groups/groupcopies.js` `groupPhotoPosts`; `public/static/compose.js`.
 
 ## 11. Site checks
 
@@ -4157,7 +4157,7 @@ check uses these fields from it:
 The code carries the SHA-256 of every site file and serves a file only if its bytes match. So checking the code
 covers the site files too, provided every request for them reaches the code (11.2, the last row).
 
-Source: `src/signing.js` `signedList`, `signedText`, `signedText2`; `src/static.js` `serveStatic`;
+Source: `src/update/signing.js` `signedList`, `signedText`, `signedText2`; `src/base/static.js` `serveStatic`;
 `scripts/release.mjs`; `scripts/sign.mjs` `etagOf`.
 
 ### 11.2 What a check compares
@@ -4180,7 +4180,7 @@ The checking site reads Cloudflare's API (`https://api.cloudflare.com/client/v4`
 
 A check also reads every upload since the last complete check (11.4).
 
-Source: `src/checks.js` `checkSite`, `siteFiles`, `BINDINGS`; `src/app.js` (`/_version`).
+Source: `src/update/checks.js` `checkSite`, `siteFiles`, `BINDINGS`; `src/app.js` (`/_version`).
 
 ### 11.3 Allowing it: Cloudflare's sign-in
 
@@ -4217,8 +4217,8 @@ What each return path asks for:
 | `/_cloudflare/checks-done` | `offline_access workers-scripts.content_read` | as above (11.4) |
 | `/_auth/recover/done` | `workers-scripts.edit` | nothing: used once, to prove the owner can change the site's Worker |
 
-Source: `src/cloudflare.js` `allowLink`, `allowPage`, `exchangeCode`, `donePage`; `src/auto.js`, `src/friendchecks.js`
-`handleChecksConnect`, `src/recover.js`; `installer/connect.html`.
+Source: `src/update/cloudflare.js` `allowLink`, `allowPage`, `exchangeCode`, `donePage`; `src/update/auto.js`, `src/update/friendchecks.js`
+`handleChecksConnect`, `src/owner/recover.js`; `installer/connect.html`.
 
 ### 11.4 Automatic checks
 
@@ -4256,7 +4256,7 @@ For each friend picked:
 Each part runs in a request of its own to the checking site's own address, so each has its own allowance of
 outgoing calls. These are internal and not part of the protocol.
 
-Source: `src/friendchecks.js` `handleChecksConnect`, `letOn`, `giveCheckToken`, `checkAccess`, `runFriendChecks`,
+Source: `src/update/friendchecks.js` `handleChecksConnect`, `letOn`, `giveCheckToken`, `checkAccess`, `runFriendChecks`,
 `whoToCheck`, `checkFriend`, `uploadsSince`, `friendCheckStep`.
 
 ### 11.5 The calls
@@ -4290,7 +4290,7 @@ All are signed calls from a friend's site (section 2), answered only to approved
 
 Free text from the checker never reaches the receiver's pages: only codes, which the receiver turns into its own words.
 
-Source: `src/friendcalls.js` `handleFriendCalls`; `src/checks.js` `receiveChecked`; `src/friendchecks.js` `giveCheckToken`, `askFriendsToCheckSoon`, `receiveCheckSoon`,
+Source: `src/friends/friendcalls.js` `handleFriendCalls`; `src/update/checks.js` `receiveChecked`; `src/update/friendchecks.js` `giveCheckToken`, `askFriendsToCheckSoon`, `receiveCheckSoon`,
 `receiveCheckFailed`, `findingCodes`, `FOUND`.
 
 ## 12. Security considerations
