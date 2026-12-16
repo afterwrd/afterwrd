@@ -10,7 +10,7 @@ import { namesFor } from "../items.js";
 import { callFriend } from "../calls.js";
 import { raised, REASONS } from "../reports.js";
 import * as friend from "../friends.js";
-import * as groups_ from "../groupcopies.js";
+import * as groupcopies from "../groupcopies.js";
 import { onCloudflare } from "../hosting.js";
 import { isId, now } from "../util.js";
 import { safeNext } from "../auth.js";
@@ -128,7 +128,7 @@ export async function friendReportForm(ctx, params, id) {
 export async function groupReportForm(ctx, params, id) {
   const g = await first(ctx.db, `SELECT * FROM groups WHERE id = ? AND ${groupSignedSql()}`, [Number(id)]);
   const ask = g && reportAsk(ctx, params, { where: "group", place: Number(g.id), to: "the admins", placeName: String(g.name) });
-  const what = ask && reportedIn(await attempt(ctx.env, "Reading a group's post to report it", groups_.groupThread(ctx.env, ctx.url.origin, g, ask.item)), ask.about);
+  const what = ask && reportedIn(await attempt(ctx.env, "Reading a group's post to report it", groupcopies.groupThread(ctx.env, ctx.url.origin, g, ask.item)), ask.about);
   return what ? { ...ask, what } : null;
 }
 

@@ -12,8 +12,8 @@ import { thread as itemComments } from "../items.js";
 import { dateKey, datesOf, eventDays, finishedAt, hasDate, icsFile, monthAround, monthSpan, readDay, readMonth, readWeek, ruleDates, weekSpan } from "../calendar.js";
 import { MAX_GROUP_PHOTOS, maxMembers } from "../groups.js";
 import { whereAmI } from "../deploy.js";
-import * as groups from "../membership.js";
-import * as groups_ from "../groupcopies.js";
+import * as membership from "../membership.js";
+import * as groupcopies from "../groupcopies.js";
 import { selfHosted, serverCommand } from "../hosting.js";
 import { now, withoutKeys } from "../util.js";
 import { safeNext } from "../auth.js";
@@ -84,7 +84,7 @@ export async function eventsIndex(ctx, params) {
   // Groups' events are kept here as copies (groupcopies.js): nothing to ask. Each date of a repeating one (6d) on its
   // own, with the owner's answer to it.
   for (const g of joined.results) {
-    for (const p of await groups_.groupEvents(ctx.env, g, [], { from, to })) {
+    for (const p of await groupcopies.groupEvents(ctx.env, g, [], { from, to })) {
       for (const d of datesOf(p.event, { from, to })) {
         if (d.answer === "no" || !inSpan(d)) continue;
         items.push(calendarItem(d, { kind: "group", href: `/groups/${g.id}/posts/${p.id}${d.date ? `?date=${d.date}` : ""}`, who: g.name, answer: d.answer }));
@@ -126,7 +126,7 @@ export async function groupJoin(ctx, params) {
   // so another site can't make this one fetch an address of its choosing just by being visited.
   if (ctx.fromElsewhere) return { confirm: true, link };
   try {
-    const info = await groups.linkInfo(ctx.env, ctx.url, link);
+    const info = await membership.linkInfo(ctx.env, ctx.url, link);
     if (info.joined) return Response.redirect(`${ctx.url.origin}/groups/${info.joined}`, 302);
     return { info, link };
   } catch (error) {
@@ -150,16 +150,16 @@ function problemKind(error) {
  * without its keys.
  */
 export async function fromGroup(ctx, id, load) {
-  const membership = await first(ctx.db, `SELECT * FROM groups WHERE id = ? AND ${groupJoinedSql()}`, [Number(id)]);
-  if (!membership) return null;
+  const joined = await first(ctx.db, `SELECT * FROM groups WHERE id = ? AND ${groupJoinedSql()}`, [Number(id)]);
+  if (!joined) return null;
   let data;
   try {
-    data = await load(membership);
+    data = await load(joined);
   } catch (error) {
-    throw new Problem(groupProblem, { membership: withoutKeys(membership), message: error.message, kind: problemKind(error) });
+    throw new Problem(groupProblem, { membership: withoutKeys(joined), message: error.message, kind: problemKind(error) });
   }
   // The membership last, so nothing the group's site said can stand in for it.
-  return data instanceof Response ? data : { ...data, membership: withoutKeys(membership) };
+  return data instanceof Response ? data : { ...data, membership: withoutKeys(joined) };
 }
 
 export async function groupHome(ctx, params, id) {
@@ -167,15 +167,15 @@ export async function groupHome(ctx, params, id) {
     // One whose setting up didn't finish (no identity): only finishing it, or taking it off the list.
     if (!g.identity) return { unset: true };
     // Closed, and its 30 days are up: gone (groups.js).
-    if (groups.groupGoneHere(g)) return { gone: true };
+    if (membership.groupGoneHere(g)) return { gone: true };
     // Its newest posts kept here, after asking what's changed (groupcopies.js); older ones read.
     const before = Number(params.get("before")) || null;
     // With one of the group's labels (public/static/labels.js), from what's kept here.
     const label = tidyLabel(params.get("label") ?? "") ?? "";
-    const got = await groups_.groupPosts(ctx.env, ctx.url.origin, g, { before: label ? null : before, label });
+    const got = await groupcopies.groupPosts(ctx.env, ctx.url.origin, g, { before: label ? null : before, label });
     if (got.error || !got.info) throw got.error ?? new Error("The group's site sent something unexpected.");
     // Its pinned posts, at the top of its newest page (and not again below them).
-    const pinned = !before && !label ? await groups_.pinnedPosts(ctx.env, ctx.url.origin, g, got.info.pinned ?? [], got.info.people) : [];
+    const pinned = !before && !label ? await groupcopies.pinnedPosts(ctx.env, ctx.url.origin, g, got.info.pinned ?? [], got.info.people) : [];
     const pinnedIds = new Set(pinned.map((p) => p.id));
     return { group: got.info, posts: got.posts.filter((p) => !pinnedIds.has(p.id)), pinned, next: label ? null : got.next, before,
       maxPhotos: MAX_GROUP_PHOTOS, label };
@@ -189,10 +189,10 @@ export async function groupHome(ctx, params, id) {
 export async function groupPhotos(ctx, params, id) {
   return fromGroup(ctx, id, async (g) => {
     if (!g.identity) throw new Error("This group isn't set up yet: finish setting it up from its page.");
-    if (groups.groupGoneHere(g)) throw Object.assign(new Error("This group has closed, and gone."), { kind: "gone" });
-    const info = await groups_.pullGroup(ctx.env, ctx.url.origin, g);
+    if (membership.groupGoneHere(g)) throw Object.assign(new Error("This group has closed, and gone."), { kind: "gone" });
+    const info = await groupcopies.pullGroup(ctx.env, ctx.url.origin, g);
     const before = Number(params.get("before")) || null;
-    const [albums, got] = await Promise.all([groups.albumsOf(ctx.env, g), groups_.groupPhotoPosts(ctx.env, ctx.url.origin, g, { before })]);
+    const [albums, got] = await Promise.all([membership.albumsOf(ctx.env, g), groupcopies.groupPhotoPosts(ctx.env, ctx.url.origin, g, { before })]);
     if (got.error) throw got.error;
     return { group: info, albums, posts: got.posts, next: got.next, before, me: (await ownHost(ctx.env))?.person ?? null };
   });
@@ -201,10 +201,10 @@ export async function groupPhotos(ctx, params, id) {
 /** One of a group's albums (PROTOCOL.md 10.16): its photos, newest first, a page of posts at a time, and adding to it. */
 export async function groupAlbum(ctx, params, id, albumId) {
   return fromGroup(ctx, id, async (g) => {
-    if (!g.identity || groups.groupGoneHere(g)) throw new Error("That album isn't there any more.");
-    const info = await groups_.pullGroup(ctx.env, ctx.url.origin, g);
+    if (!g.identity || membership.groupGoneHere(g)) throw new Error("That album isn't there any more.");
+    const info = await groupcopies.pullGroup(ctx.env, ctx.url.origin, g);
     const before = Number(params.get("before")) || null;
-    const [albums, got] = await Promise.all([groups.albumsOf(ctx.env, g), groups_.groupPhotoPosts(ctx.env, ctx.url.origin, g, { album: albumId, before })]);
+    const [albums, got] = await Promise.all([membership.albumsOf(ctx.env, g), groupcopies.groupPhotoPosts(ctx.env, ctx.url.origin, g, { album: albumId, before })]);
     const album = albums.albums.find((a) => a.id === albumId);
     if (!album) throw new Error("That album isn't there any more. Its photos are still in Photos.");
     if (got.error) throw got.error;
@@ -219,11 +219,11 @@ export async function groupAlbum(ctx, params, id, albumId) {
 export async function groupItemPost(ctx, params, id, itemId, photo = null) {
   return fromGroup(ctx, id, async (g) => {
     if (!g.identity) throw new Error("That post isn't there any more.");
-    const info = await groups_.pullGroup(ctx.env, ctx.url.origin, g);
-    let item = (await groups_.groupCopy(ctx.env, g, itemId, info?.people)) ?? (await groups_.fetchGroupItem(ctx.env, ctx.url.origin, g, itemId, info?.people));
+    const info = await groupcopies.pullGroup(ctx.env, ctx.url.origin, g);
+    let item = (await groupcopies.groupCopy(ctx.env, g, itemId, info?.people)) ?? (await groupcopies.fetchGroupItem(ctx.env, ctx.url.origin, g, itemId, info?.people));
     if (!item) throw new Error("That post isn't there any more.");
     // Its photo links run out or soon will (groupcopies.js refreshGroupLinks): asked for again, with new ones.
-    if (await groups_.refreshGroupLinks(ctx.env, ctx.url.origin, g, [item])) item = (await groups_.groupCopy(ctx.env, g, itemId, info?.people)) ?? item;
+    if (await groupcopies.refreshGroupLinks(ctx.env, ctx.url.origin, g, [item])) item = (await groupcopies.groupCopy(ctx.env, g, itemId, info?.people)) ?? item;
     if (photo !== null) {
       const at = Number(photo);
       if (!(at >= 1 && at <= item.photos.length) || !item.photos[at - 1]?.item) throw new Error("That photo isn't there any more.");
@@ -255,7 +255,7 @@ export async function groupItemPost(ctx, params, id, itemId, photo = null) {
       const at = now();
       const date = asked && hasDate(item.event, asked) ? asked
         : ruleDates(item.event).find((d) => !item.event.skipped.includes(d) && dateOver(item.event, d) > at) ?? null;
-      const t = date ? await groups_.groupDate(ctx.env, ctx.url.origin, g, itemId, date, shown.admins ?? new Set()) : null;
+      const t = date ? await groupcopies.groupDate(ctx.env, ctx.url.origin, g, itemId, date, shown.admins ?? new Set()) : null;
       if (t && !t.error) {
         if (t.problem) shown.problem ??= `${g.name}'s site sent answers for ${date} that don't add up, so what's after that isn't shown.`;
         const copy = await ctx.db.prepare("SELECT tally FROM copies WHERE id = ? AND group_id = ?").bind(itemId, g.id).first();
@@ -269,7 +269,7 @@ export async function groupItemPost(ctx, params, id, itemId, photo = null) {
         shown.checkedDate = date;
       }
     }
-    item = (await groups_.groupCopy(ctx.env, g, itemId, info?.people)) ?? item;
+    item = (await groupcopies.groupCopy(ctx.env, g, itemId, info?.people)) ?? item;
     const { admins: _, ...rest } = shown;
     void _;
     return { group: info, item, ...rest };
@@ -278,7 +278,7 @@ export async function groupItemPost(ctx, params, id, itemId, photo = null) {
 
 /** The comments on a signed group's post or photo (its own list, `id`), read from the group and checked. */
 async function groupComments(ctx, g, id, people = []) {
-  const t = await groups_.groupThread(ctx.env, ctx.url.origin, g, id, people);
+  const t = await groupcopies.groupThread(ctx.env, ctx.url.origin, g, id, people);
   if (t.error) return { thread: null, list: null, problem: t.error };
   const read = t.entries.map((e) => ({ n: e.n, fp: e.fp, taken: e.taken, failed: e.state === "failed",
     r: e.record ? { record: e.record, content: e.content } : null }));
@@ -312,8 +312,8 @@ async function groupComments(ctx, g, id, people = []) {
 export async function groupItemEventEdit(ctx, params, id, itemId) {
   return fromGroup(ctx, id, async (g) => {
     if (!g.identity) throw new Error("That isn't an event you added.");
-    const info = await groups_.pullGroup(ctx.env, ctx.url.origin, g);
-    const item = await groups_.groupCopy(ctx.env, g, itemId, info?.people);
+    const info = await groupcopies.pullGroup(ctx.env, ctx.url.origin, g);
+    const item = await groupcopies.groupCopy(ctx.env, g, itemId, info?.people);
     if (!item?.event || !item.mine || !item.list) throw new Error("That isn't an event you added.");
     return { group: info, item, list: item.list };
   });
@@ -322,7 +322,7 @@ export async function groupItemEventEdit(ctx, params, id, itemId) {
 /** A signed group's event as a calendar file. */
 export async function groupItemEventFile(ctx, params, id, itemId) {
   return fromGroup(ctx, id, async (g) => {
-    const item = g.identity && (await groups_.groupCopy(ctx.env, g, itemId));
+    const item = g.identity && (await groupcopies.groupCopy(ctx.env, g, itemId));
     if (!item?.event) throw new Error("That isn't an event.");
     const page = `${ctx.url.origin}/groups/${g.id}/posts/${item.id}`;
     const body = icsFile(item.event, { uid: `${item.id}@${new URL(g.origin).host}`, url: page, about: [item.text, `${g.name}: ${page}`].filter(Boolean).join("\n\n") });
@@ -340,8 +340,8 @@ export async function groupCalendar(ctx, params, id) {
   return fromGroup(ctx, id, async (g) => {
     // Its events kept here, after asking what's changed (groupcopies.js).
     if (!g.identity) throw new Error("This group isn't set up yet: finish setting it up from its page.");
-    const info = await groups_.pullGroup(ctx.env, ctx.url.origin, g);
-    const events = await groups_.groupEvents(ctx.env, g, info?.people);
+    const info = await groupcopies.pullGroup(ctx.env, ctx.url.origin, g);
+    const events = await groupcopies.groupEvents(ctx.env, g, info?.people);
     const at = now();
     const upcoming = events.filter((p) => finishedAt(p.event) >= at).sort((a, b) => a.event.starts_at - b.event.starts_at);
     const past = events.filter((p) => finishedAt(p.event) < at).sort((a, b) => b.event.starts_at - a.event.starts_at);
@@ -369,7 +369,7 @@ export async function groupCalendar(ctx, params, id) {
 export async function groupMembers(ctx, params, id) {
   return fromGroup(ctx, id, async (g) => ({
     // Closed, and its 30 days are up: nobody's left to list, and its owner can delete its site (groupsites.js).
-    ...(groups.groupGoneHere(g) ? { gone: true, members: [], group: null } : await taggedMembers(ctx, await groups.loadMembers(ctx.env, g))),
+    ...(membership.groupGoneHere(g) ? { gone: true, members: [], group: null } : await taggedMembers(ctx, await membership.loadMembers(ctx.env, g))),
     max: maxMembers(ctx.env), connected: ctx.connected,
     // Self-hosted, its data stays on the server until a command removes it (hosting.js).
     deleteCommand: selfHosted(ctx.env) && g.role === "owner" ? serverCommand(`delete-group ${new URL(g.origin).host}`) : null,

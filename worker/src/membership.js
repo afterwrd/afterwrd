@@ -325,7 +325,7 @@ export async function albumsOf(env, group) {
 }
 
 /** An admin's request to the group (its invite link, its name and about, @here); returns its answer. */
-export const admin = (env, group, path, body = {}) => groupCall(env, group, `/_group/admin/${path}`, body);
+export const adminCall = (env, group, path, body = {}) => groupCall(env, group, `/_group/admin/${path}`, body);
 
 /**
  * What's said when a group's site hasn't been updated to do what was asked. A group's site is
@@ -372,7 +372,7 @@ export async function handleGroupActions(request, env, url) {
   const match = /^\/(\d{1,15})(\/.*)$/.exec(path);
   // A group whose Worker this site made but couldn't finish setting up can still be deleted.
   const group = match && await findGroup(db, match[1], { unfinished: match[2] === "/delete" });
-  if (!group) return problem("That group isn't here any more.", new URL("/groups", site), 404);
+  if (!group) return backPage("That group isn't here any more.", new URL("/groups", site), 404);
   const action = match[2];
   if (action === "/delete") return deleteGroupSite(request, env, url, group);
   if (["/identity/start", "/identity/finish", "/key/start", "/key/finish"].includes(action)) return handleGroupIdentity(request, env, url, group, action);
@@ -382,13 +382,13 @@ export async function handleGroupActions(request, env, url) {
     // removed by someone this site couldn't check) or is still only asking can't be left: forgetting it is all there is.
     if (group.identity && !groupGoneHere(group)) {
       const status = await membersPoint(env, group, (path) => call(env, group, path)).then(() => 200, (error) => Number(error?.status) || 0);
-      if (status !== 401 && status !== 403) return problem("Leave the group instead.", new URL(`/groups/${group.id}/members`, site));
+      if (status !== 401 && status !== 403) return backPage("Leave the group instead.", new URL(`/groups/${group.id}/members`, site));
     }
-    if (group.role === "owner" && group.script) return problem("Delete the group's site instead, from Members & settings.", new URL(`/groups/${group.id}/members`, site));
+    if (group.role === "owner" && group.script) return backPage("Delete the group's site instead, from Members & settings.", new URL(`/groups/${group.id}/members`, site));
     await forgetGroup(db, group);
     return Response.redirect(`${site}/groups`, 303);
   }
-  if (!group.identity) return problem("This group isn't set up, so it can't be changed.", new URL(`/groups/${group.id}`, site));
+  if (!group.identity) return backPage("This group isn't set up, so it can't be changed.", new URL(`/groups/${group.id}`, site));
   // The group's signed members list (groupjoin.js): decisions, leaving, and its owner closing it.
   if (action === "/point" || action === "/records") {
     try {
@@ -434,7 +434,7 @@ export async function handleGroupActions(request, env, url) {
   const onItem = RECORDS_ACTION_RE.exec(action);
   if (onItem) return relayToGroup(request, env, url, group, onItem[1]);
   try {
-    if (action === "/link") return json({ link: (await admin(env, group, "link")).link });
+    if (action === "/link") return json({ link: (await adminCall(env, group, "link")).link });
   } catch (error) {
     if (error instanceof Refusal) return json({ error: error.message }, error.status);
     throw error;
@@ -449,16 +449,16 @@ export async function handleGroupActions(request, env, url) {
       await db.prepare("UPDATE groups SET off_home = ? WHERE id = ?").bind(form.get("on") === "1" ? 0 : 1, group.id).run();
     } else if (action === "/here") {
       // Whether anyone in it may use @here, or only its owner and admins.
-      await admin(env, group, "here", { on: form.get("anyone") === "1" });
+      await adminCall(env, group, "here", { on: form.get("anyone") === "1" });
     } else if (action === "/about") {
-      await admin(env, group, "about", {
+      await adminCall(env, group, "about", {
         name: String(form.get("name") ?? "").slice(0, MAX_GROUP_NAME), about: String(form.get("about") ?? "").slice(0, MAX_GROUP_ABOUT),
         ...(form.has("rules") && { rules: String(form.get("rules") ?? "").slice(0, MAX_GROUP_RULES) }),
         ...(form.has("labels") && { labels: String(form.get("labels") ?? "").slice(0, 600) }),
       });
     } else if (action === "/pin") {
       // A post pinned to the top of the group's page, or unpinned (admins: groups.js); kept here as the group now has it.
-      const reply = await admin(env, group, "pin", { item: String(form.get("item") ?? ""), on: form.get("on") === "1" });
+      const reply = await adminCall(env, group, "pin", { item: String(form.get("item") ?? ""), on: form.get("on") === "1" });
       const pinned = (Array.isArray(reply?.pinned) ? reply.pinned : []).filter(isId).slice(0, MAX_PINNED);
       await db.prepare("UPDATE groups SET pinned = ? WHERE id = ?").bind(JSON.stringify(pinned), group.id).run();
     } else if (action === "/albums") {
@@ -475,18 +475,18 @@ export async function handleGroupActions(request, env, url) {
       if (deleting) return Response.redirect(`${site}/groups/${group.id}/photos`, 303);
     } else if (action === "/unremove") {
       // Someone removed may ask to join again (docs/safety-plan.md 3.4).
-      await admin(env, group, "unremove", { person: String(form.get("person") ?? "") });
+      await adminCall(env, group, "unremove", { person: String(form.get("person") ?? "") });
     } else {
       return new Response("Not found", { status: 404 });
     }
   } catch (error) {
-    if (error instanceof Refusal) return problem(error.message, back, error.status);
+    if (error instanceof Refusal) return backPage(error.message, back, error.status);
     throw error;
   }
   return Response.redirect(back.href, 303);
 }
 
-const problem = (message, back, status = 400) =>
+const backPage = (message, back, status = 400) =>
   htmlResponse(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), status);
 
 // --- calls from groups' sites ------------------------------------------------------------------------------------------

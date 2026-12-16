@@ -6,7 +6,7 @@ import { friendItems, pullFriends, pullNew, refreshLinks, renewPictures } from "
 import { checkSentReports, openCount } from "../reports.js";
 import { ownItems, ownLabels } from "../items.js";
 import { latestComments } from "./comments.js";
-import * as groups_ from "../groupcopies.js";
+import * as groupcopies from "../groupcopies.js";
 import { newDevices } from "../admin.js";
 import { identitySummary } from "../keys.js";
 import { recoveredHere } from "../recover.js";
@@ -56,7 +56,7 @@ async function homeStream(ctx, before = null) {
     ownItems(db, { limit: take, before }), // afterwrd 2: the owner's own posts, signed (items.js)
     friendItems(db, { limit: take, before }), // …and friends', kept here (friendcopies.js)
     // …and posts in the owner's groups, kept here (groupcopies.js), unless they've taken a group off Home.
-    groups_.homeGroupPosts(ctx.env, { before, limit: take }),
+    groupcopies.homeGroupPosts(ctx.env, { before, limit: take }),
   ]);
   const times = [...own, ...friendOwn].map((x) => Number(x.created_at)).concat(groupOwn.map((x) => x.item.created_at)).sort((a, b) => b - a);
   if (times.length <= HOME_PAGE) return { own, friendOwn, groupOwn, next: null };
@@ -68,7 +68,7 @@ async function homeStream(ctx, before = null) {
 /** Home's friends' and groups' posts whose photo links run out or soon will, asked for again: whether any were. */
 async function renewLinks(ctx, stream) {
   const [friends, groups] = await Promise.all([refreshLinks(ctx.env, ctx.url.origin, stream.friendOwn, { work: ctx.work }),
-    attempt(ctx.env, "Renewing groups' photo links", groups_.refreshHomeGroupLinks(ctx.env, ctx.url.origin, stream.groupOwn), false)]);
+    attempt(ctx.env, "Renewing groups' photo links", groupcopies.refreshHomeGroupLinks(ctx.env, ctx.url.origin, stream.groupOwn), false)]);
   return friends || groups;
 }
 
@@ -179,7 +179,7 @@ function startAfterHome(ctx) {
   // …and their profile pictures, whose links run out in a week (friendcopies.js renewPictures).
   background(env, work, "Renewing friends' pictures", renewPictures(env, origin));
   // …and groups' (groupcopies.js), likewise.
-  background(env, work, "Pulling groups' posts", groups_.pullGroups(env, origin));
+  background(env, work, "Pulling groups' posts", groupcopies.pullGroups(env, origin));
   // …then what the owner sent elsewhere, checked with its hosts (sentchecks.js), once an hour at most.
   background(env, work, "Checking what was sent", checkSentRound(env, origin));
   // …and people only a friend or group that's gone had brought here, forgotten, once a day at most (identities.js).

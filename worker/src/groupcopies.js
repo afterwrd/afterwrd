@@ -245,7 +245,7 @@ export async function pullGroups(env, from) {
 async function groupCopiesShown(env, group, rows, people = []) {
   const db = env.DB;
   const me = await ownHost(env);
-  const names = memberNames(people);
+  const names = namesListed(people);
   people = rows.flatMap((r) => {
     const t = r.tally ? JSON.parse(String(r.tally)) : null;
     return [String(r.author), ...Object.keys(t?.votes ?? t?.answers ?? {}), ...Object.values(t?.dates ?? {}).flatMap((d) => Object.keys(d?.answers ?? {})),
@@ -411,7 +411,7 @@ export async function groupCopy(env, group, id, people = []) {
  * Names for a group's members as its members list gives them (`people`: membership.js parseGroup's, with who they are),
  * for anyone whose own signed name, or a friend's name here, this site doesn't have.
  */
-const memberNames = (people) => new Map((Array.isArray(people) ? people : []).filter((p) => p?.person && p.name).map((p) => [String(p.person), String(p.name)]));
+const namesListed = (people) => new Map((Array.isArray(people) ? people : []).filter((p) => p?.person && p.name).map((p) => [String(p.person), String(p.name)]));
 
 /**
  * Who's an admin, as the owner's signed `role` records the group sent with a thread say (`roles`: {person: {join, role}},
@@ -498,9 +498,9 @@ export async function groupThread(env, from, group, id, people = []) {
     await db.prepare("UPDATE copies SET checked_n = ?, checked_head = ? WHERE id = ? AND group_id = ?").bind(last.n, last.head, id, group.id).run();
   }
   const known = await namesFor(db, [...new Set(result.entries.map((e) => e.by).filter(Boolean))]);
-  const names = new Map([...memberNames(people), ...signed, ...known]);
+  const names = new Map([...namesListed(people), ...signed, ...known]);
   // Named as the owner here knows them (names.js): their friends marked, and look-alikes of friends, the owner or admins.
-  const shown = await peopleShown(db, result.entries.map((e) => e.by), { signed: new Map([...memberNames(people), ...signed]),
+  const shown = await peopleShown(db, result.entries.map((e) => e.by), { signed: new Map([...namesListed(people), ...signed]),
     group: { owner, names, admins }, me: me?.person ?? null });
   // What the owner here sent to it, compared with what the group shows (sentchecks.js).
   if (me && !result.problem) await attempt(env, "Checking a group's comments", compareThread(env, { where: { group }, host, list: id, entries: result.entries, me: me.person, names, askedAt }));
