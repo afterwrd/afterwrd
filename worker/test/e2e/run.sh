@@ -27,7 +27,9 @@ export CHROME
 # The tests read the sites' databases with Node's own SQLite (helpers.mjs), which Node still calls experimental.
 export NODE_OPTIONS="${NODE_OPTIONS:-} --disable-warning=ExperimentalWarning"
 
-for port in 8787 8788 8789 8790; do
+# Every port a run uses: the sites (8787 to 8790, and 8798 and 8800 behind hostile.mjs's proxy), the installer (8791), and
+# the stand-ins the suites run for Cloudflare, GitHub and the push service (8797, 8799).
+for port in 8787 8788 8789 8790 8791 8797 8798 8799 8800; do
   if lsof -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1; then
     echo "Port $port is in use (is \`npm run dev\` running?). Stop it and try again." >&2
     exit 1
@@ -73,6 +75,8 @@ trap restore EXIT
 
 # Every page's data is checked as it's made (src/base/util.js pageData): plain, and never carrying a key. Every site has the
 # key its objects' calls carry, as an installed one has (objects.js checkKey: without it they refuse every call).
+# The public half of the key the tests sign their stand-in releases with (the suites hold the private half).
+TEST_KEY="H1DwXVvwn1lXX22JrLZPLTs+Gh5c1QcWFyqbVDWXbe0="
 CHECKS="--var CHECK_PAGE_DATA:1 --var OUTBOX_KEY:local-test-outbox-key ${TEST_VARS:-}" # TEST_VARS: settings for every test site, e.g. "--var TEST_DAY_SECONDS:60"
 wait_for() { for _ in $(seq 1 450); do curl -s -o /dev/null "http://localhost:$1/_auth/login" && return 0; sleep 0.2; done; echo "Site on $1 didn't start" >&2; return 1; }
 start() { # [code dir] [extra wrangler args…] — one fresh site on 8787
@@ -82,6 +86,15 @@ start() { # [code dir] [extra wrangler args…] — one fresh site on 8787
   wait_for 8787
 }
 stop() { halt "wrangler dev --port 8787"; }
+# One of several sites, each with its own database (out/state<name>): G is a group's Worker (GROUP_KEY), the rest are
+# people's (SETUP_CODE). Anything else given is passed on to wrangler after the settings every such site has.
+site_up() { # <port> <name> <code dir> [wrangler args…]
+  local port="$1" name="$2" dir="$3" mode="--var SETUP_CODE:local-test-setup-code"; shift 3
+  if [ "$name" = G ]; then mode="--var GROUP_KEY:local-test-group-key"; fi
+  # shellcheck disable=SC2086
+  (cd "$dir" && "$WRANGLER" dev --name "afterwrd-$port" --port "$port" --ip 127.0.0.1 --inspector-port $((port + 500)) \
+    --persist-to "$OUT/state$name" $mode $CHECKS --var ALLOW_LOCAL_SITES:1 "$@" > "$OUT/dev$port.log" 2>&1 &)
+}
 fresh() { stop; rm -rf "$WORKER/.wrangler/state"; start "$@"; }
 # Each suite's whole output, every line with the seconds since it started, goes to out/times/<suite>.txt, and how long
 # it took to out/times/summary.txt, to see where a run's time goes.
@@ -110,7 +123,7 @@ run_update() {
   # With a stand-in for Cloudflare's token endpoint (run by the test) for Connect Cloudflare.
   # And the signed list of releases (releases.js), which the test makes: GitHub's latest, signed with the test key.
   fresh --var ALLOW_LOCAL_SITES:1 --var OAUTH_TOKEN_URL:http://127.0.0.1:8799/token \
-    --var SIGNATURES_URL:http://127.0.0.1:8799/signatures --var TEST_RELEASE_KEY:H1DwXVvwn1lXX22JrLZPLTs+Gh5c1QcWFyqbVDWXbe0=; suite update-ui.mjs behind; stop
+    --var SIGNATURES_URL:http://127.0.0.1:8799/signatures --var TEST_RELEASE_KEY:$TEST_KEY; suite update-ui.mjs behind; stop
   cp "$OUT/package.json.saved" "$WORKER/package.json"
 }
 three_sites() { # $1: the suite, run against three sites, each with its own database; $2: also a group's Worker (G, 8790)
@@ -118,12 +131,10 @@ three_sites() { # $1: the suite, run against three sites, each with its own data
   local sites="8787:A 8788:B 8789:C"
   if [ "${2:-}" = group ]; then sites="$sites 8790:G"; fi
   for site in $sites; do
-    local port="${site%%:*}" name="${site##*:}" mode="--var SETUP_CODE:local-test-setup-code" extra="EXTRA_${site##*:}"
-    if [ "$name" = G ]; then mode="--var GROUP_KEY:local-test-group-key"; fi
-    mode="$mode ${!extra:-}" # anything one site needs besides (EXTRA_A…, see run_selfhosted)
+    local port="${site%%:*}" name="${site##*:}" extra="EXTRA_${site##*:}"
     rm -rf "$OUT/state$name"
-    (cd "$WORKER" && "$WRANGLER" dev --name "afterwrd-$port" --port "$port" --ip 127.0.0.1 --inspector-port $((port + 500)) \
-      --persist-to "$OUT/state$name" $mode $CHECKS --var ALLOW_LOCAL_SITES:1 > "$OUT/dev$port.log" 2>&1 &)
+    # shellcheck disable=SC2086
+    site_up "$port" "$name" "$WORKER" ${!extra:-} # anything one site needs besides (EXTRA_A…, see run_selfhosted)
   done
   wait_for 8787 && wait_for 8788 && wait_for 8789 && { [ "${2:-}" != group ] || wait_for 8790; }
   suite "$1" "$OUT/fake-export.zip" "$PHOTOS" "$OUT/stateA" "$OUT/stateB" "$OUT/stateC" "$OUT/stateG"
@@ -140,16 +151,9 @@ run_selfhosted() { # a self-hosted site (A, HOSTING=self: src/base/hosting.js) n
   EXTRA_A="--var HOSTING:self $close" EXTRA_B="--var TEST_SELF_HOSTED:http://localhost:8787" EXTRA_G="$close" three_sites selfhosted.mjs group
   suite selfhosttools.mjs # the server itself (selfhost/): workerd, its router and tools, and new-group
 }
-run_notifications() { # notifications on the owner's devices (src/owner/push.js), their encryption (src/owner/webpush.js), the app
-  echo "== webpush"
-  (cd "$WORKER" && node test/webpush.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
-  echo "== sqlite" # the database layer's whole numbers (src/base/sqlite.js)
-  (cd "$WORKER" && node test/sqlite.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
-  (cd "$WORKER" && node --no-warnings test/triggers.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
-  echo "== identities" # an identity's address is believed only once fetched from there (security review 2026-11 H1)
-  (cd "$WORKER" && node --no-warnings test/identities.mjs) | grep -v '^PASS'; [ "${PIPESTATUS[0]}" = 0 ] || FAILED=1
-  three_sites notifications.mjs
-}
+# Notifications on the owner's devices (src/owner/push.js) and the app. Web push's encryption, like the other tests
+# without a browser, is `forged`'s (test/quick.sh).
+run_notifications() { three_sites notifications.mjs; }
 # A closed group goes 10 seconds after, here, rather than 30 days (TEST_CLOSE_SECONDS, local sites only: groups.js).
 run_groups() {
   local close="--var TEST_CLOSE_SECONDS:10"
@@ -185,11 +189,7 @@ run_groupphotos() { three_sites groupphotos.mjs group; }
 run_hostile() {
   stop
   for site in 8787:A 8798:B 8800:G; do
-    local port="${site%%:*}" name="${site##*:}" mode="--var SETUP_CODE:local-test-setup-code"
-    if [ "$name" = G ]; then mode="--var GROUP_KEY:local-test-group-key"; fi
-    rm -rf "$OUT/state$name"
-    (cd "$WORKER" && "$WRANGLER" dev --name "afterwrd-$port" --port "$port" --ip 127.0.0.1 --inspector-port $((port + 500)) \
-      --persist-to "$OUT/state$name" $mode $CHECKS --var ALLOW_LOCAL_SITES:1 > "$OUT/dev$port.log" 2>&1 &)
+    rm -rf "$OUT/state${site##*:}"; site_up "${site%%:*}" "${site##*:}" "$WORKER"
   done
   wait_for 8787 && wait_for 8798 && wait_for 8800
   suite hostile.mjs "$PHOTOS" "$OUT/stateA" "$OUT/stateB" "$OUT/stateG"
@@ -215,12 +215,7 @@ run_upgrade() { # $1: an earlier release's tag (default v2.11.1, the oldest a si
   git -C "$WORKER" worktree remove --force "$OUT/old"
 }
 upgrade_sites() { # $1: the code's folder
-  for site in 8787:A 8788:B 8790:G; do
-    local port="${site%%:*}" name="${site##*:}" mode="--var SETUP_CODE:local-test-setup-code"
-    if [ "$name" = G ]; then mode="--var GROUP_KEY:local-test-group-key"; fi
-    (cd "$1" && "$WRANGLER" dev --name "afterwrd-$port" --port "$port" --ip 127.0.0.1 --inspector-port $((port + 500)) \
-      --persist-to "$OUT/state$name" $mode $CHECKS --var ALLOW_LOCAL_SITES:1 > "$OUT/dev$port.log" 2>&1 &)
-  done
+  for site in 8787:A 8788:B 8790:G; do site_up "${site%%:*}" "${site##*:}" "$1"; done
   wait_for 8787 && wait_for 8788 && wait_for 8790
 }
 run_central() { # the installer at install.afterwrd.app, on 8791, with stand-ins on 8797 and 8799 (central.mjs runs them)
@@ -228,7 +223,7 @@ run_central() { # the installer at install.afterwrd.app, on 8791, with stand-ins
   (cd "$WORKER" && "$WRANGLER" dev -c central/wrangler.jsonc --port 8791 --ip 127.0.0.1 --infer-origin-from-routes=false --var ALLOW_LOCAL_SITES:1 \
     --var OAUTH_TOKEN_URL:http://127.0.0.1:8799/token --var CLOUDFLARE_API_URL:http://127.0.0.1:8799/client/v4 \
     --var RELEASES_ROOT:http://127.0.0.1:8799/releases --var TEST_SITE_URL:http://127.0.0.1:8797 \
-    --var SIGNATURES_URL:http://127.0.0.1:8799/signatures --var TEST_RELEASE_KEY:H1DwXVvwn1lXX22JrLZPLTs+Gh5c1QcWFyqbVDWXbe0= > "$OUT/central.log" 2>&1 &)
+    --var SIGNATURES_URL:http://127.0.0.1:8799/signatures --var TEST_RELEASE_KEY:$TEST_KEY > "$OUT/central.log" 2>&1 &)
   wait_for 8791
   suite central.mjs
   suite relay.mjs # afterwrd.app's Connect page, served by the installer's Worker, everything around it stood in for
@@ -244,24 +239,23 @@ run_auto() { # automatic updates: one site, the daily run started by /__schedule
   fresh --test-scheduled --var ALLOW_LOCAL_SITES:1 --var OAUTH_TOKEN_URL:http://127.0.0.1:8799/token \
     --var CLOUDFLARE_API_URL:http://127.0.0.1:8799/client/v4 --var RELEASES_URL:http://127.0.0.1:8799/releases \
     --var SIGNATURES_URL:http://127.0.0.1:8799/signatures --var TEST_HEALTH_URL:http://127.0.0.1:8799/health --var TEST_HEALTH_MS:1500 \
-    --var TEST_WORKER:0123456789abcdef0123456789abcdef:localhost --var TEST_RELEASE_KEY:H1DwXVvwn1lXX22JrLZPLTs+Gh5c1QcWFyqbVDWXbe0= \
+    --var TEST_WORKER:0123456789abcdef0123456789abcdef:localhost --var TEST_RELEASE_KEY:$TEST_KEY \
     --var TEST_SIGNATURE2_FROM:5
   suite auto.mjs; stop
 }
 run_friendchecks() { # friends' automatic checks (src/update/friendchecks.js): Ann's site (A, 8787) lets friends check it, Sam's
   # (B, 8788) checks it in its daily run (/__scheduled); stand-ins on 8799 for Cloudflare, GitHub and the signatures
   stop
-  local common="--var ALLOW_LOCAL_SITES:1 --var OAUTH_TOKEN_URL:http://127.0.0.1:8799/token
+  local common="--var OAUTH_TOKEN_URL:http://127.0.0.1:8799/token
     --var CLOUDFLARE_API_URL:http://127.0.0.1:8799/client/v4 --var RELEASES_URL:http://127.0.0.1:8799/releases
-    --var SIGNATURES_URL:http://127.0.0.1:8799/signatures --var TEST_RELEASE_KEY:H1DwXVvwn1lXX22JrLZPLTs+Gh5c1QcWFyqbVDWXbe0=
+    --var SIGNATURES_URL:http://127.0.0.1:8799/signatures --var TEST_RELEASE_KEY:$TEST_KEY
     --var TEST_SIGNATURE2_FROM:1 --var TEST_SUBDOMAIN:ann"
   for site in 8787:A 8788:B; do
     local port="${site%%:*}" name="${site##*:}" extra=""
     if [ "$name" = B ]; then extra="--test-scheduled --var TEST_WORKER:0123456789abcdef0123456789abcdef:samsite --var TEST_CHECK_EVERYONE:1"; fi
     rm -rf "$OUT/state$name"
     # shellcheck disable=SC2086
-    (cd "$WORKER" && "$WRANGLER" dev --name "afterwrd-$port" --port "$port" --ip 127.0.0.1 --inspector-port $((port + 500)) \
-      --persist-to "$OUT/state$name" --var SETUP_CODE:local-test-setup-code $CHECKS $common $extra > "$OUT/dev$port.log" 2>&1 &)
+    site_up "$port" "$name" "$WORKER" $common $extra
   done
   wait_for 8787 && wait_for 8788
   suite friendchecks.mjs "$OUT/stateA" "$OUT/stateB"
