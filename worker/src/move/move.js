@@ -37,7 +37,7 @@ import { movePage } from "../views/import.js";
 import { handleMoveIdentity, identityStatements, moveIn, sentOk, verifyLists } from "./movein.js";
 import { b64url, utf8 } from "../../public/static/signed.js";
 import { WRAPPED_RE } from "../posts/diary.js";
-import { MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES } from "../groupsite/groups.js";
+import { MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES } from "../base/limits.js";
 import { MAX_GROUP_LABELS, readLabels } from "../../public/static/labels.js";
 import { logError } from "../base/errors.js";
 

@@ -1,6 +1,6 @@
 // The owner's composer on Home and Posts: text and up to 20 photos (prepared and uploaded by upload.js), and perhaps a
 // poll (the text is its question; src/posts/polls.js), then the post is signed here and saved (src/posts/items.js). In a group
-// (data-host), the form says where it goes and how many photos it takes (src/groupsite/groups.js), and the post is hosted by the
+// (data-host), the form says where it goes and how many photos it takes (src/base/limits.js), and the post is hosted by the
 // group (src/groups/groupcopies.js).
 import { call, picker, uploadPhotos } from "./upload.js";
 import { MAX_LABEL, MAX_LABELS, readLabels } from "./labels.js";

@@ -14,7 +14,7 @@
 // - notes from the group (POST /_p/notes, notes.js): receiveGroupNote.
 import { ownDelegation, stampOwnRecord } from "../owner/keys.js";
 import { likedHere } from "../posts/likes.js";
-import { EDIT_SECONDS, rateWindow } from "../base/limits.js";
+import { EDIT_SECONDS, MAX_GROUP_PHOTOS, rateWindow } from "../base/limits.js";
 import { blockedAmong, isBlocked } from "../friends/blocks.js";
 import { mutedAmong } from "../friends/mutes.js";
 import { busyText, busyUntil, callFriend, isDuplicate } from "../signed/calls.js";
@@ -27,7 +27,6 @@ import { keepKnown, namesFor } from "../posts/items.js";
 import { checkHead, checkList, dateList, headOf } from "../signed/lists.js";
 import { makeRules } from "../groupsite/memberrules.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "../copies/threads.js";
-import { MAX_GROUP_PHOTOS } from "../groupsite/groups.js";
 import { groupGoneHere, isAdmin, membersAgain, parseGroup, refresh, signedRole } from "./membership.js";
 import { keepNotice, tellMention } from "../copies/notes.js";
 import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "../owner/buzz.js";

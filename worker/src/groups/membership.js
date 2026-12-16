@@ -27,7 +27,7 @@ import { MAX_GROUP_LABELS, readLabels } from "../../public/static/labels.js";
 import { relayLike } from "../posts/likes.js";
 import { groupId } from "../../public/static/activity.js";
 import { backTo } from "../owner/auth.js";
-import { ALBUM_RE, cleanName, MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_PHOTOS, MAX_GROUP_RULES, MAX_PINNED } from "../groupsite/groups.js";
+import { ALBUM_RE, MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_PHOTOS, MAX_GROUP_RULES, MAX_PINNED } from "../base/limits.js";
 import { deleteGroupSite, startGroup } from "./groupsites.js";
 import { handleGroupIdentity } from "../groupsite/groupidentity.js";
 import { callFriend, isBehind } from "../signed/calls.js";
@@ -42,7 +42,7 @@ import { checkRecord } from "../signed/recordcheck.js";
 import { checkHead, headOf } from "../signed/lists.js";
 import { messagePage } from "../views/pages.js";
 import { callError, callSite, linkTarget, siteOrigin } from "../signed/sites.js";
-import { htmlResponse, ID_PATTERN, idOrNull, isId, isSaid, json, now, Refusal, readJson } from "../base/util.js";
+import { cleanName, htmlResponse, ID_PATTERN, idOrNull, isId, isSaid, json, now, readJson, Refusal } from "../base/util.js";
 import { ownHost, ownOrigin, ownerName } from "../owner/owner.js";
 import { closingOf, groupJoinedSql, groupSignedSql } from "../copies/predicates.js";
 

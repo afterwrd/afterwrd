@@ -44,6 +44,27 @@ export const EDIT_SECONDS = 15 * 60;
 export const MAX_REPORT_NOTE = 500;
 export const MAX_REPORT_WORD = 300;
 
+// --- A group's sizes: its own site holds to them, and members' sites (and their pages) go by them ----------------------
+/** A group's members, besides its owner (docs/signed-conversations.md: up to 1,000 members). */
+export const MAX_MEMBERS = 1000;
+/**
+ * The member cap: MAX_MEMBERS, or in a scale test (self-hosted, with TEST_SCALE) whatever TEST_MAX_MEMBERS says.
+ * @param {Record<string, any>} env
+ */
+export const maxMembers = (env) => (env.TEST_SCALE && env.HOSTING === "self" && Number(env.TEST_MAX_MEMBERS)) || MAX_MEMBERS;
+// A post's photos: each is two files for the group's site to copy from the member's, in the one request: 40 calls out,
+// within the free plan's 50.
+export const MAX_GROUP_PHOTOS = 20;
+export const MAX_GROUP_NAME = 100;
+export const MAX_GROUP_RULES = 2000;
+export const MAX_GROUP_ABOUT = 1000;
+/** Posts pinned to the top of a group's page. */
+export const MAX_PINNED = 3;
+export const MAX_ALBUMS = 100;
+export const MAX_ALBUM_TITLE = 100;
+/** An album's id, as the group's site makes them. */
+export const ALBUM_RE = /^[A-Za-z0-9_-]{16}$/;
+
 /**
  * Local test sites only (app.js, with ALLOW_LOCAL_SITES): smaller limits (TEST_LIMITS, as "calls=40,records=3") and a
  * shorter day (TEST_DAY_SECONDS), so a test can reach them and see a day end.

@@ -20,7 +20,7 @@ import { tokenFor } from "../update/cloudflare.js";
 import { api, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, uploadAssets, whereAmI, workerSettings } from "../update/deploy.js";
 import { claimGroup, forgetGroup, groupGoneHere } from "./membership.js";
 import { callFriend } from "../signed/calls.js";
-import { MAX_GROUP_ABOUT, MAX_GROUP_NAME } from "../groupsite/groups.js";
+import { MAX_GROUP_ABOUT, MAX_GROUP_NAME } from "../base/limits.js";
 import { siteOrigin } from "../signed/sites.js";
 import { cleanText, json, now, randomToken, Refusal, readJson } from "../base/util.js";
 import { selfHosted } from "../base/hosting.js";

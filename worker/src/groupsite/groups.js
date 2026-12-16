@@ -48,7 +48,7 @@ import pkg from "../../package.json";
 import { mediaStore } from "../base/objects.js";
 import { groupLinkPage, messagePage } from "../views/pages.js";
 import { removeUnusedFiles } from "../posts/photofiles.js";
-import { answered, cleanText, DAY, htmlResponse, json, now, randomToken, sameSecret, sha256Hex, toBase64Url, readJson } from "../base/util.js";
+import { answered, cleanName, cleanText, DAY, htmlResponse, json, now, randomToken, readJson, sameSecret, sha256Hex, toBase64Url } from "../base/util.js";
 import { signedFile } from "../posts/share.js";
 import { hostingKey } from "../owner/keys.js";
 import { groupNewKey, setGroupIdentity } from "./groupidentity.js";
@@ -59,19 +59,11 @@ import { bodyBytes, bodyJson, siteCalling } from "../signed/calls.js";
 import { hasSetting, SETTING, setSetting } from "../base/settings.js";
 import { closingOf, memberSql, memberWaitingSql } from "../copies/predicates.js";
 import { logError } from "../base/errors.js";
+import { MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_PHOTOS, MAX_GROUP_RULES, MAX_PINNED, maxMembers } from "../base/limits.js";
 
-export const MAX_MEMBERS = 1000; // besides its owner (docs/signed-conversations.md: up to 1,000 members)
-/** The member cap: MAX_MEMBERS, or in a scale test (self-hosted, with TEST_SCALE) whatever TEST_MAX_MEMBERS says. */
-export const maxMembers = (env) => (env.TEST_SCALE && env.HOSTING === "self" && Number(env.TEST_MAX_MEMBERS)) || MAX_MEMBERS;
 const MAX_WAITING = 50;
-// Each is two files to copy from the member's site, in the one request: 40 calls out, within the free plan's 50.
-export const MAX_GROUP_PHOTOS = 20;
 const COPYING_AT_ONCE = 4; // files copied side by side (Workers allow 6 connections open at once)
 export const MAX_GROUP_TEXT = 5000;
-export const MAX_GROUP_NAME = 100;
-export const MAX_GROUP_RULES = 2000;
-export const MAX_GROUP_ABOUT = 1000;
-export const MAX_PINNED = 3; // posts pinned to the top of a group's page
 const LINK_SECONDS = 14 * DAY;
 const LINK_REQUESTS = 100; // requests to join one invite link can make
 const WAITING_SECONDS = 7 * DAY; // a request to join no one has answered is dropped after this
@@ -82,14 +74,9 @@ export const THUMB_BYTES = 1_000_000;
 export const GROUP_BYTES = 1_000_000_000; // all the group's photos: free Cloudflare accounts have 5 GB for everything
 // From one member's site.
 export const POST_RATE = { count: 10, seconds: 600, daily: 50, photos: 100 };
-export const MAX_ALBUMS = 100;
-export const MAX_ALBUM_TITLE = 100;
-export const ALBUM_RE = /^[A-Za-z0-9_-]{16}$/;
 // @here: its owner and admins may use it, or anyone if they've said so (here_anyone); either way only a
 // few a day for each member, and for the group (groupposts.js).
 export const HERE_LIMITS = { member: 3, group: 10 };
-
-export const cleanName = (name, fallback = "Someone") => (typeof name === "string" && name.trim() ? name.trim().slice(0, 100) : fallback);
 export const isAdmin = (member) => member.role === "owner" || member.role === "admin";
 
 /** The group this Worker holds, or null before it's claimed. */

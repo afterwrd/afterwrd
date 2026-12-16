@@ -10,7 +10,7 @@ import { dateOver } from "../posts/items.js";
 import { workOut } from "../posts/itemkinds.js";
 import { thread as itemComments } from "../posts/items.js";
 import { dateKey, datesOf, eventDays, finishedAt, hasDate, icsFile, monthAround, monthSpan, readDay, readMonth, readWeek, ruleDates, weekSpan } from "../posts/calendar.js";
-import { MAX_GROUP_PHOTOS, maxMembers } from "../groupsite/groups.js";
+import { MAX_GROUP_PHOTOS, maxMembers } from "../base/limits.js";
 import { whereAmI } from "../update/deploy.js";
 import * as membership from "../groups/membership.js";
 import * as groupcopies from "../groups/groupcopies.js";

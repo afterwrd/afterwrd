@@ -110,6 +110,13 @@ export function escape(text) {
   return String(text).replace(/[&<>"']/g, (c) => ENTITIES[c]);
 }
 
+/**
+ * A name as given (by a person, or a site for them), trimmed and cut to 100 characters, or `fallback` if there isn't one.
+ * @param {unknown} name
+ * @param {string} [fallback]
+ */
+export const cleanName = (name, fallback = "Someone") => (typeof name === "string" && name.trim() ? name.trim().slice(0, 100) : fallback);
+
 /** A person's words as they are kept: line breaks as \n, nothing around them; "" if it isn't text. */
 export const cleanText = (/** @type {unknown} */ text) => (typeof text === "string" ? text.replace(/\r\n?/g, "\n").trim() : "");
 

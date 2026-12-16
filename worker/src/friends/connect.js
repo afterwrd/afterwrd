@@ -32,7 +32,7 @@ import { backPath, safeNext } from "../owner/auth.js";
 import { loadMembers } from "../groups/membership.js";
 import { connectLinkPage, messagePage } from "../views/pages.js";
 import { callSite, host, linkTarget, siteOrigin } from "../signed/sites.js";
-import { cleanText, htmlResponse, json, now, pageData, randomToken, Refusal, sha256Hex, readJson } from "../base/util.js";
+import { cleanName, cleanText, htmlResponse, json, now, pageData, randomToken, readJson, Refusal, sha256Hex } from "../base/util.js";
 import { headerMe } from "../posts/photos.js";
 import { confirmPage, connectionsMessage, connectionsPage, introducedPage, introducePage, togetherPage } from "../views/connections.js";
 import { rateWindow } from "../base/limits.js";
@@ -61,7 +61,6 @@ const INTRODUCTIONS = { perFriendDay: 20, perFriend: 20, kept: 100, days: 60 };
 const PASSED_ON = { perFriendDay: 10, hour: 30 };
 const NOT_ALLOWED = "Without a friend link, you can only ask someone you're in a group with, or a friend has introduced you to.";
 
-const cleanName = (name) => (typeof name === "string" && name.trim() ? name.trim().slice(0, 100) : "A friend");
 
 async function openLink(db, token) {
   return db.prepare("SELECT * FROM connect_links WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?")
@@ -98,7 +97,7 @@ export async function handleConnectLink(request, env, url) {
 async function signedName(env, person, profile, said) {
   const state = profile && (await identityState(env, person));
   const checked = state && (await checkProfile(profile, state));
-  return cleanName(checked?.name ?? said);
+  return cleanName(checked?.name ?? said, "A friend");
 }
 
 /**
@@ -275,7 +274,7 @@ export async function receiveIntroduction(env, url, peer, body) {
     db.prepare(`INSERT INTO introductions (connection_id, origin, name, note, created_at, asked)
       SELECT ?1, ?2, ?3, ?4, ?5, ?8 WHERE (SELECT COUNT(*) FROM introductions WHERE connection_id = ?1 AND dismissed_at IS NULL) < ?6
         AND (SELECT COUNT(*) FROM introductions WHERE dismissed_at IS NULL) < ?7
-      ON CONFLICT (connection_id, origin) DO NOTHING`).bind(peer.id, origin, cleanName(body.name), note || null, at, INTRODUCTIONS.perFriend,
+      ON CONFLICT (connection_id, origin) DO NOTHING`).bind(peer.id, origin, cleanName(body.name, "A friend"), note || null, at, INTRODUCTIONS.perFriend,
       INTRODUCTIONS.kept, body.asked === true ? 1 : null),
   ]);
   return [{ ok: true }, 200];
@@ -329,7 +328,7 @@ export async function handleConnections(request, env, url, owner) {
       if (target.error) return htmlResponse(connectionsMessage({ message: target.error, me }), 400);
       try {
         const info = await callSite(target.origin, `/_connect/${target.token}/info`);
-        return htmlResponse(confirmPage(pageData(env, { name: cleanName(info.name), origin: target.origin, me })));
+        return htmlResponse(confirmPage(pageData(env, { name: cleanName(info.name, "A friend"), origin: target.origin, me })));
       } catch (error) {
         return htmlResponse(connectionsMessage({ message: error.message, me }), 400);
       }
