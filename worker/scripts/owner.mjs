@@ -22,7 +22,7 @@ const siteUrl = (option("--url") ?? process.env.AFTERWRD_URL ?? (local ? "http:/
 const [name] = args;
 const now = Math.floor(Date.now() / 1000);
 // Tests only: a local site's database, in its object (src/base/sqlite.js), or (self-hosted) the site object's file.
-const findObjectDatabase = async () => (await import("../test/e2e/helpers.mjs")).objectFile(process.env.AFTERWRD_SELFHOST
+const findObjectDatabase = async () => (await import("./local-site.mjs")).objectFile(process.env.AFTERWRD_SELFHOST
   ? join(process.env.AFTERWRD_SELFHOST, "outbox") : join(process.cwd(), ".wrangler", "state", "v3", "do"));
 let objectDatabase = local || process.env.AFTERWRD_SELFHOST ? await findObjectDatabase() : null;
 // A new local site makes its database on its first request, so open it once here rather than fail on a missing table.
