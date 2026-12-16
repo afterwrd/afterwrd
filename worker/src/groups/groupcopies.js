@@ -1,6 +1,6 @@
 // A group's signed posts, from a member's own site (docs/signed-conversations.md),
 // as a friend's are (friendcopies.js), for groups with an identity:
-// - copies: the group's newest posts (KEEP, and events still to come) kept here, asked for with `since` while its page
+// - copies: the group's newest posts (copies.js KEEP, and events still to come) kept here, asked for with `since` while its page
 //   opens and hourly in the background (pullGroup, pullGroups), each post's first record checked as it arrives; older
 //   pages are read from the group with `before`, checked, and not kept;
 // - a post opened: its whole list read from the group and checked (groupThread), admins' removals by the owner's
@@ -20,7 +20,7 @@ import { mutedAmong } from "../friends/mutes.js";
 import { busyText, busyUntil, isDuplicate } from "../signed/calls.js";
 import { ANSWERS, cleanEvent, eventChanged, eventWhen, hasDate, onDate } from "../posts/calendar.js";
 import { dateTally } from "../posts/itemkinds.js";
-import { allowedFrom, cleanLikes, copyFromRow, countFrom, eventMayFall, keepFrom, LINKS_AGAIN, linksRunningOut, trimCopies } from "../copies/copies.js";
+import { allowedFrom, cleanLikes, copyFromRow, countFrom, eventMayFall, keepFrom, LINKS_AGAIN, linksRunningOut, trimSource } from "../copies/copies.js";
 import { identityState, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
 import { keepKnown, namesFor } from "../posts/items.js";
 import { checkHead, checkList, dateList, headOf } from "../signed/lists.js";
@@ -51,7 +51,6 @@ import { callSource, groupSource } from "../copies/sources.js";
 
 const REPORT_NOTICES = 20; // a day from one group: things raised with its admins (reports.js)
 
-const KEEP = 50; // a group's newest posts kept here (docs/signed-conversations.md section 3)
 const PULL_SECONDS = 3600;
 const PAGES = 3;
 const GONE_TAKEN = 1000; // posts and photos deleted, taken from one answer (groupposts.js GONE_PAGE sends as many)
@@ -136,7 +135,7 @@ async function pullFromGroup(env, from, group, { since: again = null } = {}) {
     if (!data.more || (cut && !items.length)) break;
   }
   group.items_since = Math.max(since, upTo);
-  await trimGroup(env, group);
+  await trimSource(env, groupSource(group));
   // Mention receipts the group's site couldn't be asked about before (receipts.js): it's answering now.
   await attempt(env, "Checking a group's receipts", checkGroupReceipts(env, from, group));
   if (info) await refresh(db, group, info);
@@ -216,18 +215,6 @@ export async function keepSentKeys(env, sentKeys) {
   }
 }
 
-/**
- * Keeps a group's newest KEEP posts here, its events still to come, its pinned posts, and anything the owner here has
- * acted on in the last 30 days; older ones are read from the group when they're wanted (copies.js trimCopies).
- */
-async function trimGroup(env, group) {
-  const db = env.DB;
-  // (`sent.item` is the list: one date's of a repeating event is "<post>/<date>".)
-  const acted = new Set((await db.prepare("SELECT DISTINCT item FROM sent WHERE host = ? AND created_at > ?").bind(group.identity, now() - 30 * 86400).all())
-    .results.map((r) => String(r.item).split("/")[0]));
-  for (const id of pinnedHere(group)) acted.add(id);
-  await trimCopies(db, "group_id", Number(group.id), KEEP, [...acted]);
-}
 
 /** Asks every signed group's site not asked in the last hour (in the background, from Home). */
 export async function pullGroups(env, from) {
@@ -645,7 +632,7 @@ export async function receiveGroupNote(env, url, work, group, me, note) {
     const kept = await keepFrom(env, src, note.item, note.delegations, await copyRules(env, group, {}));
     if (!kept) return json({ error: "That isn't a post in this group." }, 400);
     await env.DB.batch([kept.statement, countFrom(env.DB, src, 1)]);
-    await trimGroup(env, group);
+    await trimSource(env, src);
     const id = String(note.item.id);
     const author = kept.record.author;
     // Their own, or from someone the owner's blocked (kept, folded away on the group's page: blocks.js): nothing to tell.

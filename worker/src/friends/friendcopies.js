@@ -24,22 +24,10 @@ import { messagePage } from "../views/pages.js";
 import { htmlResponse, now } from "../base/util.js";
 import { ownHost, ownPerson, ownProfile } from "../owner/owner.js";
 import { friendSql } from "../copies/predicates.js";
-import { copyFromRow, eventMayFall, KEEP, trimCopies } from "../copies/copies.js";
+import { copyFromRow, eventMayFall } from "../copies/copies.js";
 
 /** JSON from base64url (a signed record's content), or null. */
 const fromB64json = (text) => { try { return JSON.parse(new TextDecoder().decode(fromB64url(text))); } catch { return null; } };
-
-/**
- * Keeps a friend's newest KEEP posts here, with their events still to come and anything the owner here has acted on in
- * the last 30 days (a friend's page shows their newest 100); older ones go (trimCopies).
- */
-export async function trimFriend(env, connection) {
-  const db = env.DB;
-  const person = connection.identity ? String(connection.identity) : null;
-  const acted = person ? (await db.prepare("SELECT DISTINCT item FROM sent WHERE host = ? AND created_at > ?").bind(person, now() - 30 * 86400).all())
-    .results.map((r) => String(r.item).split("/")[0]) : [];
-  await trimCopies(db, "connection_id", Number(connection.id), KEEP, [...new Set(acted)]);
-}
 
 /** Friends' posts kept here, newest first, with who they're from. */
 export async function friendItems(db, { limit = 100, connection = null, before = null, ids = null, label = "" } = {}) {

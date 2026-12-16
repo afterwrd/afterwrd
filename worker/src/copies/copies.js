@@ -1,7 +1,7 @@
 // What this site keeps of other sites' posts (copies), the same for a friend's and a group's: keeping a post as its
 // first record says, checked as it arrives (keepCopy: signed by its writer, for that host, never moved between
 // sources; keepFrom says which); the daily allowance a friend or group may use of this site (allowedFrom, counted (countFrom) in the same batch as the
-// keep); the one-statement trim to their newest posts and events still to come (trimCopies); tidying what another
+// keep); the one-statement trim to their newest posts and events still to come (trimSource, trimCopies); tidying what another
 // site says about a post (likes, tallies); and reading a kept copy back for a page (copyFromRow). Friends' and groups'
 // own files call these with which one it is (friendcopies.js, groupcopies.js).
 import { labelsOk } from "../../public/static/labels.js";
@@ -18,9 +18,10 @@ import { idOrNull, isId, now } from "../base/util.js";
 
 // What one friend's or group's site can make this one keep (security review 2026-11 H3, M6; 2026-12 E2): so many
 // copies a day (pulls and new-post notes together, a group's counted the same way), and their newest KEEP posts (with
-// their events still to come, and anything the owner here has acted on in the last 30 days).
+// their events still to come, and anything the owner here has acted on in the last 30 days): a friend's newest 200, a
+// group's 50 (docs/signed-conversations.md section 3).
 const COPIES_A_DAY = 600;
-export const KEEP = 200;
+const KEEP = { friend: 200, group: 50 };
 // Of a friend's or group's events still to come, beyond their newest posts, only the UPCOMING soonest are kept, and only
 // those starting within a year: each one's end is its site's word, so otherwise a friend or group could make this site
 // keep any number, dated years ahead (security review 2026-12 D3, E2).
@@ -76,6 +77,32 @@ export async function trimCopies(db, column, id, keep, acted) {
       .bind(id, keep, JSON.stringify(acted), at, at + HORIZON, UPCOMING),
     db.prepare("DELETE FROM copy_allowance WHERE day < ?").bind(today() - 1),
   ]);
+}
+
+/**
+ * The posts the owner here has acted on in the last 30 days (commented, voted, answered, liked) on `host`'s site (a
+ * friend's identity, or a group's), by post id: kept here whatever their age (trimSource). None for no host.
+ * @param {D1Database} db @param {string | null} host
+ * @returns {Promise<Set<string>>}
+ */
+export async function actedOn(db, host) {
+  if (!host) return new Set();
+  const { results } = await db.prepare("SELECT DISTINCT item FROM sent WHERE host = ? AND created_at > ?").bind(host, now() - 30 * 86400).all();
+  // (`sent.item` is the list: one date's of a repeating event is "<post>/<date>".)
+  return new Set(results.map((r) => String(r.item).split("/")[0]));
+}
+
+/**
+ * Keeps `src`'s newest KEEP posts here, with its events still to come, anything the owner here has acted on in the last
+ * 30 days (actedOn), and a group's pinned posts; older ones go (trimCopies). A friend's page shows their newest 100;
+ * a group's older posts are read from the group when they're wanted.
+ * @param {Env} env @param {Source} src
+ */
+export async function trimSource(env, src) {
+  const acted = await actedOn(env.DB, src.host);
+  // (`groups.pinned`: the ids the group last said are pinned, a list checked as it was kept: membership.js refresh.)
+  if (src.kind === "group") for (const id of JSON.parse(src.row.pinned)) acted.add(id);
+  await trimCopies(env.DB, src.column, src.id, KEEP[src.kind], [...acted]);
 }
 
 /**

@@ -23,8 +23,7 @@ import { bodyJson, friendCalling } from "../signed/calls.js";
 import { signedGroup } from "../groups/groupjoin.js";
 import { receiveGroupNote } from "../groups/groupcopies.js";
 import { delegationsFor, itemForCaller, signingKeyOf, peopleFor } from "../friends/friendhost.js";
-import { trimFriend } from "../friends/friendcopies.js";
-import { allowedFrom, countFrom, keepFrom } from "./copies.js";
+import { allowedFrom, countFrom, keepFrom, trimSource } from "./copies.js";
 import { friendSource } from "./sources.js";
 import { listEntries } from "../signed/listhost.js";
 import { identityState, learnPeopleIn } from "../signed/identities.js";
@@ -222,7 +221,7 @@ async function receiveItem(env, url, work, { connection, person }, me, note) {
   const kept = await keepFrom(env, src, note.item, note.delegations);
   if (!kept) return json({ error: "That isn't a post of theirs." }, 400);
   await env.DB.batch([kept.statement, countFrom(env.DB, src, 1)]);
-  await trimFriend(env, connection);
+  await trimSource(env, src);
   const id = String(note.item.id);
   const name = String(connection.name);
   // An invitation to their event: on Notifications and the owner's phones, as before.

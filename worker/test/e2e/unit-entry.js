@@ -43,7 +43,7 @@ export { fold } from "../../src/signed/names.js";
 export { forgetPeople, learnPeopleIn, signersIn } from "../../src/signed/identities.js";
 export { keepSentKeys } from "../../src/groups/groupcopies.js";
 // What lists.mjs tests of trimming copies (security review 2026-12 D3, E2).
-export { trimCopies, allowedFrom, countFrom } from "../../src/copies/copies.js";
+export { actedOn, trimCopies, trimSource, allowedFrom, countFrom } from "../../src/copies/copies.js";
 export { friendSource, groupSource } from "../../src/copies/sources.js";
 export { ensureSchema } from "../../src/base/migrate.js";
 // What migrate.mjs tests: a database from before 2.11 refused, one with all 87 folded migrations taken on.

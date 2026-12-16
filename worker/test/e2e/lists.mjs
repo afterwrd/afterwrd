@@ -4,7 +4,7 @@
 // bad host tries its luck with readers.
 import { pathToFileURL } from "node:url";
 const { makeRules, signed, readIdentity, makeRecord, checkRecord: checkRecordAsIs, recordTrouble: recordTroubleAsIs, makeStamp, stampKeys, Rules, GroupRules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord: takeRecordAsIs, readList, local, MemberRules,
-  forgetPeople, learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed, trimCopies, allowedFrom, countFrom, friendSource, groupSource,
+  forgetPeople, learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed, trimCopies, trimSource, actedOn, allowedFrom, countFrom, friendSource, groupSource,
   signedMember, withWork, sharePosts, shareAlbum, sharePhoto, shareAlbums, writesCheck, ARCHIVE, chargedTo, LIMITS, testLimits, measure, measured }
   = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 import { DatabaseSync } from "node:sqlite";
@@ -902,6 +902,26 @@ let siteSchema = [];
   check("…and no more are allowed than were asked for", (await allowedFrom(db, friend7, 4)) === 4 && (await allowedFrom(db, group8, 60)) === 60);
   let refused = false; try { await trimCopies(db, "author", 1, 1, []); } catch { refused = true; }
   check("trimming takes only the two columns copies come by", refused);
+  // trimSource: a group's newest 50, its pinned posts, and posts the owner acted on there (one date of a repeating
+  // event counts as the event); a friend's newest 200, and what the owner acted on on their site.
+  const g9 = { g: 9 };
+  for (let i = 0; i < 80; i++) add(g9, post, real - 20_000 - i);
+  const pinned = "p" + (n - 1), answered = "p" + (n - 2), oldest = "p" + (n - 3);
+  const sentRow = raw.prepare("INSERT INTO sent (fp, host, item, kind, record, created_at) VALUES (?, ?, ?, 'answer', '{}', ?)");
+  sentRow.run("f1", "g9", `${answered}/2027-01-01`, real - 86400);
+  sentRow.run("f2", "g9", oldest, real - 31 * 86400); // over 30 days ago: no longer counts
+  const group9 = groupSource({ id: 9, origin: "https://group.example", name: "G", identity: "g9", pinned: JSON.stringify([pinned]) });
+  check("what the owner acted on is by post, from the last 30 days", [...(await actedOn(db, "g9"))].join() === answered && (await actedOn(db, null)).size === 0);
+  await trimSource({ DB: db }, group9);
+  const left9 = new Set(raw.prepare("SELECT id FROM copies WHERE group_id = 9").all().map((r) => r.id));
+  check("a group's trim keeps its newest 50, its pinned post and one the owner answered", left9.size === 52 && left9.has(pinned) && left9.has(answered) && !left9.has(oldest), String(left9.size));
+  const c11 = { c: 11 };
+  for (let i = 0; i < 230; i++) add(c11, post, real - 30_000 - i);
+  const commented = "p" + (n - 1);
+  sentRow.run("f3", "friend11", commented, real - 3600);
+  await trimSource({ DB: db }, friendSource({ id: 11, origin: "https://friend.example", name: "F", identity: "friend11" }));
+  const left11 = new Set(raw.prepare("SELECT id FROM copies WHERE connection_id = 11").all().map((r) => r.id));
+  check("a friend's trim keeps their newest 200 and one the owner commented on", left11.size === 201 && left11.has(commented), String(left11.size));
 }
 
 // --- a call naming a member, from an address that isn't theirs (groupmembers.js signedMember; security review 2026-12 F2) --

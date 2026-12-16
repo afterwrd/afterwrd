@@ -1,8 +1,8 @@
 // Pulling a friend's site: what this site asks it for, and when. Their newest posts at most once an hour (PULL_SECONDS)
 // and when Home is opened (pullNew), in signed calls of up to PAGES pages; a first refusal asked again after
 // AGAIN_SECONDS; a move followed to the new address; older posts read on request and kept a day; photo links and
-// profile pictures renewed before they run out. How each answer is checked and kept is copies.js keepFrom and
-// friendcopies.js trimFriend; how a friend's site last answered is kept on their row (noteAnswer).
+// profile pictures renewed before they run out. How each answer is checked and kept is copies.js's (keepFrom,
+// trimSource); how a friend's site last answered is kept on their row (noteAnswer).
 import { checkBirthday, keepFriendBirthday } from "../posts/birthdays.js";
 import { rateWindow } from "../base/limits.js";
 import { busyUntil, callFriend, friendPerson, switchConnection } from "../signed/calls.js";
@@ -16,8 +16,8 @@ import { ownMove } from "../owner/owner.js";
 import { friendSql } from "../copies/predicates.js";
 import { attempt } from "../base/errors.js";
 import { rememberPicture } from "./friends.js";
-import { friendItems, trimFriend } from "./friendcopies.js";
-import { allowedFrom, countFrom, keepFrom, LINKS_AGAIN, linksRunningOut } from "../copies/copies.js";
+import { friendItems } from "./friendcopies.js";
+import { allowedFrom, countFrom, keepFrom, LINKS_AGAIN, linksRunningOut, trimSource } from "../copies/copies.js";
 import { friendSource } from "../copies/sources.js";
 
 export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/signed-conversations.md decision 12)
@@ -163,7 +163,7 @@ async function pullFrom(env, from, connection, { since: again = null } = {}) {
     await env.DB.batch(statements);
     if (!data.more || (cut && !items.length)) break;
   }
-  await trimFriend(env, connection);
+  await trimSource(env, friendSource(connection, person));
   // Mention receipts its site couldn't be asked about before (receipts.js): it's answering now.
   await attempt(env, "Checking a friend's receipts", checkReceipts(env, from, connection));
   return count;
@@ -251,7 +251,7 @@ export async function renewPictures(env, from) {
 
 /**
  * A friend's posts made before `before` (a time), further back than this site keeps: read from their site (GET
- * /_p/items?before), checked as every copy is, and kept for a day, so each opens like any other (trimFriend leaves them
+ * /_p/items?before), checked as every copy is, and kept for a day, so each opens like any other (trimSource leaves them
  * that long). Returns {items, next (the `before` for the page after, or null at the end), unreachable (their site
  * didn't answer, or didn't say back the `before` it was asked for)}.
  */
