@@ -36,7 +36,7 @@ import { notifyLater } from "../owner/push.js";
 import { checkGroupReceipts, queueReceipts } from "../copies/receipts.js";
 import { actorName, friendsAmong, peopleShown } from "../signed/names.js";
 import { compareMine, compareThread, keepSent as keepSentAs, TAKEN_SQL, willRetry } from "../friends/sentchecks.js";
-import { checkRecord } from "../signed/records.js";
+import { checkRecord } from "../signed/recordcheck.js";
 import { signedFile } from "../posts/share.js";
 import { backTo } from "../owner/auth.js";
 import { messagePage } from "../views/pages.js";

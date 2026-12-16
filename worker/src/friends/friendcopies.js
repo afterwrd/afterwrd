@@ -16,7 +16,7 @@ import { fetchIdentity, identityState, keepNewerProfile, learnPeopleIn, checkPro
 import { ownDelegation, stampOwnRecord } from "../owner/keys.js";
 import { checkReceipts, queueReceipts } from "../copies/receipts.js";
 import { compareMine, compareThread, keepSent, TAKEN_SQL, willRetry } from "./sentchecks.js";
-import { checkRecord } from "../signed/records.js";
+import { checkRecord } from "../signed/recordcheck.js";
 import { checkHead, checkList } from "../signed/lists.js";
 import { makeRules } from "../groupsite/memberrules.js";
 import { friendPicture, signedLink } from "../move/friends.js";

@@ -6,7 +6,7 @@
 // Nobody else sees a count, or who. The liker's own site remembers what they've liked (`liked`), to fill in the heart.
 // A like is never news: no notification, no notice, no note.
 import { ownDelegation, stampOwnRecord } from "../owner/keys.js";
-import { checkRecord } from "../signed/records.js";
+import { checkRecord } from "../signed/recordcheck.js";
 import { lookupsFor, namesFor, sentDelegationOf, withDelegation } from "./items.js";
 import { callFriend } from "../signed/calls.js";
 import { backTo } from "../owner/auth.js";

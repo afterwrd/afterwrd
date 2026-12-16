@@ -45,7 +45,7 @@
 import { checkDelegation, checkPasskeyProof, moveOf, parseIdentity, readIdentity } from "../signed/identitychain.js";
 import { siteOrigin } from "../signed/sites.js";
 import { readChain, seenTimes } from "../signed/identities.js";
-import { makeStamp, stampKept } from "../signed/records.js";
+import { makeStamp, stampKept } from "../signed/recordcheck.js";
 import { readChallenge, safeNext, spendChallenge, withChallenge } from "./auth.js";
 import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, newKeyPair, signAs } from "../../public/static/signed.js";
 import { htmlResponse, isId, json, now, randomToken, readJson } from "../base/util.js";
@@ -343,7 +343,7 @@ export async function appendDocument(env, own, entry, { tell = true } = {}) {
 
 /**
  * The owner's record `sent`, signed by a browser key that signs for them here now (the caller has checked), stamped by
- * this site as it passes it on: its hosting key's word that it did, now (records.js makeStamp). Readers check what
+ * this site as it passes it on: its hosting key's word that it did, now (recordcheck.js makeStamp). Readers check what
  * allowed the key at that time rather than at the host's word for when it took it (security review 2026-11 M2).
  * @template {{ record: string }} T @param {Env} env @param {T} sent @returns {Promise<T & { stamp: { at: number, sig: string } }>}
  */

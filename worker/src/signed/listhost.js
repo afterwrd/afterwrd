@@ -10,7 +10,7 @@
 import { contentOf, parseRecord, recordOf } from "../../public/static/records.js";
 import { fingerprintOf, fromB64url } from "../../public/static/signed.js";
 import { makeRules } from "../groupsite/memberrules.js";
-import { checkRecord, makeStamp } from "./records.js";
+import { checkRecord, makeStamp } from "./recordcheck.js";
 import { CHECKPOINT, listOf, PAGE, signHead } from "./lists.js";
 import { daySecondsNow, LIMITS } from "../base/limits.js";
 
@@ -78,13 +78,13 @@ const COMMENTS_OFF_SAID = "Comments are turned off on this post.";
 /**
  * Takes a record (`sent`: {record, sig, content?, salt?}) onto the list it belongs to, as host `host` ({person, privateKey}:
  * the site's identity and hosting key), at `taken` (now). `lookups` find writers' identities and browser keys
- * (records.js). A record for one date of a repeating event (lists.js dateList) starts that date's list if it's the first:
+ * (recordcheck.js). A record for one date of a repeating event (lists.js dateList) starts that date's list if it's the first:
  * `owner` is then the event's writer (the caller has checked the event is here, and has that date). Returns {entry,
  * receipt} or {refused: why}.
  */
 export async function takeRecord(db, { sent, host, lookups, taken = Math.floor(Date.now() / 1000), group = null, owner = null }) {
   // The site's own owner's record, from their browser here: stamped as it's taken, as this site stamps what it passes
-  // on to other sites (keys.js stampOwnRecord; records.js). Nothing else here is ever by them.
+  // on to other sites (keys.js stampOwnRecord; recordcheck.js). Nothing else here is ever by them.
   if (sent?.stamp === undefined && host.privateKey && typeof sent?.record === "string") {
     const bytes = fromB64url(sent.record);
     if (bytes && parseRecord(bytes)?.author === host.person) sent = { ...sent, stamp: await makeStamp(host.privateKey, await fingerprintOf("record", bytes), taken) };

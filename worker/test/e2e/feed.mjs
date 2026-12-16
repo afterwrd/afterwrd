@@ -415,7 +415,7 @@ check("…sent again at the next round, and taken", await roundUntil(() =>
 await ann.goto(`${A}/`);
 check("…and Home no longer says so", !(await ann.$eval("main", (m) => m.innerText)).includes("hasn't taken your delete"));
 // Something signed as Ann that her site never sent (a stolen key used elsewhere, T6): here, signed in her browser and
-// sent straight to Bob's site. It has no stamp from Ann's site (records.js), so Bob's site won't take it.
+// sent straight to Bob's site. It has no stamp from Ann's site (recordcheck.js), so Bob's site won't take it.
 await ann.goto(bobsPostPage);
 const stolen = await signHere(ann, { kind: "comment" }, { text: "Not from Ann's site" });
 const annDelegation = sql(stateA, "SELECT bytes, proof FROM delegations ORDER BY expires_at DESC LIMIT 1")[0];

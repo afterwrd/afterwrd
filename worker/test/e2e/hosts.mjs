@@ -12,7 +12,7 @@ import { b64url, concat, encode, fingerprintOf, fromB64url, newKeyPair, newRecov
   statementsChallenge, utf8 } from "../../public/static/signed.js";
 import { headOf, PAGE, signHead } from "../../src/signed/lists.js";
 import { signCall } from "../../src/signed/signedcalls.js";
-import { makeStamp, stampKept } from "../../src/signed/records.js";
+import { makeStamp, stampKept } from "../../src/signed/recordcheck.js";
 import { befriend, count as n, letInto, newOwner, settled, setUpSigning, siteCall, siteSql as sql, startSignedGroup } from "./helpers.mjs";
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
@@ -221,7 +221,7 @@ const madeRemoval = await ann.evaluate(async (about) => {
   return make({ kind: "remove", author: key.person, host: d.signHost, item: d.signItem, seen: { n: Number(d.signSeenN), h: d.signSeenH },
     prev: d.signPrev || null, about }, undefined, key);
 }, catSecond);
-// Stamped by Ann's site as it passes it on (records.js), as it would: so Bob's site has a removal truly from Ann.
+// Stamped by Ann's site as it passes it on (recordcheck.js), as it would: so Bob's site has a removal truly from Ann.
 const annHosting = await crypto.subtle.importKey("pkcs8", Buffer.from(sql(stateA, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
   { name: "Ed25519" }, false, ["sign"]);
 madeRemoval.sent = { ...madeRemoval.sent, stamp: await makeStamp(annHosting, madeRemoval.fp, Math.floor(Date.now() / 1000)) };
@@ -313,7 +313,7 @@ async function madeUp(origin, name) {
   const delegation = { bytes: b64url(delegationBytes), proof: await passkeySigns([id, await fingerprintOf("delegation", delegationBytes)]) };
   const chain = [{ bytes: b64url(doc), sig: { passkey: await passkeySigns([id]) } }];
   const profileBytes = encode({ v: 2, kind: "profile", person: id, name, at });
-  // Stamped by their "site", as every site stamps the profile it keeps (records.js keptStamp).
+  // Stamped by their "site", as every site stamps the profile it keeps (recordcheck.js keptStamp).
   const profile = { bytes: b64url(profileBytes), key, signature: await signAs("profile", browserKey.privateKey, profileBytes), delegation,
     stamp: await stampKept(hosting.privateKey, "profile", profileBytes, at) };
   const call = async (url, body) => {
@@ -326,7 +326,7 @@ async function madeUp(origin, name) {
     const b = encode({ v: 2, kind: "delegation", person: id, key: other, origin, expires: at + 30 * 86400 });
     return { bytes: b64url(b), proof: await passkeySigns([await fingerprintOf("delegation", b)]) };
   };
-  // Each stamped by their "site" (its hosting key), as any site stamps what it passes on (records.js).
+  // Each stamped by their "site" (its hosting key), as any site stamps what it passes on (recordcheck.js).
   const stamped = async (made) => ({ ...made, sent: { ...made.sent, stamp: await makeStamp(hosting.privateKey, made.fp, Math.floor(Date.now() / 1000)) } });
   const forge = async (fields, content, asKey) => stamped(await makeRecord({ author: id, ...fields }, content, { privateKey: browserKey.privateKey, publicKey: asKey }));
   return { id, origin, name, chain, delegation, profile, call, delegate, forge,

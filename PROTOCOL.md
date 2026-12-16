@@ -394,7 +394,7 @@ kinds (`KINDS`) are fixed:
 `tagged` throws for any kind not in the list.
 
 Source: `public/static/signed.js` `KINDS`, `tagged`; callers of `signAs`, `checkAs` and `fingerprintOf` in
-`public/static/records.js`, `src/signed/records.js`, `src/signed/lists.js`, `src/signed/identitychain.js`, `src/owner/keys.js`, `src/signed/identities.js`,
+`public/static/records.js`, `src/signed/recordcheck.js`, `src/signed/lists.js`, `src/signed/identitychain.js`, `src/owner/keys.js`, `src/signed/identities.js`,
 `public/static/signprofile.js`.
 
 ### 3.3 Fingerprints
@@ -1039,7 +1039,7 @@ A reader checks a host's signature against `hosting` in the document in effect, 
 (a site that has moved signed its earlier removals with its old key). A group's site has a hosting key of its own, just
 like a person's.
 
-Source: `src/owner/keys.js` `hostingKey`; `src/signed/records.js` `HOST_KINDS`, `checkRecord`; `src/signed/identities.js` `hostingKeyFor`.
+Source: `src/owner/keys.js` `hostingKey`; `src/signed/recordcheck.js` `HOST_KINDS`, `checkRecord`; `src/signed/identities.js` `hostingKeyFor`.
 
 ### 4.12 Signed profiles and names
 
@@ -1256,7 +1256,7 @@ beside the record, never inside it: in a write call as `delegation: {bytes, proo
 same way, as a `people` map from person id to `{chain, profile?}`.
 
 Source: `public/static/records.js` `makeRecord`, `bodyOf`, `contentOf`, `MAX_RECORD`, `MAX_CONTENT`;
-`public/static/signed.js` `signAs`, `fingerprintOf`; `src/signed/records.js` `makeStamp`; `src/owner/keys.js` `stampSent`;
+`public/static/signed.js` `signAs`, `fingerprintOf`; `src/signed/recordcheck.js` `makeStamp`; `src/owner/keys.js` `stampSent`;
 `src/signed/listhost.js` `takeRecord`.
 
 ### 5.2 The envelope
@@ -1294,7 +1294,7 @@ Source: `public/static/records.js` `parseRecord`, `KINDS`, `WITH_CONTENT`, `ABOU
 ### 5.3 When a record checks
 
 The same check runs at the host when a record arrives and at every reader for every entry it is shown. A record checks
-when all of these hold (`src/signed/records.js` `checkRecord`, which never throws):
+when all of these hold (`src/signed/recordcheck.js` `checkRecord`, which never throws):
 
 1. Its bytes decode from base64url and pass `parseRecord` (5.2): shape, size and the per-kind fields.
 2. The author's identity is known (or can be fetched, section 4), and isn't closed.
@@ -1330,7 +1330,7 @@ the key at the stamp's time.
 > Note: no code path in this version signs a record with a hosting key. Hosts and readers accept such a `remove` or
 > `close`, but the owner's removals are signed by their browser key like everything else.
 
-Source: `src/signed/records.js` `checkRecord`, `recordTrouble`, `HOST_KINDS`, `stampKeys`; `src/signed/identitychain.js`
+Source: `src/signed/recordcheck.js` `checkRecord`, `recordTrouble`, `HOST_KINDS`, `stampKeys`; `src/signed/identitychain.js`
 `checkDelegation`, `documentAt`.
 
 ### 5.4 Which list a record goes on
@@ -2390,7 +2390,7 @@ So the most a site could do with this is put up the fixed birthday post on the d
 **Quiet by design.** A comment on a birthday post isn't noted to the owner one by one, nor to the others who commented,
 unless it mentions them (9.2).
 
-Source: `src/posts/birthdays.js`; `src/signed/records.js` `recordTrouble`; `src/friends/friendcopies.js` `keepCopy`, `pullItems`;
+Source: `src/posts/birthdays.js`; `src/signed/recordcheck.js` `recordTrouble`; `src/friends/friendcopies.js` `keepCopy`, `pullItems`;
 `src/friends/friendhost.js`; `src/copies/notes.js` `noticeOwn`, `queueCommentNote`; `public/static/signprofile.js` `signBirthday`.
 
 ### 7.12 The diary

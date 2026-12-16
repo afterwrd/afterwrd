@@ -1,7 +1,7 @@
 // Kind of file: shared with the Worker (src/ imports it), behind sign-in. The one rule: it can't touch
 // window, document, localStorage, IndexedDB or fetch, or the Worker fails to load.
 // Records (docs/signed-conversations.md, section 2), shared by the browser, which makes and signs the
-// owner's records with its browser key, and the Worker, which checks every record that arrives (src/signed/records.js).
+// owner's records with its browser key, and the Worker, which checks every record that arrives (src/signed/recordcheck.js).
 //
 // A record is the exact bytes its writer signed (UTF-8 JSON, never rebuilt), with these fields:
 //   v: 2, kind              what it is (KINDS below)
@@ -90,7 +90,7 @@ export const writtenAt = (record, taken) => (Number.isSafeInteger(record?.before
 
 /**
  * The record in `bytes`, if it's well-formed for its kind; null if not. (Its signature, writer and content are checked
- * by src/signed/records.js.)
+ * by src/signed/recordcheck.js.)
  * @param {Uint8Array} bytes
  */
 export function parseRecord(bytes) {

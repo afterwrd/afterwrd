@@ -15,7 +15,7 @@ import { b64url, checkAs, decode, fingerprintOf, fromB64url } from "../../public
 import { isId, json, now } from "../base/util.js";
 import { later } from "../base/later.js";
 import { dayOf } from "../base/limits.js";
-import { keptStamp, recordTrouble } from "./records.js";
+import { keptStamp, recordTrouble } from "./recordcheck.js";
 
 const MAX_CHAIN = 200;
 const MAX_REPLY = 512 * 1024;

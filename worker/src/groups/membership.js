@@ -38,7 +38,7 @@ import { MemberRules } from "../groupsite/memberrules.js";
 import { checkRoles, postSigned, relayToGroup } from "./groupcopies.js";
 import { lookupsWith } from "../friends/friendcopies.js";
 import { identityState, learnPeopleIn, signersIn } from "../signed/identities.js";
-import { checkRecord } from "../signed/records.js";
+import { checkRecord } from "../signed/recordcheck.js";
 import { checkHead, headOf } from "../signed/lists.js";
 import { messagePage } from "../views/pages.js";
 import { callError, callSite, linkTarget, siteOrigin } from "../signed/sites.js";

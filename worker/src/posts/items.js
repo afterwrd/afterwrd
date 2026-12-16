@@ -30,7 +30,7 @@ import { friendSql } from "../copies/predicates.js";
 const ITEM_COMMENTS_RE = new RegExp(String.raw`^/_admin/items/(${ID_PATTERN})/comments$`);
 const ITEM_RECORDS_RE = new RegExp(String.raw`^/_admin/items/(${ID_PATTERN})/(records|remove-photo)$`);
 
-/** How records here find writers' identities and browser keys (records.js lookups). */
+/** How records here find writers' identities and browser keys (recordcheck.js lookups). */
 export function lookupsFor(env) {
   return {
     async identityOf(person) {

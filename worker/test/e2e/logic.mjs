@@ -89,7 +89,7 @@ check("…nor for a strange year", !fits({ ...card, year: 1999 }, agreed, Date.U
 const leap = { on: true, month: 2, day: 29, post: true };
 check("29 February: on the 28th in other years", fits({ type: "birthday", year: 2027, month: 2, day: 29 }, leap, Date.UTC(2027, 1, 28, 12) / 1000));
 
-// A site's own signature on a birthday post (records.js recordTrouble): the fixed content, and nothing on the record
+// A site's own signature on a birthday post (recordcheck.js recordTrouble): the fixed content, and nothing on the record
 // beside what every record has, so a host can't say someone was mentioned, or give it a time of its own.
 const pair = await signed.newKeyPair();
 const site = { publicKey: await signed.publicKeyText(pair.publicKey), privateKey: pair.privateKey };

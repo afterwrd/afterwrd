@@ -1,4 +1,4 @@
-// afterwrd 2's records and lists (docs/signed-conversations.md, section 2): src/signed/records.js, src/signed/lists.js and
+// afterwrd 2's records and lists (docs/signed-conversations.md, section 2): src/signed/recordcheck.js, src/signed/lists.js and
 // public/static/records.js, through the real code bundled by run.sh. Ann hosts a post; Bob and Cat write on it from
 // their browsers (real browser keys, allowed by software passkeys). Then bad writers try their luck with the host, and a
 // bad host tries its luck with readers.
@@ -64,7 +64,7 @@ async function person(origin) {
     chain: [{ bytes: b64url(doc), sig: { passkey: proof } }] };
 }
 const lookups = { identityOf: async (p) => states.get(p) ?? null, delegationOf: async (k) => delegations.get(k) ?? null };
-// Every record needs its writer's site's stamp (records.js). Here a writer's site passes each record on as the host
+// Every record needs its writer's site's stamp (recordcheck.js). Here a writer's site passes each record on as the host
 // takes it, so one without is stamped by its writer's site at `at`, when it's taken or checked. One that says
 // `stamp: undefined` is sent as it is: a host that dropped its stamp.
 async function stamped(sent, at) {

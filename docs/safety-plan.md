@@ -21,7 +21,7 @@ Already built:
 
 What's missing:
 - **Tools for the person on the receiving end.** You can't remove a comment on your own post. The protocol allows it
-  (`remove` and `close` are host kinds, records.js), but own posts' threads are drawn without `moderate`
+  (`remove` and `close` are host kinds, recordcheck.js), but own posts' threads are drawn without `moderate`
   (views/items.js:159), so only Block is offered.
 - **No way to flag anything.** In a group, admins have to see everything themselves.
 - **Nowhere to turn** for what nobody inside afterwrd can fix: illegal images, threats, someone in crisis.

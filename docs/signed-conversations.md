@@ -623,7 +623,7 @@ It will be a breaking migration: a holding page, and no rollback.
 
    Include a full suite of bad hosts and bad writers, and many records at once.
    **How step 3 is being built** (branch `afterwrd-2`, 20 Nov):
-   - **3a.** Records (`src/signed/records.js`, pure): making one in the browser (signed by the browser key, with the
+   - **3a.** Records (`src/signed/recordcheck.js`, pure): making one in the browser (signed by the browser key, with the
      content and its salt beside it) and checking one anywhere: the shape, the signature, the delegation behind it,
      and the content against its salted fingerprint.
    - **3b.** Lists (`src/signed/lists.js`, pure):
@@ -643,7 +643,7 @@ It will be a breaking migration: a holding page, and no rollback.
      hosts (a record dropped, one changed, the list re-ordered, a head that doesn't match, a list that no longer
      contains what a reader saw). Plus many records arriving at once.
 
-   **Built 20 Nov** (uncommitted): `public/static/records.js`, `src/signed/records.js`, `src/signed/lists.js`, `src/signed/listhost.js`,
+   **Built 20 Nov** (uncommitted): `public/static/records.js`, `src/signed/recordcheck.js`, `src/signed/lists.js`, `src/signed/listhost.js`,
    migration 0029, and `test/e2e/lists.mjs` (47 tests, in the `forged` suite). Not yet connected to any page or route:
    that's step 4. What building it changed:
    - **Records are checked against the writer's identity as it was when the host took them** (identitychain.js gained a
@@ -1085,7 +1085,7 @@ It will be a breaking migration: a holding page, and no rollback.
           switches your connection there. A friend whose site first heard late is asked again daily until its own 7
           days are up; its hourly pull switches it too.
      - **Fixes this needs elsewhere:**
-       - `records.js`: a host's own removals and closings are checked against the hosting key **at the time**
+       - `recordcheck.js`: a host's own removals and closings are checked against the hosting key **at the time**
          (`documentAt`), not today's, or every removal before a move turns into "failed".
        - `friendCalling`: a call from the new address before the friend's site has switched is "not yet", not
          "not connected".
@@ -1140,7 +1140,7 @@ It will be a breaking migration: a holding page, and no rollback.
        - **Added passkeys count from when the document before them did** (`identitychain.js`): a reader who learnt an
          identity late (a new friend, a site taking a move) refused older comments from the owner's second device.
        - **A passkey that signs now vouches for any time** (`checkDelegation`), and a host's removals check against
-         the hosting key now or then (`records.js`): readers who heard of a move a little later than others would
+         the hosting key now or then (`recordcheck.js`): readers who heard of a move a little later than others would
          otherwise refuse what the new site took in between.
      - **Tests:** `move.mjs` rewritten (63+ checks): ask, forged requests, agree, cancel, ask again, too early, Bob's
        site hearing and saying so, 409 before the 7 days, A's signpost, Bob following, tampered downloads (another

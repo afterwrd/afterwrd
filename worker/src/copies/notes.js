@@ -32,7 +32,7 @@ import { daySecondsNow, LIMITS, rateWindow } from "../base/limits.js";
 import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "../owner/buzz.js";
 import { outbox } from "../base/objects.js";
 import { notifyLater } from "../owner/push.js";
-import { checkRecord } from "../signed/records.js";
+import { checkRecord } from "../signed/recordcheck.js";
 import { actorName } from "../signed/names.js";
 import { isId, json, now } from "../base/util.js";
 import { cleanEvent, eventChanged, eventWhen } from "../posts/calendar.js";

@@ -25,7 +25,7 @@ export { handleKeys, hostingKey, identitySummary } from "../../src/owner/keys.js
 export { ownIdentity } from "../../src/owner/owner.js";
 // What lists.mjs tests (afterwrd 2).
 export { makeRecord, parseRecord, recordOf } from "../../public/static/records.js";
-export { checkRecord, recordTrouble, makeStamp, stampKeys, stampKept } from "../../src/signed/records.js";
+export { checkRecord, recordTrouble, makeStamp, stampKeys, stampKept } from "../../src/signed/recordcheck.js";
 export { Rules, GroupRules, checkList, signHead, checkHead, headOf, PER_AUTHOR, MAX_ENTRIES } from "../../src/signed/lists.js";
 export { takeRecord, readList, listEntries } from "../../src/signed/listhost.js";
 export { MemberRules, makeRules } from "../../src/groupsite/memberrules.js";

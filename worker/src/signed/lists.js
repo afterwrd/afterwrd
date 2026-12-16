@@ -16,7 +16,7 @@
 // to a writer, and a checkpoint every CHECKPOINT entries, so a new reader of a long list starts from one.
 import { ABOUT, DATE_RE, OFF_LIST, recordOf } from "../../public/static/records.js";
 import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, signAs, utf8 } from "../../public/static/signed.js";
-import { recordTrouble } from "./records.js";
+import { recordTrouble } from "./recordcheck.js";
 import { EDIT_SECONDS } from "../base/limits.js";
 import { isId } from "../base/util.js";
 

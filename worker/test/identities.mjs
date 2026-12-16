@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import * as signed from "../public/static/signed.js";
 import * as records from "../public/static/records.js";
 import * as identities from "../src/signed/identities.js";
-import { makeStamp } from "../src/signed/records.js";
+import { makeStamp } from "../src/signed/recordcheck.js";
 import * as signedcalls from "../src/signed/signedcalls.js";
 
 const { b64url, concat, encode, fingerprintOf, fromB64url, newKeyPair, publicKeyText, recoveryKey, newRecoveryCode, sha256, signAs, statementsChallenge, utf8 } = signed;
@@ -110,7 +110,7 @@ const delegation = encode({ v: 2, kind: "delegation", person: m.id, key: bkPub, 
 const dProof = await m.pk.sign([await fingerprintOf("delegation", delegation)]);
 const made = await records.makeRecord({ kind: "comment", author: m.id, host: "A".repeat(43), item: "B".repeat(43), seen: null, prev: null },
   { text: "hi" }, { privateKey: bk.privateKey, publicKey: bkPub });
-// Stamped by "its site" (Mallory's hosting key), as every site stamps what it passes on (records.js).
+// Stamped by "its site" (Mallory's hosting key), as every site stamps what it passes on (recordcheck.js).
 const sent = { ...made.sent, stamp: await makeStamp(m.hosting.privateKey, made.fp, Math.floor(Date.now() / 1000)) };
 const entries = [{ n: 2, taken: Math.floor(Date.now() / 1000), sent }];
 await identities.learnPeopleIn(env, { [m.id]: { chain: wire(m.chain) } }, identities.signersIn(entries),

@@ -19,7 +19,7 @@ import { callFriend, isDuplicate } from "../signed/calls.js";
 import { delegationsFor, peopleFor } from "./friendhost.js";
 import { identityState, learnPeopleIn, signersIn } from "../signed/identities.js";
 import { listOf, PAGE, parseListId } from "../signed/lists.js";
-import { checkRecord } from "../signed/records.js";
+import { checkRecord } from "../signed/recordcheck.js";
 import { checkRoles } from "../groups/groupcopies.js";
 import { contentOf, parseRecord, recordOf } from "../../public/static/records.js";
 import { checkAs, decode, fingerprintOf, fromB64url } from "../../public/static/signed.js";
