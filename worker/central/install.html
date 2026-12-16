@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install afterwrd</title>
+<link rel="icon" href="data:,">
+__STYLES__
+</head>
+<body>
+<main>
+__BRAND__
+<h1>Install afterwrd</h1>
+<p id="invited" class="meta" hidden>A friend invited you: once your site is ready, you'll be friends in one step.</p>
+
+<section id="start"__START_HIDDEN__>
+  <p>Your own afterwrd site, in your own free Cloudflare account. It takes a few minutes, and works on a phone.</p>
+  <h2>1. A Cloudflare account</h2>
+  <p class="meta">Make one first, and stay signed in on this browser. It only needs an email address (no card).
+  Confirm your email when Cloudflare's message comes, then come back here. If you use Cloudflare for other things,
+  make a separate account for afterwrd.</p>
+  <a class="button secondary" href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">Make a free Cloudflare account</a>
+  <h2>2. Install</h2>
+  <p class="meta">Cloudflare will ask you to <b>Allow</b> afterwrd to set up your site, which takes a few minutes.
+  afterwrd's access runs out by itself, and nothing is kept.</p>
+  <a class="button" id="connect" href="/connect">Connect Cloudflare and install</a>
+  <details class="meta more"><summary>What does it allow?</summary>
+  <p>Until its access runs out (an hour at most), afterwrd can make and change Workers (the small programs websites run on) and databases in your
+  Cloudflare account. It uses that only to put your site there.
+  <a href="https://afterwrd.app/how-it-works/#install">More about installing</a>.</p></details>
+</section>
+
+<section id="choose" hidden>
+  <h2>Which Cloudflare account?</h2>
+  <div id="accounts"></div>
+  <button id="use-account">Install here</button>
+</section>
+
+<section id="naming" hidden>
+  <h2>Your name</h2>
+  <p class="meta">As your friends will see it.</p>
+  <p class="field"><input type="text" id="person" placeholder="e.g. Sam Taylor" autocomplete="name" autocapitalize="words" maxlength="100" aria-label="Your name"></p>
+  <div id="new-address" hidden>
+    <p class="meta">Your site will be at <b class="address-preview">afterwrd.<span id="preview">your-name</span>.workers.dev</b>.
+    Friends find you by it, so it can't be changed later.</p>
+    <div id="address-box" hidden>
+      <p class="meta">Choose the middle part: lowercase letters, numbers and hyphens.</p>
+      <p class="field"><input type="text" id="domain" placeholder="your-name" autocomplete="off" spellcheck="false" autocapitalize="none" aria-label="Your address"></p>
+    </div>
+    <button type="button" id="change-address" class="linkish">Use a different address</button>
+  </div>
+  <p class="meta" id="old-address" hidden>Your site will be at <b class="address-preview"></b>.</p>
+  <button id="use-person">Carry on</button>
+</section>
+
+<section id="renaming" hidden>
+  <h2>Another name for this site</h2>
+  <p class="meta" id="taken"></p>
+  <p class="field"><input type="text" id="name" autocomplete="off" spellcheck="false" autocapitalize="none" aria-label="Your site's name"></p>
+  <button id="use-name">Use this name</button>
+</section>
+
+<ol id="log"></ol>
+<p id="error" role="alert">__ERROR__</p>
+<button id="again" class="secondary" hidden>Try again</button>
+
+<section id="ready" class="ready" hidden>
+  <h2>Your site is ready</h2>
+  <p>It's at <b id="address"></b>. Next, on your site, you make a passkey to sign in with (your face, fingerprint or phone PIN).</p>
+  <p class="meta" id="slow" hidden>Cloudflare hasn't quite finished setting up its address. If your site says it can't
+  provide a secure connection, wait a few minutes and reload that page: don't close it, as its address is your way in.</p>
+  <a class="button" id="continue" href="/">Set up my site</a>
+</section>
+
+<p class="meta foot">This installer is part of afterwrd and its code is public:
+<a href="https://github.com/__REPO__">github.com/__REPO__</a>. <a href="https://afterwrd.app/how-it-works/">How it works</a>.</p>
+</main>
+<script>
+__COMMON_SCRIPT__
+  // A friend's link, brought from their site after the # (so it never reaches this installer's server): kept in this
+  // browser (for a day, so it survives going off to make a Cloudflare account and coming back in another tab), and
+  // handed on to the new site the same way, which opens "Add … as a friend?" once its owner has a passkey.
+  const INVITE_RE = /^(https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev|http:\/\/localhost:\d+)\/_connect\/[\w-]{40,100}$/;
+  const KEPT = "afterwrd-invite";
+  const brought = new URLSearchParams(location.hash.slice(1));
+  try {
+    if (INVITE_RE.test(brought.get("invite") ?? "")) {
+      localStorage.setItem(KEPT, JSON.stringify({ link: brought.get("invite"), name: (brought.get("name") ?? "").slice(0, 100), at: Date.now() }));
+    }
+  } catch {}
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  let invite = null;
+  let invitedAs = "";
+  try {
+    const kept = JSON.parse(localStorage.getItem(KEPT) || "null");
+    if (kept && Date.now() - kept.at < 86400000 && INVITE_RE.test(kept.link)) { invite = kept.link; invitedAs = String(kept.name || ""); }
+    else localStorage.removeItem(KEPT);
+  } catch {}
+  if (invite) $("invited").hidden = false;
+  // An address to suggest, from the name the friend invited them by ("Bob Smith" → "bob-smith").
+  // Names are tidied as they're typed, so "Sam Taylor" becomes sam-taylor rather than an error: accents
+  // dropped, anything else that isn't a letter or number turned into a hyphen. A hyphen can end the box while typing
+  // (the space before a surname), and finished() takes it off when the name is used.
+  const tidy = (text) => text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 63);
+  const finished = (text) => tidy(text).replace(/-+$/, "");
+  // The site is called afterwrd (its address afterwrd.<their name>.workers.dev), unless that's taken in the account.
+  let name = "afterwrd";
+  const preview = () => { $("preview").textContent = finished($("domain").value) || "your-name"; };
+  for (const id of ["domain", "name"]) {
+    $(id).addEventListener("input", () => {
+      const box = $(id);
+      const tidied = tidy(box.value);
+      if (tidied !== box.value) box.value = tidied;
+      if (id === "domain") { addressTouched = true; preview(); }
+    });
+  }
+  // Their name, asked once: it fills in the address (until they change the address themselves), and goes on to the
+  // new site's setup page, after the #, so that page has it ready. Starts as the name a friend invited them by.
+  let addressTouched = false;
+  const fromName = () => { if (!addressTouched) { $("domain").value = finished($("person").value).slice(0, 50).replace(/-+$/, ""); preview(); } };
+  $("person").addEventListener("input", fromName);
+  const showAddressBox = () => { $("address-box").hidden = false; $("change-address").hidden = true; };
+  $("change-address").addEventListener("click", () => { showAddressBox(); $("domain").focus(); });
+
+  async function install() {
+    $("error").textContent = "";
+    $("again").hidden = true;
+    logList.textContent = "";
+    try {
+      log("Looking at your Cloudflare account…");
+      const { accounts } = await step("accounts");
+      if (!accounts.length) throw new Error("Cloudflare didn't share an account. Connect again and choose one.");
+      let account = accounts[0];
+      if (accounts.length > 1) {
+        $("accounts").innerHTML = "";
+        accounts.forEach((a, i) => {
+          const label = document.createElement("label");
+          label.className = "account";
+          const radio = Object.assign(document.createElement("input"), { type: "radio", name: "account", value: a.id, checked: i === 0 });
+          label.append(radio, document.createTextNode(a.name + (a.domain ? " (" + a.domain + ".workers.dev)" : "")));
+          $("accounts").append(label);
+        });
+        $("choose").hidden = false;
+        await waitFor($("use-account"));
+        $("choose").hidden = true;
+        account = accounts.find((a) => a.id === document.querySelector("input[name=account]:checked").value);
+      }
+      // Done looking: the tick stops the line reading as if it were still busy while they choose.
+      tick(logList.lastElementChild);
+      if (!$("person").value) $("person").value = invitedAs.trim().slice(0, 100);
+      $("new-address").hidden = Boolean(account.domain);
+      $("old-address").hidden = !account.domain;
+      if (account.domain) $("old-address").querySelector("b").textContent = "afterwrd." + account.domain + ".workers.dev";
+      fromName();
+      $("naming").hidden = false;
+      for (;;) {
+        await waitFor($("use-person"));
+        $("error").textContent = "";
+        if (!$("person").value.trim()) { $("error").textContent = "Give your name."; continue; }
+        if (account.domain) break;
+        $("domain").value = finished($("domain").value);
+        preview();
+        if (!$("domain").value) {
+          showAddressBox();
+          $("error").textContent = "Choose an address for your site, using letters a to z, numbers and hyphens.";
+          continue;
+        }
+        try {
+          account.domain = (await step("name", { account: account.id, domain: $("domain").value })).domain;
+          break;
+        } catch (err) {
+          // Usually someone else on Cloudflare has it already: open the address box, filled in, to change it.
+          showAddressBox();
+          $("error").textContent = err.message;
+        }
+      }
+      $("naming").hidden = true;
+      const ownerName = $("person").value.trim().slice(0, 100);
+      $("error").textContent = "";
+      log("Getting afterwrd ready…");
+      let checked = await step("check", { account: account.id, name });
+      while (checked.taken) {
+        $("taken").textContent = checked.taken;
+        if (!$("name").value) $("name").value = name;
+        $("renaming").hidden = false;
+        await waitFor($("use-name"));
+        name = $("name").value = finished($("name").value);
+        try {
+          checked = await step("check", { account: account.id, name });
+          $("error").textContent = "";
+        } catch (err) {
+          $("error").textContent = err.message;
+        }
+      }
+      $("renaming").hidden = true;
+      const { version, site } = checked;
+      log("Copying afterwrd " + version + " to your account…");
+      let jwt = null;
+      for (let i = 0; i < 30 && !jwt; i++) ({ jwt } = await step("assets", { account: account.id, name, version }));
+      if (!jwt) throw new Error("Couldn't finish uploading afterwrd's site files. Try again in a minute.");
+      log("Setting up your site…");
+      const { next } = await step("deploy", { account: account.id, name, version, jwt });
+      log("Starting your site at " + new URL(site).host + "…");
+      // Ready when afterwrd itself answers (asked from the installer's server, which can read the answer) and this
+      // browser can get through to it too: a brand-new workers.dev name has no certificate for a few minutes, so going
+      // on sooner shows "This site can't provide a secure connection". Up to about 12 minutes; then the button, and why.
+      const reachable = () => fetch(site + "/_version", { mode: "no-cors", cache: "no-store", credentials: "omit" }).then(() => true, () => false);
+      let answering = false, started = false, waitedOn = 0;
+      for (let i = 0; i < 360 && !started; i++) {
+        if (i) await new Promise((r) => setTimeout(r, 2000));
+        answering ||= Boolean((await step("ready", { account: account.id, name }).catch(() => ({}))).ready);
+        if (!answering) continue;
+        started = await reachable();
+        if (!started && ++waitedOn === 8) log("Cloudflare is still getting your new address ready. This can take a few minutes: keep this page open.");
+      }
+      tick(logList.lastElementChild);
+      await step("finish").catch(() => {});
+      $("address").textContent = new URL(site).host;
+      const handOn = new URLSearchParams({ name: ownerName });
+      if (invite) handOn.set("invite", invite);
+      $("continue").href = next + "#" + handOn.toString();
+      try { localStorage.removeItem(KEPT); } catch {}
+      if (!started) {
+        // Not through yet after all that: don't send them to an error page. The button (whose address carries the
+        // setup code, so it's kept on this page) and what to do if it shows an error.
+        $("slow").hidden = false;
+        $("ready").hidden = false;
+        return;
+      }
+      // Straight on to the new site. The "ready" box, with its button, shows only if the browser holds back the move:
+      // shown first, it flashed up just as the page went.
+      location.assign($("continue").href);
+      setTimeout(() => { $("ready").hidden = false; }, 2500);
+    } catch (err) {
+      $("error").textContent = err.message;
+      $("again").hidden = false;
+    }
+  }
+  $("again").addEventListener("click", install);
+  if (__GO__) {
+    history.replaceState(null, "", "/");
+    install();
+  }
+</script>
+</body>
+</html>

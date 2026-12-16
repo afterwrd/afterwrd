@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Put your site back as released · afterwrd</title>
+<link rel="icon" href="data:,">
+__STYLES__
+</head>
+<body>
+<main>
+__BRAND__
+<h1>Put your site back as released</h1>
+
+<section id="start"__START_HIDDEN__>
+  <p>If a friend's check found your site's code has changed, or your site has stopped working, this puts afterwrd's own
+  signed code back on it. Your posts, photos, friends and settings stay as they are: only the code is replaced.</p>
+  <p class="meta">It's done from here, not from your site, because a site whose code has changed can't be trusted to put
+  itself right. Cloudflare will ask you to <b>Allow</b>; afterwrd's access runs out by itself within the hour, and nothing is kept.</p>
+  <a class="button" id="connect" href="/connect?for=repair">Connect Cloudflare</a>
+  <p class="meta">Afterwards, sign in to Cloudflare and look for anything you didn't do: see
+  <a href="https://afterwrd.app/help/#checks">If a check finds something</a>.</p>
+</section>
+
+<section id="choose" hidden>
+  <h2>Which site?</h2>
+  <div id="sites"></div>
+  <p class="meta">It gets afterwrd <b id="version"></b>, the newest signed release. If you updated your site in the last
+  day or so to a release that isn't signed yet, wait a day and try again.</p>
+  <button id="use-site">Put it back as released</button>
+</section>
+
+<section id="group-ask" hidden>
+  <h2>Is <b id="group-host"></b> a group's site?</h2>
+  <p>It has a group's key. If it's one of your groups, keep it. If it's your own site, it shouldn't have one, so it's
+  taken away.</p>
+  <button id="is-group">Yes, it's a group's site</button>
+  <button id="not-group" class="secondary">No, it's my own site</button>
+</section>
+
+<ol id="log"></ol>
+<p id="error" role="alert">__ERROR__</p>
+<button id="again" class="secondary" hidden>Try again</button>
+
+<section id="ready" class="ready" hidden>
+  <h2>Done</h2>
+  <p><b id="address"></b> is running afterwrd's own code again. Your friends' sites check it again within a day or so.</p>
+  <a class="button" id="open" href="/">Open your site</a>
+</section>
+
+<p class="meta foot">This is part of afterwrd and its code is public:
+<a href="https://github.com/__REPO__">github.com/__REPO__</a>.</p>
+</main>
+<script>
+__COMMON_SCRIPT__
+  async function repair() {
+    $("error").textContent = "";
+    $("again").hidden = true;
+    logList.textContent = "";
+    try {
+      log("Looking for your afterwrd site…");
+      const { sites } = await step("sites");
+      if (!sites.length) throw new Error("There's no afterwrd site in the Cloudflare account you allowed. Connect again and choose the account your site is in.");
+      tick(logList.lastElementChild);
+      $("sites").innerHTML = "";
+      sites.forEach((s, i) => {
+        const label = document.createElement("label");
+        label.className = "account";
+        const radio = Object.assign(document.createElement("input"), { type: "radio", name: "site", value: String(i), checked: i === 0 });
+        label.append(radio, document.createTextNode(new URL(s.site).host + (s.group ? " (a group's site)" : "")));
+        $("sites").append(label);
+      });
+      const first = await step("repaircheck", { account: sites[0].account, name: sites[0].script });
+      $("version").textContent = first.version;
+      $("choose").hidden = false;
+      await waitFor($("use-site"));
+      $("choose").hidden = true;
+      const chosen = sites[Number(document.querySelector("input[name=site]:checked").value)];
+      const { version, site } = await step("repaircheck", { account: chosen.account, name: chosen.script });
+      log("Copying afterwrd " + version + " to your account…");
+      let jwt = null;
+      for (let i = 0; i < 30 && !jwt; i++) ({ jwt } = await step("assets", { account: chosen.account, name: chosen.script, version }));
+      if (!jwt) throw new Error("Couldn't finish uploading afterwrd's site files. Try again in a minute.");
+      log("Putting it back on " + new URL(site).host + "…");
+      let group = false;
+      if (chosen.group) {
+        // Whether it's a group's site is the owner's word, not the Worker's (a group's key could have been planted).
+        $("group-host").textContent = new URL(site).host;
+        $("group-ask").hidden = false;
+        group = (await new Promise((resolve) => {
+          $("is-group").addEventListener("click", () => resolve(true), { once: true });
+          $("not-group").addEventListener("click", () => resolve(false), { once: true });
+        }));
+        $("group-ask").hidden = true;
+      }
+      const removed = [];
+      let done;
+      for (let i = 0; i < 20; i++) {
+        done = await step("repair", { account: chosen.account, name: chosen.script, version, jwt, group });
+        removed.push(...(done.removed ?? []));
+        if (!done.more) break;
+      }
+      if (done.more) throw new Error("There are still more settings to remove than expected. Try again.");
+      if (removed.length) log("Removed settings afterwrd doesn't use: " + removed.join(", ") + ". If you didn't add them, someone else did: sign in to Cloudflare and look at its Audit Log.");
+      log("Waiting for it to answer…");
+      for (let i = 0; i < 60; i++) {
+        if ((await step("ready", { account: chosen.account, name: chosen.script }).catch(() => ({}))).ready) break;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+      tick(logList.lastElementChild);
+      await step("finish").catch(() => {});
+      $("address").textContent = new URL(site).host;
+      $("open").href = site;
+      $("ready").hidden = false;
+    } catch (err) {
+      $("error").textContent = err.message;
+      $("again").hidden = false;
+    }
+  }
+  $("again").addEventListener("click", repair);
+  if (__GO__) {
+    history.replaceState(null, "", "/repair");
+    repair();
+  }
+</script>
+</body>
+</html>
