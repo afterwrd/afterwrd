@@ -9,7 +9,8 @@ import { createECDH, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import {
-  A, B, befriend, C, checks, count as n, G, GROUP_KEY, launch, letInto, newOwner, settled, siteSql, startSignedGroup, text, waitFor,
+  A, B, befriend, C, checks, count as n, G, GROUP_KEY, launch, letInto, newOwner, openThread, settled, siteSql,
+  startSignedGroup, text, waitFor,
 } from "./helpers.mjs";
 import { signCall } from "../../src/signed/signedcalls.js";
 const { check, finish } = checks();
@@ -24,8 +25,6 @@ const post = (page, path, body) => page.evaluate(async (p, b) => {
   const res = await fetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
   return { status: res.status, ...(await res.json().catch(() => ({}))) };
 }, path, body);
-const call = (site, path, key, body) => fetch(site + path, { method: body ? "POST" : "GET", redirect: "manual",
-  headers: { ...(key && { Authorization: `Bearer ${key}` }), ...(body && { "Content-Type": "application/json" }) }, body: body && JSON.stringify(body) });
 
 /** Fills in an event form (the one inside `form`): a title, a day (YYYY-MM-DD), and optionally a time, place and words. */
 async function fill(page, form, { title, day, time = "", place = "", words = "" }) {
@@ -58,10 +57,6 @@ const bobId = siteSql(stateA, `SELECT id FROM connections WHERE origin = '${B}'`
 const catId = siteSql(stateA, `SELECT id FROM connections WHERE origin = '${C}'`)[0].id;
 const annOnBob = siteSql(stateB, "SELECT id FROM connections")[0].id;
 const annOnCat = siteSql(stateC, "SELECT id FROM connections")[0].id;
-const openThread = async (page, card) => {
-  if (!(await page.$(`${card} details.comments[open]`))) await page.click(`${card} details.comments summary`);
-  await page.waitForSelector(`${card} .say textarea`, { timeout: 15_000 });
-};
 
 // Bob's phone, with notifications on. What reaches it is counted.
 const bobPhone = [];

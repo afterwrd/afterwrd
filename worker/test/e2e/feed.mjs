@@ -2,12 +2,20 @@
 // Connect link (Ann approves the request), see each other's new posts in Feed, comment across sites, delete, and
 // disconnect. Then Ann invites Facebook friends: a forwarded invite is declined, the right person approved and linked.
 //   node feed.mjs <zip> <fixtures dir> <A state dir> <B state dir> <C state dir>   (C, on 8789, plays a third site)
+// Sections, in order, each starting with a "// --- " line (later ones lean on what earlier ones left, such as Bob's
+// post): connecting · posts and photos on Home · comments across sites · what a friend's site can reach, and
+// impersonation · photo pages and signed photo links · the Friends list and Download everything · edits, asking for
+// less, and deletions · identities, a friend's friend, and limits · phone view, disconnecting, and Facebook invites ·
+// notes, many friends, and quiet ones.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { A, B, C, checks, launch, newOwner, settled, siteCall, siteSql, waitFor } from "./helpers.mjs";
+import {
+  A, B, C, checks, copyOf, endLinks, firstExpiry, freshRead, launch, newOwner, openThread, photoLinks, settled,
+  siteCall, siteSql, waitFor,
+} from "./helpers.mjs";
 import { signCall } from "../../src/signed/signedcalls.js";
 import { headOf, PAGE } from "../../src/signed/lists.js";
 const { check, finish } = checks();
@@ -61,6 +69,7 @@ check("both sites set up and import", !(await importZip(ann, A)) && !(await impo
 await compose(ann, A, "Ann's news from site A");
 await compose(bob, B, "Bob's holiday", [`${fixtures}/photo1.jpg`, `${fixtures}/big.jpg`]);
 
+// --- connecting ------------------------------------------------------------------------------------------------------
 // Before connecting.
 await ann.goto(`${A}/`);
 check("Home is first in the owner's menu", (await ann.$$eval("header.site nav.main a", (l) => l.map((a) => a.querySelector("span").textContent)))[0] === "Home");
@@ -142,6 +151,7 @@ check("Prefetch on tap covers the owner's own pages and the list of groups, not 
   // (Lists, under /friend/lists, are the owner's own: friends' pages are /friend/<number>/….)
   && !prefetched.some((p) => p === "/" || /^\/(friend\/(?!lists(\/|$))|groups\/|events|activity|_)/.test(p)), JSON.stringify(prefetched));
 
+// --- posts and photos on Home ----------------------------------------------------------------------------------------
 // Each sees the other's new posts, and only those.
 let bobFeed = await feedCards(bob);
 check("Bob's Feed has Ann's post, and only her afterwrd post", bobFeed.length === 1 && bobFeed[0].who === "Ann Example"
@@ -196,12 +206,9 @@ check("the photo loads straight from Bob's site, by a signed link", await ann.$e
 await ann.goto(`${A}/friend`);
 check("Ann's Friends lists Bob", (await ann.$eval(".friend-list", (t) => t.textContent)).includes("Bob Example"));
 
+// --- comments across sites -------------------------------------------------------------------------------------------
 // afterwrd 2: Ann comments on Bob's signed post from her Home. Her browser signs it; her site passes it on to Bob's in a
 // signed call, and keeps it, with Bob's site's receipt (friendcopies.js). Comments are behind the post's button.
-const openThread = async (page, card) => {
-  if (!(await page.$(`${card} details.comments[open]`))) await page.click(`${card} details.comments summary`);
-  await page.waitForSelector(`${card} .say textarea`, { timeout: 15_000 });
-};
 const bobPostOnA = () => siteSql(stateA, "SELECT id, connection_id FROM copies ORDER BY created_at DESC LIMIT 1")[0];
 const bobPostId = bobPostOnA().id;
 const bobsPostPage = `${A}/friend/${bobPostOnA().connection_id}/posts/${bobPostId}`;
@@ -301,20 +308,19 @@ await ann.goto(bobsPostPage);
 check("Ann's site keeps the conversation as it checked it: words Bob's site changes later aren't shown",
   !(await ann.$eval("article.from-friend", (a) => a.textContent)).includes("Ann never said this") && !(await ann.$("article.from-friend .notice.alert")));
 // Read afresh (as a site that hasn't kept it would), they're caught.
-const freshRead = () => siteSql(stateA, `DELETE FROM thread_cache WHERE list = '${bobPostId}'`);
-freshRead();
+freshRead(stateA, bobPostId);
 await ann.goto(bobsPostPage);
 check("words changed by Bob's site are caught on Ann's: the conversation says it doesn't check, and they aren't shown",
   Boolean(await ann.$("article.from-friend .notice.alert")) && !(await ann.$eval("article.from-friend", (a) => a.textContent)).includes("Ann never said this"));
 annsEntry.sent.content = wasContent;
 const dropped = tampered.filter((e) => e.fp !== annsFp);
 siteSql(stateB, `UPDATE list_pages SET entries = '${JSON.stringify(dropped).replace(/'/g, "''")}' WHERE list = '${bobPostId}' AND page = 0`);
-freshRead();
+freshRead(stateA, bobPostId);
 await ann.goto(bobsPostPage);
 check("a comment dropped by Bob's site: Ann's says the conversation doesn't add up", (await ann.$eval("article.from-friend .notice.alert", (n) => n.textContent).catch(() => ""))
   .includes("doesn't add up"));
 siteSql(stateB, `UPDATE list_pages SET entries = '${bobPages[0].entries.replace(/'/g, "''")}' WHERE list = '${bobPostId}' AND page = 0`);
-freshRead();
+freshRead(stateA, bobPostId);
 await ann.goto(bobsPostPage);
 check("…and with it put back, all's well again", !(await ann.$("article.from-friend .notice.alert")) && (await feedCards(ann))[0].comments.length === 2);
 
@@ -446,6 +452,7 @@ const tidy = await signHere(bob, { kind: "remove", about: stolen.fp }, undefined
 await bob.evaluate(async (url, sent) => fetch(url, { method: "POST", redirect: "manual", body: new URLSearchParams({ sent: JSON.stringify(sent), back: location.pathname }) }),
   `/_admin/items/${bobPostId}/records`, tidy.sent);
 
+// --- what a friend's site can reach, and impersonation ---------------------------------------------------------------
 // What a friend's site can and can't reach: only signed calls, and only what's shared.
 const fromAnn = (path, body = null, options = {}) => siteCall(stateA, A, B + path, body, options);
 check("an unsigned call gets nothing", (await fetch(`${B}/_p/items`)).status === 401
@@ -516,6 +523,8 @@ const full = await ann.$eval(".stage img", (i) => ({ w: i.naturalWidth, src: i.g
 check("a photo opens on Ann's site, full size, from Bob's", full.w === 1200 && full.src.startsWith(`${B}/files/`), full.src.slice(0, 60));
 check("…with no comment box: it's from his Facebook download", Boolean(await ann.$(".info")) && !(await ann.$(".info .say")));
 const fullSrc = full.src;
+
+// --- photo pages and signed photo links ------------------------------------------------------------------------------
 // afterwrd 2: a photo Bob posted is an item of its own, with its own comments, opened from his post (it has two
 // photos: a one-photo post's photo has the post's comments instead, as comments.mjs checks).
 const ownTile = `/friend/${bobId}/posts/${bobPostId}/photos/1`;
@@ -556,22 +565,16 @@ check("files without a link still need signing in", (await fetch(signed.split("?
 // Bob's site sends a post again only when it changes, so a copy's photo links run out: a post about to be seen (Home,
 // his page, the post) whose links have run out or soon will is asked for again, with new ones (friendcopies.js
 // refreshLinks). Not on every page if his site doesn't give them, and never moving back where Ann's site is up to.
-const copyOf = (id) => JSON.parse(String(siteSql(stateA, `SELECT content FROM copies WHERE id = '${id}'`)[0]?.content ?? "{}"));
-const linksOf = (id) => (copyOf(id).photos ?? []).flatMap((p) => [p.src, p.thumbSrc]);
-const firstExp = (id) => Math.min(...linksOf(id).map((l) => Number(/exp=(\d+)/.exec(l)?.[1])));
-const runOut = (id, exp = secondsNow - 60) => {
-  const content = copyOf(id);
-  for (const p of content.photos) for (const k of ["src", "thumbSrc"]) p[k] = p[k].replace(/exp=\d+/, `exp=${exp}`);
-  siteSql(stateA, `UPDATE copies SET content = '${JSON.stringify(content).replaceAll("'", "''")}' WHERE id = '${id}'`);
-};
+const firstExp = (id) => firstExpiry(stateA, id);
+const runOut = (id, exp = secondsNow - 60) => endLinks(stateA, id, exp);
 const freshLinks = (id) => firstExp(id) - secondsNow > 86400 - 60;
 const homeImages = async () => { await ann.goto(`${A}/`); return ann.$$eval("main img", (l) => l.map((i) => i.getAttribute("src") ?? "")); };
 const upToBefore = Number(siteSql(stateA, `SELECT items_since FROM connections WHERE id = ${bobId}`)[0]?.items_since);
-check("Bob's photo post is kept on Ann's site with its photo links", linksOf(bobPostId).length >= 2 && freshLinks(bobPostId));
+check("Bob's photo post is kept on Ann's site with its photo links", photoLinks(copyOf(stateA, bobPostId)).length >= 2 && freshLinks(bobPostId));
 runOut(bobPostId);
 let shown = await homeImages();
 check("its links run out: Home asks Bob's site for it again, with new ones", freshLinks(bobPostId), String(firstExp(bobPostId)));
-check("…and shows those, none run out", shown.includes(copyOf(bobPostId).photos[0].thumbSrc) && !shown.some((s) => s.includes(`exp=${secondsNow - 60}`)));
+check("…and shows those, none run out", shown.includes(copyOf(stateA, bobPostId).photos[0].thumbSrc) && !shown.some((s) => s.includes(`exp=${secondsNow - 60}`)));
 check("…without moving back where Ann's site is up to with his posts",
   Number(siteSql(stateA, `SELECT items_since FROM connections WHERE id = ${bobId}`)[0]?.items_since) >= upToBefore);
 runOut(bobPostId, secondsNow + 3600);
@@ -616,6 +619,7 @@ check("a friend's profile picture whose link has run out isn't shown", Boolean(r
 siteSql(stateA, `UPDATE connections SET avatar_asked_at = NULL WHERE id = ${bobId}`);
 check("only Ann (the owner) can open friend pages", (await (await fetch(`${A}/friend/${bobId}/posts`, { redirect: "manual" })).status) === 302);
 
+// --- the Friends list and Download everything ------------------------------------------------------------------------
 // One Friends list: friends on afterwrd, linked (when Ann says so) to who they are in her Facebook download.
 check("Ann re-imports with her Facebook friends list", !(await importZip(ann, A, zipPath.replace(/fake-export\.zip$/, "friends-export.zip"),
   ["posts", "photos", "friends"])));
@@ -732,6 +736,7 @@ const annHostingKey = siteSql(stateA, "SELECT value FROM settings WHERE key = 'h
 check("no keys in the download", !everything.includes(annHostingKey) && !everything.includes("hosting_key"));
 check("Ann's connections list Bob by address", annZip.json("connections.json").orderedItems[0]?.id === `${B}/`);
 
+// --- edits, asking for less, and deletions ---------------------------------------------------------------------------
 // Bob changes a new post's words; Ann's Home shows it Edited, with what it said before, once her site asks his again
 // (hourly, in the background, or whenever she opens his page: friendcopies.js).
 await compose(bob, B, "Off to the coast");
@@ -813,6 +818,7 @@ check("…and goes from Ann's copy", siteSql(stateA, `SELECT COUNT(*) AS n FROM 
   siteSql(stateB, "DELETE FROM lists WHERE id LIKE 'many-gone-%'");
 }
 
+// --- identities, a friend's friend, and limits -----------------------------------------------------------------------
 // afterwrd 2 (identities.js): Ann's identity is public, with keys only; her name (her profile, signed in the
 // background by her browser) goes only to a friend's site, in a call signed with that site's hosting key.
 {
@@ -930,6 +936,7 @@ check("…and goes from Ann's copy", siteSql(stateA, `SELECT COUNT(*) AS n FROM 
   check("…and it comes once there's allowance again (the pull carries on from where it stopped)", await shown());
 }
 
+// --- phone view, disconnecting, and Facebook invites -----------------------------------------------------------------
 // Phone view of the Feed, then disconnect.
 await ann.setViewport({ width: 375, height: 800, isMobile: true });
 await ann.goto(`${A}/`);
@@ -1005,6 +1012,7 @@ await cara.goto(`${C}/`);
 check("Cara's Home now has Ann's post", (await feedCards(cara)).some((c) => c.who === "Ann Example"));
 await ann.screenshot({ path: `${OUT}/friends-invited.png`, fullPage: true });
 
+// --- notes, many friends, and quiet ones -----------------------------------------------------------------------------
 // Notes (step 4c: docs/signed-conversations.md): a friend's new signed post reaching an open Home, and the Outbox
 // sending to many: one row per note, to every friend in turn (outbox.js sendNotes).
 {

@@ -45,3 +45,13 @@ export function steady(page, prepare) {
     },
   }));
 }
+
+/**
+ * Opens a post's comments, behind its Comments button (ui/threads.js), unless they're open already.
+ * @param {import("puppeteer-core").Page} page
+ * @param {string} card the post's selector
+ */
+export async function openThread(page, card) {
+  if (!(await page.$(`${card} details.comments[open]`))) await page.click(`${card} details.comments summary`);
+  await page.waitForSelector(`${card} .say textarea`, { timeout: 15_000 });
+}

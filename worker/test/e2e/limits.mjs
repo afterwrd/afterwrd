@@ -9,7 +9,8 @@
 import { createECDH, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import {
-  A, B, befriend, C, checks, count as n, G, GROUP_KEY, launch, letInto, newOwner, settled, signedGroupPost, signedGroupRecord, siteCall, siteSql, sleep, startSignedGroup, text, waitFor,
+  A, B, befriend, C, checks, count as n, G, GROUP_KEY, launch, letInto, newOwner, openThread, settled, signedGroupPost,
+  signedGroupRecord, siteCall, siteSql, sleep, startSignedGroup, text, waitFor,
 } from "./helpers.mjs";
 const { check, finish } = checks();
 
@@ -123,10 +124,6 @@ await compose(cat, C, "Seeds for swapping");
 const allotment = await friendCard(ann, A, "New allotment");
 const seeds = await friendCard(ann, A, "Seeds for swapping");
 check("Cat's posts reach Ann's Home", Boolean(allotment && seeds));
-const openThread = async (page, card) => {
-  if (!(await page.$(`${card} details.comments[open]`))) await page.click(`${card} details.comments summary`);
-  await page.waitForSelector(`${card} .say textarea`, { timeout: 15_000 });
-};
 const annOnC = () => n(stateC, `authored WHERE author = '${annPerson}'`);
 async function annComments(card, words) {
   await ann.goto(`${A}/`);

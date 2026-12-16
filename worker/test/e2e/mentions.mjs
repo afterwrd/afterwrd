@@ -8,7 +8,8 @@
 import { createECDH, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import {
-  A, B, befriend, C, checks, count as n, G, GROUP_KEY, launch, letInto, newOwner, quiet, settled, signedGroupPost, signedGroupRecord, siteCall, siteSql, startSignedGroup, text, waitFor,
+  A, B, befriend, C, checks, count as n, G, GROUP_KEY, launch, letInto, newOwner, openThread, quiet, settled,
+  signedGroupPost, signedGroupRecord, siteCall, siteSql, startSignedGroup, text, waitFor,
 } from "./helpers.mjs";
 import { signCall } from "../../src/signed/signedcalls.js";
 import { signHead } from "../../src/signed/lists.js";
@@ -22,8 +23,6 @@ const errors = [];
 
 const browser = await launch();
 const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, options);
-const call = (site, path, key, body) => fetch(site + path, { method: body ? "POST" : "GET", redirect: "manual",
-  headers: { ...(key && { Authorization: `Bearer ${key}` }), ...(body && { "Content-Type": "application/json" }) }, body: body && JSON.stringify(body) });
 const post = (page, path, body) => page.evaluate(async (p, b) => {
   const res = await fetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
   return { status: res.status, ...(await res.json().catch(() => ({}))) };
@@ -125,10 +124,6 @@ check("…and neither tells anyone", notices(stateC, "mention") === 0);
 
 // --- comments: on a friend's post, and passed on by the site that holds the post --------------------------------------------
 
-const openThread = async (page, card) => {
-  if (!(await page.$(`${card} details.comments[open]`))) await page.click(`${card} details.comments summary`);
-  await page.waitForSelector(`${card} .say textarea`, { timeout: 15_000 });
-};
 await bob.goto(`${B}/posts`);
 await bob.type("#composer textarea", "Anyone for tennis?");
 await Promise.all([bob.waitForNavigation({ timeout: 60_000 }), bob.click("#composer button.post")]);

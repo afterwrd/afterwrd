@@ -9,7 +9,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  A, B, befriend, C, checks, count, launch, letInto, newOwner, settled, setUpDiary, signedGroupPost, siteCall, siteSql, startSignedGroup,
+  A, B, befriend, C, checks, count, launch, letInto, newOwner, openThread, settled, setUpDiary, signedGroupPost,
+  siteCall, siteSql, startSignedGroup,
 } from "./helpers.mjs";
 import { signCall } from "../../src/signed/signedcalls.js";
 const { check, finish } = checks();
@@ -37,10 +38,6 @@ async function compose(page, site, text, files = []) {
   if (files.length) await (await page.$("#composer input[type=file]")).uploadFile(...files);
   await Promise.all([page.waitForNavigation({ timeout: 60_000 }), page.click("#composer button.post")]);
 }
-const openThread = async (page, card) => {
-  if (!(await page.$(`${card} details.comments[open]`))) await page.click(`${card} details.comments summary`);
-  await page.waitForSelector(`${card} .say textarea`, { timeout: 15_000 });
-};
 async function comment(page, card, text) {
   await openThread(page, card);
   await page.type(`${card} .say textarea`, text);

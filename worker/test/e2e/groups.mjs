@@ -7,11 +7,17 @@
 // events (adding one, answering, changing it, calling it off: only those going hear, and only of changes), leaving,
 // removing, and deleting the group.
 //   node groups.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
+// Sections, in order, each starting with a "// --- " line (later ones lean on what earlier ones left, such as Bob's
+// post): helpers · starting the group, joining, and admins · posts, photos, and edits · comments, live, and a group
+// that changes words · signed calls, deleting, and admins removing · events, one-off and repeating · polls, mentions,
+// and @here · photos with their posts, background asks, and Download everything · asking to be friends, introductions,
+// names, and blocks · many deletions, leaving, removing, a new key, and closing.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  A, B, C, checks, count as n, G, GROUP_KEY, launch, newOwner, quiet, settled, SETUP_CODE, siteCall, siteSql, text, waitFor,
+  A, B, C, checks, copyOf, count as n, endLinks, firstExpiry, freshRead, G, GROUP_KEY, launch, newOwner, quiet, settled,
+  SETUP_CODE, siteCall, siteSql, text, waitFor,
 } from "./helpers.mjs";
 const { check, finish } = checks();
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
@@ -33,6 +39,8 @@ async function postInGroup(page, words, files = []) {
   await Promise.all([page.waitForNavigation({ timeout: 60_000 }), page.click("#composer button.post")]);
 }
 let inPlaceChecked = false;
+
+// --- helpers ---------------------------------------------------------------------------------------------------------
 // Comments are behind each post's "Comments" (or "Comment") button, opened in place (ui/threads.js).
 async function comment(page, card, words) {
   if (!(await page.$(`#${card} details.comments[open]`))) await page.click(`#${card} details.comments summary`);
@@ -103,6 +111,7 @@ check("a group's Worker has no pages, sign-in or friends", (await fetch(`${G}/`)
 check("…and says it's a group", (await (await fetch(`${G}/`)).text()).includes("This is an afterwrd group"));
 check("a person's site doesn't answer as a group", (await call(A, "/_group/ping")).status !== 200);
 
+// --- starting the group, joining, and admins -------------------------------------------------------------------------
 // Ann starts the group. (Locally, her site claims a group Worker that's already running.)
 await ann.goto(`${A}/groups`);
 check("Groups is in the main menu", (await ann.$$eval("header.site nav.main a span", (l) => l.map((s) => s.textContent))).includes("Groups"));
@@ -191,6 +200,7 @@ siteSql(stateG, "UPDATE group_links SET requests = 100");
 check("a link that's been used too often stops working", (await fetch(link)).status === 404);
 siteSql(stateG, "UPDATE group_links SET requests = 2");
 
+// --- posts, photos, and edits ----------------------------------------------------------------------------------------
 // Posting (afterwrd 2, step 6c): each post is signed in its writer's browser and hosted by the group (groupposts.js);
 // members' sites keep copies of the newest (groupcopies.js). Bob's photos are copied to the group's Worker.
 const groupPerson = groupDoc.person;
@@ -279,17 +289,13 @@ check("…but never back to another site", (await bob.$eval("#close", (a) => a.g
 // A group's site sends a post again only when it changes, and its photo links run out (the end of the next day, as a
 // friend's): the group's page, and a post opened, ask again for posts about to be shown whose links have run out or
 // soon will (groupcopies.js refreshGroupLinks).
-const groupCopyOf = (id) => JSON.parse(String(siteSql(stateB, `SELECT content FROM copies WHERE id = '${id}' AND group_id = ${bobGroup}`)[0]?.content ?? "{}"));
-const groupLinksExp = (id) => Math.min(...(groupCopyOf(id).photos ?? []).flatMap((p) => [p.src, p.thumbSrc]).map((l) => Number(/exp=(\d+)/.exec(l)?.[1])));
+const groupLinksExp = (id) => firstExpiry(stateB, id, bobGroup);
 const groupFresh = (id) => groupLinksExp(id) - Math.floor(Date.now() / 1000) > 86400 - 120;
 const groupRunOut = (id) => {
-  const content = groupCopyOf(id);
-  const past = Math.floor(Date.now() / 1000) - 60;
-  for (const p of content.photos) for (const k of ["src", "thumbSrc"]) p[k] = p[k].replace(/exp=\d+/, `exp=${past}`);
-  siteSql(stateB, `UPDATE copies SET content = '${JSON.stringify(content).replaceAll("'", "''")}' WHERE id = '${bobPost}' AND group_id = ${bobGroup}`);
+  endLinks(stateB, id, Math.floor(Date.now() / 1000) - 60, bobGroup);
   siteSql(stateB, "UPDATE groups SET links_asked_at = NULL");
 };
-check("Bob's copy of his group post has its photo links", (groupCopyOf(bobPost).photos ?? []).length === 2 && groupFresh(bobPost), String(groupLinksExp(bobPost)));
+check("Bob's copy of his group post has its photo links", (copyOf(stateB, bobPost, bobGroup).photos ?? []).length === 2 && groupFresh(bobPost), String(groupLinksExp(bobPost)));
 groupRunOut(bobPost);
 await bob.goto(`${B}/groups/${bobGroup}`);
 check("its links run out: the group's page asks the group's site again, with new ones", groupFresh(bobPost), String(groupLinksExp(bobPost)));
@@ -318,11 +324,8 @@ check("Ann sees it Edited, with what it said before", (await ann.$eval(`#gi-${bo
 check("Ann can't change Bob's post", (await relaySigned(ann, annGroup, { kind: "edit", host: groupPerson, item: bobPost, seen: point(bobPost), prev: null, about: bobPost },
   { text: "Ann's words" })) === 400 && !bobRow().content.includes("Ann's words"));
 
+// --- comments, live, and a group that changes words ------------------------------------------------------------------
 // Comments are told only to those who wrote or commented on the post.
-const openThread = async (page, card) => {
-  if (!(await page.$(`${card} details.comments[open]`))) await page.click(`${card} details.comments summary`);
-  await page.waitForSelector(`${card} .say textarea`, { timeout: 15_000 });
-};
 const commentFp = (item, words) => siteSql(stateG, `SELECT entries FROM list_pages WHERE list = '${item}'`).flatMap((r) => JSON.parse(r.entries))
   .find((e) => e.sent?.content && Buffer.from(e.sent.content, "base64url").toString().includes(words))?.fp ?? null;
 const groupNotices = (state, kind = null) => n(state, `notices WHERE group_id IS NOT NULL${kind ? ` AND kind = '${kind}'` : ""}`);
@@ -388,18 +391,17 @@ const wasContent = bobsEntry.sent.content;
 bobsEntry.sent.content = Buffer.from(JSON.stringify({ text: "forged words" })).toString("base64url");
 siteSql(stateG, `UPDATE list_pages SET entries = '${JSON.stringify(tampered).replace(/'/g, "''")}' WHERE list = '${bobPost}' AND page = 0`);
 // Read afresh each time (as a site that hasn't kept the conversation would: threads.js), so each change is caught.
-const freshRead = () => siteSql(stateA, `DELETE FROM thread_cache WHERE list = '${bobPost}'`);
-freshRead();
+freshRead(stateA, bobPost);
 await ann.goto(`${A}/groups/${annGroup}/posts/${bobPost}`);
 check("words the group changed are caught: the conversation says it doesn't check, and they aren't shown",
   Boolean(await ann.$("article.in-group .notice.alert")) && !(await text(ann)).includes("forged words"));
 bobsEntry.sent.content = wasContent;
 siteSql(stateG, `UPDATE list_pages SET entries = '${JSON.stringify(tampered.filter((e) => e.fp !== bobsComment)).replace(/'/g, "''")}' WHERE list = '${bobPost}' AND page = 0`);
-freshRead();
+freshRead(stateA, bobPost);
 await ann.goto(`${A}/groups/${annGroup}/posts/${bobPost}`);
 check("a comment the group dropped: the conversation doesn't add up", (await text(ann, "article.in-group .notice.alert")).includes("doesn't add up"));
 siteSql(stateG, `UPDATE list_pages SET entries = '${pages[0].entries.replace(/'/g, "''")}' WHERE list = '${bobPost}' AND page = 0`);
-freshRead();
+freshRead(stateA, bobPost);
 await ann.goto(`${A}/groups/${annGroup}/posts/${bobPost}`);
 check("…and with it put back, all's well again", !(await ann.$("article.in-group .notice.alert")) && (await cards(ann))[0].comments.length === 4);
 // A post's words as the group says them, changed: members' sites work them out from what Bob signed.
@@ -419,6 +421,7 @@ await cat.goto(`${C}/groups/${catGroup}`);
 check("a post Bob never signed isn't shown as his", !(await text(cat)).includes("never said this") && n(stateC, `copies WHERE id = '${fakeId}'`) === 0);
 siteSql(stateG, `DELETE FROM items WHERE id = '${fakeId}'; DELETE FROM lists WHERE id = '${fakeId}'; DELETE FROM list_pages WHERE list = '${fakeId}';`);
 
+// --- signed calls, deleting, and admins removing ---------------------------------------------------------------------
 // Signed calls open only what they're for.
 check("an unsigned call gets nothing", (await call(G, "/_p/items")).status === 401 && (await fetch(`${G}/_p/items`, { headers: { "Afterwrd-From": B } })).status === 401);
 check("Cat can't delete Bob's post", (await relaySigned(cat, catGroup, { kind: "delete", host: groupPerson, item: bobPost, seen: point(bobPost),
@@ -486,6 +489,7 @@ await Promise.all([ann.waitForNavigation(), ann.click('form[action$="/about"] bu
 await cat.goto(`${C}/groups/${catGroup}`);
 check("renaming reaches members' sites", (await cat.$eval("h1", (h) => h.textContent)) === "Book club (2026)");
 
+// --- events, one-off and repeating -----------------------------------------------------------------------------------
 // Events: posts with an event, for everyone in the group (itemkinds.js). Ann adds one; nobody is sent anything about it.
 for (const page of [ann, bob, cat]) await page.emulateTimezone("Europe/London");
 const tells = () => [stateA, stateB, stateC].map((st) => groupNotices(st)).join();
@@ -677,6 +681,7 @@ check("Cat deletes it, and its dates' lists go too", (await relaySigned(cat, cat
   seen: point(circle), prev: lastSent(stateC, circle) })) !== 400 && n(stateG, `lists WHERE id = '${circle}' AND deleted_at IS NOT NULL`) === 1 && n(stateG, `list_pages WHERE list > '${circle}/' AND list < '${circle}0'`) === 0
   && n(stateG, `lists WHERE id > '${circle}/' AND id < '${circle}0' AND deleted_at IS NULL`) === 0);
 
+// --- polls, mentions, and @here --------------------------------------------------------------------------------------
 // Polls are public in a group too (decision 10): everyone in it sees who chose what. Mentions are of members, by who
 // they are; @here (the owner and admins) reaches everyone, but only the first a day reaches the phone.
 async function mention(page, box, typed) {
@@ -741,6 +746,7 @@ await cat.$eval("#composer textarea", (t) => { t.value = ""; });
 const catHere = await signedPost(cat, catGroup, { type: "post", text: "Hello @here", here: true });
 check("…and the group refuses one from her", (await toGroup(stateC, C, catHere, [])) === 403);
 
+// --- photos with their posts, background asks, and Download everything -----------------------------------------------
 // A photo goes with its post: neither its writer nor the group's owner can take one out on its own.
 const firstPhoto = siteSql(stateG, `SELECT photo FROM item_photos WHERE post = '${bobPost}' ORDER BY position`)[0].photo;
 check("a photo can't be deleted from a group post on its own", (await relaySigned(bob, bobGroup, { kind: "delete", host: groupPerson, item: firstPhoto,
@@ -788,6 +794,7 @@ check("Download everything lists Bob's signed post in the group, as he last chan
 check("…and leaves out the comment he deleted", !inGroups.some((x) => x.content === "Ah, of course"));
 check("…with every record he signed there in signed.json", bobZip("signed.json")["afterwrd:sent"].some((x) => x.item === bobPost && x.kind === "edit"));
 
+// --- asking to be friends, introductions, names, and blocks ----------------------------------------------------------
 // Asking to be friends from a group's members, and introductions by friends. Nobody here is friends yet.
 const ask = (page, from) => Promise.all([page.waitForNavigation({ timeout: 30_000 }), page.click(`li[data-from="${from}"] .friendship button`)]);
 const friendship = (page, from) => page.$eval(`li[data-from="${from}"] .friendship`, (e) => e.innerText.trim()).catch(() => "");
@@ -967,6 +974,7 @@ check("…and Ann unblocks him", n(stateA, "blocks") === 0);
 await ann.goto(`${A}/groups/${annGroup}/posts/${annPost}`);
 check("…seeing his comment again", (await text(ann, "main")).includes("Ann won't see this"));
 
+// --- many deletions, leaving, removing, a new key, and closing -------------------------------------------------------
 // More posts and photos deleted than one answer says (groupposts.js GONE_PAGE): the newest, after a thousand older ones,
 // still reaches a member's site, which takes its copy away (security review 2026-12 F4).
 {

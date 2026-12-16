@@ -5,7 +5,7 @@
 //   node comments.mjs <zip>
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { checks, launch, ownSql, settled, setUpSigning } from "./helpers.mjs";
+import { checks, launch, openThread, ownSql, settled, setUpSigning } from "./helpers.mjs";
 const { check, finish } = checks();
 const WORKER = fileURLToPath(new URL("../../", import.meta.url));
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
@@ -54,10 +54,6 @@ async function say(page, scope, text) {
   await page.type(`${scope} .say textarea`, text);
   await Promise.all([settled(page), page.click(`${scope} .say button`)]);
 }
-const openThread = async (card) => {
-  if (!(await owner.$(`${card} details.comments[open]`))) await owner.click(`${card} details.comments summary`);
-  await owner.waitForSelector(`${card} .say textarea`, { timeout: 10_000 });
-};
 const bubbles = (page, scope) => page.$$eval(`${scope} .comment:not(.gone)`, (l) => l.map((c) => ({
   id: c.id, name: c.querySelector(".bubble strong").textContent, text: c.querySelector(".said").textContent,
   canDelete: Boolean(c.querySelector(".under .delete")),
@@ -173,7 +169,7 @@ await Promise.all([settled(owner), owner.click(`#${stray.id} .under .delete`)]);
 
 // Changing a comment (edits.js): for 15 minutes, and until someone else comments after it.
 await owner.goto(`${BASE}/posts`);
-await openThread(firstCard);
+await openThread(owner, firstCard);
 const firstComment = `${firstCard} .comment:first-of-type`;
 const editComment = async (scope, words) => {
   await owner.click(`${scope} .under details.more summary`);
@@ -205,7 +201,7 @@ check("owner deletes a comment", (await bubbles(owner, firstCard)).length === be
 const beforeImport = (await bubbles(owner, firstCard)).length;
 check("re-import finishes", !(await importZip(owner)));
 await owner.goto(`${BASE}/posts`);
-await openThread(firstCard);
+await openThread(owner, firstCard);
 check("post comments survive a re-import", beforeImport > 0 && (await bubbles(owner, firstCard)).length === beforeImport, `${(await bubbles(owner, firstCard)).length} after, page had ${beforeImport}`);
 await owner.goto(BASE + photoHref);
 check("photo comment survives a re-import", (await bubbles(owner, ".info")).some((c) => c.text === "Great photo"));
@@ -219,10 +215,10 @@ await owner.goto(`${BASE}/posts`);
 await owner.evaluate(() => navigator.serviceWorker.ready);
 await owner.reload(); // so the service worker looks after the page
 const box = `${firstCard} .say textarea`;
-await openThread(firstCard);
+await openThread(owner, firstCard);
 await owner.type(box, "Half-written");
 await owner.goto(`${BASE}/posts`); // a fresh visit: a reload could have the browser put the words back by itself
-await openThread(firstCard);
+await openThread(owner, firstCard);
 check("a comment that isn't sent is still there after a reload", (await owner.$eval(box, (t) => t.value)) === "Half-written");
 const worker = await (await browser.waitForTarget((t) => t.type() === "service_worker" && t.url().startsWith(BASE))).createCDPSession();
 await worker.send("Network.enable"); // without it, the worker's own requests ignore "offline"
@@ -290,7 +286,7 @@ const onScreen = (selector) => owner.evaluate((sel) => {
 }, selector);
 for (const where of ["/posts", "/"]) {
   await owner.goto(`${BASE}${where}`);
-  await openThread("article.card:first-of-type");
+  await openThread(owner, "article.card:first-of-type");
   await owner.evaluate(() => { const box = document.querySelector("article.card .say"); scrollBy(0, box.getBoundingClientRect().top - 450); });
   const box = await onScreen("article.card .say");
   const before = await owner.evaluate(() => { window.samePage = true; return scrollY; });
@@ -330,7 +326,7 @@ check("picking in a filter's list sends it", Boolean(pick) && new URL(owner.url(
 
 // Words kept on the device go on Sign out (it may be a shared phone).
 await owner.goto(`${BASE}/posts`);
-await openThread(firstCard);
+await openThread(owner, firstCard);
 await owner.type(box, "Not for the next person");
 await Promise.all([owner.waitForNavigation(), owner.$eval('form[action="/_auth/logout"]', (f) => f.requestSubmit())]);
 check("signing out clears what was being written", (await owner.evaluate(() => Object.keys(localStorage)
