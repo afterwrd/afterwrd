@@ -17,7 +17,7 @@ import { friendSql } from "../copies/predicates.js";
 import { attempt } from "../base/errors.js";
 import { rememberPicture } from "./friends.js";
 import { friendItems } from "./friendcopies.js";
-import { allowedFrom, countFrom, keepFrom, LINKS_AGAIN, linksRunningOut, trimSource } from "../copies/copies.js";
+import { allowedFrom, countFrom, forgetCopy, keepFrom, LINKS_AGAIN, linksRunningOut, trimSource } from "../copies/copies.js";
 import { friendSource } from "../copies/sources.js";
 
 export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/signed-conversations.md decision 12)
@@ -150,12 +150,9 @@ async function pullFrom(env, from, connection, { since: again = null } = {}) {
     const cut = items.length < sent.length;
     const last = Number(items.at(-1)?.changed_at);
     if (taken) statements.push(countFrom(env.DB, src, taken));
+    // Posts gone from their site: what Notifications said about each goes with it, as when their site says so (notes.js).
     for (const id of Array.isArray(data.gone) ? data.gone.slice(0, 500) : []) {
-      if (isId(id)) {
-        statements.push(env.DB.prepare("DELETE FROM copies WHERE id = ? AND connection_id = ?").bind(id, connection.id),
-          // What Notifications said about it goes with it (security review 2026-11 L16), as when their site says so (notes.js).
-          env.DB.prepare("UPDATE notices SET text = NULL WHERE item = ? AND connection_id = ? AND text IS NOT NULL").bind(id, connection.id));
-      }
+      if (isId(id)) statements.push(...forgetCopy(env.DB, src, id, { notice: "blank" }));
     }
     since = cut ? (Number.isSafeInteger(last) ? Math.max(since, Math.min(last - 1, Number(data.until) || last)) : since)
       : Number.isSafeInteger(data.until) ? Math.max(since, data.until) : since;

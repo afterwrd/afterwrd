@@ -23,7 +23,7 @@ import { bodyJson, friendCalling } from "../signed/calls.js";
 import { signedGroup } from "../groups/groupjoin.js";
 import { receiveGroupNote } from "../groups/groupcopies.js";
 import { delegationsFor, itemForCaller, signingKeyOf, peopleFor } from "../friends/friendhost.js";
-import { allowedFrom, countFrom, keepFrom, trimSource } from "./copies.js";
+import { allowedFrom, countFrom, forgetCopy, keepFrom, trimSource } from "./copies.js";
 import { friendSource } from "./sources.js";
 import { listEntries } from "../signed/listhost.js";
 import { identityState, learnPeopleIn } from "../signed/identities.js";
@@ -355,10 +355,7 @@ async function receiveGone(env, url, work, { connection }, me, note) {
   const id = String(note.item ?? "");
   if (!isId(id)) return json({ error: "That didn't work." }, 400);
   const copy = await env.DB.prepare("SELECT content, tally FROM copies WHERE id = ? AND connection_id = ?").bind(id, connection.id).first();
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM copies WHERE id = ? AND connection_id = ?").bind(id, connection.id),
-    env.DB.prepare("DELETE FROM notices WHERE item = ? AND connection_id = ?").bind(id, connection.id),
-  ]);
+  await env.DB.batch(forgetCopy(env.DB, friendSource(connection), id, { notice: "delete" }));
   const was = copy && JSON.parse(String(copy.content));
   const mine = copy && JSON.parse(String(copy.tally ?? "{}"))?.answers?.[me.person]?.answer;
   if (note.cancelled === true && was?.event && !was.event.cancelled && mine !== "no") {

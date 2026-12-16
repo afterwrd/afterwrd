@@ -1,7 +1,7 @@
 // What this site keeps of other sites' posts (copies), the same for a friend's and a group's: keeping a post as its
 // first record says, checked as it arrives (keepCopy: signed by its writer, for that host, never moved between
 // sources; keepFrom says which); the daily allowance a friend or group may use of this site (allowedFrom, counted (countFrom) in the same batch as the
-// keep); the one-statement trim to their newest posts and events still to come (trimSource, trimCopies); tidying what another
+// keep); forgetting one that's gone (forgetCopy); the one-statement trim to their newest posts and events still to come (trimSource, trimCopies); tidying what another
 // site says about a post (likes, tallies); and reading a kept copy back for a page (copyFromRow). Friends' and groups'
 // own files call these with which one it is (friendcopies.js, groupcopies.js).
 import { labelsOk } from "../../public/static/labels.js";
@@ -78,6 +78,18 @@ export async function trimCopies(db, column, id, keep, acted) {
     db.prepare("DELETE FROM copy_allowance WHERE day < ?").bind(today() - 1),
   ]);
 }
+
+/**
+ * The statements forgetting `src`'s post `id` here, for a batch: its copy, and what Notifications said about it (security
+ * review 2026-11 L16), either deleted ("delete": its site said in a note that it's gone) or with its words blanked
+ * ("blank": it was in a pull's list of posts gone). Only ever that source's (`src.column`: sources.js's constants).
+ * @param {D1Database} db @param {Source} src @param {string} id @param {{ notice: "delete" | "blank" }} how
+ */
+export const forgetCopy = (db, src, id, { notice }) => [
+  db.prepare(`DELETE FROM copies WHERE id = ? AND ${src.column} = ?`).bind(id, src.id),
+  notice === "delete" ? db.prepare(`DELETE FROM notices WHERE item = ? AND ${src.column} = ?`).bind(id, src.id)
+    : db.prepare(`UPDATE notices SET text = NULL WHERE item = ? AND ${src.column} = ? AND text IS NOT NULL`).bind(id, src.id),
+];
 
 /**
  * The posts the owner here has acted on in the last 30 days (commented, voted, answered, liked) on `host`'s site (a

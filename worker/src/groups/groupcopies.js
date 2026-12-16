@@ -20,7 +20,7 @@ import { mutedAmong } from "../friends/mutes.js";
 import { busyText, busyUntil, isDuplicate } from "../signed/calls.js";
 import { ANSWERS, cleanEvent, eventChanged, eventWhen, hasDate, onDate } from "../posts/calendar.js";
 import { dateTally } from "../posts/itemkinds.js";
-import { allowedFrom, cleanLikes, copyFromRow, countFrom, eventMayFall, keepFrom, LINKS_AGAIN, linksRunningOut, trimSource } from "../copies/copies.js";
+import { allowedFrom, cleanLikes, copyFromRow, countFrom, eventMayFall, forgetCopy, keepFrom, LINKS_AGAIN, linksRunningOut, trimSource } from "../copies/copies.js";
 import { identityState, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
 import { keepKnown, namesFor } from "../posts/items.js";
 import { checkHead, checkList, dateList, headOf } from "../signed/lists.js";
@@ -123,10 +123,7 @@ async function pullFromGroup(env, from, group, { since: again = null } = {}) {
     const cut = items.length < sent.length;
     const last = Number(items.at(-1)?.changed_at);
     for (const id of Array.isArray(data.gone) ? data.gone.slice(0, GONE_TAKEN) : []) {
-      if (isId(id)) {
-        statements.push(db.prepare("DELETE FROM copies WHERE id = ? AND group_id = ?").bind(id, group.id),
-          db.prepare("UPDATE notices SET text = NULL WHERE item = ? AND group_id = ? AND text IS NOT NULL").bind(id, group.id)); // (security review 2026-11 L16)
-      }
+      if (isId(id)) statements.push(...forgetCopy(db, src, id, { notice: "blank" }));
     }
     since = cut ? (Number.isSafeInteger(last) ? Math.max(since, Math.min(last - 1, Number(data.until) || last)) : since)
       : Number.isSafeInteger(data.until) ? Math.max(since, data.until) : since;
@@ -659,10 +656,7 @@ export async function receiveGroupNote(env, url, work, group, me, note) {
     const id = String(note.item ?? "");
     if (!isId(id)) return json({ error: "That didn't work." }, 400);
     const copy = await env.DB.prepare("SELECT content, tally FROM copies WHERE id = ? AND group_id = ?").bind(id, g).first();
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM copies WHERE id = ? AND group_id = ?").bind(id, g),
-      env.DB.prepare("DELETE FROM notices WHERE item = ? AND group_id = ?").bind(id, g),
-    ]);
+    await env.DB.batch(forgetCopy(env.DB, groupSource(group), id, { notice: "delete" }));
     const was = copy && JSON.parse(String(copy.content));
     if (note.cancelled === true && was?.event && !was.event.cancelled && myAnswer(copy, me.person) !== "no") {
       const words = eventWords(was.event);
