@@ -68,8 +68,7 @@ let checkedAt = 0;
 export class TooOld extends Error {
   constructor() {
     super("This site's database is from a version of afterwrd before 2.11, too old for this one to update, so nothing in it"
-      + " was changed. If this came with an update, the version before is put back within a few minutes; if it isn't, see"
-      + " install.afterwrd.app/repair.");
+      + " was changed. Email hello@afterwrd.app for help.");
   }
 }
 

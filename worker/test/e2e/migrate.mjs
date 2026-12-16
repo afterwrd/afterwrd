@@ -51,7 +51,7 @@ check("the folded migrations are the 87 from 0001 to 0087, in order, each once",
   const schemaBefore = schemaOf(raw);
   const error = await ensureSchema(env).then(() => null, (e) => e);
   check("a database with half the folded migrations is refused as too old", error instanceof TooOld && /before 2\.11/.test(error.message)
-    && error.message.includes("install.afterwrd.app/repair"), String(error?.message ?? error));
+    && error.message.includes("hello@afterwrd.app"), String(error?.message ?? error));
   check("…and nothing in it is changed: no migration run or noted, its groups as they were", JSON.stringify(listed(raw)) === JSON.stringify(namesBefore)
     && schemaOf(raw) === schemaBefore && raw.prepare("SELECT pinned FROM groups").get().pinned === null
     && raw.prepare("SELECT COUNT(*) AS n FROM updates").get().n === 0);
