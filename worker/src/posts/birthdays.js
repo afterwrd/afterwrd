@@ -10,7 +10,7 @@
 // So the most a site could ever do with it is put up "It's Ann's birthday" on Ann's birthday, if Ann said it may.
 import { b64url, checkAs, decode, encode, fromB64url } from "../../public/static/signed.js";
 import { makeRecord } from "../../public/static/records.js";
-import { checkDelegation } from "../signed/identity.js";
+import { checkDelegation } from "../signed/identitychain.js";
 import { keptStamp, stampKept } from "../signed/records.js";
 import { hostingKey, ownDelegation } from "../owner/keys.js";
 import { today } from "./calendar.js";

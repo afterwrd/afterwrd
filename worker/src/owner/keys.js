@@ -3,7 +3,7 @@
 //   and its calls to other sites, never anything as the owner. The owner can give the site a new one (the "hosting"
 //   change below), for when someone else may have had a copy: it's kept beside the old one ('hosting_key_next') and
 //   signs from when the change takes effect (security review 2026-12 A1);
-// - the owner's identity (own_identity): a chain of identity documents signed with their passkeys (src/signed/identity.js);
+// - the owner's identity (own_identity): a chain of identity documents signed with their passkeys (src/signed/identitychain.js);
 // - delegations: the browser keys allowed to sign for the owner, each for 30 days from signing in on that browser.
 // The private halves of the passkeys and browser keys never come here; the recovery code never comes here at all.
 //
@@ -15,7 +15,7 @@
 //   POST /_admin/keys/finish   {identity, delegation, response} -> {person, expires}
 // Signing in afterwards makes each browser's delegation in the sign-in prompt itself (auth.js loginOptions).
 //
-// Changing the identity (from Your devices; each a new identity document: src/signed/identity.js says when each counts):
+// Changing the identity (from Your devices; each a new identity document: src/signed/identitychain.js says when each counts):
 //   POST /_admin/keys/change/start   {change: "allow" | "remove" | "recovery" | "cancel", credential?, recovery?}
 //                                    -> {nonce, doc, allow}: the next document, for one of the identity's passkeys to sign
 //   POST /_admin/keys/change/finish  {doc, response}
@@ -30,7 +30,7 @@
 //   POST /_admin/keys/move/check     {request, proof} -> {to}: whether that's a move this site would sign
 //   POST /_admin/keys/recover/start  {change: "devices" | "cancel" | "hosting"} -> {doc}: signed in the browser with the
 //   POST /_admin/keys/recover/finish {doc, signature}                    recovery code's key, never a passkey
-//     hosting  a new key for the site, at once: this site signs it with its key before too (identity.js), so only
+//     hosting  a new key for the site, at once: this site signs it with its key before too (identitychain.js), so only
 //              someone with the recovery code AND the site's key can (security review 2026-12 A1)
 //     devices   the passkeys this site has now are the ones that sign, and the site has a new hosting key (after 7
 //               days): back in after losing every device, when someone else may have had the site too
@@ -42,7 +42,7 @@
 // browser sign (browser/start, browser/finish).
 //   GET  /_admin/keys/join           on the new device, after its passkey: waits to be let, then that prompt
 //   GET  /_admin/keys/signing        {passkeys, signing, thisSigns}: the owner's passkeys and which sign, for both pages
-import { checkDelegation, checkPasskeyProof, moveOf, parseIdentity, readIdentity } from "../signed/identity.js";
+import { checkDelegation, checkPasskeyProof, moveOf, parseIdentity, readIdentity } from "../signed/identitychain.js";
 import { siteOrigin } from "../signed/sites.js";
 import { readChain, seenTimes } from "../signed/identities.js";
 import { makeStamp, stampKept } from "../signed/records.js";
@@ -403,7 +403,7 @@ async function changeStart(env, url, owner, { change, credential, recovery, requ
       const asked = await moveRequest(env, url, own, request, proof);
       if (typeof asked === "string") return json({ error: asked }, 400);
       // The new site's passkey only: the passkeys here work only at this address, which is being left. Until the move
-      // takes effect, any of them can still cancel it (identity.js), as can the recovery code, which moves unchanged.
+      // takes effect, any of them can still cancel it (identitychain.js), as can the recovery code, which moves unchanged.
       doc = await nextDocument(own, { origin: asked.to, hosting: asked.hosting, passkeys: [asked.passkey] });
     } else if (change === "recovery") {
       if (!isId(recovery) || recovery === current.recovery) return json({ error: "That didn't work. Try again." }, 400);
@@ -469,7 +469,7 @@ async function recoverFinish(env, { doc: docText, signature }) {
   const doc = bytes && parseIdentity(bytes);
   if (!own || !doc || typeof signature !== "string") return json({ error: "That didn't work. Try again." }, 400);
   const sig = { recovery: signature };
-  // A new hosting key and nothing else: this site's key before it signs too, so it takes effect at once (identity.js).
+  // A new hosting key and nothing else: this site's key before it signs too, so it takes effect at once (identitychain.js).
   const { current } = own.state;
   if (!own.state.pending && doc.hosting !== current.hosting && doc.origin === current.origin
     && JSON.stringify([doc.passkeys, doc.recovery ?? null, doc.closed ?? false]) === JSON.stringify([current.passkeys, current.recovery ?? null, current.closed ?? false])) {

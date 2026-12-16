@@ -394,7 +394,7 @@ kinds (`KINDS`) are fixed:
 `tagged` throws for any kind not in the list.
 
 Source: `public/static/signed.js` `KINDS`, `tagged`; callers of `signAs`, `checkAs` and `fingerprintOf` in
-`public/static/records.js`, `src/signed/records.js`, `src/signed/lists.js`, `src/signed/identity.js`, `src/owner/keys.js`, `src/signed/identities.js`,
+`public/static/records.js`, `src/signed/records.js`, `src/signed/lists.js`, `src/signed/identitychain.js`, `src/owner/keys.js`, `src/signed/identities.js`,
 `public/static/signprofile.js`.
 
 ### 3.3 Fingerprints
@@ -526,7 +526,7 @@ The passkey it is checked against comes from an identity document (section 4): `
 credential's COSE public key in base64url, as registered. Registration takes the WebAuthn library's default algorithms (EdDSA, ES256 and RS256),
 and requires a discoverable credential and user verification.
 
-**Checking a proof** (`src/signed/identity.js` `checkPasskeyProof(proof, passkey, statement)`). It is true only if:
+**Checking a proof** (`src/signed/identitychain.js` `checkPasskeyProof(proof, passkey, statement)`). It is true only if:
 
 1. `proof.credential` equals `passkey.id`, and `statement` is one of `proof.statements`;
 2. `authenticatorData`, `clientDataJSON` and `signature` are all base64url text;
@@ -559,7 +559,7 @@ Which statements are signed together:
 | A group's identity | the group's identity document (`identity`), signed by its owner's passkey |
 
 Source: `public/static/signed.js` `statementsChallenge`; `public/static/passkey.js` `passkeySigns`, `credentialJSON`;
-`src/signed/identity.js` `checkPasskeyProof`; `src/owner/keys.js` `proofFrom`, `start`, `finish`; `src/owner/auth.js` `loginOptions`,
+`src/signed/identitychain.js` `checkPasskeyProof`; `src/owner/keys.js` `proofFrom`, `start`, `finish`; `src/owner/auth.js` `loginOptions`,
 `loginVerify`, `withChallenge`, `readChallenge`, `spendChallenge`, `registerOptions`.
 
 ### 3.7 The recovery code and recovery key
@@ -618,7 +618,7 @@ id = base64url( SHA-256( "afterwrd identity 2\n" || bytes of document 0 ) )     
 Records, lists, delegations and profiles name a person by this id (their `person`, `author` or `host` fields). It never
 changes, so a reader that has met a person once knows them at any later address.
 
-Source: `src/signed/identity.js` `readIdentity`; `public/static/signed.js` `fingerprintOf`.
+Source: `src/signed/identitychain.js` `readIdentity`; `public/static/signed.js` `fingerprintOf`.
 
 ### 4.2 The identity document
 
@@ -664,7 +664,7 @@ A real document 0, made by running the repo's own code (a software passkey stood
 
 Its id, `SHA-256("afterwrd identity 2\n" + those bytes)` in base64url, is `5ZlwuPHaLz8_MkVydNmRkhkDh_ca2f9LOgW7ciEBP0w`.
 
-Source: `src/signed/identity.js` `parseIdentity`; `src/owner/keys.js` `start`, `nextDocument`.
+Source: `src/signed/identitychain.js` `parseIdentity`; `src/owner/keys.js` `start`, `nextDocument`.
 
 ### 4.3 How a document is signed
 
@@ -708,7 +708,7 @@ A proof is valid for every statement in its list, so one prompt can sign several
 signature}`: as above, and an Ed25519 signature over the same bytes by the `hosting` key of the document in effect
 before it. Only for a new hosting key (4.4).
 
-Source: `src/signed/identity.js` `checkPasskeyProof`; `public/static/signed.js` `statementsChallenge`, `checkAs`.
+Source: `src/signed/identitychain.js` `checkPasskeyProof`; `public/static/signed.js` `statementsChallenge`, `checkAs`.
 
 ### 4.4 Reading a chain
 
@@ -780,7 +780,7 @@ confirmed if that was earlier; a cancel from when it was first seen; document 0 
 
 > Note: a pending change blocks every other change, including fast ones, until it settles or is cancelled.
 
-Source: `src/signed/identity.js` `readIdentity`, `classify`, `documentAt`, `SLOW_SECONDS`; `src/signed/identities.js` `readChain`.
+Source: `src/signed/identitychain.js` `readIdentity`, `classify`, `documentAt`, `SLOW_SECONDS`; `src/signed/identities.js` `readChain`.
 
 ### 4.5 GET /.well-known/afterwrd
 
@@ -881,7 +881,7 @@ own `effectiveAt`: then the identity's own site is fetched after the answer has 
 (`confirmLater`). A friend's site following a move asks at once.
 
 Source: `src/signed/identities.js` `fetchIdentity`, `fetchServed`, `confirmFrom`, `confirmLater`, `learnIdentity`, `learnPeopleIn`, `signersIn`, `parseChain`, `cleanest`,
-`seenTimes`; `src/signed/identity.js` `forked`.
+`seenTimes`; `src/signed/identitychain.js` `forked`.
 
 ### 4.7 Changes the owner's site makes
 
@@ -1022,7 +1022,7 @@ records from a browser key only while that key's delegation is live there: not e
 > stamps only what a delegation live there allowed, so for a stamped record the time checked is the owner's site's
 > (5.1, 5.3), not the host's "taken at".
 
-Source: `src/signed/identity.js` `checkDelegation`; `src/owner/keys.js` `loginDelegation`, `sentDelegation`, `holdsKey`, `keepDelegation`,
+Source: `src/signed/identitychain.js` `checkDelegation`; `src/owner/keys.js` `loginDelegation`, `sentDelegation`, `holdsKey`, `keepDelegation`,
 `DELEGATION_SECONDS`; `src/owner/auth.js` `loginOptions`, `loginVerify`; `public/static/browserkey.js`.
 
 ### 4.11 The hosting key
@@ -1151,7 +1151,7 @@ check):
 If the old site doesn't answer, nothing is brought over: it must stay up, on 2.11.0 or later, until it's done.
 
 Source: `src/owner/keys.js` `moveRequest`, `moveCheck`, `changeStart`; `src/owner/owner.js` `ownMove`, `ownOrigin`; `src/move/movein.js` `start`, `finish`,
-`fetchMove`, `answerNewSite`, `verifyLists`, `identityStatements`; `src/signed/identity.js` `moveOf`; `src/signed/calls.js` `friendCalling`;
+`fetchMove`, `answerNewSite`, `verifyLists`, `identityStatements`; `src/signed/identitychain.js` `moveOf`; `src/signed/calls.js` `friendCalling`;
 `src/friends/friendcopies.js`.
 
 ### 4.14 A group's identity
@@ -1204,7 +1204,7 @@ once (4.4) is a person's only.
 
 > Note: no code makes any other later document for a group (no passkey change, move or close).
 
-Source: `src/signed/identity.js` `readIdentity`, `ownerOf`; `src/signed/identities.js` `readChain`, `learnIdentity`, `handleIdentity`;
+Source: `src/signed/identitychain.js` `readIdentity`, `ownerOf`; `src/signed/identities.js` `readChain`, `learnIdentity`, `handleIdentity`;
 `src/groupsite/groupidentity.js` `handleGroupIdentity`, `newGroupKey`, `groupNewKey`, `setGroupIdentity`; `src/groupsite/groups.js`
 (`/_group/ping`, `/_group/admin/key/…`).
 
@@ -1330,7 +1330,7 @@ the key at the stamp's time.
 > Note: no code path in this version signs a record with a hosting key. Hosts and readers accept such a `remove` or
 > `close`, but the owner's removals are signed by their browser key like everything else.
 
-Source: `src/signed/records.js` `checkRecord`, `recordTrouble`, `HOST_KINDS`, `stampKeys`; `src/signed/identity.js`
+Source: `src/signed/records.js` `checkRecord`, `recordTrouble`, `HOST_KINDS`, `stampKeys`; `src/signed/identitychain.js`
 `checkDelegation`, `documentAt`.
 
 ### 5.4 Which list a record goes on
@@ -3446,7 +3446,7 @@ this address is how the owner is recognised, and only for `POST /_group/identity
 ```
 
 The bytes are `JSON.stringify` of exactly these fields in this order (section 3). `passkeys` is always empty and there
-is no `recovery`: a document with `owner` and any passkey or recovery key is refused (`src/signed/identity.js`). The owner
+is no `recovery`: a document with `owner` and any passkey or recovery key is refused (`src/signed/identitychain.js`). The owner
 signs it in their browser with one of their passkeys registered at their own site's address: a passkey statement
 (section 3) over the single fingerprint `fingerprintOf("identity", bytes)`, with a nonce from their site. The chain
 sent is one entry: `{"bytes": "<base64url>", "sig": {"passkey": <statement>}}`. The group's person id is that
@@ -3474,7 +3474,7 @@ From then on the group publishes `{v: 2, chain, owner}` at `/.well-known/afterwr
 group's chain with the owner's.
 
 Source: `src/groupsite/groups.js` `handleGroupApi`, `claim`; `src/groupsite/groupidentity.js` `handleGroupIdentity`, `setGroupIdentity`;
-`src/groups/membership.js` `claimGroup`; `src/signed/identity.js` `parseIdentity`, `readIdentity`.
+`src/groups/membership.js` `claimGroup`; `src/signed/identitychain.js` `parseIdentity`, `readIdentity`.
 
 ### 10.3 The members list
 

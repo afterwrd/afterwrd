@@ -9,7 +9,7 @@
 import { withWork } from "./base/later.js";
 import { contentSecurityPolicy, newNonce, withNonce } from "./base/nonce.js";
 import { handleIdentity } from "./signed/identities.js";
-import { testSlowSeconds } from "./signed/identity.js";
+import { testSlowSeconds } from "./signed/identitychain.js";
 import { handleAdmin } from "./owner/admin.js";
 import { renderArchive } from "./pages/routes.js";
 import { currentUser, handleAuth } from "./owner/auth.js";

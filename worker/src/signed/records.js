@@ -13,7 +13,7 @@
 // Pure: the caller says how to find identities and delegations. Never throws.
 import { contentOf, parseRecord, WITH_CONTENT } from "../../public/static/records.js";
 import { checkAs, encode, fingerprintOf, fromB64url, signAs } from "../../public/static/signed.js";
-import { checkDelegation, documentAt } from "./identity.js";
+import { checkDelegation, documentAt } from "./identitychain.js";
 
 /** What a host may sign with its hosting key rather than a person's browser key. */
 const HOST_KINDS = new Set(["remove", "close"]);

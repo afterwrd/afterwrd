@@ -1,5 +1,5 @@
 // A group's identity (docs/signed-conversations.md). A group has no devices of its own:
-// its identity is owned by the person who made it (identity.js), whose passkey signs its first document once its site
+// its identity is owned by the person who made it (identitychain.js), whose passkey signs its first document once its site
 // is set up, and any change to it later. From then on, its site has an identity like a person's site: it publishes it
 // (/.well-known/afterwrd, with its owner's beside it), and signs what it does as host with its hosting key.
 //
@@ -22,7 +22,7 @@
 //   POST /_group/admin/key/finish        {doc, passkey, owner}: the document, the owner's passkey's proof, and the
 //                                        owner's identity as their site has it now -> {effectiveAt}
 import { learnIdentity, parseChain } from "../signed/identities.js";
-import { parseIdentity, readIdentity } from "../signed/identity.js";
+import { parseIdentity, readIdentity } from "../signed/identitychain.js";
 import { appendDocument, hostingKey, newHostingKey, proofFrom } from "../owner/keys.js";
 import { readChallenge, spendChallenge, withChallenge } from "../owner/auth.js";
 import { callSite } from "../signed/sites.js";

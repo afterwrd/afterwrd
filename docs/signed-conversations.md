@@ -540,7 +540,7 @@ It will be a breaking migration: a holding page, and no rollback.
 
    Test a lost device, a recovery, a takeover attempt and a site move.
    **How step 2 is being built** (branch `afterwrd-2`, from `scale-fixes`, 20 Nov):
-   - **2a.** The signing library, shared by browser and Worker (`public/static/signed.js`), plus `src/signed/identity.js`
+   - **2a.** The signing library, shared by browser and Worker (`public/static/signed.js`), plus `src/signed/identitychain.js`
      for checking chains, with unit tests that include a software passkey. **Done 20 Nov:** 45 tests in
      `test/e2e/keys.mjs`, run with the `forged` suite; type checks clean.
    - **2b.** New tables and the hosting key. **Done 20 Nov:** migration `0026_keys.sql` adds `own_identity`,
@@ -646,7 +646,7 @@ It will be a breaking migration: a holding page, and no rollback.
    **Built 20 Nov** (uncommitted): `public/static/records.js`, `src/signed/records.js`, `src/signed/lists.js`, `src/signed/hosted.js`,
    migration 0029, and `test/e2e/lists.mjs` (47 tests, in the `forged` suite). Not yet connected to any page or route:
    that's step 4. What building it changed:
-   - **Records are checked against the writer's identity as it was when the host took them** (identity.js gained a
+   - **Records are checked against the writer's identity as it was when the host took them** (identitychain.js gained a
      history, and `documentAt`). Otherwise a comment from a laptop whose passkey was removed later would fail its
      check for every new reader. A passkey vouches for what it allowed while it was in effect, and nothing after.
    - **Records for the same item take turns in the site's object, with compare-and-swap underneath.** Swapping alone
@@ -1107,7 +1107,7 @@ It will be a breaking migration: a holding page, and no rollback.
        4. **One commit for all of 4f** (recommended, as 4d and 4e) or identity first, then content.
      **4f progress (21 Nov, committed 533ac86):**
      - **Migration 0035:** `own_identity` and `identities` gain `moving_to` / `moving_at` (kept in step with the chain:
-       `keys.js appendDocument`, `identities.js learnIdentity`, using `identity.js moveOf`); a `move_in` table on the new
+       `keys.js appendDocument`, `identities.js learnIdentity`, using `identitychain.js moveOf`); a `move_in` table on the new
        site; and the owner's live browser keys copied into `known_delegations` (below).
      - **Old site** (`keys.js`): `change: "move"` checks the request C's passkey signed (`moveRequest`: from here, to a
        real address, C's passkey at C, under a day old, not this site's hosting key), then signs C's address, hosting
@@ -1137,7 +1137,7 @@ It will be a breaking migration: a holding page, and no rollback.
          what that browser had signed: posts and comments turned "failed". Now every delegation is also kept in
          `known_delegations` for good (`keys.js rememberOwn`), passed on with what it signed, and never used to take
          anything new (`items.js lookupsFor` skips the owner's there).
-       - **Added passkeys count from when the document before them did** (`identity.js`): a reader who learnt an
+       - **Added passkeys count from when the document before them did** (`identitychain.js`): a reader who learnt an
          identity late (a new friend, a site taking a move) refused older comments from the owner's second device.
        - **A passkey that signs now vouches for any time** (`checkDelegation`), and a host's removals check against
          the hosting key now or then (`records.js`): readers who heard of a move a little later than others would
@@ -1216,7 +1216,7 @@ It will be a breaking migration: a holding page, and no rollback.
      4. **Commits.** Recommended: one per sub-step (6a to 6e), the groups suites failing in between as feed did in
         4a. Alternative: all of step 6 in one commit.
    **6a progress (21 Nov, committed 57c44e7):**
-   - **Group identity documents** (`identity.js`): `owner` (a person id), no passkeys, no recovery key; signed by the
+   - **Group identity documents** (`identitychain.js`): `owner` (a person id), no passkeys, no recovery key; signed by the
      owner's passkeys (as their identity had them when the reader first saw the document, or has them now) or their
      recovery key; the owner never changes; moving, closing and new hosting keys follow a person's rules. Readers read a
      group's chain with its owner's beside it (`readIdentity`'s `owner`; `identities.js readChain`, which looks the
@@ -1854,7 +1854,7 @@ It will be a breaking migration: a holding page, and no rollback.
      once checked, so every record runs the passkey's whole WebAuthn check again (`checkRecord` → `checkDelegation` →
      `@simplewebauthn` `verifyAuthenticationResponse`): 50 passkey checks for a page by 5 people, not 5. The fix is to
      remember each proof's answer (the same inputs always give the same one).
-     **Fixed (uncommitted, with 9b):** `identity.js checkPasskeyProof` remembers each proof's answer (up to 5,000 in an
+     **Fixed (uncommitted, with 9b):** `identitychain.js checkPasskeyProof` remembers each proof's answer (up to 5,000 in an
      isolate). Measured again on Cloudflare: the page check takes a median 12 ms in an object, settling to 8–9 ms; a
      record's chain about 1 ms. Still several times section 11's figure, but well within the 30 s an object gets.
    - **An alarm run gets 15 minutes of wall-clock time.** One that went on calling a 20-second site was cut off at 14.7
@@ -2331,7 +2331,7 @@ It will be a breaking migration: a holding page, and no rollback.
        rebuilt; every signature over `afterwrd <kind> 2\n` + bytes; SHA-256 fingerprints in base64url; Ed25519 keys,
        and passkeys (P-256, WebAuthn) where an identity document or delegation is signed. The kinds: `identity`,
        `delegation`, `profile`, `record`, `head`, `receipt`, `audience`, `link`, `move`, `enrol`, `call`, `note`.
-     - **Identity** (`identity.js`, `identities.js`, `keys.js`): the identity document chain at
+     - **Identity** (`identitychain.js`, `identities.js`, `keys.js`): the identity document chain at
        `/.well-known/afterwrd` (passkeys, the recovery key, the hosting key), the 7-day rule for slow changes,
        recovery, browser-key delegations (30 days), signed profiles (names), moving to a new address (`move`), and a
        group's identity owned by its creator.
@@ -2479,7 +2479,7 @@ It will be a breaking migration: a holding page, and no rollback.
    ship, whole, against `PROTOCOL.md` and docs/threat-model.md, by reviewers who haven't seen how it was built.
    - **What's reviewed** (everything a 2.0.0 site runs or trusts):
      1. **Signing and identity:** `public/static/signed.js`, `records.js`, `browserkey.js`, `passkey.js`;
-        `src/signed/identity.js`, `identities.js`, `keys.js`, `movein.js`, `recover.js`, `auth.js` (passkeys, sessions).
+        `src/signed/identitychain.js`, `identities.js`, `keys.js`, `movein.js`, `recover.js`, `auth.js` (passkeys, sessions).
      2. **Records and lists:** `records.js`, `lists.js`, `hosted.js`, `members.js`, `itemkinds.js`, `threads.js`.
      3. **Between friends:** `signedcalls.js`, `calls.js`, `connect.js`, `friendhost.js`, `friendcalls.js`,
         `friendcopies.js`, `friends.js`, `share.js`, `blocks.js`, `sentchecks.js`, `names.js`.

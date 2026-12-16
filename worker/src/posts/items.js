@@ -6,7 +6,7 @@
 //                                      an edit, a delete, on one of the owner's own items; then on to `back`
 import { checkPhotos, removeUnusedFiles, roleAlbum } from "./posts.js";
 import { identityState } from "../signed/identities.js";
-import { checkDelegation } from "../signed/identity.js";
+import { checkDelegation } from "../signed/identitychain.js";
 import { listEntries, readList, takeRecord, tombstone } from "../signed/hosted.js";
 import { audienceOf, parseRecord, says, WITH_CONTENT, writtenAt, recordOf } from "../../public/static/records.js";
 import { decode, fingerprintOf, fromB64url } from "../../public/static/signed.js";

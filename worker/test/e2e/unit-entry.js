@@ -17,7 +17,7 @@ export { noteAddress, selfHosted } from "../../src/base/hosting.js";
 export { D1_BINDING, databaseToKeep, GROUP_SECRETS, ownSecrets, releaseMetadata, SITE_BINDINGS, SITE_SECRETS, workerKind } from "../../src/update/deploy.js";
 // What keys.mjs tests (afterwrd 2).
 export * as signed from "../../public/static/signed.js";
-export { checkDelegation, checkPasskeyProof, forked, readIdentity, SLOW_SECONDS } from "../../src/signed/identity.js";
+export { checkDelegation, checkPasskeyProof, forked, readIdentity, SLOW_SECONDS } from "../../src/signed/identitychain.js";
 export { checkCall, signCall, CLOCK_SECONDS } from "../../src/signed/signedcalls.js";
 export { checkProfile, parseChain } from "../../src/signed/identities.js";
 // What keys.mjs tests of a new hosting key (keys.js; security review 2026-12 A1).

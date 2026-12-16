@@ -4,12 +4,12 @@
 //                               something the owner signed, wherever they met it.
 // Friends get the owner's signed profile (their name) with their posts (friendhost.js) and when making friends
 // (connect.js), never on its own.
-// Learning someone's identity checks every document (identity.js), notes when this site first saw each (the 7 days of
+// Learning someone's identity checks every document (identitychain.js), notes when this site first saw each (the 7 days of
 // a slow change run from then) and keeps the longest chain that reads cleanly. Where two versions of it disagree (a
 // fork), the one its own site serves is kept, and one from anywhere else is dropped: a passkey that was ever in it can
 // sign another version of any document from its time, long after it was removed, so a fork proves nothing against the
 // owner (security review 2026-12 A4).
-import { checkDelegation, forked, moveOf, groupOwnerOf, parseIdentity, readIdentity } from "./identity.js";
+import { checkDelegation, forked, moveOf, groupOwnerOf, parseIdentity, readIdentity } from "./identitychain.js";
 import { readBytesLimited, siteOrigin } from "./sites.js";
 import { b64url, checkAs, decode, fingerprintOf, fromB64url } from "../../public/static/signed.js";
 import { isId, json, now } from "../base/util.js";
@@ -39,7 +39,7 @@ const storedChain = (chain) => JSON.stringify(chain.map(({ bytes, sig }) => ({ b
  * When this site first saw each document of `chain`, as a lookup: now for any it hasn't. Nothing is noted here: only a
  * document that has read cleanly is (noteSeen), or anyone could hand this site a change's bytes, unsigned, days before
  * signing them, and so start its 7 days early. Beside it, `confirmed`: when the identity's own site said a slow change
- * had taken effect there (confirmFrom; identity.js readIdentity), or null.
+ * had taken effect there (confirmFrom; identitychain.js readIdentity), or null.
  * @returns {Promise<((fp: string) => number) & { confirmed: (fp: string) => number | null }>}
  */
 export async function seenTimes(db, chain) {

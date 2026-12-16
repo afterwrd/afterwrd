@@ -18,7 +18,7 @@
 //                             likes, which the download can't prove: only those it gives come.
 import { checkList, CHECKPOINT, signHead } from "../signed/lists.js";
 import { makeRules } from "../groupsite/members.js";
-import { checkPasskeyProof, moveOf } from "../signed/identity.js";
+import { checkPasskeyProof, moveOf } from "../signed/identitychain.js";
 import { checkProfile, confirmFrom, fetchServed, identityState, learnIdentity, noteSeen, parseChain, readChain, seenTimes } from "../signed/identities.js";
 import { hostingKey, proofFrom } from "../owner/keys.js";
 import { bodyBytes, bodyJson } from "../signed/calls.js";

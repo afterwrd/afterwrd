@@ -345,7 +345,7 @@ CREATE TABLE own_identity (
 );
 
 -- When this site first saw each identity document: a slow change takes effect 7 days after that, never after a time
--- written in it (src/signed/identity.js).
+-- written in it (src/signed/identitychain.js).
 CREATE TABLE identity_seen (
     fp            TEXT PRIMARY KEY,
     first_seen    INTEGER NOT NULL,
@@ -361,7 +361,7 @@ CREATE TABLE identity_seen (
 CREATE TABLE delegations (
     key            TEXT PRIMARY KEY,                     -- the browser key, base64url
     bytes          TEXT NOT NULL,                        -- the delegation, base64url, exactly as signed
-    proof          TEXT NOT NULL,                        -- JSON: the passkey's proof (identity.js PasskeyProof)
+    proof          TEXT NOT NULL,                        -- JSON: the passkey's proof (identitychain.js PasskeyProof)
     credential_id  TEXT NOT NULL,                        -- the passkey that signed it
     session_hash   TEXT,                                 -- the session it came with
     expires_at     INTEGER NOT NULL,
@@ -679,7 +679,7 @@ CREATE TABLE groups (
     database            TEXT,
     -- In a group's Worker: whether any member may use @here (1), or only its owner and admins (0, the default).
     here_anyone         INTEGER NOT NULL DEFAULT 0,
-    -- A group's identity, owned by the person who made it (identity.js, groupidentity.js). On a member's site, each
+    -- A group's identity, owned by the person who made it (identitychain.js, groupidentity.js). On a member's site, each
     -- group is tied to it once it has one; a group the owner here started and never finished setting up has none.
     identity            TEXT,
     -- A group's posts are copied here as of this (the group's clock), and when its site was last asked (this site's

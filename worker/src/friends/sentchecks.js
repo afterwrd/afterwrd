@@ -23,7 +23,7 @@ import { checkRecord } from "../signed/records.js";
 import { checkRoles } from "../groups/groupcopies.js";
 import { contentOf, parseRecord, recordOf } from "../../public/static/records.js";
 import { checkAs, decode, fingerprintOf, fromB64url } from "../../public/static/signed.js";
-import { checkDelegation } from "../signed/identity.js";
+import { checkDelegation } from "../signed/identitychain.js";
 import { heldDelegation, ownDelegation, stampOwnRecord } from "../owner/keys.js";
 import { isId, now } from "../base/util.js";
 import { getSetting, SETTING, setSetting } from "../base/settings.js";
