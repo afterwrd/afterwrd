@@ -2,9 +2,10 @@
 # afterwrd's quick tests: everything that needs no browser and no running site, in under a minute. The pure logic
 # (test/e2e/logic.mjs), hostile input through the real parsing code (forged.mjs), keys and identities (keys.mjs), records
 # and lists (lists.mjs), checking a friend's site (sitecheck.mjs), the oldest database a site can update from
-# (migrate.mjs), and the database layer, web push's encryption,
-# the database's own triggers, learning identities that no key is in what Download everything gives, and the one statement that counts and writes (test/*.mjs). Run on every push by .github/workflows/check.yml, and as
-# part of `npm run test:e2e -- forged`.
+# (migrate.mjs), and the database layer, web push's encryption, the database's own triggers, learning identities, that no
+# key is in what Download everything gives, and the one statement that counts and writes (test/*.mjs). Suites that need
+# src/ modules node can't import straight are given them by e2e/unit-entry.js, bundled first. Run on every push by
+# .github/workflows/check.yml, and as part of `npm run test:e2e -- forged`.
 #   npm run test:quick
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

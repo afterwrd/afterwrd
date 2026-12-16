@@ -1,4 +1,11 @@
-// What forged.mjs tests, for run.sh to bundle.
+// The one way the quick tests load src/ modules that can't be imported straight into node: those that import
+// cloudflare:workers, or a .sql file, or anything that does. test/quick.sh bundles this file with esbuild
+// (cloudflare:workers stood in for by workers-stub.js, .sql loaded as text) into $OUT/bundle.mjs, which forged.mjs,
+// keys.mjs, lists.mjs, sitecheck.mjs, logic.mjs and migrate.mjs here, and test/exports.mjs, import; build it first (run
+// quick.sh) to run any of them alone. Modules that need neither are imported from src/ directly (test/webpush.mjs,
+// test/sqlite.mjs, and the helpers' own signing). Grouped below by the suite that uses each name.
+//
+// What forged.mjs tests.
 export { parseMedia, signedLink } from "../../src/move/facebookfriends.js";
 export { callSite, siteOrigin } from "../../src/signed/sites.js";
 export { busyText, busyUntil, isBehind, isDuplicate } from "../../src/signed/calls.js";

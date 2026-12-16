@@ -3,6 +3,8 @@
 For a quick check, `npm run test:quick` (about 10 seconds) runs every test that needs no browser and no running site
 (test/quick.sh: logic.mjs, forged.mjs, keys.mjs, lists.mjs, sitecheck.mjs and test/*.mjs). GitHub runs it, with the type
 checks, on every push.
+Code under test is imported from `src/` directly, except where node can't load a module as it stands (one that imports
+`cloudflare:workers` or a `.sql` file): those are reached through `unit-entry.js`, which quick.sh bundles first.
 
 These run real local copies of afterwrd (`wrangler dev`) and drive them with Chrome, using a virtual passkey
 authenticator, so they test what people actually do: setting up, inviting, importing, posting, commenting,
@@ -65,3 +67,9 @@ Every suite's browser asks for reduced motion (`--force-prefers-reduced-motion`)
 transitions (style.css `@view-transition`). Headless Chrome doesn't run animations in pages that aren't at the front,
 so a transition there never ends and the page stops answering clicks; a person's own browser shows the page they're
 looking at, so it doesn't happen there.
+
+A suite starts from `helpers.mjs`: `launch()` opens Chrome as above, `checks()` gives it `check` and `finish` (which
+prints the count and exits 1 if anything failed), and the rest of `helpers/` holds what several suites share, by job
+(waiting and settling pages, a site's database, the copies one site keeps of another's posts, signing, groups, people,
+Cloudflare's sign-in stood in for). A helper used by one suite stays in that suite. Long suites (`feed.mjs`,
+`groups.mjs`) list their sections at the top, each starting with a `// --- ` line.
