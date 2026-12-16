@@ -36,6 +36,7 @@ import { chargedTo } from "../base/allowances.js";
 import { ownHost, ownMove, ownPerson, ownProfile } from "../owner/owner.js";
 import { friendSql } from "../copies/predicates.js";
 import { attempt } from "../base/errors.js";
+import { rememberPicture } from "./friends.js";
 
 export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/signed-conversations.md decision 12)
 const PAGES = 3;
@@ -61,24 +62,6 @@ const FOLLOW_SECONDS = 14 * 86400;
 
 /** JSON from base64url (a signed record's content), or null. */
 const fromB64json = (text) => { try { return JSON.parse(new TextDecoder().decode(fromB64url(text))); } catch { return null; } };
-
-/** @type {(db: D1Database, id: unknown) => Promise<Row<"connections"> | null>} */
-export const connectionById = (db, id) => db.prepare(`SELECT * FROM connections WHERE id = ? AND ${friendSql()}`)
-  .bind(Number(id) || 0).first();
-
-/**
- * Remembers a friend's profile picture link (and when it stops working), from what their site just sent.
- * @param {D1Database} db
- * @param {Row<"connections">} connection
- * @param {{ thumbSrc?: string } | null | undefined} avatar
- */
-export function rememberPicture(db, connection, avatar) {
-  const exp = Number(/[?&]exp=(\d+)/.exec(avatar?.thumbSrc ?? "")?.[1]) || null;
-  if (!exp || connection.avatar_url === avatar.thumbSrc) return null;
-  connection.avatar_url = avatar.thumbSrc;
-  connection.avatar_exp = exp;
-  return db.prepare("UPDATE connections SET avatar_url = ?, avatar_exp = ? WHERE id = ?").bind(avatar.thumbSrc, exp, connection.id);
-}
 
 /**
  * Notes how a friend's site just answered (`error`: what callFriend threw, if anything) on `connection` itself, and

@@ -111,6 +111,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `friendcalls.js`: what a friend's site may ask of this one besides posts and notes.
 - `friendhost.js`: what this site tells friends' sites about the owner's signed posts.
 - `friendcopies.js`: friends' signed posts as this site keeps and checks them.
+- `friends.js`: a friend's row here: finding a friend by id, and remembering their picture.
 - `audiences.js`: the owner's friend lists, for choosing who sees a post.
 - `blocks.js`: blocking, by key.
 - `mutes.js`: muting, by key, lighter than blocking.
