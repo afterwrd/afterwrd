@@ -13,7 +13,7 @@ import { profilePictures } from "../posts/photos.js";
 import { waitingRelease } from "../update/update.js";
 import { ID_PATTERN, now, pageData } from "../base/util.js";
 import { Problem, all, first } from "./data.js";
-import * as archiveViews from "../views/archive.js";
+import * as archiveViews from "../views/facebook.js";
 import * as eventViews from "../views/events.js";
 import * as friendViews from "../views/friends.js";
 import * as groupViews from "../views/groups.js";

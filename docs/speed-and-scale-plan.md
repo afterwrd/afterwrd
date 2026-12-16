@@ -867,7 +867,7 @@ What's done instead:
    drafts, inplace, arriving, search, app), loaded as modules with no build step. nav.js preloads them all at once
    (`modulepreload`), so a slow phone network waits once, as with the single file.
 3. **Keep the loader/view split** as the rule for new pages. The views are split by area too (done 14 Nov 2026):
-   views/archive.js (the Facebook download, Posts, Notifications), home.js, friends.js, groups.js, events.js, with
+   views/facebook.js (the Facebook download, Posts, Notifications), home.js, friends.js, groups.js, events.js, with
    layout.js and parts.js shared.
 4. **Type checks widened** (14 Nov 2026): database rows (types/rows.d.ts, generated from migrations/ on every check by
    scripts/row-types.mjs), the browser scripts (tsconfig.browser.json) and the service worker (tsconfig.sw.json), and
