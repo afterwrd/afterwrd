@@ -14,7 +14,7 @@
 //   GET  /_p/posts/<key>            Facebook's posts (if shared), one post, albums, an album's photos, one photo;
 //   GET  /_p/albums                 files come as links signed for that friend. Nothing written on afterwrd before
 //   GET  /_p/albums/<key>?page=n    signing: those posts are the owner's alone until they're turned into signed
-//   GET  /_p/photos/<sha256>        posts (docs/signed-conversations.md, step 10)
+//   GET  /_p/photos/<sha256>        posts (docs/signed-conversations.md)
 // Check calls only ever come from sites on Cloudflare (hosting.js), so one from a self-hosted friend can only be made
 // up: it gets nothing, as if there were no such call.
 import { bodyBytes, bodyJson, friendCalling } from "../signed/calls.js";

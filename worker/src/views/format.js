@@ -1,4 +1,4 @@
-// Formatting helpers, ported from the template filters in afterwrd/app.py so pages read the same.
+// Formatting helpers: dates, numbers, text and links, the same on every page.
 import { escape } from "../base/util.js";
 import { unescaped } from "./html.js";
 

@@ -28,7 +28,7 @@ export function eventsMayBuzz(db, { connection = null, group = null }) {
 
 /**
  * Whether a mention by `author` that's just been kept may reach the owner's phones too: the first LIMITS.pushes a day
- * from one writer do, wherever they wrote (step 8), so one person can't keep a phone buzzing through several sites.
+ * from one writer do, wherever they wrote, so one person can't keep a phone buzzing through several sites.
  * @param {D1Database} db @param {string} author
  */
 export async function writerMayBuzz(db, author) {

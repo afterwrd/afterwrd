@@ -20,7 +20,7 @@ export function squeezeFrom(env) {
 /** A rate limit's window (seconds), as long as it is, or shorter in a squeezed scale test (see above). */
 export const rateWindow = (seconds) => Math.max(1, Math.round(seconds / squeeze));
 
-// --- Daily limits (step 8 of docs/signed-conversations.md, "8 in detail") ----------------------------------------------
+// --- Daily limits (PROTOCOL.md 2.6) ----------------------------------------------
 //
 // calls, rows: each caller's allowance on this site a day (allowances.js), by their identity: 2% of the account's
 //   requests and 1% of its reads. written: the rows a caller's calls, and this site's pulls from them, may have this

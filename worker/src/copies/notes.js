@@ -109,7 +109,7 @@ const isBirthdayPost = async (db, id) => (await db.prepare("SELECT json_extract(
  * A note (an Outbox row: {kind, item, fp}) as `connection` is sent it, or null if what it's about has gone meanwhile
  * (nothing is sent). `shared` (a Map the Outbox keeps for one run) holds what's the same for every recipient, worked
  * out once a run: from the Outbox's object each statement is a call to the site's object, billed as a request, and a
- * note to 40 friends otherwise read the same rows 40 times (step 9's scale run).
+ * note to 40 friends otherwise read the same rows 40 times (as the scale runs measured).
  */
 export async function noteFor(env, note, connection, shared = new Map()) {
   const db = env.DB;
@@ -166,7 +166,7 @@ async function sameForEveryone(env, note) {
 /**
  * Keeps a notice for the owner here, within the limits for `connection`'s site, or `group`'s (counted together, of
  * every kind), once per record and kind. With `author` (whose record it is: a mention or a reply), also within that
- * writer's own daily limit, across every friend's site and group (step 8: LIMITS.notices). Returns whether it was kept.
+ * writer's own daily limit, across every friend's site and group (LIMITS.notices). Returns whether it was kept.
  */
 export async function keepNotice(db, { kind, fp, connection = null, group = null, own = 0, item, target, actor, text, author = null }) {
   const at = now();
@@ -186,7 +186,7 @@ export async function keepNotice(db, { kind, fp, connection = null, group = null
 
 /**
  * A mention said on the owner's phones that take mentions, within their allowance from that site or group (buzz.js
- * pushAllowed) and, with `author`, within that writer's own (step 8: LIMITS.pushes a day, wherever they wrote).
+ * pushAllowed) and, with `author`, within that writer's own (LIMITS.pushes a day, wherever they wrote).
  */
 export async function tellMention(env, origin, work, { connection = null, group = null, title, actor, text, url, tag, comment = false, author = null }) {
   const by = group === null ? "connection_id" : "group_id";

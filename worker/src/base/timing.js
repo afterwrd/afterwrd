@@ -1,5 +1,5 @@
 // How long a request spent waiting on the database and on other sites, and how many calls out it made, for the
-// signed-in owner to see in the browser's devtools (Network → a request → Timing; docs/speed-and-scale-plan.md, step 2).
+// signed-in owner to see in the browser's devtools (Network → a request → Timing; docs/speed-and-scale-plan.md).
 // It's sent as a Server-Timing header, on the owner's own pages and actions only: friends' sites, groups and anyone
 // signed out never see it.
 //

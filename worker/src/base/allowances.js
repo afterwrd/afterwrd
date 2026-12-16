@@ -1,5 +1,4 @@
-// What other sites may ask of this one in a day, and how busy the site has been (step 8 of
-// docs/signed-conversations.md, "8 in detail").
+// What other sites may ask of this one in a day, and how busy the site has been (PROTOCOL.md 2.6).
 //
 // Serving allowances: each site calling this one (by its owner's identity, once their signature has checked) may make
 // LIMITS.calls calls a day and have LIMITS.rows rows read and LIMITS.written rows written for it, counted in this

@@ -96,8 +96,8 @@ async function checkMembers(env, group, data, { rules = null } = {}) {
 /**
  * The group's members list as this site has checked it, through `fetch` (a path on the group's site: its answer).
  * Kept as checked (threads.js), so after the first time only what's after the point it got to is asked for and checked,
- * carrying on from who's in as it stood (step 9, option 4A: fetching and checking it whole for every decision made
- * letting 1,000 people in quadratic, and the list 4.6 MB). If what's new doesn't follow on, it's read whole, as before.
+ * carrying on from who's in as it stood (checking it whole for every decision would make letting 1,000 people in
+ * quadratic, with the list at 4.6 MB). If what's new doesn't follow on, it's read whole, as the first time.
  */
 export async function checkedMembers(env, group, fetch) {
   const db = env.DB;

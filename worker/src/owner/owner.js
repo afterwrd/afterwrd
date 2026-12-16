@@ -20,7 +20,7 @@ export async function ownIdentity(db) {
   const row = await db.prepare("SELECT person, chain FROM own_identity WHERE id = 1").first();
   if (!row) return null;
   const chain = JSON.parse(String(row.chain)).map(({ bytes, sig }) => ({ bytes: fromB64url(bytes), sig }));
-  // A group's site (step 6) reads its own with its owner's identity beside it (identities.js readChain). (Only its own
+  // A group's site reads its own with its owner's identity beside it (identities.js readChain). (Only its own
   // documents' times are read: identity_seen holds every identity this site has met, thousands of rows on a big site.)
   const state = await readChain(db, chain, await seenTimes(db, chain), now(), { own: true });
   return state ? { person: String(row.person), chain, state } : null;

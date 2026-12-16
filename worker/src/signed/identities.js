@@ -60,7 +60,7 @@ export async function noteSeen(db, chain) {
 }
 
 /**
- * How `chain` reads here now: a group's (step 6) with its owner's identity beside it, as this site knows them. Someone
+ * How `chain` reads here now: a group's with its owner's identity beside it, as this site knows them. Someone
  * else's waits for their own site to confirm each slow change (`firstSeen.confirmed`, from seenTimes; with none, nothing
  * slow takes effect); `own`: this site's own identity, which it decides by its own 7 days (or, for a move here, when
  * the old site confirmed it).
@@ -586,7 +586,7 @@ export async function handleIdentity(request, env, url) {
   if (url.pathname === "/.well-known/afterwrd") {
     const row = await env.DB.prepare("SELECT chain FROM own_identity WHERE id = 1").first();
     if (!row) return json({ error: "Not found." }, 404);
-    // A group's site (step 6) gives its owner's identity too, which a reader needs to check the group's.
+    // A group's site gives its owner's identity too, which a reader needs to check the group's.
     const chain = JSON.parse(String(row.chain));
     const decoded = parseChain(chain);
     const ownerId = groupOwnerOf(decoded);

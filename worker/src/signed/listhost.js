@@ -62,8 +62,8 @@ export async function replay(db, rules) {
 const UNCOUNTED = new Set(["delete", "leave", "remove", "calloff"]);
 
 /**
- * Whether `author` has already left LIMITS.records records here in the last day, across every post (step 8: on top of
- * 20 an item), so `kind` is refused. One count from the `authored` index (step 7), which has the writer and when. A
+ * Whether `author` has already left LIMITS.records records here in the last day, across every post (on top of
+ * 20 an item), so `kind` is refused. One count from the `authored` index, which has the writer and when. A
  * group's members list (`members`: joins, approvals, roles) isn't counted: letting people in mustn't use up posting.
  * @param {D1Database} db @param {string} author @param {string} kind @param {string} [members]
  */
