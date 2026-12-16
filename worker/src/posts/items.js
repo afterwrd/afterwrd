@@ -20,7 +20,7 @@ import { dateList } from "../signed/lists.js";
 import { ANSWERS, cleanEvent, eventChanged, finishedAt, hasDate, onDate, ruleDates } from "./calendar.js";
 import { choicesMask, pollTrouble } from "./polls.js";
 import { markRemoved } from "../groupsite/reports.js";
-import { canMakeList, makeList } from "../friends/friendlists.js";
+import { canMakeList, makeList } from "../friends/audiences.js";
 import { likesShown } from "./likes.js";
 import { labelsOk } from "../../public/static/labels.js";
 import { diaryEntrySql, sealedOk } from "./diary.js";
@@ -237,7 +237,7 @@ export async function guestsFor(env, ids, salt, fp, { post = false } = {}) {
  * A new post with its photos (each an item, taken first): rows for each, and each photo's file. Returns {id}. An event,
  * or a post for chosen friends (or the owner alone), comes with who it's for (`guests`: connection ids, and the `salt`
  * of its record's audience fingerprint). A post's may come from one of the owner's lists (`list`), or be saved as a new
- * one (`save`: its name), which is what the owner sees it was for (friendlists.js).
+ * one (`save`: its name), which is what the owner sees it was for (audiences.js).
  */
 async function createItem(env, host, sent, photosSent, { guests: guestIds = null, salt = null, list = null, save = null } = {}) {
   const post = sentRecord(sent);
@@ -511,7 +511,7 @@ export async function recordOn(env, host, id, sent, origin = null, { guests: gue
   }
   // An event's words change with the event (its form: a change), at any time, not by the 15-minute edit.
   if (record.kind === "edit" && record.about === id && now_.type === "event") return { refused: "An event's words change with the event: use Change it." };
-  // Who a post is for is fixed when it's posted (only narrowed later, by the owner's lists: friendlists.js).
+  // Who a post is for is fixed when it's posted (only narrowed later, by the owner's lists: audiences.js).
   if (record.audience && now_.type !== "event") return { refused: "Who a post is for can't be changed." };
   // Votes, answers, a poll's end and an event's changes (itemkinds.js).
   const plan = await kindPlan(env, item, now_, got, { guestIds, salt });

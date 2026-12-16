@@ -328,7 +328,7 @@ ${friendHead(ctx, c, "")}
 <p class="notice">${friendSilence(c) ?? html`Couldn't load this from ${c.name}'s site: ${message}`}</p>`);
 }
 
-// --- friend lists (friendlists.js) -------------------------------------------------------------------------------------
+// --- friend lists (audiences.js) -------------------------------------------------------------------------------------
 
 const PRIVATE_LISTS = "Only you see your lists. Nobody is told they're on one, or what it's called.";
 

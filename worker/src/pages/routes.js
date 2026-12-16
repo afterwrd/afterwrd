@@ -6,7 +6,7 @@
 // loaders, which gather each page's data, are beside it by area, as views/ draws them: facebook.js (the Facebook
 // download, Posts, Photos, Memories), posts.js (a post's own page, the owner's or a friend's), home.js (Home,
 // Notifications, Help), friends.js and groups.js (with Events); what they share is in data.js.
-import { audienceChoices } from "../friends/friendlists.js";
+import { audienceChoices } from "../friends/audiences.js";
 import { connectedToken } from "../update/cloudflare.js";
 import { newCount } from "./comments.js";
 import { profilePictures } from "../posts/photos.js";
@@ -91,7 +91,7 @@ const ROUTES = [
   [/^\/friend$/, null, friendsIndex, views.friendsIndexPage],
   // The owner's diary: their posts for nobody but them, locked in their browser (diary.js).
   [/^\/diary$/, null, diary, views.diaryPage],
-  // The owner's lists of friends, for who sees a post (friendlists.js).
+  // The owner's lists of friends, for who sees a post (audiences.js).
   [/^\/friend\/lists$/, null, (ctx) => audienceChoices(ctx.db), views.friendListsPage],
   [/^\/friend\/lists\/(\d{1,15})$/, null, friendListEdit, views.friendListPage],
   [/^\/friend\/(\d+)$/, null, friendHome, null],

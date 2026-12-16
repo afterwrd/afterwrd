@@ -11,7 +11,7 @@ import { now } from "../base/util.js";
 export const FORGOTTEN = [
   "item_guests", // items.js: who was invited to the owner's posts and events
   "item_uninvited", // items.js: who was left out of an event's repeats
-  "friend_list_members", // friendlists.js: the lists they were on
+  "friend_list_members", // audiences.js: the lists they were on
   "copies", // friendcopies.js: their posts kept here
   "notices", // notes.js: what they said and notices about them
   "mention_receipts", // receipts.js: whether they were told of a mention

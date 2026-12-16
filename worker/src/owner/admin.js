@@ -17,7 +17,7 @@ import { handleExport } from "../move/export.js";
 import { handleImport } from "../move/importer.js";
 import { handlePhotos, headerMe } from "../posts/photos.js";
 import { handleEvents } from "../posts/events.js";
-import { handleFriendLists } from "../friends/friendlists.js";
+import { handleFriendLists } from "../friends/audiences.js";
 import { handleBirthday } from "../posts/birthdays.js";
 import { handleDiaryKeys } from "../posts/diary.js";
 import { handleUpdate } from "../update/update.js";
@@ -54,7 +54,7 @@ export async function handleAdmin(request, env, url, owner) {
   if (url.pathname === "/_admin/diary/keys") return handleDiaryKeys(request, env);
   // The owner's birthday (birthdays.js): the choices, and the signed say-so a browser that signs for them makes.
   if (/^\/_admin\/birthday(\/sign|\/to-sign)?$/.test(url.pathname)) return handleBirthday(request, env, url, owner);
-  // The owner's friend lists, for choosing who sees a post (friendlists.js).
+  // The owner's friend lists, for choosing who sees a post (audiences.js).
   if (url.pathname === "/_admin/lists" || url.pathname.startsWith("/_admin/lists/")) return handleFriendLists(request, env, url);
   if (/^\/_admin\/(photos|albums|profile|facebook)(\/|$)/.test(url.pathname)) return handlePhotos(request, env, url, owner);
   if (url.pathname === "/_admin/export" || url.pathname.startsWith("/_admin/export/")) return handleExport(request, env, url, owner);

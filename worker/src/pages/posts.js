@@ -111,7 +111,7 @@ export async function itemPost(ctx, params, id) {
     item.invitable = (await all(ctx.db, `SELECT id, name FROM connections WHERE ${friendSql()}
       AND identity IS NOT NULL ORDER BY name COLLATE NOCASE`)).filter((f) => !asked.has(f.id));
   }
-  // A post for chosen friends: who, by name, and whether the list it came from has changed since (friendlists.js).
+  // A post for chosen friends: who, by name, and whether the list it came from has changed since (audiences.js).
   if (item.audience) {
     const guests = await all(ctx.db, `SELECT g.connection_id AS id, c.name FROM item_guests g JOIN connections c ON c.id = g.connection_id
       WHERE g.item = ? ORDER BY c.name COLLATE NOCASE`, [id]);

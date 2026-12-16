@@ -1,6 +1,6 @@
 // Home, Notifications and Help (routes.js).
 import { birthdayPostDue } from "../posts/birthdays.js";
-import { audienceChoices } from "../friends/friendlists.js";
+import { audienceChoices } from "../friends/audiences.js";
 import { attempt, background, recentErrors } from "../base/errors.js";
 import { friendItems, pullFriends, pullNew, refreshLinks, renewPictures } from "../friends/friendcopies.js";
 import { checkSentReports, openCount } from "../groupsite/reports.js";
@@ -97,7 +97,7 @@ export async function home(ctx, params) {
     friends: homeFriends(ctx.db),
     onThisDay: onThisDay(ctx, 2),
     composer: together({
-      audience: audienceChoices(ctx.db), // who a new post can be for: friends, and the owner's lists (friendlists.js)
+      audience: audienceChoices(ctx.db), // who a new post can be for: friends, and the owner's lists (audiences.js)
       knownLabels: ownLabels(ctx.db), // the owner's labels, to suggest as they write (public/static/labels.js)
     }),
   });

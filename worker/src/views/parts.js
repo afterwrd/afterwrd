@@ -328,7 +328,7 @@ export const feed = (items, render, empty) =>
  * The box for a new post, with photos (compose.js does the work; without it, it does nothing). Every composer signs its
  * posts, so its @ list is of people with an identity. `kind` says whose it is and where the post goes:
  *   "own"     the owner's own, on their own site, top of Posts and Home: for every friend, the owner alone, one of their lists,
- *             or friends picked (`audience`: friendlists.js audienceChoices), always every friend to start with, so a choice
+ *             or friends picked (`audience`: audiences.js audienceChoices), always every friend to start with, so a choice
  *             made once is never left on by mistake. `knownLabels`: labels to suggest.
  *   "group"   in a group (`action`: where it goes; `host`: the group's identity; `max`: how many photos it takes; `groupLabels`:
  *             its labels, ticked); `album`: photos for one of its albums (PROTOCOL.md 10.16), as many posts as it takes.

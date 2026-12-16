@@ -19,7 +19,7 @@
 // (each group follows them here once it sees their change of address in effect: groupmembers.js signedMember).
 //   POST /_admin/import/move/identity/…   movein.js
 //   POST /_admin/import/move/verify       {about, after}: checks the next lists in the download -> {next}
-import { MAX_LIST_NAME } from "../friends/friendlists.js";
+import { MAX_LIST_NAME } from "../friends/audiences.js";
 import { POST_KEY_RE } from "../../public/static/activity.js";
 import { SERVABLE_TYPES } from "../../public/static/import/schema.js";
 import { SECTIONS } from "../../public/static/import/select.js";
@@ -79,7 +79,7 @@ const longest = (column) => ({ "connections.name": MAX_NAME, "friend_lists.name"
 const POINTERS = [["media", "album_id", "albums", "id"], ["media", "post_id", "posts", "id"], ["albums", "cover_media_id", "media", "id"],
   ["facebook_people", "profile_media_id", "media", "id"], ["facebook_people", "cover_media_id", "media", "id"],
   ["facebook_post_tags", "post_id", "posts", "id", true], ["facebook_post_tags", "person_id", "facebook_people", "id", true],
-  // The owner's lists of friends (friendlists.js): of friends who came, and posts naming a list that did.
+  // The owner's lists of friends (audiences.js): of friends who came, and posts naming a list that did.
   ["friend_list_members", "list_id", "friend_lists", "id", true], ["friend_list_members", "connection_id", "connections", "id", true],
   ["items", "audience_list", "friend_lists", "id"], ["likes", "item", "items", "id", true]];
 

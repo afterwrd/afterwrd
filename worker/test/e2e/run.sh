@@ -166,7 +166,7 @@ run_limits() {
     EXTRA_G="--var TEST_LIMITS:records=3" three_sites limits.mjs group
 }
 run_events() { three_sites events.mjs group; }
-# Who sees a post: chosen friends, Only me, and friend lists (src/friends/friendlists.js).
+# Who sees a post: chosen friends, Only me, and friend lists (src/friends/audiences.js).
 run_audiences() { three_sites audiences.mjs; }
 # Older posts (a friend's from their site, Home, Posts), and groups' posts on Home.
 run_older-posts() { three_sites older-posts.mjs group; }

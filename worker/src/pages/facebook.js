@@ -1,7 +1,7 @@
 // The owner's pages of their Facebook download and their own photos and posts (routes.js): Overview, Timeline, Posts,
 // Comments, Likes, Photos and albums, Friends and people from Facebook, Memories.
 import { tidyLabel } from "../../public/static/labels.js";
-import { audienceChoices } from "../friends/friendlists.js";
+import { audienceChoices } from "../friends/audiences.js";
 import { friendsSee } from "../posts/share.js";
 import { ownItemCount, ownItemsWhere, ownLabels, photoItem } from "../posts/items.js";
 import { safeNext } from "../owner/auth.js";

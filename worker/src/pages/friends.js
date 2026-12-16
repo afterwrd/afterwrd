@@ -2,7 +2,7 @@
 // Facebook archive, read from their site), and telling a friend or a group's admins about something.
 import { tidyLabel } from "../../public/static/labels.js";
 import { friendProblem } from "../views/friends.js";
-import { audienceChoices } from "../friends/friendlists.js";
+import { audienceChoices } from "../friends/audiences.js";
 import { blockedList } from "../friends/blocks.js";
 import { isMuted, mutedList } from "../friends/mutes.js";
 import { connectionById, friendItems, friendThread, noteAnswer, olderItems, pullItems, refreshLinks, rememberPicture } from "../friends/friendcopies.js";

@@ -2225,7 +2225,7 @@ The host uses the salt for that one check and doesn't keep it, so the fingerprin
 moment the host takes the record.
 
 Source: `public/static/records.js` `audienceOf`, `parseRecord`; `public/static/ui/sign.js` `signEvent`;
-`public/static/compose.js`; `src/friends/friendlists.js`;
+`public/static/compose.js`; `src/friends/audiences.js`;
 `src/posts/items.js` `guestsFor`, `createItem`, `kindPlan`, `recordOn`; `src/friends/friendhost.js` `SEES`, `mayCallerSee`,
 `handleFriendItems`; `src/friends/friendcopies.js` `keepCopy`; `src/copies/notes.js` `queueItemNote`, `noteFor`.
 
