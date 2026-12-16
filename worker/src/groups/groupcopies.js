@@ -20,12 +20,11 @@ import { mutedAmong } from "../friends/mutes.js";
 import { busyText, busyUntil, callFriend, isDuplicate } from "../signed/calls.js";
 import { ANSWERS, cleanEvent, eventChanged, eventWhen, hasDate, onDate } from "../posts/calendar.js";
 import { dateTally } from "../posts/itemkinds.js";
-import { cleanLikes, copyAllowance, copyFromRow, countCopies, eventMayFall, groupCopies, keepCopy, LINKS_AGAIN, linksRunningOut, lookupsWith,
-  trimCopies } from "../friends/friendcopies.js";
-import { identityState, learnPeopleIn, signersIn } from "../signed/identities.js";
+import { cleanLikes, copyAllowance, copyFromRow, countCopies, eventMayFall, groupCopies, keepCopy, LINKS_AGAIN, linksRunningOut, trimCopies } from "../friends/friendcopies.js";
+import { identityState, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
 import { keepKnown, namesFor } from "../posts/items.js";
 import { checkHead, checkList, dateList, headOf } from "../signed/lists.js";
-import { makeRules } from "../groupsite/memberrules.js";
+import { checkRoles, makeRules } from "../groupsite/memberrules.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "../copies/threads.js";
 import { groupGoneHere, refresh } from "./membership.js";
 import { membersAgain, signedRole } from "./groupjoin.js";
@@ -413,25 +412,6 @@ export async function groupCopy(env, group, id, people = []) {
  * for anyone whose own signed name, or a friend's name here, this site doesn't have.
  */
 const namesListed = (people) => new Map((Array.isArray(people) ? people : []).filter((p) => p?.person && p.name).map((p) => [String(p.person), String(p.name)]));
-
-/**
- * Who's an admin, as the owner's signed `role` records the group sent with a thread say (`roles`: {person: {join, role}},
- * each as signed): the owner made their `join` an admin. Readers take the group's word that they still were when they
- * acted (the group checks that, by the members list's `role_at`).
- */
-export async function checkRoles(env, group, owner, roles, delegations) {
-  const admins = new Set();
-  const lookups = { ...lookupsWith(env, delegations), at: now() };
-  for (const [person, proof] of Object.entries(roles ?? {}).slice(0, 50)) {
-    if (!isId(person)) continue;
-    const join = await checkRecord(proof?.join, lookups);
-    const role = await checkRecord(proof?.role, lookups);
-    if (join && role && join.record.kind === "join" && join.record.author === person && join.record.host === group.identity
-      && join.record.item === group.identity && role.record.kind === "role" && role.record.author === owner && role.record.host === group.identity
-      && role.record.about === join.fp && role.content?.role === "admin") admins.add(person);
-  }
-  return admins;
-}
 
 /** Who may call off someone's event in `group`, for checking its posts (friendcopies.js keepCopy): its owner, and admins. */
 async function copyRules(env, group, data) {

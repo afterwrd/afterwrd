@@ -12,7 +12,7 @@ import { likedHere } from "../posts/likes.js";
 import { rateWindow } from "../base/limits.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "../copies/threads.js";
 import { busyText, busyUntil, callFriend, friendPerson, isDuplicate, switchConnection } from "../signed/calls.js";
-import { fetchIdentity, identityState, keepNewerProfile, learnPeopleIn, checkProfile, signersIn } from "../signed/identities.js";
+import { checkProfile, fetchIdentity, identityState, keepNewerProfile, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
 import { ownDelegation, stampOwnRecord } from "../owner/keys.js";
 import { checkReceipts, queueReceipts } from "../copies/receipts.js";
 import { compareMine, compareThread, keepSent, TAKEN_SQL, willRetry } from "./sentchecks.js";
@@ -59,14 +59,8 @@ export const cleanLikes = (l) => (l && Number.isSafeInteger(l.count) && l.count 
 const OLDER_KEPT = 86400; // an older post read from a friend's site, kept this long (olderItems)
 const FOLLOW_SECONDS = 14 * 86400;
 
-/** Lookups for checking records from a friend's site: identities as known here; browser keys as `delegations` says. */
 /** JSON from base64url (a signed record's content), or null. */
 const fromB64json = (text) => { try { return JSON.parse(new TextDecoder().decode(fromB64url(text))); } catch { return null; } };
-
-export const lookupsWith = (env, delegations) => ({
-  identityOf: (person) => identityState(env, person),
-  delegationOf: async (key) => delegations?.[key] ?? null,
-});
 
 /** @type {(db: D1Database, id: unknown) => Promise<Row<"connections"> | null>} */
 export const connectionById = (db, id) => db.prepare(`SELECT * FROM connections WHERE id = ? AND ${friendSql()}`)

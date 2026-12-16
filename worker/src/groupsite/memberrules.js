@@ -14,7 +14,12 @@
 //
 // This file also says which rules judge which list (makeRules): the host taking a record, a site reading a list back,
 // and a site moving in all ask it, so they can't choose differently.
+// And who's an admin, as the owner's signed `role` records that come with a thread say (checkRoles), for a
+// member's site reading the group's posts.
 import { GroupRules, Rules } from "../signed/lists.js";
+import { lookupsWith } from "../signed/identities.js";
+import { checkRecord } from "../signed/recordcheck.js";
+import { isId, now } from "../base/util.js";
 
 const MAX_MEMBER_ENTRIES = 20_000;
 const MEMBER_ENDINGS = 2_000; // leaves, removals and a close a full list still takes
@@ -136,4 +141,23 @@ export class MemberRules extends Rules {
 export function makeRules({ host, list, owner = null, group = null }) {
   if (list === host) return new MemberRules({ host, list, owner });
   return group ? new GroupRules({ host, list, owner, group }) : new Rules({ host, list, owner });
+}
+
+/**
+ * Who's an admin, as the owner's signed `role` records the group sent with a thread say (`roles`: {person: {join, role}},
+ * each as signed): the owner made their `join` an admin. Readers take the group's word that they still were when they
+ * acted (the group checks that, by the members list's `role_at`).
+ */
+export async function checkRoles(env, group, owner, roles, delegations) {
+  const admins = new Set();
+  const lookups = { ...lookupsWith(env, delegations), at: now() };
+  for (const [person, proof] of Object.entries(roles ?? {}).slice(0, 50)) {
+    if (!isId(person)) continue;
+    const join = await checkRecord(proof?.join, lookups);
+    const role = await checkRecord(proof?.role, lookups);
+    if (join && role && join.record.kind === "join" && join.record.author === person && join.record.host === group.identity
+      && join.record.item === group.identity && role.record.kind === "role" && role.record.author === owner && role.record.host === group.identity
+      && role.record.about === join.fp && role.content?.role === "admin") admins.add(person);
+  }
+  return admins;
 }

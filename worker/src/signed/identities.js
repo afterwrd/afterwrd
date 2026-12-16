@@ -602,3 +602,9 @@ export async function handleIdentity(request, env, url) {
   }
   return null;
 }
+
+/** Lookups for checking records from another site: identities as known here; browser keys as `delegations` says. */
+export const lookupsWith = (env, delegations) => ({
+  identityOf: (person) => identityState(env, person),
+  delegationOf: async (key) => delegations?.[key] ?? null,
+});
