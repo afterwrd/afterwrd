@@ -473,7 +473,7 @@ Built on the `scale-test` branch, then checked with the scale test again.
     - A link that leaks works for up to 48 hours instead of 2, but only someone who was shown the photo could leak
       it, and the link now says whose it was.
   - **No protocol change:** the link keeps exactly the `?exp=<digits>&sig=<43 characters>` shape older sites check
-    for (friends.js `signedLink`). Their copies simply last longer.
+    for (facebookfriends.js `signedLink`). Their copies simply last longer.
   - Unchanged:
     - profile pictures and covers (7 days, not per friend);
     - groups' photo links, and the links a member's site gives its group for copying photos (hourly).

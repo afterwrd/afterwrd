@@ -32,7 +32,7 @@ import { labelsOk } from "../../public/static/labels.js";
 import { likesOf, takeLike } from "../posts/likes.js";
 import { finishedAt } from "../posts/calendar.js";
 import { delegationsFor, itemForCaller, signingKeyOf, learntSince, peopleFor } from "../friends/friendhost.js";
-import { signedLink } from "../move/friends.js";
+import { signedLink } from "../move/facebookfriends.js";
 import { ALBUM_RE, copyPhotos, GROUP_BYTES, groupHasGone, groupObject, HERE_LIMITS, isAdmin, MAX_GROUP_PHOTOS, MAX_GROUP_TEXT, PHOTO_BYTES, POST_RATE, theGroup, THUMB_BYTES } from "./groups.js";
 import { groupLabels, groupOwner, groupSelf, membersAmong, membersNow, signedMember, theirs, waitingAnswer } from "./groupmembers.js";
 import { DAILY_RECORDS_SAID, entryRecords, listEntries, overDailyRecords, readList, takeRecord, tombstone, tombstoneDates } from "../signed/listhost.js";

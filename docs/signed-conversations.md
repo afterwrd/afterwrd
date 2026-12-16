@@ -2421,7 +2421,7 @@ It will be a breaking migration: a holding page, and no rollback.
         for documents that read cleanly. Confirmed by reading.
      2. **Photo links on friends' items aren't checked** (`friendcopies.js` `keepCopy`, `signedNow`): `src` may be any
         http(s) URL and `thumbSrc` isn't checked at all, and `thumbSrc` goes into a `style` attribute. Groups and the
-        archive use `friends.js` `signedLink`; friends' items should too. Found by two agents independently.
+        archive use `facebookfriends.js` `signedLink`; friends' items should too. Found by two agents independently.
      3. **`/_connect/ask` counts and looks up before the signature** (`connect.js` `ask`): the per-origin count uses
         the unsigned `Afterwrd-From`, so anyone can use up an origin's asks; it can also make the site call a group.
      4. **A demoted admin breaks the post's list for readers** (`groupposts.js` `roleProofs` sends the owner's
@@ -2482,7 +2482,7 @@ It will be a breaking migration: a holding page, and no rollback.
         `src/signed/identitychain.js`, `identities.js`, `keys.js`, `movein.js`, `recover.js`, `auth.js` (passkeys, sessions).
      2. **Records and lists:** `records.js`, `lists.js`, `listhost.js`, `memberrules.js`, `itemkinds.js`, `threads.js`.
      3. **Between friends:** `signedcalls.js`, `calls.js`, `connect.js`, `friendhost.js`, `friendcalls.js`,
-        `friendcopies.js`, `friends.js`, `share.js`, `blocks.js`, `sentchecks.js`, `names.js`.
+        `friendcopies.js`, `facebookfriends.js`, `share.js`, `blocks.js`, `sentchecks.js`, `names.js`.
      4. **Notes:** `notes.js`, `outbox.js`, `receipts.js`, `mentions.js`, `buzz.js`, `push.js`, `webpush.js`.
      5. **Groups:** `groups.js`, `groupidentity.js`, `groupmembers.js`, `groupjoin.js`, `groupposts.js`,
         `groupcopies.js`, `membership.js`, `groupsites.js`.

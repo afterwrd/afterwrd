@@ -19,7 +19,7 @@ import { compareMine, compareThread, keepSent, TAKEN_SQL, willRetry } from "./se
 import { checkRecord } from "../signed/recordcheck.js";
 import { checkHead, checkList } from "../signed/lists.js";
 import { makeRules } from "../groupsite/memberrules.js";
-import { friendPicture, signedLink } from "../move/friends.js";
+import { friendPicture, signedLink } from "../move/facebookfriends.js";
 import { DATE_RE, writtenAt, recordOf } from "../../public/static/records.js";
 import { fromB64url } from "../../public/static/signed.js";
 import { itemFromList, namesFor, shownMentions } from "../posts/items.js";
@@ -476,7 +476,7 @@ export async function pullNew(env, from, ms = 4000) {
 const LINKS_MARGIN = 6 * 3600;
 export const LINKS_AGAIN = 15 * 60;
 
-/** When the first of a copy's photo links stops working (their own `exp`: friends.js signedLink), or null. */
+/** When the first of a copy's photo links stops working (their own `exp`: facebookfriends.js signedLink), or null. */
 function linksUntil(photos) {
   const exps = (Array.isArray(photos) ? photos : []).flatMap((p) => [p?.src, p?.thumbSrc])
     .map((link) => Number(/[?&]exp=(\d+)/.exec(typeof link === "string" ? link : "")?.[1])).filter((exp) => Number.isSafeInteger(exp) && exp > 0);

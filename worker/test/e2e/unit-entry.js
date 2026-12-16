@@ -1,5 +1,5 @@
 // What forged.mjs tests, for run.sh to bundle.
-export { parseMedia, signedLink } from "../../src/move/friends.js";
+export { parseMedia, signedLink } from "../../src/move/facebookfriends.js";
 export { callSite, siteOrigin } from "../../src/signed/sites.js";
 export { busyText, busyUntil, isBehind, isDuplicate } from "../../src/signed/calls.js";
 export { cleanEvent, icsFile, readEventForm } from "../../src/posts/calendar.js";

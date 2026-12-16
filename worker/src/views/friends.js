@@ -1,4 +1,4 @@
-// A friend's page (their signed posts, and the Facebook archive and albums they share: friendcopies.js, friends.js), and
+// A friend's page (their signed posts, and the Facebook archive and albums they share: friendcopies.js, facebookfriends.js), and
 // Friends. Views only draw: they read nothing and change nothing.
 import { nonce } from "../base/nonce.js";
 import { friendItemCard } from "./items.js";
@@ -13,7 +13,7 @@ import { page } from "./layout.js";
 import { blockButton, collage, composer, feed, friendFace, friendPicker, justified, published, labelShown, moreMenu, muteButton, olderLink, pager, viewer } from "./parts.js";
 import { askedBecause, introductionCard } from "./connections.js";
 
-// --- a friend's shared Facebook archive and albums, read from their site (friends.js) ----------------------------
+// --- a friend's shared Facebook archive and albums, read from their site (facebookfriends.js) ----------------------------
 
 const friendBase = (c) => `/friend/${c.id}`;
 

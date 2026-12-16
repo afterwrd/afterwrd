@@ -556,7 +556,7 @@ check("the signed link works without signing in", (await fetch(signed)).status =
 check("a tampered link doesn't", (await fetch(signed.replace(/sig=(.)/, (_, c) => `sig=${c === "A" ? "B" : "A"}`))).status === 403);
 check("nor an expired one", (await fetch(signed.replace(/exp=\d+/, "exp=1000"))).status === 403);
 // A friend's photo link lasts to the end of the next day (UTC), and is for that friend only (share.js signedFile),
-// in the same shape older sites check for (friends.js signedLink).
+// in the same shape older sites check for (facebookfriends.js signedLink).
 const linkExp = Number(/exp=(\d+)/.exec(signed)?.[1]);
 const secondsNow = Math.floor(Date.now() / 1000);
 check("a friend's photo link runs to the end of the next day", linkExp % 86400 === 0 && linkExp - secondsNow > 86400 - 60

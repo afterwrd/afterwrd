@@ -338,4 +338,4 @@ export async function photoByHash(ctx, params, hash) {
   return m ? Response.redirect(`${ctx.url.origin}/photos/${m.id}`, 302) : null;
 }
 
-// --- a friend's shared Facebook archive and albums, read from their site (friends.js) ---------------------------------
+// --- a friend's shared Facebook archive and albums, read from their site (facebookfriends.js) ---------------------------------

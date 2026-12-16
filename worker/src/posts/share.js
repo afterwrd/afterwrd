@@ -58,7 +58,7 @@ const encode = (text) => new TextEncoder().encode(text);
 const signature = async (env, hash, exp) =>
   toBase64Url(new Uint8Array(await crypto.subtle.sign("HMAC", await key(env), encode(`${hash}.${exp}`))));
 
-// A friend's link (signedFile with `friend`) keeps the shape every site checks for (friends.js signedLink:
+// A friend's link (signedFile with `friend`) keeps the shape every site checks for (facebookfriends.js signedLink:
 // ?exp=<digits>&sig=<43 characters>, 32 bytes), so older friends' sites take it as they always have. Its 32 bytes are
 // the friend's connection number (FRIEND_BYTES) and then as much of an HMAC of the file, the expiry and that number as
 // fits. That message is unlike a plain link's, so neither can stand in for the other.
@@ -185,7 +185,7 @@ export async function sharePosts(env, site, page, name, peer) {
   const where = "WHERE p.source = 'facebook'";
   const total = !shared ? 0
     : (await keptCount(db, "posts")) ?? Number((await db.prepare(`SELECT COUNT(*) AS n FROM posts p ${where}`).first())?.n ?? 0);
-  // A page past the end (a friend's site asking for the owner's picture alone: friends.js friendPicture) reads nothing.
+  // A page past the end (a friend's site asking for the owner's picture alone: facebookfriends.js friendPicture) reads nothing.
   const rows = shared && (page - 1) * POSTS_PAGE < total
     ? await db.prepare(`SELECT p.* FROM posts p ${where} ORDER BY p.created_at DESC, p.id DESC LIMIT ?1 OFFSET ?2`)
       .bind(POSTS_PAGE, (page - 1) * POSTS_PAGE).all()

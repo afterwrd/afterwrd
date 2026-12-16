@@ -9,7 +9,7 @@ import { connectionById, friendItems, friendThread, noteAnswer, olderItems, pull
 import { namesFor } from "../posts/items.js";
 import { callFriend } from "../signed/calls.js";
 import { raised, REASONS } from "../groupsite/reports.js";
-import * as friend from "../move/friends.js";
+import * as friend from "../move/facebookfriends.js";
 import * as groupcopies from "../groups/groupcopies.js";
 import { onCloudflare } from "../base/hosting.js";
 import { isId, now } from "../base/util.js";
