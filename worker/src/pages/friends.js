@@ -20,7 +20,7 @@ import { safeNext } from "../owner/auth.js";
 import { peopleShown } from "../signed/names.js";
 import { FRIEND_PAGE, Problem, first, pageNumber } from "./data.js";
 import { fromGroup } from "./groups.js";
-import { introductionsToShow } from "../friends/connect.js";
+import { introductionsToShow } from "../friends/introductions.js";
 import { friendAskingSql, friendSql, groupSignedSql } from "../copies/predicates.js";
 import { attempt } from "../base/errors.js";
 

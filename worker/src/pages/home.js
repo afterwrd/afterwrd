@@ -25,7 +25,7 @@ import { onThisDay } from "./facebook.js";
 import { getSetting, SETTING } from "../base/settings.js";
 import { ownMove } from "../owner/owner.js";
 import { friendAskingSql, friendSql, isQuiet, isWaitingForThem } from "../copies/predicates.js";
-import { introductionsToShow } from "../friends/connect.js";
+import { introductionsToShow } from "../friends/introductions.js";
 
 /** Help's details to copy (errors.js): what went wrong lately, where the site runs, and which upload of it this is. */
 export async function helpData(ctx) {

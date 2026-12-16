@@ -855,7 +855,7 @@ check("…and goes from Ann's copy", siteSql(stateA, `SELECT COUNT(*) AS n FROM 
     `${unknown.status}`);
 }
 
-// Asking a friend's friend (connect.js passOnAsk): Cara, Bob's friend but not Ann's, comments on Bob's post. On Ann's
+// Asking a friend's friend (introductions.js passOnAsk): Cara, Bob's friend but not Ann's, comments on Bob's post. On Ann's
 // site, Cara's name opens a menu to ask her to be friends; Bob's site passes it on, and Cara's site takes the request as
 // from a friend in common. Bob's own name there leads to his page. Then it's all undone, for what follows.
 {

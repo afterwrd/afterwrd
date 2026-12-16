@@ -68,7 +68,7 @@ export async function friendComments(ctx, connection, id) {
   const tags = new Map(t.entries.filter((e) => e.by).map((e) => [e.by, { label: e.label, warn: e.warn, renamed: e.renamed }]));
   const blocked = await blockedAmong(ctx.db, comments.map((c) => c.author));
   // How the owner here stands with each commenter: a friend's name leads to their page; anyone else can be asked to be
-  // friends through this friend (connect.js passOnAsk; views/items.js commenterName).
+  // friends through this friend (introductions.js passOnAsk; views/items.js commenterName).
   await forgetGoneWords(ctx.db, comments);
   const ties = await friendshipsOf(ctx.db, comments.map((c) => c.author));
   for (const c of comments) { c.name = names.get(c.author) ?? "Someone"; Object.assign(c, tags.get(c.author)); c.blocked = blocked.has(c.author); if (c.removedBy) c.removedByName = names.get(c.removedBy) ?? null; c.tie = ties.get(c.author) ?? null; }

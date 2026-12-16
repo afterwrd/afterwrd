@@ -4,7 +4,7 @@
 //   POST /_p/introduce            {origin, name, content?}: their owner introduces the owner here to someone
 //                                 (connect.js); either can then ask the other to be friends
 //   POST /_p/ask-through          {origin}: their owner would like to be friends with someone who's a friend here
-//                                 too; if they are, that site is introduced to them (connect.js passOnAsk)
+//                                 too; if they are, that site is introduced to them (introductions.js passOnAsk)
 //   POST /_p/version              {type: "Version"}: which release this site runs (friendversions.js)
 //   POST /_p/check-token          their site asks for a one-hour read-only token to check this one by itself
 //   POST /_p/check-soon           their site was just updated: check it soon (friendchecks.js)
@@ -22,7 +22,7 @@ import { onCloudflare } from "../base/hosting.js";
 import { CONTEXT, tidy } from "../../public/static/activity.js";
 import { shareAlbum, shareAlbums, sharePhoto, sharePost, sharePosts } from "../posts/share.js";
 import { json } from "../base/util.js";
-import { passOnAsk, receiveIntroduction } from "./connect.js";
+import { passOnAsk, receiveIntroduction } from "./introductions.js";
 import { receiveChecked } from "../update/checks.js";
 import { giveCheckToken, receiveCheckFailed, receiveCheckSoon } from "../update/friendchecks.js";
 import { forgetFriend } from "./forgetting.js";
