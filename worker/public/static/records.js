@@ -31,7 +31,7 @@
 import { b64url, concat, decode, encode, fingerprint, fingerprintOf, fromB64url, signAs, utf8 } from "./signed.js";
 
 // `end`: a poll's owner ending its voting (comments carry on); `close` closes a whole item.
-// A group's members list (src/groupsite/members.js): `join` (by the member; content {name}, as they call themselves),
+// A group's members list (src/groupsite/memberrules.js): `join` (by the member; content {name}, as they call themselves),
 // `approve` and `remove` (by an admin), `role` (by the owner: content {role: "admin" | "member"}), `leave` (by the member).
 // In a group's post, an admin's `remove` and `calloff` (an event called off, about the event) carry `role_at`.
 // `like` and `unlike` (PROTOCOL.md 7.10): a writer liking a post or photo, or taking it back. Signed like any record, but

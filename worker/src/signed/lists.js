@@ -25,7 +25,7 @@ export const CHECKPOINT = 500;
 export const MAX_ENTRIES = 2000;
 const MAX_ENDINGS = 10; // past a full list: deleting, removing or closing its item, which ends it
 export const PER_AUTHOR = 20;
-/** Kinds only a group's members list holds (members.js). */
+/** Kinds only a group's members list holds (memberrules.js). */
 const MEMBERS_ONLY = new Set(["join", "approve", "leave", "role"]);
 
 /**
@@ -296,7 +296,7 @@ export class GroupRules extends Rules {
 }
 
 /**
- * Checks a list as a host shows it, by `rules` (members.js makeRules: the rules for this kind of list, fresh, or carried
+ * Checks a list as a host shows it, by `rules` (memberrules.js makeRules: the rules for this kind of list, fresh, or carried
  * on with `carryOn` from entries this reader checked before and kept). `entries` run from just after `from` (a checkpoint;
  * none for the start), or after what `rules` already worked out, to the end; `signedHead` is the host's signature on the end.
  * Returns {entries: [{n, fp, taken, state, record, content}], upTo, head, problem, rules}: everything up to `upTo` checked; a

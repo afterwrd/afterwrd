@@ -1233,7 +1233,7 @@ It will be a breaking migration: a holding page, and no rollback.
      passkey; no passkeys of its own; moving waits 7 days; a new hosting key at once; the owner can't change; the
      recovery code); `groups.mjs` checks Ann's site signs and ties the group, and the group publishes both chains.
    **6b progress (21 Nov, committed 287a6f4):**
-   - **The members list** (`src/groupsite/members.js`, `MemberRules`, the same rules for the group taking and readers checking):
+   - **The members list** (`src/groupsite/memberrules.js`, `MemberRules`, the same rules for the group taking and readers checking):
      a list hosted by the group, its id the group's own. `join` (by the joiner, with their name signed in its content),
      `approve` and `remove` (by an admin, with `role_at`; removing an admin is the owner's), `role` (by the owner:
      admin or member), `leave` (by the member, or someone waiting taking back their request), `close` (the owner; 6e).
@@ -1391,7 +1391,7 @@ It will be a breaking migration: a holding page, and no rollback.
    - **Making a group:** claiming becomes a signed call from the owner's site (the setup code still says it's theirs
      to claim); the group's site keeps who claimed it (their site and person) and takes the identity step only from a
      signed call from there. No key either end.
-   - **Closing:** the owner's passkey signs `close` on the members list (members.js already has the kind). The group
+   - **Closing:** the owner's passkey signs `close` on the members list (memberrules.js already has the kind). The group
      tells every member at once (a signed note; anyone missed sees it at their next pull). For 30 days it answers
      read-only: its members list, posts and threads, and members' deletes of their own records; nothing new. Members'
      sites show "closed by Ann; goes on <date>", keep their copies until then, then mark everything they sent there
@@ -2356,7 +2356,7 @@ It will be a breaking migration: a holding page, and no rollback.
        delegation, head, move, closed, cancelled, here, gone…), mention receipts (`POST /_p/mention`), and delivery
        and retries.
      - **Groups** (`groups.js`, `groupidentity.js`, `groupmembers.js`, `groupjoin.js`, `groupposts.js`,
-       `members.js`): `GET /_group/ping`, `POST /_group/claim` and `/_group/identity`, invite links
+       `memberrules.js`): `GET /_group/ping`, `POST /_group/claim` and `/_group/identity`, invite links
        (`/_join/<token>`, `/info`, `/accept`), the members list and its rules, `/_p/items` and `/_p/records` on a
        group's site, `POST /_group/records`, the admin calls (`/_group/admin/*`), `POST /_member/removed`, notes
        from a group, and closing.
@@ -2457,7 +2457,7 @@ It will be a breaking migration: a holding page, and no rollback.
        friends' and groups' posts alike.
      - 3: `/_connect/ask` checks the signature before counting.
      - 4: `roles` sends the owner's newest record making someone admin.
-     - 5: someone waiting may ask again; the new join replaces the old (`members.js`, shared with readers).
+     - 5: someone waiting may ask again; the new join replaces the old (`memberrules.js`, shared with readers).
      - 6: a profile is kept only if newer (`identities.js` `keepNewerProfile`, everywhere one is kept).
      - 7: `GET /_p/profile` removed; friends get the profile with posts and when making friends.
      - 8: deleted invite-only events go only to their guests' `gone` (migration 0050, `lists.invited`).
@@ -2480,7 +2480,7 @@ It will be a breaking migration: a holding page, and no rollback.
    - **What's reviewed** (everything a 2.0.0 site runs or trusts):
      1. **Signing and identity:** `public/static/signed.js`, `records.js`, `browserkey.js`, `passkey.js`;
         `src/signed/identitychain.js`, `identities.js`, `keys.js`, `movein.js`, `recover.js`, `auth.js` (passkeys, sessions).
-     2. **Records and lists:** `records.js`, `lists.js`, `listhost.js`, `members.js`, `itemkinds.js`, `threads.js`.
+     2. **Records and lists:** `records.js`, `lists.js`, `listhost.js`, `memberrules.js`, `itemkinds.js`, `threads.js`.
      3. **Between friends:** `signedcalls.js`, `calls.js`, `connect.js`, `friendhost.js`, `friendcalls.js`,
         `friendcopies.js`, `friends.js`, `share.js`, `blocks.js`, `sentchecks.js`, `names.js`.
      4. **Notes:** `notes.js`, `outbox.js`, `receipts.js`, `mentions.js`, `buzz.js`, `push.js`, `webpush.js`.

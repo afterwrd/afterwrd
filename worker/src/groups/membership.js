@@ -34,7 +34,7 @@ import { callFriend, isBehind } from "../signed/calls.js";
 import { outbox } from "../base/objects.js";
 import { checkedMembers, joinPoint, joinSigned, membersPoint, relayGroupRecord, signedGroup, waitingPoint } from "./groupjoin.js";
 import { keptList } from "../copies/threads.js";
-import { MemberRules } from "../groupsite/members.js";
+import { MemberRules } from "../groupsite/memberrules.js";
 import { checkRoles, postSigned, relayToGroup } from "./groupcopies.js";
 import { lookupsWith } from "../friends/friendcopies.js";
 import { identityState, learnPeopleIn, signersIn } from "../signed/identities.js";

@@ -408,7 +408,7 @@ export async function handleJoinLink(request, env, url) {
   }
   const owner = await groupOwner(db);
   if (request.method === "GET" && !action) return htmlResponse(groupLinkPage(group.name, owner?.name ?? "Someone"));
-  // Which group it is, and where its members list is up to, for the joiner's browser to sign its `join` (members.js).
+  // Which group it is, and where its members list is up to, for the joiner's browser to sign its `join` (memberrules.js).
   if (request.method === "GET" && action === "/info") {
     const list = await db.prepare("SELECT n, head FROM lists WHERE id = ?").bind(self.list).first();
     return json({ id: group.id, name: group.name, about: group.about, rules: group.rules ?? null, owner: owner?.name, person: self.person,
@@ -457,7 +457,7 @@ export async function handleGroupApi(request, env, url) {
     onRemoved: async (target, body) => { if (body?.clear === true) await clearing(env, String(target.identity)); } }));
   // Their identity changed (a passkey, recovery, a move): fetched again from where they are (groupmembers.js).
   if (route === "POST /_group/member/identity") return identityAgain(env, member, await readJson(request));
-  // Someone still waiting may take back their request: a signed `leave` (members.js only lets them do that).
+  // Someone still waiting may take back their request: a signed `leave` (memberrules.js only lets them do that).
   if (!member.approved_at && route === "POST /_group/records") return record(await readJson(request));
   if (!member.approved_at) return answered(await waitingAnswer(db));
   const site = url.origin;

@@ -1,4 +1,4 @@
-// A group's signed members list (members.js), from a member's own site. What the owner here does
+// A group's signed members list (memberrules.js), from a member's own site. What the owner here does
 // about it is signed in their browser (ui/groupsign.js) and passed on in a signed call, as their comments on a friend's
 // post are; this site keeps its own copy (`sent`) with the group's receipt.
 //   POST /_groups/join/point     {link} -> {host, item, seen, prev}: what a `join` through that link says
@@ -12,7 +12,7 @@ import { checkCall } from "../signed/signedcalls.js";
 import { fetchIdentity, hostingKeyFor, identityState, learnPeopleIn, signersIn } from "../signed/identities.js";
 import { checkList } from "../signed/lists.js";
 import { fitToKeep, keepThread, keptList } from "../copies/threads.js";
-import { MemberRules } from "../groupsite/members.js";
+import { MemberRules } from "../groupsite/memberrules.js";
 import { ownDelegation, stampOwnRecord } from "../owner/keys.js";
 import { recordOf } from "../../public/static/records.js";
 import { decode, fromB64url } from "../../public/static/signed.js";

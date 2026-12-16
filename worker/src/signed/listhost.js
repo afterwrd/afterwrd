@@ -9,7 +9,7 @@
 // (a restart, another copy of the code). So two records never get the same number, and none is lost.
 import { contentOf, parseRecord, recordOf } from "../../public/static/records.js";
 import { fingerprintOf, fromB64url } from "../../public/static/signed.js";
-import { makeRules } from "../groupsite/members.js";
+import { makeRules } from "../groupsite/memberrules.js";
 import { checkRecord, makeStamp } from "./records.js";
 import { CHECKPOINT, listOf, PAGE, signHead } from "./lists.js";
 import { daySecondsNow, LIMITS } from "../base/limits.js";
@@ -39,7 +39,7 @@ export async function listEntries(db, list, after = 0) {
 
 /**
  * The rules as they stand after a list's entries (this site's own, already checked: their records are only parsed),
- * and those entries. The rules are members.js makeRules's; `group`: on a group's site, for a post's.
+ * and those entries. The rules are memberrules.js makeRules's; `group`: on a group's site, for a post's.
  */
 export async function rulesFor(db, list, owner, host, group = null) {
   const rules = makeRules({ host, list, owner, group });

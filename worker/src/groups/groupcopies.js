@@ -25,7 +25,7 @@ import { cleanLikes, copyAllowance, copyFromRow, countCopies, eventMayFall, grou
 import { identityState, learnPeopleIn, signersIn } from "../signed/identities.js";
 import { keepKnown, namesFor } from "../posts/items.js";
 import { checkHead, checkList, dateList, headOf } from "../signed/lists.js";
-import { makeRules } from "../groupsite/members.js";
+import { makeRules } from "../groupsite/memberrules.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "../copies/threads.js";
 import { MAX_GROUP_PHOTOS } from "../groupsite/groups.js";
 import { groupGoneHere, isAdmin, membersAgain, parseGroup, refresh, signedRole } from "./membership.js";

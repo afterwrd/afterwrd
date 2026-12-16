@@ -719,7 +719,7 @@ CREATE TABLE group_members (
     role         TEXT NOT NULL DEFAULT 'member',
     created_at   INTEGER NOT NULL,
     approved_at  INTEGER,
-    -- A group's members list is signed (members.js). On a group's site, each member is recognised by their identity
+    -- A group's members list is signed (memberrules.js). On a group's site, each member is recognised by their identity
     -- and their signed `join`; group_members is worked out from the list (groupmembers.js).
     identity     TEXT,
     join_fp      TEXT,

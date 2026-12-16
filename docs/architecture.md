@@ -312,7 +312,7 @@ guards it again; `entryRecords(entries)` in `listhost.js` is the records of a li
 `readJson(request)` in `util.js` (an object, else `{}`), and a call's body bytes are `bodyJson(bytes)` in `calls.js`.
 Don't write `parseRecord(fromB64url(…))`, or `request.json().catch(…)`, out again.
 
-**Which rules judge a list is chosen once** (`makeRules` in `members.js`). A list whose id is the host's own is a group's
+**Which rules judge a list is chosen once** (`makeRules` in `memberrules.js`). A list whose id is the host's own is a group's
 members list (`MemberRules`), a post in a group goes by `GroupRules`, anything else by `Rules`. The host taking a record
 (`listhost.js`), a site reading a friend's or group's list back, and a site moving in all ask `makeRules` and hand the rules
 to `checkList`, so a host can't take what a reader would refuse. A third kind of list is one more line there, and the

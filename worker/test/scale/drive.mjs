@@ -309,7 +309,7 @@ const steps = {
   /**
    * Each group's site claimed by its owner (Groups → Start a group, self-hosted), its identity signed by their passkey
    * (groupidentity.js), and its members let in as people are: each signs a `join` through an invite link, and the
-   * owner signs an `approve` for each (members.js). At most 10 wait at once (groups.js), so ten at a time.
+   * owner signs an `approve` for each (memberrules.js). At most 10 wait at once (groups.js), so ten at a time.
    */
   async groups() {
     state.groups ??= {};

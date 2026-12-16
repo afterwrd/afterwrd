@@ -1,4 +1,4 @@
-// A group's signed members list (src/groupsite/members.js): a button with data-group-record="<kind>" (join,
+// A group's signed members list (src/groupsite/memberrules.js): a button with data-group-record="<kind>" (join,
 // approve, remove, role, leave) signs that record in this browser and has the owner's site pass it on. The site says
 // first where the list is up to (what the record says it saw); the button says what it's about: data-group (the group's
 // number here) or data-link (an invite link, to join), data-about (a member's join), data-role (for role), and

@@ -18,7 +18,7 @@ import { checkReceipts, queueReceipts } from "../copies/receipts.js";
 import { compareMine, compareThread, keepSent, TAKEN_SQL, willRetry } from "./sentchecks.js";
 import { checkRecord } from "../signed/records.js";
 import { checkHead, checkList } from "../signed/lists.js";
-import { makeRules } from "../groupsite/members.js";
+import { makeRules } from "../groupsite/memberrules.js";
 import { friendPicture, signedLink } from "../move/friends.js";
 import { DATE_RE, writtenAt, recordOf } from "../../public/static/records.js";
 import { fromB64url } from "../../public/static/signed.js";

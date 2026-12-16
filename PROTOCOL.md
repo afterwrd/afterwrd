@@ -1409,7 +1409,7 @@ Kind by kind:
 - **`join`**, **`approve`**, **`role`**, **`leave`**: only on a group's members list, never on an item's. `join`
   content `{name}`; `role` content `{role: "admin" | "member"}`, `about` a member's `join`. See section 10.
 
-Source: `public/static/records.js` `KINDS`; `src/signed/lists.js` `Rules.refuse`, `GroupRules.actTrouble`; `src/groupsite/members.js`;
+Source: `public/static/records.js` `KINDS`; `src/signed/lists.js` `Rules.refuse`, `GroupRules.actTrouble`; `src/groupsite/memberrules.js`;
 `src/posts/items.js` `recordOn`, `kindPlan`, `wrongMentions`; `src/groupsite/groupposts.js` `memberRecord`; `src/posts/itemkinds.js`.
 
 ### 5.6 Order: `seen` and `prev`
@@ -1652,7 +1652,7 @@ Source: `src/signed/listhost.js` `take`, `readList`, `tombstone`; `src/signed/li
 A writer's `delete`s count towards their 20 but are never refused by it. Readers check the 20-per-writer cap and the
 list caps; the daily cap is the host's alone. A local test site may set smaller daily limits.
 
-Source: `src/signed/lists.js` `MAX_ENTRIES`, `MAX_ENDINGS`, `PER_AUTHOR`, `Rules.refuse`; `src/groupsite/members.js` `MAX_MEMBER_ENTRIES`;
+Source: `src/signed/lists.js` `MAX_ENTRIES`, `MAX_ENDINGS`, `PER_AUTHOR`, `Rules.refuse`; `src/groupsite/memberrules.js` `MAX_MEMBER_ENTRIES`;
 `src/signed/listhost.js` `overDailyRecords`; `src/base/limits.js` `LIMITS`.
 
 ### 6.9 Reading a list
@@ -3397,7 +3397,7 @@ Limits that apply throughout:
 | An unanswered request is dropped from the site's table after | 7 days | `WAITING_SECONDS` |
 | An invite link lasts | 14 days | `LINK_SECONDS` |
 | Requests one invite link can carry | 100 | `LINK_REQUESTS` |
-| Entries in a members list | 20,000 | `src/groupsite/members.js` `MAX_MEMBER_ENTRIES` |
+| Entries in a members list | 20,000 | `src/groupsite/memberrules.js` `MAX_MEMBER_ENTRIES` |
 | Group name / about / rules | 100 / 1,000 / 2,000 characters | `MAX_GROUP_NAME`, `MAX_GROUP_ABOUT`, `MAX_GROUP_RULES` |
 | A post's text | 5,000 characters | `MAX_GROUP_TEXT` |
 | A comment's text | 2,000 characters | `src/pages/comments.js` `MAX_COMMENT` |
@@ -3497,7 +3497,7 @@ Its records (section 5 for the envelope):
 | `leave` | the member, or someone waiting | none | none | they're out |
 | `close` | the owner | none | none | the group is closed (10.13) |
 
-The rules, from `src/groupsite/members.js` `MemberRules.refuse`. These rules are used both by the group when it takes a record and
+The rules, from `src/groupsite/memberrules.js` `MemberRules.refuse`. These rules are used both by the group when it takes a record and
 by a member's site when it reads the list. A record is refused if:
 
 - it would be entry 20,001 or later (22,001 for a `leave`, `remove` or `close`, so a full list can still end: each
@@ -3542,7 +3542,7 @@ Its content is `{"name":"Sam Taylor"}`, sent beside it with its salt. The group'
 
 (The ids here are fingerprints of placeholder bytes, not of real identity documents.)
 
-Source: `src/groupsite/members.js` `MemberRules`; `src/signed/lists.js` `Rules.order`; `src/signed/listhost.js` `rulesKind`, `readList`, `take`;
+Source: `src/groupsite/memberrules.js` `MemberRules`; `src/signed/lists.js` `Rules.order`; `src/signed/listhost.js` `rulesKind`, `readList`, `take`;
 `public/static/ui/groupsign.js`.
 
 ### 10.4 Invite links and joining

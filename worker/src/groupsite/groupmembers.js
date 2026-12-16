@@ -1,4 +1,4 @@
-// A group's signed members list, on the group's own site (the rules are members.js). Members' sites
+// A group's signed members list, on the group's own site (the rules are memberrules.js). Members' sites
 // call it with signed calls (calls.js), recognised by the identity each joined with; it calls them back the same way.
 // group_members is worked out from the list as each record is taken, so the rest of the group (its posts, notes and
 // limits) reads it.
@@ -11,7 +11,7 @@ import { markMemberRemoved } from "./reports.js";
 import { fetchIdentity, hostingKeyFor, identityState, mayRefetch, checkProfile, keepNewerProfile } from "../signed/identities.js";
 import { keepKnown, lookupsFor, sentDelegationOf, withDelegation } from "../posts/items.js";
 import { entryRecords, readList, replay, takeRecord } from "../signed/listhost.js";
-import { MemberRules } from "./members.js";
+import { MemberRules } from "./memberrules.js";
 import { PAGE } from "../signed/lists.js";
 import { delegationsFor, peopleFor } from "../friends/friendhost.js";
 import { contentOf, recordOf } from "../../public/static/records.js";

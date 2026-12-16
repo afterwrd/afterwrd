@@ -566,7 +566,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
     && members.entries[0].sent && !read.problem && read.rules.roleOf(cat.id) === null, `${tookJoin.refused} ${tookIn.refused} ${tookOut.refused} ${read.problem}`);
 }
 
-// --- a group's members list (step 6b: src/groupsite/members.js) ------------------------------------------------------------------
+// --- a group's members list (step 6b: src/groupsite/memberrules.js) ------------------------------------------------------------------
 // The group G (its id is its members list's) is owned by Ann; Bob and Cat ask to join; Dave too, later.
 {
   const dave = await person("https://dave.example");
@@ -626,7 +626,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
     === "That belongs in a group's members list.");
 }
 
-// --- which rules judge which list (members.js makeRules): one choice for the host and every reader ---------------------
+// --- which rules judge which list (memberrules.js makeRules): one choice for the host and every reader ---------------------
 
 {
   const H = "h".repeat(43), L = "l".repeat(43), who = "w".repeat(43);
