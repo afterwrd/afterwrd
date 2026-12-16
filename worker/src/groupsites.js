@@ -46,90 +46,134 @@ async function isFree(token, account, script) {
   return !(await workerSettings(token, account, script)) && !(await databaseNamed(token, account, script));
 }
 
-async function create(request, env, url, path, body) {
-  const db = env.DB;
-  // A group's site that's already running, which this site then claims: on a self-hosted server, one made there with
-  // a command (selfhost/), which gave the owner its address and setup code; or, when testing, one on this computer.
-  if (path === "/local") {
-    const origin = siteOrigin(body.origin, env);
-    const testing = env.ALLOW_LOCAL_SITES === "1" && origin?.startsWith("http://");
-    if (!testing && !(selfHosted(env) && origin?.startsWith("https://"))) return json({ error: "Not found." }, 404);
-    // A plain address (letters, numbers, dots and dashes): it's shown in a command to run on the server.
-    if (!/^[a-z0-9.-]+$/.test(new URL(origin).hostname)) throw new Refusal("That doesn't look like a group's address.");
-    if (origin === url.origin) throw new Refusal("That's your own site's address. Use the group's.");
-    // One waiting at a time for an address, and none left for long (a page closed part-way through).
-    await db.prepare("DELETE FROM groups WHERE joined_at IS NULL AND script = '' AND (origin = ? OR created_at < ?)")
-      .bind(origin, now() - 86400).run();
-    return json({ id: await waitingRow(db, { origin, setup: body.setup, name: body.name, about: body.about }) });
-  }
-  // Self-hosted, there's no Cloudflare account to make a group's site in (hosting.js).
-  if (selfHosted(env) && path !== "/wait" && path !== "/claim") return json({ error: "Not found." }, 404);
-  if (path === "/wait") {
-    const group = await db.prepare("SELECT origin FROM groups WHERE id = ? AND joined_at IS NULL AND script IS NOT NULL").bind(Number(body.id)).first();
-    if (!group) return json({ error: "That group isn't waiting to be set up." }, 404);
-    const ready = await fetch(`${group.origin}/_group/ping`, { redirect: "manual", signal: AbortSignal.timeout(5000) })
-      .then((r) => r.ok).catch(() => false);
-    return json({ ready });
-  }
-  if (path === "/claim") {
-    try {
-      return json({ id: await claimGroup(env, url, body.id) });
-    } catch (error) {
-      // A group's site made elsewhere (/local: no Worker of this site's to finish) that said no (a mistyped setup
-      // code, say): what was noted goes, so it can simply be typed again. Not when there was no clear answer: the
-      // group may have taken the claim.
-      if (!(error instanceof Refusal) && [400, 401, 403].includes(error.status)) { // (a Refusal is this site's own, not the group's)
-        await db.prepare("DELETE FROM groups WHERE id = ? AND joined_at IS NULL AND script = ''").bind(Number(body.id)).run();
-      }
-      throw error;
-    }
-  }
+/**
+ * Whether a group's site already running at `origin` may be noted here to claim (/local): on a self-hosted server, one
+ * made there with a command (selfhost/), which gave the owner its address and setup code; or, when testing, one on
+ * this computer. Nowhere else: on Cloudflare, this site makes the group's Worker itself (the steps below).
+ */
+const mayAddLocalGroup = (env, origin) => (env.ALLOW_LOCAL_SITES === "1" && origin?.startsWith("http://"))
+  || (selfHosted(env) && origin?.startsWith("https://"));
 
-  const { script: own, domain } = whereAmI(url);
-  const token = tokenFor(request);
-  if (path === "/check") {
-    const name = typeof body.name === "string" ? body.name.trim() : "";
-    if (!name) throw new Refusal("Give the group a name.");
-    await signedManifest(env, url.origin, pkg.version); // said before anything's made, if it isn't signed
-    const { account } = await findWorker(token, url.hostname);
-    // Before anything's made: the token must be able to manage databases too.
-    try {
-      await api(token, `/accounts/${account}/d1/database?per_page=1`);
-    } catch {
-      throw new Refusal("That Cloudflare connection can't make databases, which a group needs. Connect Cloudflare again, and Allow everything it asks.");
+/** POST /_groups/create/local {origin, setup, name, about} -> {id}: a group's site already running, waiting to be claimed. */
+async function localGroup(request, env, url, body) {
+  const origin = siteOrigin(body.origin, env);
+  if (!mayAddLocalGroup(env, origin)) return json({ error: "Not found." }, 404);
+  // A plain address (letters, numbers, dots and dashes): it's shown in a command to run on the server.
+  if (!/^[a-z0-9.-]+$/.test(new URL(origin).hostname)) throw new Refusal("That doesn't look like a group's address.");
+  if (origin === url.origin) throw new Refusal("That's your own site's address. Use the group's.");
+  // One waiting at a time for an address, and none left for long (a page closed part-way through).
+  await env.DB.prepare("DELETE FROM groups WHERE joined_at IS NULL AND script = '' AND (origin = ? OR created_at < ?)")
+    .bind(origin, now() - 86400).run();
+  return json({ id: await waitingRow(env.DB, { origin, setup: body.setup, name: body.name, about: body.about }) });
+}
+
+/** POST /_groups/create/wait {id} -> {ready}: whether the group's site is answering yet. */
+async function waitForGroup(request, env, url, body) {
+  const group = await env.DB.prepare("SELECT origin FROM groups WHERE id = ? AND joined_at IS NULL AND script IS NOT NULL").bind(Number(body.id)).first();
+  if (!group) return json({ error: "That group isn't waiting to be set up." }, 404);
+  const ready = await fetch(`${group.origin}/_group/ping`, { redirect: "manual", signal: AbortSignal.timeout(5000) })
+    .then((r) => r.ok).catch(() => false);
+  return json({ ready });
+}
+
+/** POST /_groups/create/claim {id} -> {id}: this site becomes the group's owner (membership.js claimGroup). */
+async function claimStartedGroup(request, env, url, body) {
+  try {
+    return json({ id: await claimGroup(env, url, body.id) });
+  } catch (error) {
+    // A group's site made elsewhere (/local: no Worker of this site's to finish) that said no (a mistyped setup
+    // code, say): what was noted goes, so it can simply be typed again. Not when there was no clear answer: the
+    // group may have taken the claim.
+    if (!(error instanceof Refusal) && [400, 401, 403].includes(error.status)) { // (a Refusal is this site's own, not the group's)
+      await env.DB.prepare("DELETE FROM groups WHERE id = ? AND joined_at IS NULL AND script = ''").bind(Number(body.id)).run();
     }
-    for (let n = 1; n <= 9; n++) {
-      const script = scriptName(own, name, n);
-      if (await isFree(token, account, script)) return json({ account, script, address: `${script}.${domain}` });
-    }
-    throw new Refusal("Couldn't find a free name for the group's Worker. Try a different group name.");
+    throw error;
   }
+}
+
+/** Where this site's Worker is (its name and workers.dev subdomain), and the owner's Cloudflare connection. */
+function onCloudflare(request, url) {
+  const { script: own, domain } = whereAmI(url);
+  return { own, domain, token: tokenFor(request) };
+}
+
+/** The account and Worker name `/check` gave, as the later steps are sent them back: only ever a name of this site's. */
+function checkedTarget(body, own) {
   if (!ACCOUNT_RE.test(body.account ?? "") || !SCRIPT_RE.test(body.script ?? "") || !body.script.startsWith(`${own}-`)) {
     throw new Refusal("Unexpected details.");
   }
-  // This site's own release, only as signed with afterwrd's own key (update.js signedManifest).
-  const release = async () => loadRelease(GROUP_RELEASE, await signedManifest(env, url.origin, pkg.version));
-  if (path === "/assets") return json({ jwt: await uploadAssets(token, body.account, body.script, await release(), { most: FILES_AT_ONCE }) });
-  if (path === "/deploy") {
-    const name = typeof body.name === "string" ? body.name.trim().slice(0, MAX_GROUP_NAME) : "";
-    if (!name) throw new Refusal("Give the group a name.");
-    // Checked again here, so a group never lands on someone else's Worker or database.
-    if (!(await isFree(token, body.account, body.script))) throw new Refusal("That name has just been taken. Start again.");
-    const database = await api(token, `/accounts/${body.account}/d1/database`, { method: "POST", body: JSON.stringify({ name: body.script }) });
-    const setup = randomToken();
-    // Noted here straight away, so that if anything after this fails, the group can still be deleted from Groups.
-    const id = await waitingRow(db, { origin: `https://${body.script}.${domain}`, setup, name, about: body.about,
-      script: body.script, account: body.account, database: database.uuid });
-    await deployVersion(token, body.account, body.script, await release(),
-      { jwt: body.jwt, databaseId: database.uuid, settings: {}, secrets: { GROUP_KEY: setup } });
-    // A Worker made through the API isn't on its workers.dev address until it's switched on.
-    await api(token, `/accounts/${body.account}/workers/scripts/${body.script}/subdomain`, {
-      method: "POST", body: JSON.stringify({ enabled: true, previews_enabled: false }),
-    });
-    return json({ id });
-  }
-  return json({ error: "Not found." }, 404);
+  return { account: body.account, script: body.script };
 }
+
+/** This site's own release, only as signed with afterwrd's own key (update.js signedManifest). */
+const release = async (env, url) => loadRelease(GROUP_RELEASE, await signedManifest(env, url.origin, pkg.version));
+
+/** POST /_groups/create/check {name} -> {account, script, address}: the account, and a free name for the Worker. */
+async function checkGroupName(request, env, url, body) {
+  const { own, domain, token } = onCloudflare(request, url);
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name) throw new Refusal("Give the group a name.");
+  await signedManifest(env, url.origin, pkg.version); // said before anything's made, if it isn't signed
+  const { account } = await findWorker(token, url.hostname);
+  // Before anything's made: the token must be able to manage databases too.
+  try {
+    await api(token, `/accounts/${account}/d1/database?per_page=1`);
+  } catch {
+    throw new Refusal("That Cloudflare connection can't make databases, which a group needs. Connect Cloudflare again, and Allow everything it asks.");
+  }
+  for (let n = 1; n <= 9; n++) {
+    const script = scriptName(own, name, n);
+    if (await isFree(token, account, script)) return json({ account, script, address: `${script}.${domain}` });
+  }
+  throw new Refusal("Couldn't find a free name for the group's Worker. Try a different group name.");
+}
+
+/** POST /_groups/create/assets {account, script} -> {jwt}: the release's site files, uploaded for the Worker. */
+async function uploadGroupAssets(request, env, url, body) {
+  const { own, token } = onCloudflare(request, url);
+  const { account, script } = checkedTarget(body, own);
+  return json({ jwt: await uploadAssets(token, account, script, await release(env, url), { most: FILES_AT_ONCE }) });
+}
+
+/**
+ * POST /_groups/create/deploy {account, script, jwt, name, about} -> {id}: the database, the code with a new
+ * GROUP_KEY secret, and its workers.dev address; and a row here, waiting to claim it.
+ */
+async function deployGroup(request, env, url, body) {
+  const { own, domain, token } = onCloudflare(request, url);
+  const { account, script } = checkedTarget(body, own);
+  const name = typeof body.name === "string" ? body.name.trim().slice(0, MAX_GROUP_NAME) : "";
+  if (!name) throw new Refusal("Give the group a name.");
+  // Checked again here, so a group never lands on someone else's Worker or database.
+  if (!(await isFree(token, account, script))) throw new Refusal("That name has just been taken. Start again.");
+  const database = await api(token, `/accounts/${account}/d1/database`, { method: "POST", body: JSON.stringify({ name: script }) });
+  const setup = randomToken();
+  // Noted here straight away, so that if anything after this fails, the group can still be deleted from Groups.
+  const id = await waitingRow(env.DB, { origin: `https://${script}.${domain}`, setup, name, about: body.about,
+    script, account, database: database.uuid });
+  await deployVersion(token, account, script, await release(env, url),
+    { jwt: body.jwt, databaseId: database.uuid, settings: {}, secrets: { GROUP_KEY: setup } });
+  // A Worker made through the API isn't on its workers.dev address until it's switched on.
+  await api(token, `/accounts/${account}/workers/scripts/${script}/subdomain`, {
+    method: "POST", body: JSON.stringify({ enabled: true, previews_enabled: false }),
+  });
+  return json({ id });
+}
+
+/**
+ * The steps of starting a group, by the path after /_groups/create. `selfHosted`: a self-hosted site has the step too.
+ * The others make a Worker in a Cloudflare account, which a self-hosted site hasn't got (hosting.js), so there they
+ * aren't found. (/local is allowed on a self-hosted site, and checks for itself where else it may be used.)
+ * @type {Record<string, { step: (request: Request, env: any, url: URL, body: any) => Promise<Response>, selfHosted?: boolean }>}
+ */
+const STEPS = {
+  "/local": { step: localGroup, selfHosted: true },
+  "/wait": { step: waitForGroup, selfHosted: true },
+  "/claim": { step: claimStartedGroup, selfHosted: true },
+  "/check": { step: checkGroupName },
+  "/assets": { step: uploadGroupAssets },
+  "/deploy": { step: deployGroup },
+};
 
 /** A row for a group Worker that's waiting to be claimed: it holds the GROUP_KEY until then (membership.js). */
 async function waitingRow(db, { origin, setup, name, about, script = "", account = "", database = null }) {
@@ -147,7 +191,7 @@ async function waitingRow(db, { origin, setup, name, about, script = "", account
  * database, never anything else that has its name. A group with no Worker here (self-hosted, or testing) is forgotten
  * here once it's emptied (a command removes it from the server).
  */
-async function remove(request, env, url, group) {
+async function removeGroupSite(request, env, url, group) {
   if (group.role !== "owner") throw new Refusal("Only the group's owner can delete it.");
   if (group.joined_at && !groupGoneHere(group)) {
     throw new Refusal(group.identity ? "Close the group first: its site can be deleted 30 days after." : "This group isn't set up: finish setting it up first, then close it.");
@@ -184,11 +228,22 @@ async function askToEnd(env, url, group) {
   } catch {} // already gone, or not answering: its Worker goes anyway
 }
 
-/** POST /_groups/create/… and /_groups/<id>/delete (the Origin check is done by the caller, membership.js). */
-export async function handleGroupSites(request, env, url, group = null) {
+/** POST /_groups/create/<step> (the Origin check is done by the caller, membership.js). */
+export async function startGroup(request, env, url) {
+  const path = url.pathname.slice("/_groups/create".length);
+  const found = Object.hasOwn(STEPS, path) ? STEPS[path] : null;
+  if (!found || (selfHosted(env) && !found.selfHosted)) return json({ error: "Not found." }, 404);
   const body = await readJson(request);
+  return shown(() => found.step(request, env, url, body));
+}
+
+/** POST /_groups/<id>/delete, by the group's owner (membership.js finds the group and checks the Origin). */
+export const deleteGroupSite = (request, env, url, group) => shown(() => removeGroupSite(request, env, url, group));
+
+/** What a step came to; what went wrong as {error}, with the Refusal's status or 400. */
+async function shown(step) {
   try {
-    return group ? await remove(request, env, url, group) : await create(request, env, url, url.pathname.slice("/_groups/create".length), body);
+    return await step();
   } catch (error) {
     // Not rethrown if it isn't a Refusal, as it should be: what Cloudflare and the release check say (cloudflare.js,
     // update.js) are still plain Errors with words for the owner, so for now they are all shown (C4, left).

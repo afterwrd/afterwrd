@@ -28,7 +28,7 @@ import { relayLike } from "./likes.js";
 import { groupId } from "../public/static/activity.js";
 import { backTo } from "./auth.js";
 import { ALBUM_RE, cleanName, MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_PHOTOS, MAX_GROUP_RULES, MAX_PINNED } from "./groups.js";
-import { handleGroupSites } from "./groupsites.js";
+import { deleteGroupSite, startGroup } from "./groupsites.js";
 import { handleGroupIdentity } from "./groupidentity.js";
 import { callFriend, isBehind } from "./calls.js";
 import { outbox } from "./objects.js";
@@ -353,7 +353,7 @@ export async function handleGroupActions(request, env, url) {
   const db = env.DB;
   const site = url.origin;
   const path = url.pathname.slice("/_groups".length);
-  if (path.startsWith("/create/")) return handleGroupSites(request, env, url);
+  if (path.startsWith("/create/")) return startGroup(request, env, url);
   if (path === "/join" || path === "/join/point") {
     const body = await readJson(request);
     try {
@@ -374,7 +374,7 @@ export async function handleGroupActions(request, env, url) {
   const group = match && await findGroup(db, match[1], { unfinished: match[2] === "/delete" });
   if (!group) return problem("That group isn't here any more.", new URL("/groups", site), 404);
   const action = match[2];
-  if (action === "/delete") return handleGroupSites(request, env, url, group);
+  if (action === "/delete") return deleteGroupSite(request, env, url, group);
   if (["/identity/start", "/identity/finish", "/key/start", "/key/finish"].includes(action)) return handleGroupIdentity(request, env, url, group, action);
   // A group that isn't set up, or one closed and gone (its owner deletes theirs instead): off the list here.
   if (action === "/forget") {
