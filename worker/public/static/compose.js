@@ -6,7 +6,7 @@ import { call, picker, uploadPhotos } from "./upload.js";
 import { MAX_LABEL, MAX_LABELS, readLabels } from "./labels.js";
 
 const form = /** @type {HTMLFormElement} */ (document.getElementById("composer"));
-const MAX_PHOTOS = Number(form.dataset.max) || 20; // as src/posts/posts.js MAX_PHOTOS; a group's says its own (data-max)
+const MAX_PHOTOS = Number(form.dataset.max) || 20; // as src/posts/photofiles.js MAX_PHOTOS; a group's says its own (data-max)
 const MAX_OPTIONS = 10; // as src/posts/polls.js MAX_OPTIONS
 const HOST = form.dataset.host || null; // a group's identity: its posts are signed here and hosted by the group
 const ACTION = form.dataset.action || null; // where a group's post goes (only with HOST)

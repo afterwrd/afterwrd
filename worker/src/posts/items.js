@@ -4,7 +4,7 @@
 //   POST /_admin/items                 {sent}: a new post, made and signed by the composer (compose.js)
 //   POST /_admin/items/<id>/records    form: sent (JSON: a record signed in the browser, ui/sign.js), back: a comment,
 //                                      an edit, a delete, on one of the owner's own items; then on to `back`
-import { checkPhotos, removeUnusedFiles, roleAlbum } from "./posts.js";
+import { checkPhotos, removeUnusedFiles, roleAlbum } from "./photofiles.js";
 import { identityState } from "../signed/identities.js";
 import { checkDelegation } from "../signed/identitychain.js";
 import { listEntries, readList, takeRecord, tombstone } from "../signed/listhost.js";

@@ -11,7 +11,7 @@
 // (facebook_removed), so importing it again leaves it out (importer.js finish).
 import { birthdayToSign } from "./birthdays.js";
 import { backTo } from "../owner/auth.js";
-import { addPhotos, checkPhotos, removeUnusedFiles, roleAlbum, ROLE_ALBUMS } from "./posts.js";
+import { addPhotos, checkPhotos, removeUnusedFiles, roleAlbum, ROLE_ALBUMS } from "./photofiles.js";
 import { cleanText, htmlResponse, json, now, pageData, Refusal, readJson } from "../base/util.js";
 import { recountShared } from "./share.js";
 import { addPage } from "../views/photos.js";

@@ -47,7 +47,7 @@ import { clearUp, roleProofs } from "./groupposts.js";
 import pkg from "../../package.json";
 import { mediaStore } from "../base/objects.js";
 import { groupLinkPage, messagePage } from "../views/pages.js";
-import { removeUnusedFiles } from "../posts/posts.js";
+import { removeUnusedFiles } from "../posts/photofiles.js";
 import { answered, cleanText, DAY, htmlResponse, json, now, randomToken, sameSecret, sha256Hex, toBase64Url, readJson } from "../base/util.js";
 import { signedFile } from "../posts/share.js";
 import { hostingKey } from "../owner/keys.js";
