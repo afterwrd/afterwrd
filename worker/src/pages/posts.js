@@ -4,7 +4,8 @@ import { diaryData } from "../posts/diary.js";
 import { likedHere } from "../posts/likes.js";
 import { blockedAmong } from "../friends/blocks.js";
 import { friendshipsOf } from "../friends/connect.js";
-import { friendItem, friendThread } from "../friends/friendcopies.js";
+import { friendItem } from "../friends/friendcopies.js";
+import { friendThread } from "../friends/friendthread.js";
 import { pullItems, refreshLinks } from "../friends/friendpull.js";
 import { workOut } from "../posts/itemkinds.js";
 import { loadThread, ownItem, ownItemsWhere, thread as itemComments } from "../posts/items.js";
@@ -41,7 +42,7 @@ export async function friendItemPost(ctx, params, connectionId, id) {
     }
     await ctx.db.prepare("UPDATE copies SET tally = ? WHERE id = ? AND connection_id = ?").bind(JSON.stringify(worked.tally), id, connection.id).run();
   }
-  // Read again: names learnt from the thread (friendcopies.js friendThread), and any count just kept.
+  // Read again: names learnt from the thread (friendthread.js friendThread), and any count just kept.
   item = (await friendItem(ctx.db, connection.id, id)) ?? item;
   return { item, ...shown };
 }

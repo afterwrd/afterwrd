@@ -113,6 +113,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `friendcopies.js`: friends' signed posts as this site keeps and checks them, and reads them for pages.
 - `friends.js`: a friend's row here: finding a friend by id, and remembering their picture.
 - `friendpull.js`: pulling a friend's site: their newest posts, older ones, photo links and pictures renewed.
+- `friendthread.js`: a friend's post opened: its whole list read from their site and checked.
 - `audiences.js`: the owner's friend lists, for choosing who sees a post.
 - `blocks.js`: blocking, by key.
 - `mutes.js`: muting, by key, lighter than blocking.

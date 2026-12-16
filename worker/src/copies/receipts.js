@@ -12,7 +12,7 @@
 // fetched from their own address only once that much has checked.
 import { isBlocked } from "../friends/blocks.js";
 import { bodyJson, callFriend, knownCalling } from "../signed/calls.js";
-import { friendThread } from "../friends/friendcopies.js";
+import { friendThread } from "../friends/friendthread.js";
 import { groupThread } from "../groups/groupcopies.js";
 import { checkProfile, identityState } from "../signed/identities.js";
 import { heldDelegation } from "../owner/keys.js";

@@ -6,7 +6,7 @@
 // What's kept is each entry as checked (lists.js checkList: its state, record and words, who wrote it, its running
 // fingerprint), never anything taken on the host's word. A delete or removal that arrives later throws away the words
 // it's about here too, as the host does. If what's new doesn't follow on from the point checked, the reader reads the
-// whole conversation again, as before (friendcopies.js friendThread, groupcopies.js groupThread), and says if it's
+// whole conversation again, as before (friendthread.js friendThread, groupcopies.js groupThread), and says if it's
 // changed. The kept entries go with their copy (a trigger: thread_cache_copy_gone).
 import { PAGE } from "../signed/lists.js";
 
