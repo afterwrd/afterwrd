@@ -41,7 +41,7 @@ Most of what the owner sees goes through `renderArchive` in
 ## 1. Loaders: data, never HTML
 
 The `ROUTES` table in `routes.js` lists every page. The loaders themselves are beside it, one file per area, as
-`views/` draws them: `facebook.js`, `posts.js`, `home.js`, `friends.js`, `groups.js`, `comments.js`, with what they
+`views/` draws them: `facebook.js`, `posts.js`, `home.js`, `friends.js`, `groups.js`, `notifications.js`, with what they
 share in `data.js`.
 
 ```js

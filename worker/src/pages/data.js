@@ -11,7 +11,7 @@ export const PHOTO_PAGE_SIZE = 150;
 export const POST_SQL = `
   SELECT p.*, t.name AS target_name FROM posts p
   LEFT JOIN facebook_people t ON t.id = p.target_id`;
-// The owner's comments and likes on Facebook (not comments here, which are pages/comments.js).
+// The owner's comments and likes on Facebook (not comments here, which are pages/notifications.js).
 export const COMMENT_SQL = `
   SELECT c.*, o.name AS owner_name, a.name AS author_name, a.is_me AS author_is_me
   FROM facebook_comments c

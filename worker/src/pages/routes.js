@@ -8,7 +8,7 @@
 // Notifications, Help), friends.js and groups.js (with Events); what they share is in data.js.
 import { audienceChoices } from "../friends/audiences.js";
 import { connectedToken } from "../update/cloudflare.js";
-import { newCount } from "./comments.js";
+import { newCount } from "./notifications.js";
 import { profilePictures } from "../posts/photos.js";
 import { waitingRelease } from "../update/update.js";
 import { ID_PATTERN, now, pageData } from "../base/util.js";

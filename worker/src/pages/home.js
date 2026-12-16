@@ -5,7 +5,7 @@ import { attempt, background, recentErrors } from "../base/errors.js";
 import { friendItems, pullFriends, pullNew, refreshLinks, renewPictures } from "../friends/friendcopies.js";
 import { checkSentReports, openCount } from "../groupsite/reports.js";
 import { ownItems, ownLabels } from "../posts/items.js";
-import { latestComments } from "./comments.js";
+import { latestComments } from "./notifications.js";
 import * as groupcopies from "../groups/groupcopies.js";
 import { newDevices } from "../owner/admin.js";
 import { identitySummary } from "../owner/keys.js";
