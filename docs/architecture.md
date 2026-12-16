@@ -135,6 +135,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `groupmembers.js`: the group's signed members list, on the group's own site.
 - `memberrules.js`: the rules of a members list.
 - `groupposts.js`: a group's posts as signed items, on the group's own site.
+- `grouphost.js`: the group's site as host: who it is, who may act on its posts, admins' proofs, clearing up.
 - `groupphotos.js`: photos in a group's posts, copied from the member's site, and the room they may take.
 - `groupalbums.js`: a group's albums: listing, making, renaming and deleting them.
 - `reports.js`: "Tell the admins" and "Tell Ann": raising something with whoever runs a space.

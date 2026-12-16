@@ -89,7 +89,7 @@ export const willRetry = (record) => (record.kind === "delete" || record.kind ==
 /**
  * The answer to `POST /_p/records/check` from `person` (the caller's owner): what became of each of their records
  * here. `mayRead(item)`: whether they may still see that item (a friend uninvited from an event may not). `rolesOf(people)`:
- * in a group, what shows those who removed something are admins (groupposts.js roleProofs).
+ * in a group, what shows those who removed something are admins (grouphost.js roleProofs).
  */
 /** @param {any} env @param {string} person @param {any} body @param {{ host: string, mayRead?: (item: string) => Promise<boolean>, rolesOf?: (people: string[]) => Promise<Record<string, any>> }} options */
 export async function answerCheck(env, person, body, { host, mayRead = async (_item) => true, rolesOf = async (_people) => ({}) }) {

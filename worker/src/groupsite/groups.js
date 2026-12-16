@@ -44,7 +44,7 @@ import { actorId, CONTEXT, iso, tidy } from "../../public/static/activity.js";
 import { PROTOCOL } from "../../public/static/signed.js";
 import { recordOf } from "../../public/static/records.js";
 import { delegationsFor, peopleFor } from "../friends/friendhost.js";
-import { clearUp, roleProofs } from "./groupposts.js";
+import { clearUp, roleProofs } from "./grouphost.js";
 import pkg from "../../package.json";
 import { groupLinkPage, messagePage } from "../views/pages.js";
 import { answered, cleanName, cleanText, DAY, htmlResponse, json, now, randomToken, readJson, sameSecret, sha256Hex } from "../base/util.js";
@@ -66,7 +66,7 @@ const LINK_SECONDS = 14 * DAY;
 const LINK_REQUESTS = 100; // requests to join one invite link can make
 const WAITING_SECONDS = 7 * DAY; // a request to join no one has answered is dropped after this
 
-/** Clears up what a removed member wrote (groupposts.js clearUp), a go at a time; marked while there's more to go. */
+/** Clears up what a removed member wrote (grouphost.js clearUp), a go at a time; marked while there's more to go. */
 async function clearing(env, person) {
   await env.DB.prepare("UPDATE group_removed SET clearing = 1 WHERE person = ?").bind(person).run();
   const { more } = await clearUp(env, person);
@@ -244,7 +244,7 @@ export async function handleGroupApi(request, env, url) {
   if (!url.pathname.startsWith("/_group/admin/")) return json({ error: "Not found." }, 404);
   if (!isAdmin(member)) return json({ error: "Only the group's admins can do that." }, 403);
   if (route === "GET /_group/admin/members") {
-    // A clear-up with more to go carries on, a go at a time, whenever an admin looks (groupposts.js clearUp).
+    // A clear-up with more to go carries on, a go at a time, whenever an admin looks (grouphost.js clearUp).
     const left = await db.prepare("SELECT person FROM group_removed WHERE clearing = 1 LIMIT 1").first();
     if (left) await clearing(env, String(left.person)).catch((error) => logError("Clearing up", error));
     return json(await groupMembers(env, site, group, member, { all: true }));
