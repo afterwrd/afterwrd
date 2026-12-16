@@ -110,8 +110,9 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `connect.js`: making friends: Connect links, asking without one, introductions.
 - `friendcalls.js`: what a friend's site may ask of this one besides posts and notes.
 - `friendhost.js`: what this site tells friends' sites about the owner's signed posts.
-- `friendcopies.js`: friends' signed posts as this site keeps and checks them.
+- `friendcopies.js`: friends' signed posts as this site keeps and checks them, and reads them for pages.
 - `friends.js`: a friend's row here: finding a friend by id, and remembering their picture.
+- `friendpull.js`: pulling a friend's site: their newest posts, older ones, photo links and pictures renewed.
 - `audiences.js`: the owner's friend lists, for choosing who sees a post.
 - `blocks.js`: blocking, by key.
 - `mutes.js`: muting, by key, lighter than blocking.

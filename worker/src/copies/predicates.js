@@ -66,7 +66,7 @@ const QUIET_SECONDS = DAY;
 
 /**
  * Whether the owner here asked to be friends and is still waiting for them to approve: their site has been asked, is
- * there, and has never shared anything (friendcopies.js noteAnswer). Home says so, and asks their site each time it opens.
+ * there, and has never shared anything (friendpull.js noteAnswer). Home says so, and asks their site each time it opens.
  */
 export const isWaitingForThem = (c) => Boolean(c.items_checked_at && !c.reached_at && !c.missing_since && !c.said_no);
 

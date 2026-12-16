@@ -84,7 +84,7 @@ export async function pullGroup(env, from, group, options = {}) {
 /** pullGroup, uncharged. @param {any} env @param {string} from @param {any} group @param {{ since?: number }} [options] */
 async function pullFromGroup(env, from, group, { since: again = null } = {}) {
   const db = env.DB;
-  // `since`: asked again from here (refreshGroupLinks), as friendcopies.js pullItems is; where this site is up to never moves back.
+  // `since`: asked again from here (refreshGroupLinks), as friendpull.js pullItems is; where this site is up to never moves back.
   const upTo = Number(group.items_since ?? 0);
   let since = again ?? upTo;
   let info = null;
@@ -371,7 +371,7 @@ async function readOlder(env, from, group, query) {
 
 /**
  * A group's site sends a post again only when it changes, and the photo links in it last until the end of the next day
- * (UTC), as a friend's do (friendcopies.js refreshLinks): posts about to be shown (`copies`) whose links have run out or
+ * (UTC), as a friend's do (friendpull.js refreshLinks): posts about to be shown (`copies`) whose links have run out or
  * soon will are asked for again, from just before the oldest change among them, with new links. Not again for
  * LINKS_AGAIN if that didn't work. Returns whether the group's site answered.
  */

@@ -5,7 +5,8 @@ import { friendProblem } from "../views/friends.js";
 import { audienceChoices } from "../friends/audiences.js";
 import { blockedList } from "../friends/blocks.js";
 import { isMuted, mutedList } from "../friends/mutes.js";
-import { friendItems, friendThread, noteAnswer, olderItems, pullItems, refreshLinks } from "../friends/friendcopies.js";
+import { friendItems, friendThread } from "../friends/friendcopies.js";
+import { noteAnswer, olderItems, pullItems, refreshLinks } from "../friends/friendpull.js";
 import { connectionById, rememberPicture } from "../friends/friends.js";
 import { namesFor } from "../posts/items.js";
 import { callFriend } from "../signed/calls.js";
@@ -192,7 +193,7 @@ export async function friendPosts(ctx, params, id) {
     if (pageNumber(params) === 1) await attempt(ctx.env, "Pulling a friend's posts", pullItems(ctx.env, ctx.url.origin, c));
     const read = () => (pageNumber(params) === 1 ? friendItems(ctx.db, { connection: c.id, limit: FRIEND_PAGE + 1 }) : Promise.resolve([]));
     let items = await read();
-    // Those whose photo links run out or soon will, asked for again (friendcopies.js refreshLinks).
+    // Those whose photo links run out or soon will, asked for again (friendpull.js refreshLinks).
     if (await refreshLinks(ctx.env, ctx.url.origin, items, { work: ctx.work })) items = await read();
     const next = items.length > FRIEND_PAGE ? items[FRIEND_PAGE - 1].created_at : null;
     return { posts, paging, items: items.slice(0, FRIEND_PAGE), older: { next, said: null } };

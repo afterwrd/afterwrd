@@ -2,7 +2,8 @@
 import { birthdayPostDue } from "../posts/birthdays.js";
 import { audienceChoices } from "../friends/audiences.js";
 import { attempt, background, recentErrors } from "../base/errors.js";
-import { friendItems, pullFriends, pullNew, refreshLinks, renewPictures } from "../friends/friendcopies.js";
+import { friendItems } from "../friends/friendcopies.js";
+import { pullFriends, pullNew, refreshLinks, renewPictures } from "../friends/friendpull.js";
 import { checkSentReports, openCount } from "../groupsite/reports.js";
 import { ownItems, ownLabels } from "../posts/items.js";
 import { latestComments } from "./notifications.js";
@@ -88,7 +89,7 @@ export async function home(ctx, params) {
     return { stream: older, older: true };
   }
   // Before anything is read, two of the writes a loader may make (architecture.md, "What a loader may write"):
-  await pullNew(ctx.env, ctx.url.origin); // friends whose signed posts this site has never had (friendcopies.js)
+  await pullNew(ctx.env, ctx.url.origin); // friends whose signed posts this site has never had (friendpull.js)
   // The owner's birthday post, if it's due (birthdays.js): up the first time anyone looks on the day.
   await attempt(ctx.env, "Making the owner's birthday post", birthdayPostDue(ctx.env, ctx.url.origin));
   const { stream, notices, friends, onThisDay: memories, composer } = await together({
@@ -101,7 +102,7 @@ export async function home(ctx, params) {
       knownLabels: ownLabels(ctx.db), // the owner's labels, to suggest as they write (public/static/labels.js)
     }),
   });
-  // Friends' posts whose photo links run out or soon will, asked for again first (friendcopies.js refreshLinks).
+  // Friends' posts whose photo links run out or soon will, asked for again first (friendpull.js refreshLinks).
   const shown = (await renewLinks(ctx, stream)) ? await homeStream(ctx) : stream;
   startAfterHome(ctx);
   return { stream: shown, notices, friends, onThisDay: memories, composer };
@@ -176,7 +177,7 @@ function startAfterHome(ctx) {
   const origin = ctx.url.origin;
   // Friends' signed posts, asked for again after the page has gone (once an hour at most for each: friendcopies.js).
   background(env, work, "Pulling friends' posts", pullFriends(env, origin));
-  // …and their profile pictures, whose links run out in a week (friendcopies.js renewPictures).
+  // …and their profile pictures, whose links run out in a week (friendpull.js renewPictures).
   background(env, work, "Renewing friends' pictures", renewPictures(env, origin));
   // …and groups' (groupcopies.js), likewise.
   background(env, work, "Pulling groups' posts", groupcopies.pullGroups(env, origin));

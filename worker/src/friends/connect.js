@@ -39,7 +39,7 @@ import { rateWindow } from "../base/limits.js";
 import { later } from "../base/later.js";
 import { bodyBytes, bodyJson, callFriend, siteCalling } from "../signed/calls.js";
 import { checkProfile, fetchIdentity, identityState } from "../signed/identities.js";
-import { pullItems } from "./friendcopies.js";
+import { pullItems } from "./friendpull.js";
 import { ownerName, ownProfile } from "../owner/owner.js";
 import { friendAskingSql, friendReachedSql, friendSql, groupJoinedSql } from "../copies/predicates.js";
 import { attempt } from "../base/errors.js";

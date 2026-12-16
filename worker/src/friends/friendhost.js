@@ -142,7 +142,7 @@ export async function handleFriendItems(request, env, url, work) {
   if (caller instanceof Response) return caller;
   const db = env.DB;
   // ?before=<time>: the posts made before then that this friend may see, newest first, OLDER at a time (a friend's
-  // page, further back than their site keeps: friendcopies.js olderItems). `before` is said back, so the asking site
+  // page, further back than their site keeps: friendpull.js olderItems). `before` is said back, so the asking site
   // knows this site understood.
   if (request.method === "GET" && url.pathname === "/_p/items" && url.searchParams.has("before")) {
     const before = Math.max(0, Number(url.searchParams.get("before")) || 0);
@@ -181,7 +181,7 @@ export async function handleFriendItems(request, env, url, work) {
       until = more ? Math.min(until, goneDone) : goneDone;
     }
     // identity: how many documents the owner's identity has, so a friend's site whose copy is shorter (a new device, a
-    // move under way) reads it again (friendcopies.js pullItems).
+    // move under way) reads it again (friendpull.js pullItems).
     const own = await db.prepare("SELECT json_array_length(chain) AS n, profile FROM own_identity WHERE id = 1").first();
     const birthday = await birthdaySigned(db);
     // mine: the caller's owner's records taken here since, for their site to compare with what it sent (sentchecks.js).

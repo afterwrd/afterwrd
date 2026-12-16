@@ -4,7 +4,8 @@ import { diaryData } from "../posts/diary.js";
 import { likedHere } from "../posts/likes.js";
 import { blockedAmong } from "../friends/blocks.js";
 import { friendshipsOf } from "../friends/connect.js";
-import { friendItem, friendThread, pullItems, refreshLinks } from "../friends/friendcopies.js";
+import { friendItem, friendThread } from "../friends/friendcopies.js";
+import { pullItems, refreshLinks } from "../friends/friendpull.js";
 import { workOut } from "../posts/itemkinds.js";
 import { loadThread, ownItem, ownItemsWhere, thread as itemComments } from "../posts/items.js";
 import { icsFile } from "../posts/calendar.js";
@@ -21,7 +22,7 @@ export async function friendItemPost(ctx, params, connectionId, id) {
   let item = await friendItem(ctx.db, connection.id, id);
   if (!item) { await pullItems(ctx.env, ctx.url.origin, connection); item = await friendItem(ctx.db, connection.id, id); }
   if (!item) return null;
-  // Its photo links run out or soon will (friendcopies.js refreshLinks): asked for again, with new ones.
+  // Its photo links run out or soon will (friendpull.js refreshLinks): asked for again, with new ones.
   if (await refreshLinks(ctx.env, ctx.url.origin, [item], { work: ctx.work })) item = (await friendItem(ctx.db, connection.id, id)) ?? item;
   // An event: who's coming, as its site says now (one signed call), not as last heard.
   if (item.event) {

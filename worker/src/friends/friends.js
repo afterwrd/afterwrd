@@ -1,5 +1,5 @@
 // A friend's row here (connections), as code outside the pull reads and changes it: finding a friend by their id, and
-// remembering their profile picture's link. The pull itself, and how a friend's site last answered, are friendcopies.js's.
+// remembering their profile picture's link. The pull itself, and how a friend's site last answered, are friendpull.js's.
 import { friendSql } from "../copies/predicates.js";
 
 /** @type {(db: D1Database, id: unknown) => Promise<Row<"connections"> | null>} */

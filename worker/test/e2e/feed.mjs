@@ -60,7 +60,7 @@ async function homeUntil(page, site, ok, ms = 20_000) {
   }
   return cards;
 }
-// A friend's site as if it had never been asked: so Home asks it while it waits (friendcopies.js pullNew).
+// A friend's site as if it had never been asked: so Home asks it while it waits (friendpull.js pullNew).
 const copiesOld = (state) => siteSql(state, "UPDATE connections SET items_checked_at = NULL");
 
 const ann = await owner(A, "Ann Example");
@@ -593,7 +593,7 @@ await ann.goto(`${A}/friend/${bobId}/posts/${bobPostId}`);
 check("…and so does the post itself", freshLinks(bobPostId)
   && (await ann.$$eval("main img", (l) => l.map((i) => i.getAttribute("src") ?? ""))).every((s) => !s.includes(`exp=${secondsNow - 60}`)));
 // His profile picture: its link lasts about a week and came with his page, so Home asks his site for it on its own,
-// in the background, once it has less than a day left or there's none (friendcopies.js renewPictures).
+// in the background, once it has less than a day left or there's none (friendpull.js renewPictures).
 siteSql(stateB, "INSERT OR REPLACE INTO settings (key, value) SELECT 'profile_hash', hash FROM media WHERE hash IS NOT NULL ORDER BY id LIMIT 1");
 const bobPicture = () => siteSql(stateA, `SELECT avatar_url, avatar_exp FROM connections WHERE id = ${bobId}`)[0] ?? {};
 const pictureFresh = () => Number(bobPicture().avatar_exp) - Math.floor(Date.now() / 1000) > 5 * 86400;
