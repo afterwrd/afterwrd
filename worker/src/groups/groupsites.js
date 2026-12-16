@@ -27,6 +27,7 @@ import { selfHosted } from "../base/hosting.js";
 import { GROUP_RELEASE, signedManifest } from "../update/update.js";
 import { ownerName } from "../owner/owner.js";
 import { text, unexpected } from "./groupparse.js";
+import { GROUP_TIMEOUT } from "../copies/sources.js";
 
 const SCRIPT_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const ACCOUNT_RE = /^[0-9a-f]{32}$/;
@@ -262,7 +263,7 @@ export async function claimGroup(env, url, id) {
     .bind(Number(id)).first();
   if (!group) throw new Refusal("That group isn't waiting to be set up.");
   const reply = await callFriend(env, url.origin, String(group.origin), "/_group/claim", {
-    body: { setup: group.setup, name: group.name, about: group.about, owner: await ownerName(db) }, timeout: 25_000,
+    body: { setup: group.setup, name: group.name, about: group.about, owner: await ownerName(db) }, timeout: GROUP_TIMEOUT,
   });
   if (Number(reply.id) !== Number(group.remote_id)) throw unexpected();
   const row = await db.prepare(`UPDATE groups SET name = ?, about = ?, host_name = ?, setup = NULL, role = 'owner', joined_at = ?

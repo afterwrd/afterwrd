@@ -17,7 +17,7 @@ import { likedHere } from "../posts/likes.js";
 import { EDIT_SECONDS, MAX_GROUP_PHOTOS, rateWindow } from "../base/limits.js";
 import { blockedAmong, isBlocked } from "../friends/blocks.js";
 import { mutedAmong } from "../friends/mutes.js";
-import { busyText, busyUntil, callFriend, isDuplicate } from "../signed/calls.js";
+import { busyText, busyUntil, isDuplicate } from "../signed/calls.js";
 import { ANSWERS, cleanEvent, eventChanged, eventWhen, hasDate, onDate } from "../posts/calendar.js";
 import { dateTally } from "../posts/itemkinds.js";
 import { cleanLikes, copyAllowance, copyFromRow, countCopies, eventMayFall, groupCopies, keepCopy, LINKS_AGAIN, linksRunningOut, trimCopies } from "../friends/friendcopies.js";
@@ -47,6 +47,7 @@ import { chargedTo, keepGroupUsage } from "../base/allowances.js";
 import { ownHost, ownProfile } from "../owner/owner.js";
 import { CLOSE_SECONDS, groupSignedSql, isAdmin } from "../copies/predicates.js";
 import { attempt } from "../base/errors.js";
+import { callSource, groupSource } from "../copies/sources.js";
 
 const REPORT_NOTICES = 20; // a day from one group: things raised with its admins (reports.js)
 
@@ -66,7 +67,6 @@ const snippet = (text) => (typeof text === "string" ? text.replace(/\s+/g, " ").
 const learnPeople = (env, people, sent, group) => learnPeopleIn(env, people, signersIn(sent), { delegations: sent?.delegations, by: group.identity ? String(group.identity) : "", kind: "group" });
 
 /** A call to a group's site, signed by this one. Throws as callFriend does. */
-const ask = async (env, from, group, path, body = null) => callFriend(env, from, String(group.origin), path, { ...(body !== null && { body }), timeout: 25_000 });
 
 /**
  * Asks a group's site for the posts that changed since this site last asked, and keeps them (each post's first record
@@ -91,7 +91,7 @@ async function pullFromGroup(env, from, group, { since: again = null } = {}) {
   for (let page = 0; page < PAGES; page++) {
     let data;
     try {
-      data = await ask(env, from, group, `/_p/items?since=${since}`);
+      data = await callSource(env, from, groupSource(group), `/_p/items?since=${since}`);
     } catch (error) {
       // Asked again in an hour; or, if the group's site says this one has had its allowance there today, once the day's over.
       const busy = busyUntil(error);
@@ -176,7 +176,7 @@ async function fillGaps(env, from, group, data) {
   const missingKeys = keys.filter((k) => !data.delegations[k]);
   let asked = {};
   if (missingPeople.length || missingKeys.length) {
-    const more = await ask(env, from, group, "/_p/people", { people: missingPeople.slice(0, 200), keys: missingKeys.slice(0, 200) }).catch(() => null);
+    const more = await callSource(env, from, groupSource(group), "/_p/people", { people: missingPeople.slice(0, 200), keys: missingKeys.slice(0, 200) }).catch(() => null);
     if (more) {
       data.people = { ...(data.people ?? {}), ...(more.people && typeof more.people === "object" ? more.people : {}) };
       asked = more.delegations && typeof more.delegations === "object" ? more.delegations : {};
@@ -353,7 +353,7 @@ export const groupPhotoPosts = (env, from, group, { album = null, before = null 
 /** A page of a group's posts read from its site (GET /_p/items?<query>), each checked as a copy would be, not kept. */
 async function readOlder(env, from, group, query) {
   let data;
-  try { data = await ask(env, from, group, `/_p/items?${query}`); } catch (e) { return { info: null, posts: [], error: e, next: null }; }
+  try { data = await callSource(env, from, groupSource(group), `/_p/items?${query}`); } catch (e) { return { info: null, posts: [], error: e, next: null }; }
   const info = parseGroup(data.context, String(group.origin), Number(group.remote_id), env);
   await learnPeople(env, data.people, data, group);
   const rules = await copyRules(env, group, data);
@@ -431,7 +431,7 @@ export async function groupThread(env, from, group, id, people = []) {
   const kept = copy?.checked_n ? await keptThread(db, id, Number(copy.checked_n), String(copy.checked_head)) : null;
   const askedAt = now();
   let data;
-  try { data = await ask(env, from, group, kept ? `/_p/items/${id}?after=${Number(copy.checked_n)}` : `/_p/items/${id}`); } catch (error) {
+  try { data = await callSource(env, from, groupSource(group), kept ? `/_p/items/${id}?after=${Number(copy.checked_n)}` : `/_p/items/${id}`); } catch (error) {
     return { error: busyText(group.name, error), status: error.status };
   }
   const state = await identityState(env, String(group.identity));
@@ -459,7 +459,7 @@ export async function groupThread(env, from, group, id, people = []) {
       else if (fresh.length) await db.prepare("DELETE FROM thread_cache WHERE list = ?").bind(id).run(); // read whole next time
     } else {
       // Doesn't follow on from where this site got to: the whole conversation, as before, to show what it is now.
-      try { data = await ask(env, from, group, `/_p/items/${id}`); } catch (error) { return { error: busyText(group.name, error), status: error.status }; }
+      try { data = await callSource(env, from, groupSource(group), `/_p/items/${id}`); } catch (error) { return { error: busyText(group.name, error), status: error.status }; }
       signed = new Map([...signed, ...(await learnPeople(env, data.people, data, group))]);
       admins = await checkRoles(env, group, owner, data.roles, data.delegations);
     }
@@ -529,7 +529,7 @@ export async function postSigned(env, url, group, body) {
     const links = await Promise.all(files.map(async (f) => ({ src: await signedFile(env, url.origin, f.hash), thumbSrc: await signedFile(env, url.origin, f.thumb_hash) })));
     let reply;
     try {
-      reply = await ask(env, url.origin, group, "/_p/items", { sent: post.sent, photos: photosSent, files: links, delegation: post.delegation, ...(post.profile && { profile: post.profile }) });
+      reply = await callSource(env, url.origin, groupSource(group), "/_p/items", { sent: post.sent, photos: photosSent, files: links, delegation: post.delegation, ...(post.profile && { profile: post.profile }) });
     } catch (error) {
       // Kept if the group may have taken it (sentchecks.js).
       await keepSent(env, post.record, post.sent, null, error);
@@ -563,7 +563,7 @@ export async function relayToGroup(request, env, url, group, id) {
   sent = ready_.sent;
   let answer;
   try {
-    answer = await ask(env, url.origin, group, "/_p/records", { sent, delegation: ready_.delegation, ...(ready_.profile && { profile: ready_.profile }) });
+    answer = await callSource(env, url.origin, groupSource(group), "/_p/records", { sent, delegation: ready_.delegation, ...(ready_.profile && { profile: ready_.profile }) });
   } catch (error) {
     // Kept if it may have been taken, or is a delete to send again (sentchecks.js).
     await keepSent(env, record, sent, null, error);
@@ -854,7 +854,7 @@ async function dateCalledOff(env, url, work, { group, me, copy, was, item, date,
  */
 export async function groupDate(env, from, group, id, date, admins = new Set()) {
   let data;
-  try { data = await ask(env, from, group, `/_p/items/${id}/dates/${date}`); } catch (error) { return { error: busyText(group.name, error) }; }
+  try { data = await callSource(env, from, groupSource(group), `/_p/items/${id}/dates/${date}`); } catch (error) { return { error: busyText(group.name, error) }; }
   const mine = (await env.DB.prepare(`SELECT fp FROM sent WHERE item = ? AND ${TAKEN_SQL} ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(dateList(id, date)).first())?.fp ?? null;
   if (data?.empty === true) return { answers: {}, off: null, seen: null, mine, problem: null };
   await learnPeople(env, data.people, data, group);
@@ -878,7 +878,7 @@ export async function groupDate(env, from, group, id, date, admins = new Set()) 
 /** One of a group's posts this site doesn't keep (an older one, opened by a link): asked for, checked, and kept. */
 export async function fetchGroupItem(env, from, group, id, people = []) {
   let data;
-  try { data = await ask(env, from, group, `/_p/items?id=${id}`); } catch { return null; }
+  try { data = await callSource(env, from, groupSource(group), `/_p/items?id=${id}`); } catch { return null; }
   await learnPeople(env, data.people, data, group);
   const item = Array.isArray(data.items) ? data.items.find((i) => i?.id === id) : null;
   const kept = item && (await keepCopy(env, { group: Number(group.id), host: String(group.identity), site: String(group.origin), rules: await copyRules(env, group, data) }, item, data.delegations));

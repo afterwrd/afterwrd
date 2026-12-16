@@ -16,6 +16,7 @@ import { recordOf } from "../../public/static/records.js";
 import { htmlResponse, isId, now } from "../base/util.js";
 import { ownHost } from "../owner/owner.js";
 import { friendSql } from "../copies/predicates.js";
+import { GROUP_TIMEOUT } from "../copies/sources.js";
 
 // How far from now a like's own time may be when it arrives: it's sent as it's made, so an older one is being sent
 // again by someone, and a newer one's clock is wrong.
@@ -139,7 +140,7 @@ export async function relayLike(request, env, url, { id, connectionId = null, gr
   if (!there) return refused("That post isn't here any more.");
   let answer;
   try {
-    answer = await callFriend(env, url.origin, String(there.origin), "/_p/like", { body, ...(group && { timeout: 25_000 }) });
+    answer = await callFriend(env, url.origin, String(there.origin), "/_p/like", { body, ...(group && { timeout: GROUP_TIMEOUT }) });
   } catch (error) {
     return refused(`Couldn't send it: ${String(error.message).replace(/\.$/, "")}.`);
   }

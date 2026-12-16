@@ -25,8 +25,8 @@ import { recordOf } from "../../public/static/records.js";
 
 import { isId, json, now } from "../base/util.js";
 import { ownHost } from "../owner/owner.js";
-import { friendSql, groupJoinedSql } from "./predicates.js";
 import { logError } from "../base/errors.js";
+import { GROUP_TIMEOUT, sourceByHost } from "./sources.js";
 
 const MAX_BODY = 64 * 1024;
 // A host that can't be asked is asked again at the next pulls of its posts, for this long; then it's left unchecked.
@@ -97,9 +97,9 @@ export async function receiveReceipt(request, env, url, work) {
   const item = String(note.item ?? "");
   if (!me || note.v !== 2 || note.kind !== "receipt" || !isId(host) || !isId(item)) return quiet();
   // Only about a friend's post, or a post in a group the owner's in: nothing is fetched or kept for anything else.
-  const connection = await env.DB.prepare(`SELECT * FROM connections WHERE identity = ? AND ${friendSql()}`)
-    .bind(host).first();
-  const group = !connection && (await env.DB.prepare(`SELECT * FROM groups WHERE identity = ? AND ${groupJoinedSql()} AND origin IS NOT NULL`).bind(host).first());
+  const src = await sourceByHost(env.DB, host);
+  const connection = src?.kind === "friend" ? src.row : null;
+  const group = src?.kind === "group" ? src.row : null;
   const record = recordOf(note.sent);
   if ((!connection && !group) || !record || record.kind !== "comment" || record.host !== host || record.item !== item || record.author === me.person
     || !(record.mentions ?? []).includes(me.person)) return quiet();
@@ -165,7 +165,7 @@ export async function checkGroupReceipts(env, from, group, only = null) {
     // Before what was read (the host started from a checkpoint after it): read again from the receipt itself.
     const state = at ? (at.fp === r.fp && at.head === r.head ? "ok" : "hidden")
       : Number(r.n) < (thread.entries[0]?.n ?? Infinity)
-        ? await stillThere(env, (n) => callFriend(env, from, String(group.origin), `/_p/items/${item}?after=${n}`, { timeout: 25_000 }), String(group.identity), item, r)
+        ? await stillThere(env, (n) => callFriend(env, from, String(group.origin), `/_p/items/${item}?after=${n}`, { timeout: GROUP_TIMEOUT }), String(group.identity), item, r)
         : "hidden";
     if (!state) continue;
     await db.prepare("UPDATE mention_receipts SET state = ?, checked_at = ? WHERE fp = ?").bind(state, now(), r.fp).run();

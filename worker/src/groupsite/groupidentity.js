@@ -30,6 +30,7 @@ import { bodyBytes, bodyJson, callFriend, siteCalling } from "../signed/calls.js
 import { b64url, encode, fingerprintOf, fromB64url } from "../../public/static/signed.js";
 import { json, now, randomToken, readJson } from "../base/util.js";
 import { ownIdentity } from "../owner/owner.js";
+import { GROUP_TIMEOUT } from "../copies/sources.js";
 
 const stored = (chain) => chain.map(({ bytes, sig }) => ({ bytes: b64url(bytes), sig }));
 
@@ -64,7 +65,7 @@ export async function handleGroupIdentity(request, env, url, group, action) {
     const state = await readIdentity(chain, () => now(), now(), { owner: own.state });
     if (!state || state.problem || !(await spendChallenge(env, nonce))) return json({ error: "Your passkey's signature didn't check. Try again." }, 400);
     try {
-      await callFriend(env, url.origin, String(group.origin), "/_group/identity", { body: { chain: stored(chain), owner: stored(own.chain) }, timeout: 25_000 });
+      await callFriend(env, url.origin, String(group.origin), "/_group/identity", { body: { chain: stored(chain), owner: stored(own.chain) }, timeout: GROUP_TIMEOUT });
     } catch (error) { return json({ error: `The group's site didn't take it: ${error.message}` }, 400); }
     // Known here as any identity is (identities.js), and the group tied to it.
     await learnIdentity(env, chain, { owner: own.chain });
@@ -79,7 +80,7 @@ async function newGroupKey(request, env, url, group, action, body) {
   const own = await ownIdentity(env.DB);
   if (!own) return json({ error: "Set up signing first, in Your devices." }, 409);
   if (!group.identity) return json({ error: "This group's identity isn't set up yet." }, 409);
-  const ask = (path, sent) => callFriend(env, url.origin, String(group.origin), path, { body: sent, timeout: 25_000 });
+  const ask = (path, sent) => callFriend(env, url.origin, String(group.origin), path, { body: sent, timeout: GROUP_TIMEOUT });
   /** The group's document, if it's one its owner here would sign: theirs, at its address, a new key and nothing else. */
   const fits = (bytes) => {
     const doc = bytes && parseIdentity(bytes);

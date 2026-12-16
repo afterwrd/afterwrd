@@ -24,6 +24,7 @@ import { ownerName, ownHost, ownOrigin, ownProfile } from "../owner/owner.js";
 import { groupJoinedSql, groupSignedSql, isAdmin } from "../copies/predicates.js";
 import { callSite, linkTarget } from "../signed/sites.js";
 import { text, unexpected } from "./groupparse.js";
+import { GROUP_TIMEOUT } from "../copies/sources.js";
 
 /** The owner's newest record on a group's members list that this site sent (what their next one follows). */
 const lastSent = async (db, list) => (await db.prepare(`SELECT fp FROM sent WHERE item = ? AND ${TAKEN_SQL} ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(list).first())?.fp ?? null;
@@ -61,7 +62,7 @@ export async function joinSigned(env, info, sent) {
   if (!group || group.id !== info.person) throw new Refusal("That group's identity doesn't check.");
   let reply;
   try {
-    reply = await callFriend(env, await ownOrigin(env.DB), info.origin, `/_join/${info.token}/accept`, { body, timeout: 25_000 });
+    reply = await callFriend(env, await ownOrigin(env.DB), info.origin, `/_join/${info.token}/accept`, { body, timeout: GROUP_TIMEOUT });
   } catch (error) { throw new Refusal(error.message); }
   await keepSent(env, record, stamped, reply.receipt ?? null);
   const db = env.DB;
@@ -187,7 +188,7 @@ const MEMBERS_REPLY = 8_000_000;
 /** A call to a group's site, signed by this site (calls.js). Only groups with an identity are called. */
 export const callGroup = async (env, group, path, body) => {
   if (!group.identity) throw new Refusal("This group isn't set up, so it can't be asked anything.");
-  return callFriend(env, await ownOrigin(env.DB), String(group.origin), path, { ...(body !== undefined && { body }), timeout: 25_000,
+  return callFriend(env, await ownOrigin(env.DB), String(group.origin), path, { ...(body !== undefined && { body }), timeout: GROUP_TIMEOUT,
     ...(/^\/_group\/(admin\/)?members(\/list)?(\?|$)/.test(path) && { maxReply: MEMBERS_REPLY }) });
 };
 

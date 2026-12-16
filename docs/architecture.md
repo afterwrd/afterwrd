@@ -127,6 +127,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `threads.js`: conversations as this site checked them, so opening one again asks only for what's new.
 - `notes.js`: notes between sites about signed posts, so a site hears of something new without asking.
 - `receipts.js`: mention receipts: the host's receipt for a comment that mentions someone, sent on to them to check.
+- `sources.js`: where a copy came from, a friend's site or a group's, as one plain object (a Source).
 - `predicates.js`: the SQL conditions on friends' and groups' rows that many files ask, named once.
 
 **`groupsite/`: what runs as a group's own Worker.**

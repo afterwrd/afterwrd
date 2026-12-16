@@ -49,3 +49,15 @@ interface ReleaseInfo {
 interface Env {
   DB: D1Database;
 }
+
+// Where a copy came from: a friend's site or a group's (src/copies/sources.js makes them). Data only: `kind` says
+// which, so a check narrows `row` to its table's row type.
+interface FriendSource {
+  kind: "friend"; id: number; column: "connection_id"; key: string; host: string | null; origin: string; name: string;
+  page: string; timeout: undefined; row: Row<"connections">; person: string | null;
+}
+interface GroupSource {
+  kind: "group"; id: number; column: "group_id"; key: string; host: string; origin: string; name: string;
+  page: string; timeout: number; row: Row<"groups">;
+}
+type Source = FriendSource | GroupSource;

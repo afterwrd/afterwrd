@@ -28,8 +28,9 @@ import { heldDelegation, ownDelegation, stampOwnRecord } from "../owner/keys.js"
 import { isId, now } from "../base/util.js";
 import { getSetting, SETTING, setSetting } from "../base/settings.js";
 import { ownHost, ownIdentity, ownProfile } from "../owner/owner.js";
-import { friendSql, groupJoinedSql } from "../copies/predicates.js";
+import { friendSql } from "../copies/predicates.js";
 import { attempt } from "../base/errors.js";
+import { sourceByHost } from "../copies/sources.js";
 
 const MAX_POINTS = 200; // in one check (section 9)
 const SITES_A_ROUND = 10;
@@ -164,14 +165,6 @@ export async function mineSince(db, person, since) {
 }
 
 // ---- The writer's side: checking ----
-
-/** Where a host is to this site: a friend ({connection}) or a group ({group}); null if neither now. */
-async function whereIs(db, host) {
-  const connection = await db.prepare(`SELECT * FROM connections WHERE identity = ? AND ${friendSql()}`).bind(host).first();
-  if (connection) return { connection };
-  const group = await db.prepare(`SELECT * FROM groups WHERE identity = ? AND ${groupJoinedSql()} AND origin IS NOT NULL`).bind(host).first();
-  return group ? { group } : null;
-}
 
 /** The post a notice about `list` points at: a photo's post (from the copy here), one date of an event, or the post. */
 async function targetOf(db, list) {
@@ -312,7 +305,9 @@ export async function checkSentRound(env, from) {
     byHost.get(String(r.host)).push(r);
   }
   for (const [host, rows] of [...byHost].slice(0, SITES_A_ROUND)) {
-    const where = await whereIs(db, host);
+    const src = await sourceByHost(db, host);
+    // The { connection } or { group } (the row) the checks below still take.
+    const where = src && (src.kind === "friend" ? { connection: src.row } : { group: src.row });
     if (!where) {
       // No longer a friend or member: they won't answer.
       await db.prepare("UPDATE sent SET state = COALESCE(state, 'unchecked'), next_at = NULL WHERE host = ? AND next_at IS NOT NULL").bind(host).run();
