@@ -1,5 +1,5 @@
 // Reads a Facebook "Download your information" export (JSON format) into the archive's tables (schema.js). Runs in
-// the browser, and in Node for tests. `source` reads the export's files (see sources.js). Photos aren't opened here;
+// the browser. `source` reads the export's files (see sources.js). Photos aren't opened here;
 // their sizes and thumbnails are worked out while uploading.
 import { facebookPostKey } from "../activity.js";
 import { ARCHIVE, emptyRow } from "./schema.js";
@@ -211,21 +211,6 @@ export async function ingest(source) {
   for (const m of (await load(`${POSTS}/your_videos.json`) ?? {}).videos_v2 ?? []) await media(m);
 
   // posts
-  const wallFbids = new Map();
-  for (const e of await load(`${POSTS}/posts_on_other_pages_and_profiles.json`) ?? []) {
-    wallFbids.set(e.timestamp, e.fbid ?? null);
-  }
-  const postFiles = source.files
-    .filter((f) => f.startsWith(`${POSTS}/your_posts__check_ins__photos_and_videos`) && f.endsWith(".json")
-      && !f.slice(POSTS.length + 1).includes("/"))
-    .sort();
-  for (const path of postFiles) {
-    for (const p of await load(path) ?? []) await post(p, wallFbids.get(p.timestamp) ?? null);
-  }
-  for (const p of (await load("your_facebook_activity/groups/group_posts_and_comments.json") ?? {}).group_posts_v2 ?? []) {
-    await post(p);
-  }
-
   async function post(p, fbid = null) {
     const title = p.title || "";
     const text = (p.data ?? []).find((d) => d.post)?.post ?? null;
@@ -285,6 +270,21 @@ export async function ingest(source) {
       tables.facebook_post_tags.push({ post_id: row.id, person_id: personId });
     }
     for (const x of attached) await media(x, { post_id: row.id });
+  }
+
+  const wallFbids = new Map();
+  for (const e of await load(`${POSTS}/posts_on_other_pages_and_profiles.json`) ?? []) {
+    wallFbids.set(e.timestamp, e.fbid ?? null);
+  }
+  const postFiles = source.files
+    .filter((f) => f.startsWith(`${POSTS}/your_posts__check_ins__photos_and_videos`) && f.endsWith(".json")
+      && !f.slice(POSTS.length + 1).includes("/"))
+    .sort();
+  for (const path of postFiles) {
+    for (const p of await load(path) ?? []) await post(p, wallFbids.get(p.timestamp) ?? null);
+  }
+  for (const p of (await load("your_facebook_activity/groups/group_posts_and_comments.json") ?? {}).group_posts_v2 ?? []) {
+    await post(p);
   }
 
   // comments

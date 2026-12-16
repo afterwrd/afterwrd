@@ -6,19 +6,27 @@
 import {
   actorId, CONTEXT, editedFields, groupId, groupPostId, iso, mediaObject, postId, tidy,
 } from "../activity.js";
+import { decode, fromB64url } from "../signed.js";
 
 const EXTENSIONS = {
   "image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp", "image/heic": ".heic",
   "video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm",
 };
-const TABLES = ["settings", "facebook_people", "albums", "posts", "facebook_post_tags", "facebook_comments",
-  "facebook_reactions", "media", "facebook_tagged_photos", "connections", "friend_links", "users", "groups",
-  // afterwrd 2: signed posts and photos, their lists, and what the owner has signed and sent (src/export.js).
-  "items", "item_photos", "lists", "list_pages", "sent", "own_identity", "item_guests"];
-/** JSON from base64url (a signed record's content), or null. */
+/** JSON from base64url (a signed record, or its content), or null. */
 const fromB64json = (text) => {
-  try { return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)))); } catch { return null; }
+  const bytes = fromB64url(text);
+  return bytes && decode(bytes);
 };
+/** A signed record as sent or listed (`{ record, content }`, each base64url), opened; either may be null. */
+const opened = (sent) => ({ record: fromB64json(sent.record), content: sent.content ? fromB64json(sent.content) : null });
+/** An edit, applied to the comment or post it changes: what it said before goes into `earlier`. */
+function applyEdit(c, text, at) {
+  c.earlier.push({ text: c.content, replaced_at: at });
+  c.content = text ?? c.content;
+  c.edited_at = at;
+}
+/** A comment or post with its edits as the download writes them (`updated`, `afterwrd:earlier`: activity.js). */
+const withEdits = ({ earlier, edited_at: at, ...c }) => ({ ...c, ...editedFields({ edited_at: at, earlier }) });
 
 const form = /** @type {HTMLFormElement} */ (document.getElementById("export"));
 const status = document.getElementById("status");
@@ -81,7 +89,7 @@ function documents(t) {
     const c = t.connections.find((x) => x.id === id);
     return c ? { type: "Person", id: actorId(c.origin), name: c.name } : { type: "Person", name: "A friend you're no longer connected with" };
   };
-  // afterwrd 2: signed posts and photos (src/items.js). Each one's comments are worked out from its list, as its pages
+  // Signed posts and photos (src/items.js). Each one's comments are worked out from its list, as its pages
   // do: in order, with each comment's words now and what they were; deleted and removed ones left out. A signed
   // comment's address is its item's, then # and the record's fingerprint, the same in whoever's download it's in.
   const ownPerson = t.own_identity[0]?.person ?? null;
@@ -96,8 +104,7 @@ function documents(t) {
     const byFp = new Map();
     for (const e of entriesOf(list)) {
       if (!e.sent) continue;
-      const record = fromB64json(e.sent.record);
-      const content = e.sent.content ? fromB64json(e.sent.content) : null;
+      const { record, content } = opened(e.sent);
       if (!record) continue;
       if (record.kind === "comment") {
         const c = { type: "Note", id: `${postId(site, list)}#${e.fp}`, attributedTo: authorOf(record.author), inReplyTo: postId(site, list),
@@ -105,15 +112,12 @@ function documents(t) {
         byFp.set(e.fp, c);
         comments.push(c);
       } else if (record.kind === "edit" && byFp.has(record.about)) {
-        const c = byFp.get(record.about);
-        c.earlier.push({ text: c.content, replaced_at: e.taken });
-        c.content = content?.text ?? c.content;
-        c.edited_at = e.taken;
+        applyEdit(byFp.get(record.about), content?.text, e.taken);
       } else if ((record.kind === "delete" || record.kind === "remove") && byFp.has(record.about)) {
         byFp.get(record.about).gone = true;
       }
     }
-    const items = comments.filter((c) => !c.gone).map(({ earlier, edited_at: at, gone, ...c }) => ({ ...c, ...editedFields({ edited_at: at, earlier }) }));
+    const items = comments.filter((c) => !c.gone).map(({ gone, ...c }) => withEdits(c));
     return items.length ? { type: "Collection", totalItems: items.length, items } : undefined;
   };
   const signedMedia = (photo) => t.media.find((m) => m.item_id === photo && m.hash);
@@ -122,7 +126,7 @@ function documents(t) {
     const photos = t.item_photos.filter((p) => p.post === i.id).sort((a, b) => a.position - b.position).map((p) => signedMedia(p.photo)).filter(Boolean);
     const tally = i.tally ? JSON.parse(i.tally) : null;
     // A signed poll, with how many chose each option (who chose what is in signed.json's lists), and a signed event,
-    // with who was invited and what each answered (step 4d: src/itemkinds.js).
+    // with who was invited and what each answered (src/itemkinds.js).
     const votes = Object.values(tally?.votes ?? {});
     const poll = content.poll && { type: "Question", [content.poll.multiple ? "anyOf" : "oneOf"]: content.poll.options.map((name, n) => ({
       type: "Note", name, replies: { type: "Collection", totalItems: votes.filter((m) => m & (1 << n)).length } })),
@@ -243,7 +247,7 @@ function documents(t) {
     })), { name: "Groups you're in (each is its own site, which keeps everything in it)" }),
     "groups-elsewhere.json": collection(signedInGroups(), { name: "What you've posted and said in groups (the originals are kept on each group's site)" }),
     "comments-elsewhere.json": collection(sentComments(), { name: "Your comments on friends' sites (the originals are kept there)" }),
-    // afterwrd 2: what proves it all, as signed, for anyone to check (docs/signed-conversations.md): the owner's identity,
+    // What proves it all, as signed, for anyone to check (PROTOCOL.md): the owner's identity,
     // every list this site holds (each entry's record exactly as signed), and what they've signed and sent elsewhere.
     "signed.json": {
       "afterwrd:identity": { person: ownPerson, chain: t.own_identity[0] ? JSON.parse(t.own_identity[0].chain) : [] },
@@ -253,7 +257,7 @@ function documents(t) {
   };
 
   /**
-   * What the owner signed in groups with an identity (sent, step 6c): their posts and comments there, newest first, with
+   * What the owner signed in groups with an identity (sent): their posts and comments there, newest first, with
    * their words now (edits applied; deleted ones left out). Photos are named by the post they're in.
    */
   function signedInGroups() {
@@ -261,9 +265,7 @@ function documents(t) {
     const out = new Map();
     for (const x of [...t.sent].sort((a, b) => a.created_at - b.created_at)) {
       const g = byGroup.get(x.host);
-      const sent = JSON.parse(x.record);
-      const record = fromB64json(sent.record);
-      const content = sent.content ? fromB64json(sent.content) : null;
+      const { record, content } = opened(JSON.parse(x.record));
       if (!g || !record) continue;
       const post = groupPostId(g.origin, g.remote_id, x.item);
       if (x.kind === "item" && content?.type !== "photo") {
@@ -276,37 +278,29 @@ function documents(t) {
         out.set(x.fp, { type: "Note", id: `${post}#${x.fp}`, attributedTo: actorId(site), inReplyTo: post, context: groupId(g.origin, g.remote_id),
           published: iso(x.created_at), mediaType: "text/plain", content: content?.text ?? "", "afterwrd:signed": true, earlier: [], edited_at: null });
       } else if (x.kind === "edit" && out.has(record.about)) {
-        const c = out.get(record.about);
-        c.earlier.push({ text: c.content, replaced_at: x.created_at });
-        c.content = content?.text ?? c.content;
-        c.edited_at = x.created_at;
+        applyEdit(out.get(record.about), content?.text, x.created_at);
       } else if (x.kind === "change" && out.has(record.item) && typeof content?.text === "string") {
         out.get(record.item).content = content.text;
       } else if (x.kind === "delete") out.delete(record.about);
     }
-    return [...out.values()].reverse().map(({ earlier, edited_at: at, ...c }) => ({ ...c, ...editedFields({ edited_at: at, earlier }) }));
+    return [...out.values()].reverse().map(withEdits);
   }
 
   /** The owner's signed comments on friends' posts (sent), with their words now: edits applied, deleted ones left out. */
   function sentComments() {
     const out = new Map();
     for (const x of [...t.sent].sort((a, b) => a.created_at - b.created_at)) {
-      const sent = JSON.parse(x.record);
-      const record = fromB64json(sent.record);
-      const content = sent.content ? fromB64json(sent.content) : null;
+      const { record, content } = opened(JSON.parse(x.record));
       const host = [...byIdentity.values()].find((c) => c.identity === x.host);
       if (!record || !host) continue;
       if (x.kind === "comment") {
         out.set(x.fp, { type: "Note", id: `${postId(host.origin, x.item)}#${x.fp}`, attributedTo: actorId(site), inReplyTo: postId(host.origin, x.item),
           published: iso(x.created_at), mediaType: "text/plain", content: content?.text ?? "", "afterwrd:signed": true, earlier: [], edited_at: null });
       } else if (x.kind === "edit" && out.has(record.about)) {
-        const c = out.get(record.about);
-        c.earlier.push({ text: c.content, replaced_at: x.created_at });
-        c.content = content?.text ?? c.content;
-        c.edited_at = x.created_at;
+        applyEdit(out.get(record.about), content?.text, x.created_at);
       } else if (x.kind === "delete") out.delete(record.about);
     }
-    return [...out.values()].map(({ earlier, edited_at: at, ...c }) => ({ ...c, ...editedFields({ edited_at: at, earlier }) }));
+    return [...out.values()].map(withEdits);
   }
 }
 
@@ -374,8 +368,9 @@ form.addEventListener("submit", async (event) => {
     const response = await fetch("/_admin/export/about");
     if (!response.ok) throw new Error(`Couldn't read the site (it said ${response.status}).`);
     const about = await response.json();
+    // Every table the site gives (src/export.js TABLES): the documents read some, and site/ has them all.
     const t = {};
-    for (const table of TABLES) t[table] = await rows(table);
+    for (const table of about.tables) t[table] = await rows(table);
 
     zip.configure({ useWebWorkers: false });
     const writer = new zip.ZipWriter(handle ? await handle.createWritable() : new zip.BlobWriter("application/zip"));
@@ -385,8 +380,7 @@ form.addEventListener("submit", async (event) => {
     }
     await writer.add(`${name}/site/about.json`, new zip.TextReader(JSON.stringify({ ...about, media: withMedia, made: new Date().toISOString() }, null, 2)));
     for (const table of about.tables) {
-      const list = t[table] ?? await rows(table);
-      await writer.add(`${name}/site/${table}.json`, new zip.TextReader(JSON.stringify(list.map(({ _rowid, ...row }) => row))));
+      await writer.add(`${name}/site/${table}.json`, new zip.TextReader(JSON.stringify(t[table].map(({ _rowid, ...row }) => row))));
     }
     if (withMedia) {
       const files = unique(t.media);

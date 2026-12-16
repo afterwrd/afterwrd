@@ -4,14 +4,12 @@
 // site's passkey asks, and the owner agrees on their old site.
 /* global zip */
 import { MEDIA_TYPES } from "./schema.js";
-import { roomFor } from "./room.js";
+import { api, eachLimited, finished, PARALLEL, progress, roomToGo, sendRows, started, step, stopped } from "./upload.js";
 import { passkeySigns } from "../passkey.js";
 import { fingerprintOf, fromB64url, signAs } from "../signed.js";
 import { keyAllowed, newBrowserKey } from "../browserkey.js";
 
-const ROWS_PER_REQUEST_BYTES = 150_000;
-const PARALLEL = 4;
-const FILE_BATCH = 200;
+const FILE_BATCH = 200; // fingerprints asked about at once
 
 /** @type {(id: string) => any} the page's own elements */
 const $ = (id) => document.getElementById(id);
@@ -58,47 +56,10 @@ async function check(saying) {
 // Back from agreeing on the old site: see straight away.
 if ($("agree")) check(false).catch(() => {});
 
-function step(text) {
-  document.querySelector("#steps li:last-child")?.classList.add("done");
-  const li = document.createElement("li");
-  li.textContent = text;
-  $("steps").append(li);
-  progress(0, 1, "");
-}
-
-function progress(done, total, text) {
-  $("bar").max = total || 1;
-  $("bar").value = done;
-  $("status").textContent = text;
-}
-
 function fail(error) {
   console.error(error);
   $("error").textContent = `${error.message} Nothing has been moved yet.`;
-  if ($("go")) $("go").disabled = false;
-  window.onbeforeunload = null;
-}
-
-async function api(path, body, { method = "POST", type = "application/json", attempts = 3 } = {}) {
-  for (let attempt = 1; ; attempt++) {
-    let response;
-    try {
-      response = await fetch(`/_admin/import${path}`, {
-        method,
-        headers: { "Content-Type": type },
-        body: type === "application/json" ? JSON.stringify(body) : body,
-      });
-    } catch (error) {
-      if (attempt >= attempts) throw new Error(`Lost connection to the site (${error.message}).`);
-    }
-    if (response?.ok) return response.json();
-    if (response && response.status < 500 && response.status !== 429) {
-      const data = await response.json().catch(() => ({}));
-      throw new Error(data.error || `The site said ${response.status}.`);
-    }
-    if (attempt >= attempts) throw new Error(`The site kept failing (${response?.status ?? "no response"}).`);
-    await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
-  }
+  stopped();
 }
 
 async function keysApi(path, body) {
@@ -106,13 +67,6 @@ async function keysApi(path, body) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `The site said ${response.status}.`);
   return data;
-}
-
-async function eachLimited(items, limit, work) {
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) await work(items[next++]);
-  }));
 }
 
 /** The download's files by path below its top folder (the one holding site/about.json). */
@@ -135,15 +89,41 @@ async function readZip(file) {
   return { about: JSON.parse(await text("site/about.json")), text, stored };
 }
 
+// --- the move ---------------------------------------------------------------------------------------------------------
+
 async function run() {
-  $("go").disabled = true;
-  $("error").textContent = "";
-  $("steps").replaceChildren();
-  $("progress").hidden = false;
-  window.onbeforeunload = () => "The move is still running.";
+  started("The move is still running.");
 
   step("Reading your download");
-  const download = await readZip(chosen);
+  const { download, tables, data } = await readDownload(chosen);
+  const { about } = download;
+  // Whether Cloudflare's free plan has room for it today (src/importer.js writesCheck).
+  const rows = Object.fromEntries(tables.map((t) => [t, data[t].length]));
+  if (!(await roomToGo("/move/size", rows, data.media.length, "This move"))) return;
+
+  step("Sending photos and videos");
+  await sendFiles(download, data);
+
+  step("Sending posts, comments and the rest");
+  await api("/move/start", { about });
+  await sendRows("/move/rows", tables.map((t) => [t, data[t]]));
+
+  // Every post's list is checked against the identity before anything is taken (src/movein.js).
+  step("Checking your posts and comments");
+  await checkLists(about, data);
+
+  step("Putting it all in place");
+  await api("/move/finish", { about });
+  // This browser signed in before the identity was here, so it can't sign yet: one prompt, as at sign-in (keys.js).
+  step("Letting this browser sign for you here");
+  window.onbeforeunload = null;
+  await letThisBrowserSign();
+  finished('Done: you\'ve moved, with your friends. Their sites find you here as they hear (within the hour), and your old site tells anyone who looks there where you\'ve gone. <a href="/">Go to Home</a>.');
+}
+
+/** The download, the tables this site takes from it (it says which), and their rows. */
+async function readDownload(file) {
+  const download = await readZip(file);
   const { about } = download;
   const { tables } = await api("/move/check", { about });
   const data = {};
@@ -153,16 +133,12 @@ async function run() {
   }
   const postCount = data.posts.length + (data.items ?? []).filter((i) => i.type === "post").length;
   progress(1, 1, `From ${new URL(about.site).host}: ${postCount.toLocaleString("en-GB")} posts, ${data.media.length.toLocaleString("en-GB")} photos and videos`);
-  // Whether Cloudflare's free plan has room for it today (src/importer.js writesCheck).
-  const rows = Object.fromEntries(tables.map((t) => [t, data[t].length]));
-  if (!(await roomFor(await api("/move/size", { rows, files: data.media.length }), "This move"))) {
-    $("go").disabled = false;
-    $("progress").hidden = true;
-    window.onbeforeunload = null;
-    return;
-  }
+  return { download, tables, data };
+}
 
-  step("Sending photos and videos");
+/** Every photo, video and thumbnail the rows name, sent unless this site has it already. */
+async function sendFiles(download, data) {
+  const { about } = download;
   const types = new Map();
   for (const m of data.media) {
     if (m.hash) types.set(m.hash, m.type);
@@ -177,7 +153,6 @@ async function run() {
       ? "This download was made without photos and videos. Make it again with Include photos and videos ticked."
       : `${absent.length} photos and videos are missing from this download. Make it again from your old site.`);
   }
-  let sent = 0;
   for (let i = 0; i < hashes.length; i += FILE_BATCH) {
     const { missing } = await api("/missing", { hashes: hashes.slice(i, i + FILE_BATCH) });
     await eachLimited(missing, PARALLEL, async (hash) => {
@@ -186,24 +161,13 @@ async function run() {
       if (!kind) throw new Error("The download has a file this site can't store.");
       await api(`/files/${hash}`, await entry.getData(new zip.BlobWriter(kind)), { method: "PUT", type: kind });
     });
-    sent = Math.min(i + FILE_BATCH, hashes.length);
+    const sent = Math.min(i + FILE_BATCH, hashes.length);
     progress(sent, hashes.length, `${sent.toLocaleString("en-GB")} of ${hashes.length.toLocaleString("en-GB")}`);
   }
+}
 
-  step("Sending posts, comments and the rest");
-  await api("/move/start", { about });
-  const total = tables.reduce((n, t) => n + data[t].length, 0);
-  let done = 0;
-  for (const table of tables) {
-    for (const batch of rowBatches(data[table])) {
-      await api("/move/rows", { table, rows: batch });
-      done += batch.length;
-      progress(done, total, `${done.toLocaleString("en-GB")} of ${total.toLocaleString("en-GB")} rows`);
-    }
-  }
-
-  // Every post's list is checked against the identity before anything is taken (src/movein.js).
-  step("Checking your posts and comments");
+/** Has the site check every list it was sent, 20 at a time (src/movein.js). */
+async function checkLists(about, data) {
   let after = "";
   let lists = 0;
   const listCount = data.lists?.filter((l) => !l.deleted_at).length ?? 0;
@@ -212,12 +176,13 @@ async function run() {
     lists = Math.min(listCount, lists + 20);
     progress(lists, listCount, `${lists.toLocaleString("en-GB")} of ${listCount.toLocaleString("en-GB")}`);
   } while (after);
+}
 
-  step("Putting it all in place");
-  await api("/move/finish", { about });
-  // This browser signed in before the identity was here, so it can't sign yet: one prompt, as at sign-in (keys.js).
-  step("Letting this browser sign for you here");
-  window.onbeforeunload = null;
+/**
+ * A key for this browser, allowed by the owner's passkey, as ../ui/letsign.js does (that copy, and this one's own
+ * keysApi, go together later). Failing is said, not thrown: everything has moved by then.
+ */
+async function letThisBrowserSign() {
   try {
     const key = await newBrowserKey();
     const start = await keysApi("/browser/start", { browserKey: key.publicKey });
@@ -229,24 +194,4 @@ async function run() {
   } catch {
     $("error").textContent = "Everything has moved, but this browser can't sign for you yet: sign out and in again before you post.";
   }
-  document.querySelector("#steps li:last-child").classList.add("done");
-  progress(1, 1, "");
-  $("status").innerHTML = 'Done: you\'ve moved, with your friends. Their sites find you here as they hear (within the hour), and your old site tells anyone who looks there where you\'ve gone. <a href="/">Go to Home</a>.';
-  window.onbeforeunload = null;
-}
-
-function* rowBatches(rows) {
-  let batch = [];
-  let bytes = 0;
-  for (const row of rows) {
-    const size = JSON.stringify(row).length;
-    if (batch.length && bytes + size > ROWS_PER_REQUEST_BYTES) {
-      yield batch;
-      batch = [];
-      bytes = 0;
-    }
-    batch.push(row);
-    bytes += size;
-  }
-  if (batch.length) yield batch;
 }

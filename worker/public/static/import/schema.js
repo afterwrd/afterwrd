@@ -1,4 +1,4 @@
-// What the browser importer makes from a Facebook download, and the Worker stores in D1. Shared by the browser
+// What the browser importer makes from a Facebook download, and the site stores. Shared by the browser
 // (import page) and the Worker (import endpoints, src/importer.js), so they can't drift apart.
 //
 // Each import uploads every table into an empty <table>_next copy, then swaps them in at once (one transaction):

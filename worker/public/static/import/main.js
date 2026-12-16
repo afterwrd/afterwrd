@@ -6,11 +6,9 @@ import { mediaType, photoInfo, sha256 } from "./images.js";
 import { ARCHIVE } from "./schema.js";
 import { select } from "./select.js";
 import { folderSource, zipSource } from "./sources.js";
-import { roomFor } from "./room.js";
+import { api, eachLimited, finished, PARALLEL, progress, roomToGo, sendRows, started, step, stopped } from "./upload.js";
 
-const ROWS_PER_REQUEST_BYTES = 150_000;
 const FILE_BATCH = 24; // files prepared, checked and uploaded together
-const PARALLEL = 4;
 
 /** @type {(id: string) => any} the page's own elements, each a different kind (inputs, a progress bar, lists) */
 const $ = (id) => document.getElementById(id);
@@ -27,22 +25,6 @@ function pick(selection) {
   $("error").textContent = "";
 }
 
-// --- progress ----------------------------------------------------------------
-
-function step(text) {
-  document.querySelector("#steps li:last-child")?.classList.add("done");
-  const li = document.createElement("li");
-  li.textContent = text;
-  $("steps").append(li);
-  progress(0, 1, "");
-}
-
-function progress(done, total, text) {
-  $("bar").max = total || 1;
-  $("bar").value = done;
-  $("status").textContent = text;
-}
-
 function note(text) {
   const li = document.createElement("li");
   li.textContent = text;
@@ -52,55 +34,18 @@ function note(text) {
 function fail(error) {
   console.error(error);
   $("error").textContent = `${error.message} Nothing has changed on the site; fix that and try again.`;
-  $("go").disabled = false;
-  window.onbeforeunload = null;
+  stopped();
 }
 
 const sizeText = (bytes) => `${(bytes / 1e6).toLocaleString("en-GB", { maximumFractionDigits: 0 })} MB`;
-
-// --- talking to the site -----------------------------------------------------
-
-async function api(path, body, { method = "POST", type = "application/json", attempts = 3 } = {}) {
-  for (let attempt = 1; ; attempt++) {
-    let response;
-    try {
-      response = await fetch(`/_admin/import${path}`, {
-        method,
-        headers: { "Content-Type": type },
-        body: type === "application/json" ? JSON.stringify(body) : body,
-      });
-    } catch (error) {
-      if (attempt >= attempts) throw new Error(`Lost connection to the site (${error.message}).`);
-    }
-    if (response?.ok) return response.json();
-    if (response && response.status < 500 && response.status !== 429) {
-      const data = await response.json().catch(() => ({}));
-      throw new Error(data.error || `The site said ${response.status}.`);
-    }
-    if (attempt >= attempts) throw new Error(`The site kept failing (${response?.status ?? "no response"}).`);
-    await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
-  }
-}
-
-/** Runs `work` over `items`, `limit` at a time. */
-async function eachLimited(items, limit, work) {
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) await work(items[next++]);
-  }));
-}
 
 // --- the import --------------------------------------------------------------
 
 async function run() {
   const sections = [.../** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll("input[name=section]:checked"))].map((i) => i.value);
   if (!sections.length) throw new Error("Tick at least one section to publish.");
-  $("go").disabled = true;
-  $("error").textContent = "";
-  $("steps").replaceChildren();
+  started("The import is still running.");
   $("notes").replaceChildren();
-  $("progress").hidden = false;
-  window.onbeforeunload = () => "The import is still running.";
 
   step("Reading your export");
   const source = chosen.zips ? await zipSource(chosen.zips) : folderSource(chosen.folder);
@@ -114,54 +59,23 @@ async function run() {
 
   // Whether Cloudflare's free plan has room for it today (src/importer.js writesCheck).
   const rows = Object.fromEntries(Object.entries(publish).map(([table, list]) => [table, list.length]));
-  if (!(await roomFor(await api("/check", { rows, files: publish.media.length }), "Bringing this in"))) {
-    $("go").disabled = false;
-    $("progress").hidden = true;
-    window.onbeforeunload = null;
-    return;
-  }
+  if (!(await roomToGo("/check", rows, publish.media.length, "Bringing this in"))) return;
 
   step("Uploading photos and videos");
   await uploadMedia(source, publish.media);
 
   step("Uploading posts, people and the rest");
   await api("/start", {});
-  const total = Object.values(publish).reduce((n, rows) => n + rows.length, 0);
-  let sent = 0;
-  for (const [table, rows] of Object.entries(publish)) {
-    const columns = Object.keys(ARCHIVE[table].columns);
-    for (const batch of rowBatches(rows.map((r) => Object.fromEntries(columns.map((c) => [c, r[c] ?? null]))))) {
-      await api("/rows", { table, rows: batch });
-      sent += batch.length;
-      progress(sent, total, `${sent.toLocaleString("en-GB")} of ${total.toLocaleString("en-GB")} rows`);
-    }
-  }
+  // Each row as the site's table has it: every column, in order, null where the export had nothing.
+  await sendRows("/rows", Object.entries(publish),
+    (table, row) => Object.fromEntries(Object.keys(ARCHIVE[table].columns).map((c) => [c, row[c] ?? null])));
 
   step("Publishing");
   // What friends can see (Posts, Photos), as ticked: nothing unless the owner says so.
   const friends = [.../** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll("input[name=friends]:checked"))].map((i) => i.value);
   const { removed } = await api("/finish", { sections, friends });
   if (removed) note(`Deleted ${removed.toLocaleString("en-GB")} files the archive no longer uses.`);
-  document.querySelector("#steps li:last-child").classList.add("done");
-  progress(1, 1, "");
-  $("status").innerHTML = 'Done. <a href="/">See your archive</a>';
-  window.onbeforeunload = null;
-}
-
-function* rowBatches(rows) {
-  let batch = [];
-  let bytes = 0;
-  for (const row of rows) {
-    const size = JSON.stringify(row).length;
-    if (batch.length && bytes + size > ROWS_PER_REQUEST_BYTES) {
-      yield batch;
-      batch = [];
-      bytes = 0;
-    }
-    batch.push(row);
-    bytes += size;
-  }
-  if (batch.length) yield batch;
+  finished('Done. <a href="/">See your archive</a>');
 }
 
 // Each file is fingerprinted (and photos measured and thumbnailed), then only files the site doesn't already
