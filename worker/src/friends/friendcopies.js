@@ -1,6 +1,6 @@
 // Friends' signed posts, as this site sees them (docs/signed-conversations.md):
 // - copies: their posts kept here for Home, asked for with `since` (friendhost.js) by friendpull.js, each post's first
-//   record checked against their identity as it arrives (keepItem; the checks themselves are copies.js keepCopy), and
+//   record checked against their identity as it arrives (copies.js keepFrom), and
 //   read back for pages (friendItems);
 // - a post opened: its whole list read from their site and checked (checkList), with markers for what was deleted,
 //   removed, or left out, and a notice if their site has changed what this site checked before (friendthread.js);
@@ -24,7 +24,7 @@ import { messagePage } from "../views/pages.js";
 import { htmlResponse, now } from "../base/util.js";
 import { ownHost, ownPerson, ownProfile } from "../owner/owner.js";
 import { friendSql } from "../copies/predicates.js";
-import { copyFromRow, eventMayFall, KEEP, keepCopy, trimCopies } from "../copies/copies.js";
+import { copyFromRow, eventMayFall, KEEP, trimCopies } from "../copies/copies.js";
 
 /** JSON from base64url (a signed record's content), or null. */
 const fromB64json = (text) => { try { return JSON.parse(new TextDecoder().decode(fromB64url(text))); } catch { return null; } };
@@ -39,15 +39,6 @@ export async function trimFriend(env, connection) {
   const acted = person ? (await db.prepare("SELECT DISTINCT item FROM sent WHERE host = ? AND created_at > ?").bind(person, now() - 30 * 86400).all())
     .results.map((r) => String(r.item).split("/")[0]) : [];
   await trimCopies(db, "connection_id", Number(connection.id), KEEP, [...new Set(acted)]);
-}
-
-/**
- * A friend's post as their site sent it (`/_p/items?since`, or a new-post note: notes.js), checked: its first record
- * must be theirs (`person`), on their own site, and be what its id says. Returns {statement (keeping the copy), record,
- * content} or null.
- */
-export function keepItem(env, connection, person, item, delegations) {
-  return keepCopy(env, { connection: Number(connection.id), host: person, author: person, site: String(connection.origin) }, item, delegations);
 }
 
 /** Friends' posts kept here, newest first, with who they're from. */

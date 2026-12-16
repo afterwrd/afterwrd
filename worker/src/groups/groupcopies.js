@@ -20,7 +20,7 @@ import { mutedAmong } from "../friends/mutes.js";
 import { busyText, busyUntil, isDuplicate } from "../signed/calls.js";
 import { ANSWERS, cleanEvent, eventChanged, eventWhen, hasDate, onDate } from "../posts/calendar.js";
 import { dateTally } from "../posts/itemkinds.js";
-import { cleanLikes, copyAllowance, copyFromRow, countCopies, eventMayFall, groupCopies, keepCopy, LINKS_AGAIN, linksRunningOut, trimCopies } from "../copies/copies.js";
+import { cleanLikes, copyAllowance, copyFromRow, countCopies, eventMayFall, groupCopies, keepFrom, LINKS_AGAIN, linksRunningOut, trimCopies } from "../copies/copies.js";
 import { identityState, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
 import { keepKnown, namesFor } from "../posts/items.js";
 import { checkHead, checkList, dateList, headOf } from "../signed/lists.js";
@@ -115,7 +115,7 @@ async function pullFromGroup(env, from, group, { since: again = null } = {}) {
     const items = sent.slice(0, Math.min(60, await copyAllowance(db, groupCopies(group.id))));
     let taken = 0;
     for (const item of items) {
-      const kept = await keepCopy(env, { group: Number(group.id), host: String(group.identity), site: String(group.origin), rules }, item, data.delegations);
+      const kept = await keepFrom(env, groupSource(group), item, data.delegations, rules);
       if (kept) { statements.push(kept.statement); taken++; }
     }
     if (taken) statements.push(countCopies(db, groupCopies(group.id), taken));
@@ -360,9 +360,9 @@ async function readOlder(env, from, group, query) {
   const rows = [];
   for (const item of Array.isArray(data.items) ? data.items.slice(0, PAGE_SIZE) : []) {
     // Checked as a copy would be, then shown from what was checked, without keeping it.
-    const kept = await keepCopy(env, { group: Number(group.id), host: String(group.identity), site: String(group.origin), rules }, item, data.delegations);
+    const kept = await keepFrom(env, groupSource(group), item, data.delegations, rules);
     if (!kept) continue;
-    // The row keepCopy would keep, as it is: its earlier versions and edit time the signed ones, not the group's word.
+    // The row keepFrom would keep, as it is: its earlier versions and edit time the signed ones, not the group's word.
     rows.push({ ...kept.row, checked_n: null, checked_head: null });
   }
   const posts = await groupCopiesShown(env, group, rows, info?.people);
@@ -413,7 +413,7 @@ export async function groupCopy(env, group, id, people = []) {
  */
 const namesListed = (people) => new Map((Array.isArray(people) ? people : []).filter((p) => p?.person && p.name).map((p) => [String(p.person), String(p.name)]));
 
-/** Who may call off someone's event in `group`, for checking its posts (copies.js keepCopy): its owner, and admins. */
+/** Who may call off someone's event in `group`, for checking its posts (copies.js keepFrom): its owner, and admins. */
 async function copyRules(env, group, data) {
   const state = await identityState(env, String(group.identity));
   const owner = state?.current.owner ? String(state.current.owner) : "";
@@ -640,7 +640,7 @@ export async function receiveGroupNote(env, url, work, group, me, note) {
     // at the next pull instead.
     if (!(await copyAllowance(env.DB, groupCopies(g)))) return json({ ok: true }, 202);
     await learnPeople(env, note.people, note, group);
-    const kept = await keepCopy(env, { group: g, host, site: String(group.origin), rules: await copyRules(env, group, {}) }, note.item, note.delegations);
+    const kept = await keepFrom(env, groupSource(group), note.item, note.delegations, await copyRules(env, group, {}));
     if (!kept) return json({ error: "That isn't a post in this group." }, 400);
     await env.DB.batch([kept.statement, countCopies(env.DB, groupCopies(g), 1)]);
     await trimGroup(env, group);
@@ -881,7 +881,7 @@ export async function fetchGroupItem(env, from, group, id, people = []) {
   try { data = await callSource(env, from, groupSource(group), `/_p/items?id=${id}`); } catch { return null; }
   await learnPeople(env, data.people, data, group);
   const item = Array.isArray(data.items) ? data.items.find((i) => i?.id === id) : null;
-  const kept = item && (await keepCopy(env, { group: Number(group.id), host: String(group.identity), site: String(group.origin), rules: await copyRules(env, group, data) }, item, data.delegations));
+  const kept = item && (await keepFrom(env, groupSource(group), item, data.delegations, await copyRules(env, group, data)));
   if (kept) await kept.statement.run();
   return kept ? groupCopy(env, group, id, people) : null;
 }

@@ -23,8 +23,9 @@ import { bodyJson, friendCalling } from "../signed/calls.js";
 import { signedGroup } from "../groups/groupjoin.js";
 import { receiveGroupNote } from "../groups/groupcopies.js";
 import { delegationsFor, itemForCaller, signingKeyOf, peopleFor } from "../friends/friendhost.js";
-import { keepItem, trimFriend } from "../friends/friendcopies.js";
-import { copyAllowance, countCopies, friendCopies } from "./copies.js";
+import { trimFriend } from "../friends/friendcopies.js";
+import { copyAllowance, countCopies, friendCopies, keepFrom } from "./copies.js";
+import { friendSource } from "./sources.js";
 import { listEntries } from "../signed/listhost.js";
 import { identityState, learnPeopleIn } from "../signed/identities.js";
 import { TAKEN_SQL } from "../friends/sentchecks.js";
@@ -217,7 +218,7 @@ async function receiveItem(env, url, work, { connection, person }, me, note) {
   // Within today's allowance of copies from this friend (friendcopies.js: security review 2026-11 H3, M6): past it, the
   // post comes at the next pull of their site instead.
   if (!(await copyAllowance(env.DB, friendCopies(connection.id)))) return json({ ok: true }, 202);
-  const kept = await keepItem(env, connection, person, note.item, note.delegations);
+  const kept = await keepFrom(env, friendSource(connection, person), note.item, note.delegations);
   if (!kept) return json({ error: "That isn't a post of theirs." }, 400);
   await env.DB.batch([kept.statement, countCopies(env.DB, friendCopies(connection.id), 1)]);
   await trimFriend(env, connection);

@@ -1,8 +1,8 @@
 // Pulling a friend's site: what this site asks it for, and when. Their newest posts at most once an hour (PULL_SECONDS)
 // and when Home is opened (pullNew), in signed calls of up to PAGES pages; a first refusal asked again after
 // AGAIN_SECONDS; a move followed to the new address; older posts read on request and kept a day; photo links and
-// profile pictures renewed before they run out. How each answer is checked and kept is friendcopies.js's (keepItem,
-// trimFriend); how a friend's site last answered is kept on their row (noteAnswer).
+// profile pictures renewed before they run out. How each answer is checked and kept is copies.js keepFrom and
+// friendcopies.js trimFriend; how a friend's site last answered is kept on their row (noteAnswer).
 import { checkBirthday, keepFriendBirthday } from "../posts/birthdays.js";
 import { rateWindow } from "../base/limits.js";
 import { busyUntil, callFriend, friendPerson, switchConnection } from "../signed/calls.js";
@@ -16,8 +16,9 @@ import { ownMove } from "../owner/owner.js";
 import { friendSql } from "../copies/predicates.js";
 import { attempt } from "../base/errors.js";
 import { rememberPicture } from "./friends.js";
-import { friendItems, keepItem, trimFriend } from "./friendcopies.js";
-import { copyAllowance, countCopies, friendCopies, LINKS_AGAIN, linksRunningOut } from "../copies/copies.js";
+import { friendItems, trimFriend } from "./friendcopies.js";
+import { copyAllowance, countCopies, friendCopies, keepFrom, LINKS_AGAIN, linksRunningOut } from "../copies/copies.js";
+import { friendSource } from "../copies/sources.js";
 
 export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/signed-conversations.md decision 12)
 const PAGES = 3;
@@ -137,7 +138,7 @@ async function pullFrom(env, from, connection, { since: again = null } = {}) {
     const items = sent.slice(0, Math.min(PAGE_ITEMS, await copyAllowance(env.DB, friendCopies(connection.id))));
     let taken = 0;
     for (const item of items) {
-      const kept = await keepItem(env, connection, person, item, data.delegations);
+      const kept = await keepFrom(env, friendSource(connection, person), item, data.delegations);
       if (!kept) continue;
       statements.push(kept.statement);
       count++;
@@ -267,7 +268,7 @@ export async function olderItems(env, from, connection, before) {
   const statements = [];
   const ids = [];
   for (const item of Array.isArray(data.items) ? data.items.slice(0, 20) : []) {
-    const kept = await keepItem(env, connection, person, item, data.delegations);
+    const kept = await keepFrom(env, friendSource(connection, person), item, data.delegations);
     if (!kept) continue;
     statements.push(kept.statement,
       db.prepare("UPDATE copies SET kept_until = ? WHERE id = ? AND connection_id = ?").bind(now() + OLDER_KEPT, item.id, connection.id));

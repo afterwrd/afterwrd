@@ -1,6 +1,6 @@
 // What this site keeps of other sites' posts (copies), the same for a friend's and a group's: keeping a post as its
 // first record says, checked as it arrives (keepCopy: signed by its writer, for that host, never moved between
-// sources); the daily allowance a friend or group may use of this site (copyAllowance, counted in the same batch as the
+// sources; keepFrom says which); the daily allowance a friend or group may use of this site (copyAllowance, counted in the same batch as the
 // keep); the one-statement trim to their newest posts and events still to come (trimCopies); tidying what another
 // site says about a post (likes, tallies); and reading a kept copy back for a page (copyFromRow). Friends' and groups'
 // own files call these with which one it is (friendcopies.js, groupcopies.js).
@@ -80,7 +80,7 @@ export async function trimCopies(db, column, id, keep, acted) {
  * a post is worked out from what's signed (signedNow), not from what its host says it says; `rules` ({owner, admins})
  * say who may call off someone's event in a group. Returns {statement (keeping it), record, content} or null.
  */
-export async function keepCopy(env, { connection = null, group = null, host, author = null, rules = null, site }, item, delegations) {
+async function keepCopy(env, { connection = null, group = null, host, author = null, rules = null, site }, item, delegations) {
   if (!isId(item?.id) || !(Number(item.taken) <= now() + TAKEN_AHEAD)) return null;
   const got = await checkRecord(item.sent, { ...lookupsWith(env, delegations), at: Number(item.taken) });
   if (!got || got.fp !== item.id || got.record.kind !== "item" || got.record.host !== host || (author && got.record.author !== author)) return null;
@@ -149,6 +149,20 @@ export async function keepCopy(env, { connection = null, group = null, host, aut
       row.created_at, row.changed_at, row.tally, row.list_n, row.list_head);
   return { statement, record: got.record, content, row };
 }
+
+/**
+ * A post as `src`'s site sent it, checked for keeping as a copy (keepCopy): a friend's must be theirs, on their own
+ * site; a group's may be any member's, on the group's site, with `rules` saying who may call off someone's event there.
+ * Returns {statement (keeping it), record, content, row} or null.
+ * @param {Env} env
+ * @param {Source} src
+ * @param {any} item
+ * @param {any} delegations
+ * @param {{ owner: string, admins: Set<string> } | null} [rules]
+ */
+export const keepFrom = (env, src, item, delegations, rules = null) => keepCopy(env, src.kind === "friend"
+  ? { connection: src.id, host: src.person, author: src.person, site: src.origin }
+  : { group: src.id, host: src.host, site: src.origin, rules }, item, delegations);
 
 /**
  * A post as its signed records say it is now, a friend's or a group's: its first record, then those
