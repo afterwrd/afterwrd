@@ -84,7 +84,7 @@ const COMMENTS_OFF_SAID = "Comments are turned off on this post.";
  */
 export async function takeRecord(db, { sent, host, lookups, taken = Math.floor(Date.now() / 1000), group = null, owner = null }) {
   // The site's own owner's record, from their browser here: stamped as it's taken, as this site stamps what it passes
-  // on to other sites (keys.js stampSent; records.js). Nothing else here is ever by them.
+  // on to other sites (keys.js stampOwnRecord; records.js). Nothing else here is ever by them.
   if (sent?.stamp === undefined && host.privateKey && typeof sent?.record === "string") {
     const bytes = fromB64url(sent.record);
     if (bytes && parseRecord(bytes)?.author === host.person) sent = { ...sent, stamp: await makeStamp(host.privateKey, await fingerprintOf("record", bytes), taken) };

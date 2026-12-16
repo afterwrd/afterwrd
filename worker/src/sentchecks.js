@@ -24,7 +24,7 @@ import { checkRoles } from "./groupcopies.js";
 import { contentOf, parseRecord, recordOf } from "../public/static/records.js";
 import { checkAs, decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { checkDelegation } from "./identity.js";
-import { heldDelegation, ownDelegation, stampSent } from "./keys.js";
+import { heldDelegation, ownDelegation, stampOwnRecord } from "./keys.js";
 import { isId, now } from "./util.js";
 import { getSetting, SETTING, setSetting } from "./settings.js";
 import { ownHost, ownIdentity, ownProfile } from "./owner.js";
@@ -272,7 +272,7 @@ async function resend(env, from, where, row) {
   const record = recordOf(kept);
   const delegation = record && (await ownDelegation(env.DB, record.key));
   if (!delegation) return false; // signed by a browser that can't sign any more: the owner deletes it again
-  const sent = await stampSent(env, kept);
+  const sent = await stampOwnRecord(env, kept);
   const profile = await ownProfile(env.DB);
   const body = { sent, delegation, ...(profile && { profile }) };
   // A group's members list (leaving) is the group's own id; everything else is on a post.

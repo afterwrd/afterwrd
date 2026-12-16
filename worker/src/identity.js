@@ -143,7 +143,7 @@ function classify(before, after) {
 }
 
 /** The person who owns the group whose chain this is (its first document's `owner`), or null for a person's own chain. */
-export function ownerOf(chain) {
+export function groupOwnerOf(chain) {
   const first = Array.isArray(chain) && chain[0]?.bytes instanceof Uint8Array ? parseIdentity(chain[0].bytes) : null;
   return first?.owner ?? null;
 }

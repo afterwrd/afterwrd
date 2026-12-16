@@ -13,7 +13,7 @@ import { rateWindow } from "./limits.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./threads.js";
 import { busyText, busyUntil, callFriend, friendPerson, isDuplicate, switchConnection } from "./calls.js";
 import { fetchIdentity, identityState, keepNewerProfile, learnPeopleIn, checkProfile, signersIn } from "./identities.js";
-import { ownDelegation, stampSent } from "./keys.js";
+import { ownDelegation, stampOwnRecord } from "./keys.js";
 import { checkReceipts, queueReceipts } from "./receipts.js";
 import { compareMine, compareThread, keepSent, TAKEN_SQL, willRetry } from "./sentchecks.js";
 import { checkRecord } from "./records.js";
@@ -740,7 +740,7 @@ export async function relayRecord(request, env, url, connectionId, id) {
   // This site passes on only what its owner's browsers signed: the delegation behind it, kept here.
   const delegation = await ownDelegation(env.DB, record.key);
   if (!delegation) return refused("This browser can't sign for you any more. Sign out and sign in again.");
-  sent = await stampSent(env, sent);
+  sent = await stampOwnRecord(env, sent);
   // With the owner's signed name, so the host can name them to everyone else in the thread, friends of theirs or not.
   const profile = await ownProfile(env.DB);
   let answer;

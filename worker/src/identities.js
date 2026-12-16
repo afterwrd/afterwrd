@@ -9,7 +9,7 @@
 // fork), the one its own site serves is kept, and one from anywhere else is dropped: a passkey that was ever in it can
 // sign another version of any document from its time, long after it was removed, so a fork proves nothing against the
 // owner (security review 2026-12 A4).
-import { checkDelegation, forked, moveOf, ownerOf, parseIdentity, readIdentity } from "./identity.js";
+import { checkDelegation, forked, moveOf, groupOwnerOf, parseIdentity, readIdentity } from "./identity.js";
 import { readBytesLimited, siteOrigin } from "./sites.js";
 import { b64url, checkAs, decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { isId, json, now } from "./util.js";
@@ -68,7 +68,7 @@ export async function noteSeen(db, chain) {
  * @param {number} [at] @param {{ own?: boolean }} [options]
  */
 export async function readChain(db, chain, firstSeen, at = now(), { own = false } = {}) {
-  const ownerId = ownerOf(chain);
+  const ownerId = groupOwnerOf(chain);
   const owner = ownerId ? await stateIn(db, ownerId) : null;
   if (ownerId && !owner) return null;
   return readIdentity(chain, firstSeen, at, { owner, confirmed: firstSeen.confirmed ?? (() => null), own });
@@ -94,7 +94,7 @@ async function cleanest(db, chain, firstSeen, at) {
  */
 export async function learnIdentity(env, chain, { owner = null, from = null } = {}) {
   const db = env.DB;
-  if (ownerOf(chain) && owner && !ownerOf(owner)) await learnIdentity(env, owner);
+  if (groupOwnerOf(chain) && owner && !groupOwnerOf(owner)) await learnIdentity(env, owner);
   const firstSeen = await seenTimes(db, chain);
   const at = now();
   const found = await cleanest(db, chain, firstSeen, at);
@@ -409,10 +409,10 @@ async function confirmLater(env, person) {
  */
 async function readOffered(db, chain, owner, { confirmed = false } = {}) {
   const at = now();
-  const ownerId = ownerOf(chain);
+  const ownerId = groupOwnerOf(chain);
   let ownerState = null;
   if (ownerId) {
-    ownerState = owner && !ownerOf(owner) ? await readIdentity(owner, await seenTimes(db, owner), at) : null;
+    ownerState = owner && !groupOwnerOf(owner) ? await readIdentity(owner, await seenTimes(db, owner), at) : null;
     if (ownerState?.id !== ownerId) ownerState = await stateIn(db, ownerId);
     if (!ownerState) return null;
   }
@@ -590,7 +590,7 @@ export async function handleIdentity(request, env, url) {
     // A group's site (step 6) gives its owner's identity too, which a reader needs to check the group's.
     const chain = JSON.parse(String(row.chain));
     const decoded = parseChain(chain);
-    const ownerId = ownerOf(decoded);
+    const ownerId = groupOwnerOf(decoded);
     const owner = ownerId && (await env.DB.prepare("SELECT chain FROM identities WHERE person = ?").bind(ownerId).first());
     // How many of its documents have been decided here (all but a change still waiting): other sites wait for this
     // site to say a change has taken effect before it does there (confirmFrom; security review 2026-11 M1).

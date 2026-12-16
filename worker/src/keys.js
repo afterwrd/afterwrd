@@ -195,7 +195,7 @@ export async function handleKeys(request, env, url, owner) {
   // Moved away: the identity is the new site's now, and changes to it are made there (its passkeys sign it).
   const gone = request.method === "POST" ? await ownMove(env.DB, url.origin) : null;
   if (gone?.done) return json({ error: `You've moved to ${new URL(gone.to).host}. Change your identity there.` }, 410);
-  if (route === "POST /_admin/keys/profile") return await keepProfile(env, owner, await readJson(request));
+  if (route === "POST /_admin/keys/profile") return await keepOwnProfile(env, owner, await readJson(request));
   const body = await readJson(request);
   try {
     if (route === "POST /_admin/keys/start") return await start(env, url, owner, body);
@@ -347,7 +347,7 @@ export async function appendDocument(env, own, entry, { tell = true } = {}) {
  * allowed the key at that time rather than at the host's word for when it took it (security review 2026-11 M2).
  * @template {{ record: string }} T @param {Env} env @param {T} sent @returns {Promise<T & { stamp: { at: number, sig: string } }>}
  */
-export async function stampSent(env, sent) {
+export async function stampOwnRecord(env, sent) {
   const { privateKey } = await hostingKey(env);
   return { ...sent, stamp: await makeStamp(privateKey, await fingerprintOf("record", fromB64url(sent.record)), now()) };
 }
@@ -583,7 +583,7 @@ export async function identitySummary(env) {
 const PROFILE_SECONDS = 600;
 
 /** POST /_admin/keys/profile {bytes, key, signature}: a browser signed the owner's profile with its key. */
-async function keepProfile(env, owner, { bytes: text, key, signature }) {
+async function keepOwnProfile(env, owner, { bytes: text, key, signature }) {
   const own = await ownPerson(env.DB);
   const bytes = typeof text === "string" ? fromB64url(text) : null;
   const profile = bytes && decode(bytes);

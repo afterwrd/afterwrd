@@ -51,7 +51,7 @@ export async function makeStamp(privateKey, fp, at) {
 
 /**
  * The stamp on its owner's signed profile or birthday say-so (`kind`, its `bytes`): their site's word that it kept it
- * then (keys.js keepProfile, birthdays.js keepBirthday; security review 2026-12 A3), as on a record. {at, sig}.
+ * then (keys.js keepOwnProfile, birthdays.js keepBirthday; security review 2026-12 A3), as on a record. {at, sig}.
  * @param {CryptoKey} privateKey @param {"profile" | "birthday"} kind @param {Uint8Array} bytes @param {number} at
  */
 export async function stampKept(privateKey, kind, bytes, at) {

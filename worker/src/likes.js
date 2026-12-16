@@ -5,7 +5,7 @@
 // that's its owner, who reads them here; in a group, the group tells the writer's site alone (memberItem, `likes`).
 // Nobody else sees a count, or who. The liker's own site remembers what they've liked (`liked`), to fill in the heart.
 // A like is never news: no notification, no notice, no note.
-import { ownDelegation, stampSent } from "./keys.js";
+import { ownDelegation, stampOwnRecord } from "./keys.js";
 import { checkRecord } from "./records.js";
 import { lookupsFor, namesFor, sentDelegationOf, withDelegation } from "./items.js";
 import { callFriend } from "./calls.js";
@@ -132,7 +132,7 @@ export async function relayLike(request, env, url, { id, connectionId = null, gr
   }
   const delegation = await ownDelegation(db, record.key);
   if (!delegation) return refused("This browser can't sign for you any more. Sign out and sign in again.");
-  const body = { sent: await stampSent(env, sent), delegation };
+  const body = { sent: await stampOwnRecord(env, sent), delegation };
   const there = connectionId !== null
     ? await db.prepare(`SELECT origin, name FROM connections WHERE id = ? AND ${friendSql()}`).bind(connectionId).first()
     : group && { origin: group.origin, name: group.name };

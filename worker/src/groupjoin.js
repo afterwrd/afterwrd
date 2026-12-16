@@ -13,7 +13,7 @@ import { fetchIdentity, hostingKeyFor, identityState, learnPeopleIn, signersIn }
 import { checkList } from "./lists.js";
 import { fitToKeep, keepThread, keptList } from "./threads.js";
 import { MemberRules } from "./members.js";
-import { ownDelegation, stampSent } from "./keys.js";
+import { ownDelegation, stampOwnRecord } from "./keys.js";
 import { recordOf } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
 import { isId, now, Refusal } from "./util.js";
@@ -42,8 +42,8 @@ async function ready(env, sent, kinds, list) {
   const delegation = await ownDelegation(env.DB, record.key);
   if (!delegation) throw new Refusal("This browser can't sign for you any more. Sign out and sign in again.");
   const profile = await ownProfile(env.DB);
-  // `sent` as it goes: stamped by this site (keys.js stampSent).
-  const stamped = await stampSent(env, sent);
+  // `sent` as it goes: stamped by this site (keys.js stampOwnRecord).
+  const stamped = await stampOwnRecord(env, sent);
   return { record, sent: stamped, body: { sent: stamped, delegation, ...(profile && { profile }) } };
 }
 

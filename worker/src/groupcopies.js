@@ -12,7 +12,7 @@
 //     POST /_groups/<id>/items/<item>/records   form: sent (JSON), back: a comment, edit, delete, vote, answer, end,
 //                                               change, or (an admin) remove or calloff
 // - notes from the group (POST /_p/notes, notes.js): receiveGroupNote.
-import { ownDelegation, stampSent } from "./keys.js";
+import { ownDelegation, stampOwnRecord } from "./keys.js";
 import { likedHere } from "./likes.js";
 import { EDIT_SECONDS, rateWindow } from "./limits.js";
 import { blockedAmong, isBlocked } from "./blocks.js";
@@ -519,8 +519,8 @@ async function ready(env, group, sent, check) {
   const delegation = await ownDelegation(env.DB, record.key);
   if (!delegation) throw new Refusal("This browser can't sign for you any more. Sign out and sign in again.");
   const profile = await ownProfile(env.DB);
-  // `sent` as it goes: stamped by this site (keys.js stampSent).
-  return { record, sent: await stampSent(env, sent), delegation, ...(profile && { profile }) };
+  // `sent` as it goes: stamped by this site (keys.js stampOwnRecord).
+  return { record, sent: await stampOwnRecord(env, sent), delegation, ...(profile && { profile }) };
 }
 
 /**
