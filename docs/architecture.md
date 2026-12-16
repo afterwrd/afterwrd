@@ -38,6 +38,215 @@ Most of what the owner sees goes through `renderArchive` in
 [`src/pages/routes.js`](../worker/src/pages/routes.js). The other signed-in areas (`/_admin`, `/_cloudflare/`,
 `/_push/`, `/_groups/`, and so on) have a handler each, which follows the action rules below.
 
+## Where things are
+
+`worker/src/` is in folders by area. A file's name says what it's about, and is unique outside `views/` and `pages/`
+(where a loader and its view share a name). Every file in `src/` is listed here: `npm run check` fails if one is
+missing (`scripts/where.mjs`), so when you add, move or rename a file, add its line too.
+
+**At the top: the front door and the router.**
+- `index.js`: the Worker's front door: hands every request to the site's own object, apart from updates, answered here.
+- `app.js`: everything a request goes through inside the site's object: headers, the one `Origin` check, the routes.
+- `calltable.js`: which `/_p/` calls other sites may make, one table for a person's site and one for a group's.
+- `redrawn.js`: a form sent in place gets the page it redraws in the same answer (`Afterwrd-Redraw`).
+- `tabswitch.js`: going from one header tab to another keeps Home as the page back goes to.
+
+**`base/`: knows nothing of features.** The database, the objects, limits and small helpers.
+- `util.js`: small helpers used all over: answers, `pageData`, `Refusal`, time, text, hashing, ids, cookies.
+- `errors.js`: what went wrong lately, kept for the owner to see.
+- `later.js`: work to finish after the answer has gone (the request's `waitUntil`).
+- `nonce.js`: which scripts a page may run (the Content-Security-Policy's nonce).
+- `static.js`: the files in `public/`, each checked against the release before it's sent.
+- `live.js`: what's changed since an open page loaded (`/_live`).
+- `sqlite.js`: the site's database, in its own object's SQLite, with D1's interface.
+- `migrate.js`: brings the database up to date; knows a database too old or too new for this version.
+- `statements.js`: how a migration file is split into statements.
+- `settings.js`: the `settings` table, with every key the site uses named once.
+- `objects.js`: how the site reaches its own Durable Objects, and the one check they make of callers.
+- `outbox.js`: the Durable Object class: the site's database object, and notes waiting to go to other sites.
+- `media.js`: photos and videos, stored by their SHA-256 in Durable Objects.
+- `limits.js`: limits that go by time, and shared caps.
+- `allowances.js`: what other sites may ask of this one in a day.
+- `counted.js`: "count, then write, in one statement" for the log tables.
+- `timing.js`: how long a request waited on the database and other sites, for the owner's browser tools.
+- `hosting.js`: where the site runs (Cloudflare, or a server of its own) and what differs.
+- `version.js`: what a version looks like, and which of two is newer.
+
+**`signed/`: the signed layer every site speaks** (PROTOCOL.md sections 2 to 6; see "The signed layer" below).
+- `identitychain.js`: reading a chain of identity documents: who may sign what, and from when. Pure checks.
+- `identities.js`: other people's identities as this site learns them, and this site's own at `/.well-known/afterwrd`.
+- `recordcheck.js`: checking a record wherever it arrives, and the stamps sites put on what they pass on.
+- `lists.js`: an item's list of records, its running head, and the rules for what may go on it.
+- `listhost.js`: the host's side: taking a record onto a list, and reading a list back.
+- `signedcalls.js`: signing and checking a call between sites with the caller's hosting key.
+- `calls.js`: making and answering signed calls about the owner (who's calling, busy answers, retries).
+- `sites.js`: other sites' addresses, reading what they answer, and the few unsigned calls.
+- `names.js`: names as the owner here knows people.
+
+**`owner/`: the owner.** Signing in, devices, keys, recovery and their phone.
+- `auth.js`: passkey sign-in, sessions, and `safeNext`/`backTo` for every redirect.
+- `admin.js`: the owner's area (`/_admin`): Your devices, and the routes behind it.
+- `keys.js`: the owner's keys: the hosting key, browser keys, and changes to the identity.
+- `owner.js`: who the owner is, as this site keeps it: the readers every request leans on.
+- `recover.js`: getting back in without a passkey, through the Cloudflare account.
+- `push.js`: notifications on the owner's phones and computers, for events and mentions only.
+- `webpush.js`: Web Push itself: sending to a device's push service.
+- `buzz.js`: how many mentions may reach the owner's phones.
+
+**`posts/`: the owner's posts, photos and events**, and what friends see of them.
+- `items.js`: the owner's own signed posts: written in the browser, hosted in lists, shown from them.
+- `itemkinds.js`: polls and events as signed items: the rules a host checks.
+- `polls.js`: polls: checking one, and counting choices.
+- `events.js`: the owner's events: reading a form for the browser to sign.
+- `calendar.js`: the event model for every kind of site: fields, dates, repeats, calendars.
+- `birthdays.js`: birthdays: letting friends know, and the birthday post.
+- `diary.js`: the diary: posts for nobody but the owner, locked in their browser.
+- `likes.js`: likes on posts and photos.
+- `photos.js`: photos and albums made here, and choosing a profile picture and cover.
+- `photofiles.js`: the photos the owner adds, shared by posts and albums.
+- `share.js`: what this site shows a friend's site of the owner's Facebook archive and albums, and photo links.
+
+**`friends/`: being friends.**
+- `connect.js`: making friends: Connect links, asking without one, introductions.
+- `friendcalls.js`: what a friend's site may ask of this one besides posts and notes.
+- `friendhost.js`: what this site tells friends' sites about the owner's signed posts.
+- `friendcopies.js`: friends' signed posts as this site keeps and checks them.
+- `audiences.js`: the owner's friend lists, for choosing who sees a post.
+- `blocks.js`: blocking, by key.
+- `mutes.js`: muting, by key, lighter than blocking.
+- `peoplelists.js`: what blocking and muting share: a list of people set aside by key.
+- `sentchecks.js`: what became of what the owner sent elsewhere.
+- `forgetting.js`: what this site forgets when a friend goes.
+
+**`copies/`: shared by friends and groups.** What this site keeps of other sites, and the notes between them.
+- `threads.js`: conversations as this site checked them, so opening one again asks only for what's new.
+- `notes.js`: notes between sites about signed posts, so a site hears of something new without asking.
+- `receipts.js`: mention receipts: the host's receipt for a comment that mentions someone, sent on to them to check.
+- `predicates.js`: the SQL conditions on friends' and groups' rows that many files ask, named once.
+
+**`groupsite/`: what runs as a group's own Worker.**
+- `groups.js`: a group's Worker (group mode): its routes, settings, and closing.
+- `groupidentity.js`: a group's identity, owned by the person who made it.
+- `groupmembers.js`: the group's signed members list, on the group's own site.
+- `memberrules.js`: the rules of a members list.
+- `groupposts.js`: a group's posts as signed items, on the group's own site.
+- `reports.js`: "Tell the admins" and "Tell Ann": raising something with whoever runs a space.
+
+**`groups/`: this person's groups, from their own site.**
+- `membership.js`: groups from a person's site: reading them, joining, admin calls.
+- `groupjoin.js`: what the owner signs about a group's members list.
+- `groupcopies.js`: a group's signed posts as this site keeps and checks them.
+- `groupsites.js`: starting a group: making its Worker in the owner's Cloudflare account.
+
+**`update/`: the code itself.** Releases, updating, installing and checks.
+- `update.js`: the Update page's work: installing a newer release over this one.
+- `auto.js`: automatic updates, for the site and its groups, put back if they don't work.
+- `deploy.js`: installing or updating a Worker through Cloudflare's API; recognising afterwrd's Workers.
+- `cloudflare.js`: Cloudflare's sign-in (OAuth with PKCE) and the tokens it gives.
+- `releases.js`: the signed list of releases, and checking it.
+- `checks.js`: checking a friend's site: the code and setup it runs.
+- `friendchecks.js`: friends' automatic checks of each other.
+- `friendversions.js`: which release each friend's site runs.
+
+**`move/`: downloads, imports and moving a site.**
+- `export.js`: Download everything: the rows, a page at a time, for the browser to zip.
+- `importer.js`: the Facebook import, sent by the browser a section at a time.
+- `move.js`: Bring everything over: another afterwrd site's download, taken in whole.
+- `movein.js`: moving a site with its identity: the new site's side, and the old site's answer.
+- `facebookfriends.js`: reading a friend's shared Facebook archive and albums from their site.
+
+**`pages/`: the owner's page loaders** (rule 1 below). `routes.js` lists every page.
+- `routes.js`: the `ROUTES` table and the frame every page is drawn in.
+- `data.js`: what the loaders share: page sizes, queries, `together()`.
+- `home.js`: Home, and what it starts in the background.
+- `facebook.js`: the Facebook download's pages, Posts and Photos.
+- `posts.js`: a post's own page, the owner's or a friend's.
+- `friends.js`: Friends, the owner's lists, and a friend's page.
+- `groups.js`: Groups and Events: the list, a group's pages, joining and making one.
+- `notifications.js`: the Notifications page's list.
+
+**`views/`: drawing** (rule 2 below). They read nothing and change nothing.
+- `html.js`: the `html` template, which escapes everything unless it's `raw()`.
+- `layout.js`: the frame every signed-in page is drawn in (`pageDocument`, `page`, `ownerPage`).
+- `nav.js`: the header: logo, main menu, the owner's picture.
+- `assets.js`: each script's and stylesheet's address, fingerprint and integrity value.
+- `parts.js`: what several pages share: post and comment cards, threads, menus, polls, pagers.
+- `format.js`: formatting dates, text and links.
+- `icons.js`: the icons, as inline SVG.
+- `sign.js`: the `data-sign-*` attributes of a form the browser signs.
+- `home.js`: Home, Memories and Add to home screen.
+- `notices.js`: Home's notices.
+- `facebook.js`: the Facebook download's pages and Posts.
+- `items.js`: signed posts as pages show them.
+- `friends.js`: Friends and a friend's page.
+- `connections.js`: adding and introducing friends.
+- `groups.js`, `grouphead.js`: a group's pages, and the head each of them has.
+- `events.js`: events, their answers and the calendars.
+- `birthday.js`: the owner's birthday choices.
+- `photos.js`: adding photos to an album, choosing a picture or cover.
+- `notifications.js`: the Notifications page.
+- `reports.js`: telling whoever runs a space, and what's been raised.
+- `devices.js`: Your devices.
+- `checks.js`: how a friend's check of a site is shown.
+- `update.js`: the Update page.
+- `import.js`, `export.js`: the import, move and download pages.
+- `help.js`: Help, on every site and on afterwrd.app.
+- `pages.js`: the only pages for people who aren't signed in.
+
+**Beside `src/`:**
+- `worker/central/`: afterwrd.app and the installer (its own Worker; imports a few files from `src/`).
+- `worker/selfhost/`: running sites on a server of your own (its README says how).
+- `worker/public/static/`: the browser's scripts and styles: `ui/` for every page (from `data-` attributes),
+  `import/` and `export/` for those pages, `app/` for the home-screen app, and libraries such as `signed.js`,
+  `records.js` and `activity.js` that the Worker imports too.
+- `worker/migrations/`: the database's changes, starting from `0000_baseline.sql`.
+- `worker/scripts/`: releasing and signing, checks run by `npm run check`, and tools for the owner.
+- `worker/test/`: `quick.sh` (seconds) and `e2e/run.sh` (several sites talking to each other).
+
+## The signed layer
+
+Everything people write (posts, comments, edits, deletes, votes, answers, likes, joins) is a signed record, and every
+site checks what it's given rather than trusting whoever passed it on. The pieces, and where each is specified:
+
+- **An identity** (PROTOCOL.md 4; `signed/identitychain.js`, `signed/identities.js`, `owner/keys.js`): a person's
+  id is the fingerprint of their first identity document; later documents, each signed with their passkeys, add and
+  remove keys and move the site. A reader checks the whole chain, and asks "as it was when?", not "as it is now".
+- **A browser key** (PROTOCOL.md 4.10; `public/static/browserkey.js`, `owner/keys.js`): the owner's passkey signs a
+  delegation for a key made in this browser, which then signs records without a passkey prompt each time.
+- **A record** (PROTOCOL.md 5; made by `public/static/records.js`, checked by `signed/recordcheck.js`): one thing
+  someone did, signed by their browser key. The writer's own site stamps it as it passes it on.
+- **A list** (PROTOCOL.md 6; `signed/lists.js`, `signed/listhost.js`): every item's records, numbered by the item's
+  host, with a running head the host signs. The host checks each record before taking it; a reader checks the list
+  entry by entry, so a host can't change or drop what's on it unseen.
+- **An item** (PROTOCOL.md 7; `posts/items.js`, `posts/itemkinds.js`): a post, photo, poll or event: its first record
+  starts its list.
+- **A signed call** (PROTOCOL.md 2.3; `signed/signedcalls.js`, `signed/calls.js`, `calltable.js`): every call between
+  sites is signed with the caller's hosting key, so the answerer knows which site is asking.
+- **A copy** (PROTOCOL.md 8.7 to 8.9, 10.14; `friends/friendcopies.js`, `groups/groupcopies.js`, `copies/threads.js`):
+  what this site keeps of a friend's or a group's items, checked as above, so pages show them without asking again.
+- **A note** (PROTOCOL.md 9; `copies/notes.js`, `base/outbox.js`): a site telling its friends or members that
+  something changed, so they ask for it.
+
+## Things that need care
+
+These hold everywhere. A change that moves one of them says so, and says how it still holds.
+
+- **Every redirect goes through `safeNext` or `backTo`** (`owner/auth.js`), so nothing can send the owner off the site.
+- **One `Origin` check**, in `app.js`: a POST, PUT or DELETE from anywhere else is refused before any handler runs.
+- **Other sites' data goes first, this site's own fields after** (`{ ...theirs, id }`), so nothing a friend's or a
+  group's site sends can overwrite what this site decides.
+- **A limit is checked in the same statement that makes the change** (`base/counted.js`, rule "Limits" below), so
+  calls that arrive together can't all get past it.
+- **No keys in page data or downloads**: `pageData` (`base/util.js`) and `withoutKeys` take them out of what pages get,
+  and `move/export.js` lists every column a download carries (`test/exports.mjs` fails on one that looks secret).
+- **Everything a page shows is escaped** by the `html` template; `raw()` is only for HTML made here, and
+  `scripts/unescaped.mjs` fails `npm run check` on a new use.
+- **A change to a call, a record's shape or a signed field is a protocol change.** Other sites run other versions:
+  update PROTOCOL.md in the same commit, and say what an older site does with it.
+- **Migrations may change anything** (`base/migrate.js`): a newer database makes an older version stop and say so,
+  and an update that has changed the database isn't undone.
+- **Code that waits for something to happen** carries a `TRANSITION(<what>)` comment, so it can be found and removed.
+
 ## 1. Loaders: data, never HTML
 
 The `ROUTES` table in `routes.js` lists every page. The loaders themselves are beside it, one file per area, as
@@ -401,6 +610,6 @@ records, not specifications, and where they differ from `PROTOCOL.md` or the cod
 
 ## Checks
 
-- `npm run check`: type checks (JSDoc) for the server, the installer, the browser scripts and the service worker.
+- `npm run check`: type checks (JSDoc) for the server, the installer, the browser scripts and the service worker, and that "Where things are" above lists every file in `src/` (`scripts/where.mjs`).
   This also runs in CI on every push.
 - `npm run test:e2e`: the end-to-end tests, with several sites talking to each other. Run them before every release.
