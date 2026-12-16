@@ -6,7 +6,8 @@
 //   POST /_groups/<id>/point     -> {host, item, seen, prev, role_at}: what a record about the group's members says it
 //                                saw, from the list as this site has checked it
 //   POST /_groups/<id>/records   {sent}: an approve, remove, role, leave or (its owner) close, passed on
-// And a group calls this site's /_member/… with signed calls (signedGroup).
+// And a group calls this site's /_member/… with signed calls (signedGroup). Every call to a group goes through
+// callGroup, and the owner here's role in one is worked out from what's signed (signedRole).
 import { callFriend, isDuplicate } from "../signed/calls.js";
 import { checkCall } from "../signed/signedcalls.js";
 import { fetchIdentity, hostingKeyFor, identityState, learnPeopleIn, signersIn } from "../signed/identities.js";
@@ -19,8 +20,8 @@ import { decode, fromB64url } from "../../public/static/signed.js";
 import { isId, now, Refusal } from "../base/util.js";
 import { keepSent as keepSentAs, TAKEN_SQL, willRetry } from "../friends/sentchecks.js";
 import { admit } from "../base/allowances.js";
-import { ownHost, ownOrigin, ownerName, ownProfile } from "../owner/owner.js";
-import { groupSignedSql } from "../copies/predicates.js";
+import { ownerName, ownHost, ownOrigin, ownProfile } from "../owner/owner.js";
+import { groupSignedSql, isAdmin } from "../copies/predicates.js";
 
 /** The owner's newest record on a group's members list that this site sent (what their next one follows). */
 const lastSent = async (db, list) => (await db.prepare(`SELECT fp FROM sent WHERE item = ? AND ${TAKEN_SQL} ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(list).first())?.fp ?? null;
@@ -173,4 +174,60 @@ export async function signedGroup(request, env, url) {
   if (!caller) return null;
   await admit(env, String(group.identity)); // within its allowance here today, or refused (allowances.js)
   return group;
+}
+
+// --- calling a group, and the owner's role in it --------------------------------------------------------------------
+
+// A group's whole members list (groupmembers.js signedMembers): every join and approval, with each member's identity
+// and delegation, about 4.6 MB at 1,000 members (the scale run found 509 members past the usual 2 MB). Fetched
+// whole the first time a member's site checks it; after that, only what's new (checkedMembers).
+const MEMBERS_REPLY = 8_000_000;
+/** A call to a group's site, signed by this site (calls.js). Only groups with an identity are called. */
+export const callGroup = async (env, group, path, body) => {
+  if (!group.identity) throw new Refusal("This group isn't set up, so it can't be asked anything.");
+  return callFriend(env, await ownOrigin(env.DB), String(group.origin), path, { ...(body !== undefined && { body }), timeout: 25_000,
+    ...(/^\/_group\/(admin\/)?members(\/list)?(\?|$)/.test(path) && { maxReply: MEMBERS_REPLY }) });
+};
+
+const MEMBERS_AGAIN_SECONDS = 86400;
+
+/**
+ * The group's members list read again and checked (groupjoin.js checkedMembers), when the group says something only
+ * that list can show (that its owner closed it; that the owner here is an admin) and what this site keeps doesn't say
+ * so: at most once a day a group, or a group could have this site read it every time it asks. A close found there is
+ * kept, as its note would have been (groupcopies.js groupClosed). Returns what checkedMembers does, or null.
+ * @param {Env} env @param {Row<"groups">} group
+ */
+export async function membersAgain(env, group) {
+  const at = now();
+  const claimed = await env.DB.prepare("UPDATE groups SET members_checked_at = ? WHERE id = ? AND COALESCE(members_checked_at, 0) <= ?")
+    .bind(at, group.id, at - MEMBERS_AGAIN_SECONDS).run();
+  if (!claimed.meta.changes) return null;
+  const checked = await checkedMembers(env, group, (path) => callGroup(env, group, path)).catch(() => null);
+  if (!checked) return null;
+  const close = [...((await keptList(env.DB, String(group.identity))) ?? []), ...checked.entries].find((e) => e.record?.kind === "close");
+  if (close && Number.isSafeInteger(close.taken) && isId(close.fp)) {
+    await env.DB.prepare("UPDATE groups SET closed_at = ?, closed_by = ? WHERE id = ? AND closed_by IS NULL").bind(close.taken, close.fp, group.id).run();
+  }
+  return checked;
+}
+
+/**
+ * The owner here's role in `group` as what's signed says, never on the group's word alone: "owner" if the group's
+ * identity names them; "admin" if its members list, as this site checked it, says its owner made them one (read again
+ * from the group at most once a day, when the group says so and what's kept doesn't); otherwise "member".
+ * @param {Env} env @param {Row<"groups">} group @returns {Promise<"owner" | "admin" | "member">}
+ */
+export async function signedRole(env, group) {
+  const host = group.identity ? String(group.identity) : null;
+  const state = host && (await identityState(env, host));
+  const owner = state?.current.owner ? String(state.current.owner) : null;
+  if (!host || !owner) return "member";
+  const me = await ownHost(env);
+  if (owner === me.person) return "owner";
+  const kept = await keptList(env.DB, host);
+  if (kept && (await new MemberRules({ host, list: host, owner }).carryOn(kept)).roleOf(me.person) === "admin") return "admin";
+  if (!isAdmin(group)) return "member";
+  const checked = await membersAgain(env, group);
+  return checked?.rules.roleOf(me.person) === "admin" ? "admin" : "member";
 }

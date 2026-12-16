@@ -27,7 +27,8 @@ import { keepKnown, namesFor } from "../posts/items.js";
 import { checkHead, checkList, dateList, headOf } from "../signed/lists.js";
 import { makeRules } from "../groupsite/memberrules.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "../copies/threads.js";
-import { groupGoneHere, isAdmin, membersAgain, refresh, signedRole } from "./membership.js";
+import { groupGoneHere, refresh } from "./membership.js";
+import { membersAgain, signedRole } from "./groupjoin.js";
 import { parseGroup } from "./groupparse.js";
 import { keepNotice, tellMention } from "../copies/notes.js";
 import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "../owner/buzz.js";
@@ -45,7 +46,7 @@ import { decode, fromB64url } from "../../public/static/signed.js";
 import { htmlResponse, isId, json, now, Refusal, withoutKeys } from "../base/util.js";
 import { chargedTo, keepGroupUsage } from "../base/allowances.js";
 import { ownHost, ownProfile } from "../owner/owner.js";
-import { CLOSE_SECONDS, groupSignedSql } from "../copies/predicates.js";
+import { CLOSE_SECONDS, groupSignedSql, isAdmin } from "../copies/predicates.js";
 import { attempt } from "../base/errors.js";
 
 const REPORT_NOTICES = 20; // a day from one group: things raised with its admins (reports.js)

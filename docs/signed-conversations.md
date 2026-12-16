@@ -1250,7 +1250,7 @@ It will be a breaking migration: a holding page, and no rollback.
      admin, Remove and Leave are buttons that sign the record in the browser; the site first says where the list is up
      to (from the list as it has checked it; for a join, from the link; for someone waiting, from their join's receipt),
      then passes it on and keeps it in `sent` with the group's receipt. A group calls `/_member/…` signed
-     (`signedGroup`). Calls to the group are signed for a group with an identity (`membership.js call`).
+     (`signedGroup`). Calls to the group are signed for a group with an identity (`groupjoin.js callGroup`).
    - **Groups without an identity** carry on with their keys until 6e. Posts, comments and events in a signed group
      still go through the old routes (now with signed calls) until 6c.
    - **Tests:** 13 unit checks in `lists.mjs` (joining, waiting, letting in, admins, `role_at` after a role is taken

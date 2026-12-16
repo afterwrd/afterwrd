@@ -30,9 +30,7 @@ import { deleteGroupSite, startGroup } from "./groupsites.js";
 import { handleGroupIdentity } from "../groupsite/groupidentity.js";
 import { callFriend, isBehind } from "../signed/calls.js";
 import { outbox } from "../base/objects.js";
-import { checkedMembers, joinPoint, joinSigned, membersPoint, relayGroupRecord, signedGroup, waitingPoint } from "./groupjoin.js";
-import { keptList } from "../copies/threads.js";
-import { MemberRules } from "../groupsite/memberrules.js";
+import { callGroup, joinPoint, joinSigned, membersPoint, relayGroupRecord, signedGroup, waitingPoint } from "./groupjoin.js";
 import { checkRoles, postSigned, relayToGroup } from "./groupcopies.js";
 import { lookupsWith } from "../friends/friendcopies.js";
 import { identityState, learnPeopleIn, signersIn } from "../signed/identities.js";
@@ -41,28 +39,16 @@ import { checkHead, headOf } from "../signed/lists.js";
 import { messagePage } from "../views/pages.js";
 import { callSite, linkTarget } from "../signed/sites.js";
 import { cleanName, htmlResponse, ID_PATTERN, idOrNull, isId, isSaid, json, now, readJson, Refusal } from "../base/util.js";
-import { ownHost, ownOrigin, ownerName } from "../owner/owner.js";
-import { closingOf, groupJoinedSql, groupSignedSql } from "../copies/predicates.js";
+import { ownerName } from "../owner/owner.js";
+import { closingOf, groupJoinedSql, groupSignedSql, isAdmin } from "../copies/predicates.js";
 import { parseGroupMembers, text, unexpected } from "./groupparse.js";
 
 const LIKE_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/like$`);
 const RECORDS_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/records$`);
 
 const LINK_RE = /^\/_join\/([\w-]{40,100})$/;
-export const isAdmin = (group) => group.role === "owner" || group.role === "admin";
 
 // --- loading a group for its pages -----------------------------------------------------------------------------------------
-
-/** A call to a group's site, signed by this site (calls.js). Only groups with an identity are called. */
-// A group's whole members list (groupmembers.js signedMembers): every join and approval, with each member's identity
-// and delegation, about 4.6 MB at 1,000 members (the scale run found 509 members past the usual 2 MB). Fetched
-// whole the first time a member's site checks it; after that, only what's new (groupjoin.js checkedMembers).
-const MEMBERS_REPLY = 8_000_000;
-const call = async (env, group, path, body) => {
-  if (!group.identity) throw new Refusal("This group isn't set up, so it can't be asked anything.");
-  return callFriend(env, await ownOrigin(env.DB), String(group.origin), path, { ...(body !== undefined && { body }), timeout: 25_000,
-    ...(/^\/_group\/(admin\/)?members(\/list)?(\?|$)/.test(path) && { maxReply: MEMBERS_REPLY }) });
-};
 
 /**
  * Tells every group the owner's in that their identity has changed (keys.js appendDocument: a passkey, the recovery
@@ -89,7 +75,7 @@ export async function tellGroupsAfter(env, after, limit) {
   ]);
   const length = Number(/** @type {any} */ (own.results[0])?.length ?? 0);
   const groups = /** @type {any[]} */ (results);
-  await Promise.all(groups.map((g) => call(env, g, "/_group/member/identity", { length }).catch(() => null)));
+  await Promise.all(groups.map((g) => callGroup(env, g, "/_group/member/identity", { length }).catch(() => null)));
   return { told: groups.length, more: groups.length === limit ? Number(groups.at(-1).id) : null };
 }
 
@@ -108,52 +94,9 @@ export async function refresh(db, group, info) {
     .bind(group.name, group.about, group.role, group.host_name, pinned, albums, group.id).run();
 }
 
-const MEMBERS_AGAIN_SECONDS = 86400;
-
-/**
- * The group's members list read again and checked (groupjoin.js checkedMembers), when the group says something only
- * that list can show (that its owner closed it; that the owner here is an admin) and what this site keeps doesn't say
- * so: at most once a day a group, or a group could have this site read it every time it asks. A close found there is
- * kept, as its note would have been (groupcopies.js groupClosed). Returns what checkedMembers does, or null.
- * @param {Env} env @param {Row<"groups">} group
- */
-export async function membersAgain(env, group) {
-  const at = now();
-  const claimed = await env.DB.prepare("UPDATE groups SET members_checked_at = ? WHERE id = ? AND COALESCE(members_checked_at, 0) <= ?")
-    .bind(at, group.id, at - MEMBERS_AGAIN_SECONDS).run();
-  if (!claimed.meta.changes) return null;
-  const checked = await checkedMembers(env, group, (path) => call(env, group, path)).catch(() => null);
-  if (!checked) return null;
-  const close = [...((await keptList(env.DB, String(group.identity))) ?? []), ...checked.entries].find((e) => e.record?.kind === "close");
-  if (close && Number.isSafeInteger(close.taken) && isId(close.fp)) {
-    await env.DB.prepare("UPDATE groups SET closed_at = ?, closed_by = ? WHERE id = ? AND closed_by IS NULL").bind(close.taken, close.fp, group.id).run();
-  }
-  return checked;
-}
-
-/**
- * The owner here's role in `group` as what's signed says, never on the group's word alone: "owner" if the group's
- * identity names them; "admin" if its members list, as this site checked it, says its owner made them one (read again
- * from the group at most once a day, when the group says so and what's kept doesn't); otherwise "member".
- * @param {Env} env @param {Row<"groups">} group @returns {Promise<"owner" | "admin" | "member">}
- */
-export async function signedRole(env, group) {
-  const host = group.identity ? String(group.identity) : null;
-  const state = host && (await identityState(env, host));
-  const owner = state?.current.owner ? String(state.current.owner) : null;
-  if (!host || !owner) return "member";
-  const me = await ownHost(env);
-  if (owner === me.person) return "owner";
-  const kept = await keptList(env.DB, host);
-  if (kept && (await new MemberRules({ host, list: host, owner }).carryOn(kept)).roleOf(me.person) === "admin") return "admin";
-  if (!isAdmin(group)) return "member";
-  const checked = await membersAgain(env, group);
-  return checked?.rules.roleOf(me.person) === "admin" ? "admin" : "member";
-}
-
 /** Who's in a group, as it says; for an admin, everyone, with requests to join. */
 export async function loadMembers(env, group) {
-  const data = parseGroupMembers(await call(env, group, isAdmin(group) ? "/_group/admin/members" : "/_group/members"),
+  const data = parseGroupMembers(await callGroup(env, group, isAdmin(group) ? "/_group/admin/members" : "/_group/members"),
     group.origin, group.remote_id, env);
   await refresh(env.DB, group, data.group);
   return data;
@@ -234,7 +177,7 @@ export const forgetGroup = (db, group) => db.batch([
 export async function albumsOf(env, group) {
   let data;
   try {
-    data = await call(env, group, "/_group/albums");
+    data = await callGroup(env, group, "/_group/albums");
   } catch (error) {
     throw new Refusal(error.message);
   }
@@ -266,7 +209,7 @@ const groupBehind = (group) => `${String(group.name ?? "This group")} hasn't bee
 async function groupCall(env, group, path, body = {}) {
   let reply;
   try {
-    reply = await call(env, group, path, body);
+    reply = await callGroup(env, group, path, body);
   } catch (error) {
     throw new Refusal(isBehind(error) ? groupBehind(group) : error.message);
   }
@@ -308,7 +251,7 @@ export async function handleGroupActions(request, env, url) {
     // In it: leave instead, so the group's list says so. But a group that says this site isn't in it (turned down, or
     // removed by someone this site couldn't check) or is still only asking can't be left: forgetting it is all there is.
     if (group.identity && !groupGoneHere(group)) {
-      const status = await membersPoint(env, group, (path) => call(env, group, path)).then(() => 200, (error) => Number(error?.status) || 0);
+      const status = await membersPoint(env, group, (path) => callGroup(env, group, path)).then(() => 200, (error) => Number(error?.status) || 0);
       if (status !== 401 && status !== 403) return backPage("Leave the group instead.", new URL(`/groups/${group.id}/members`, site));
     }
     if (group.role === "owner" && group.script) return backPage("Delete the group's site instead, from Members & settings.", new URL(`/groups/${group.id}/members`, site));
@@ -321,7 +264,7 @@ export async function handleGroupActions(request, env, url) {
     try {
       if (action === "/point") {
         try {
-          return json(await membersPoint(env, group, (path) => call(env, group, path)));
+          return json(await membersPoint(env, group, (path) => callGroup(env, group, path)));
         } catch (error) {
           // Still waiting to be let in: from their own request's receipt.
           if (/** @type {any} */ (error).status === 403) return json(await waitingPoint(env, group));
@@ -330,7 +273,7 @@ export async function handleGroupActions(request, env, url) {
       }
       const body = await readJson(request);
       // "Remove and clear up" (docs/safety-plan.md 3.4): the group removes everything they wrote there too.
-      const { record, fp } = await relayGroupRecord(env, group, body.sent, (p, b) => call(env, group, p, b), { clear: body.clear === true });
+      const { record, fp } = await relayGroupRecord(env, group, body.sent, (p, b) => callGroup(env, group, p, b), { clear: body.clear === true });
       if (record.kind === "leave") {
         await forgetGroup(db, group);
         return json({ ok: true, go: "/groups" });

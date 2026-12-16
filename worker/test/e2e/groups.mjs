@@ -183,7 +183,7 @@ check("each is in by their own signed join, and Ann's signed approval, on the gr
 await Promise.all([ann.waitForNavigation(), ann.click(`button[data-group-record="role"][data-role="admin"][data-about="${bobJoin}"]`)]);
 check("Ann makes Bob an admin", siteSql(stateG, `SELECT role FROM group_members WHERE id = ${bobMember}`)[0].role === "admin");
 check("Cat can't run the group", (await call(G, "/_group/admin/link", catKey, {})).status === 403);
-// Something raised with the admins reaches an admin the owner made (by their signed role: membership.js signedRole), and
+// Something raised with the admins reaches an admin the owner made (by their signed role: groupjoin.js signedRole), and
 // not a member the group's site merely calls one (security review 2026-12 E4).
 await bob.goto(`${B}/groups/${siteSql(stateB, "SELECT id FROM groups")[0].id}/members`);
 const reportNote = (state, id) => siteCall(stateG, G, `${state === stateB ? B : C}/_p/notes`, { v: 2, kind: "report", id, illegal: true });
