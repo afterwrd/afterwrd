@@ -1019,7 +1019,7 @@ It will be a breaking migration: a holding page, and no rollback.
        - **share.js** shows friends only Facebook's posts (if shared) and albums: never a post written before signing,
          nor photos that came with one.
        - **Removed:** `/_peer/*`, `/_feed/*`, `/_comments`, `/_admin/posts`, the old `/_admin/events/*` (only
-         `/_admin/events/read` stays), `feed.js`, the Outbox's `notes`, `invites` and refresh queues, notify.js's
+         `/_admin/events/read` stays), `feed.js`, the Outbox's `notes`, `invites` and refresh queues, buzz.js's
          friend notes, the old event, poll and edit paths for friends and old posts.
        - **Old posts** (with their comments, polls and events) show to the owner only, read-only, saying "Only you can
          see this for now". Old events are on the calendar read-only. Notifications still list old comments here.
@@ -1399,7 +1399,7 @@ It will be a breaking migration: a holding page, and no rollback.
      Worker (on Cloudflare, on its own; self-hosted, the command, as now).
    - **Clearing out:** every `/_group/*` and `/_member/*` route only unsigned groups use, the keyed `/_join` branch,
      bearer keys both ends (`memberFrom`, `/_member/hello`, `their_key`/`key_hash` dropped by making `group_members`
-     and `groups` again), the Outbox's `member_notes` queue and `notify.js`'s note senders and receivers, `answer_log`,
+     and `groups` again), the Outbox's `member_notes` queue and `buzz.js`'s note senders and receivers, `answer_log`,
      the unsigned pages and loaders (`loadGroup`, `loadEvents`, `loadGroupPost`, `keepPlans`, `markMine`'s callers,
      `groupEventBlock`, `repeatingBlock`), and the old routes in `pages/routes.js`.
    - **Groups made on afterwrd 1 (Ste, 21 Nov: kept, read-only):** the group's Worker keeps its `group_*` tables
@@ -1416,7 +1416,7 @@ It will be a breaking migration: a holding page, and no rollback.
      `POST /_group/admin/end`, cap 1,000, `TEST_CLOSE_SECONDS`); `groupmembers.js` takes `close`; `groupposts.js`
      read-only once closed, and a `closed` note to members; `membership.js` rewritten (signed calls only, old groups'
      own words read-only, `/forget`); `groupsites.js` deletes a site only once gone; `groupcopies.js` takes the closed
-     note and stops pulling gone groups; the Outbox's `member_notes`, `notify.js`'s old notes, group edits and answer
+     note and stops pulling gone groups; the Outbox's `member_notes`, `buzz.js`'s old notes, group edits and answer
      limits, and old parsers removed; pages for old, closed and gone groups.
    - **Found and fixed:** removing someone from a group emptied their `join` from the members list (listhost.js treated
      it as a removed comment), so after any removal nobody could check the list again. Joins now stay; unit test in
@@ -1603,7 +1603,7 @@ It will be a breaking migration: a holding page, and no rollback.
      `callFriend` passes `retry` on (`busyUntil`); friends' and groups' pulls wait until then and count it as there,
      not missing; opening a thread says so. Migration 0042 (`allowances`, `usage`, `notices.author`).
    - **8b:** `listhost.js overDailyRecords` on `/_p/records` (friends' and groups') and new group posts.
-     `keepNotice` takes `author`; `notify.js writerMayBuzz` for the phone.
+     `keepNotice` takes `author`; `buzz.js writerMayBuzz` for the phone.
    - **8c:** one gate in `app.js` for every POST to `/_p/`, `/_member/` and `/_group/` (64 KB, then the bytes handed on
      so later code can read them again); `answerCheck` refuses more than 200 points with 413.
    - **8d:** `sqlite.js` counts every statement's rows; `app.js` counts requests; saved every 10 minutes (`usage`,
@@ -2483,7 +2483,7 @@ It will be a breaking migration: a holding page, and no rollback.
      2. **Records and lists:** `records.js`, `lists.js`, `listhost.js`, `members.js`, `itemkinds.js`, `threads.js`.
      3. **Between friends:** `signedcalls.js`, `calls.js`, `connect.js`, `friendhost.js`, `friendcalls.js`,
         `friendcopies.js`, `friends.js`, `share.js`, `blocks.js`, `sentchecks.js`, `names.js`.
-     4. **Notes:** `notes.js`, `outbox.js`, `receipts.js`, `mentions.js`, `notify.js`, `push.js`, `webpush.js`.
+     4. **Notes:** `notes.js`, `outbox.js`, `receipts.js`, `mentions.js`, `buzz.js`, `push.js`, `webpush.js`.
      5. **Groups:** `groups.js`, `groupidentity.js`, `groupmembers.js`, `groupjoin.js`, `groupposts.js`,
         `groupcopies.js`, `membership.js`, `groupsites.js`.
      6. **The owner's own site as a web app:** XSS in every page that shows someone else's words, names or links

@@ -29,7 +29,7 @@ import { identityState, learnPeopleIn } from "../signed/identities.js";
 import { TAKEN_SQL } from "../friends/sentchecks.js";
 import { checkHead, headOf, signHead } from "../signed/lists.js";
 import { daySecondsNow, LIMITS, rateWindow } from "../base/limits.js";
-import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "../owner/notify.js";
+import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "../owner/buzz.js";
 import { outbox } from "../base/objects.js";
 import { notifyLater } from "../owner/push.js";
 import { checkRecord } from "../signed/records.js";
@@ -43,7 +43,7 @@ import { friendSql } from "./predicates.js";
 
 const SNIPPET = 200;
 const KEEP_SECONDS = 60 * 86400;
-// Notices from one friend's site, as for the old notes (notify.js): plenty for a friend, few enough to be no flood.
+// Notices from one friend's site, as for the old notes (buzz.js): plenty for a friend, few enough to be no flood.
 const RATE = { count: 60, seconds: 600 };
 const DAILY = 500;
 
@@ -185,7 +185,7 @@ export async function keepNotice(db, { kind, fp, connection = null, group = null
 }
 
 /**
- * A mention said on the owner's phones that take mentions, within their allowance from that site or group (notify.js
+ * A mention said on the owner's phones that take mentions, within their allowance from that site or group (buzz.js
  * pushAllowed) and, with `author`, within that writer's own (step 8: LIMITS.pushes a day, wherever they wrote).
  */
 export async function tellMention(env, origin, work, { connection = null, group = null, title, actor, text, url, tag, comment = false, author = null }) {

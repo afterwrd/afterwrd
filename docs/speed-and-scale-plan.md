@@ -89,7 +89,7 @@ fetched and until when it can be shown.
 - **Home reads only its own database.** It shows the newest 100 friends' posts from every friend together, plus your
   own. Before this, Home could draw up to 40 × 30. It asks a friend's site while it waits only if that friend has no
   copy it can show, so it's never worse than before.
-- **A note is a doorbell.** A post or comment note that's kept (within notify.js's limits) queues a re-fetch of that
+- **A note is a doorbell.** A post or comment note that's kept (within buzz.js's limits) queues a re-fetch of that
   friend (peers.js). It runs in the Outbox alarm, which has its own 50 calls, after the notes.
 - **Old copies are fetched again in the background.** Each time Home opens, copies older than 5 minutes are queued.
   The visit after has them.

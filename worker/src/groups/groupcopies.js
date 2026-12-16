@@ -30,7 +30,7 @@ import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "../cop
 import { MAX_GROUP_PHOTOS } from "../groupsite/groups.js";
 import { groupGoneHere, isAdmin, membersAgain, parseGroup, refresh, signedRole } from "./membership.js";
 import { keepNotice, tellMention } from "../copies/notes.js";
-import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "../owner/notify.js";
+import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "../owner/buzz.js";
 import { checkPhotos, removeUnusedFiles } from "../posts/posts.js";
 import { notifyLater } from "../owner/push.js";
 import { checkGroupReceipts, queueReceipts } from "../copies/receipts.js";

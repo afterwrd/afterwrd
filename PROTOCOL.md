@@ -326,7 +326,7 @@ Other per-call caps (friend requests waiting, asks an hour, invite link uses) ar
 > Note: `429` replies carry `retry` in the body but no `Retry-After` header.
 
 Source: `src/base/allowances.js` `admit`, `settle`, `OverAllowance`; `src/base/limits.js` `LIMITS`, `dayOf`, `nextDayAt`;
-`src/signed/listhost.js` `overDailyRecords`; `src/copies/notes.js` `keepNotice`; `src/owner/notify.js` `writerMayBuzz`.
+`src/signed/listhost.js` `overDailyRecords`; `src/copies/notes.js` `keepNotice`; `src/owner/buzz.js` `writerMayBuzz`.
 
 ### 2.7 Protocol version
 
@@ -3311,7 +3311,7 @@ own VAPID key and encrypted for each device, to the devices the owner has turned
 @here, invitations, changes and calling off of events, and reports that something might be illegal (8.15, 9.3). A friend's note can at most make the receiving site decide
 to do this, within the limits above.
 
-Source: `src/copies/notes.js` `keepNotice`, `tellMention`; `src/owner/notify.js` `pushAllowed`, `writerMayBuzz`, `MENTION_PUSH`;
+Source: `src/copies/notes.js` `keepNotice`, `tellMention`; `src/owner/buzz.js` `pushAllowed`, `writerMayBuzz`, `MENTION_PUSH`;
 `src/base/limits.js` `LIMITS`; `src/owner/push.js`.
 
 ### 9.7 Delivery: the Outbox
