@@ -39,7 +39,7 @@
 // deletes its Worker:
 //   POST /_group/admin/end        the owner, once the 30 days are up: empties it, if it hasn't already
 import { MAX_GROUP_LABELS, readLabels } from "../../public/static/labels.js";
-import { actorId, groupId, iso, tidy, CONTEXT } from "../../public/static/activity.js";
+import { actorId, CONTEXT, iso, tidy } from "../../public/static/activity.js";
 import { PROTOCOL } from "../../public/static/signed.js";
 import { recordOf } from "../../public/static/records.js";
 import { delegationsFor, peopleFor } from "../friends/friendhost.js";
@@ -47,19 +47,19 @@ import { clearUp, roleProofs } from "./groupposts.js";
 import pkg from "../../package.json";
 import { mediaStore } from "../base/objects.js";
 import { groupLinkPage, messagePage } from "../views/pages.js";
-import { removeUnusedFiles } from "../posts/photofiles.js";
 import { answered, cleanName, cleanText, DAY, htmlResponse, json, now, randomToken, readJson, sameSecret, sha256Hex, toBase64Url } from "../base/util.js";
 import { signedFile } from "../posts/share.js";
 import { hostingKey } from "../owner/keys.js";
 import { groupNewKey, setGroupIdentity } from "./groupidentity.js";
-import { callMember, groupLabels, groupOwner, groupSelf, identityAgain, ownerQuery, signedMember, signedMembers, takeJoin, takeMemberRecord, waitingAnswer } from "./groupmembers.js";
+import { callMember, groupOwner, groupSelf, identityAgain, signedMember, signedMembers, takeJoin, takeMemberRecord, waitingAnswer } from "./groupmembers.js";
 import { outbox } from "../base/objects.js";
 import { leaveIt, raised } from "./reports.js";
 import { bodyBytes, bodyJson, siteCalling } from "../signed/calls.js";
-import { hasSetting, SETTING, setSetting } from "../base/settings.js";
+import { hasSetting, SETTING } from "../base/settings.js";
 import { closingOf, memberSql, memberWaitingSql } from "../copies/predicates.js";
 import { logError } from "../base/errors.js";
-import { MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_PHOTOS, MAX_GROUP_RULES, MAX_PINNED, maxMembers } from "../base/limits.js";
+import { MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES, MAX_PINNED, maxMembers } from "../base/limits.js";
+import { empty, groupHasGone, groupObject, isAdmin, pinnedQuery, theGroup } from "./groupstate.js";
 
 const MAX_WAITING = 50;
 const COPYING_AT_ONCE = 4; // files copied side by side (Workers allow 6 connections open at once)
@@ -77,77 +77,6 @@ export const POST_RATE = { count: 10, seconds: 600, daily: 50, photos: 100 };
 // @here: its owner and admins may use it, or anyone if they've said so (here_anyone); either way only a
 // few a day for each member, and for the group (groupposts.js).
 export const HERE_LIMITS = { member: 3, group: 10 };
-export const isAdmin = (member) => member.role === "owner" || member.role === "admin";
-
-/** The group this Worker holds, or null before it's claimed. */
-/** @type {(db: D1Database) => Promise<Row<"groups"> | null>} */
-export const theGroup = (db) => db.prepare("SELECT * FROM groups WHERE origin IS NULL ORDER BY id LIMIT 1").first();
-
-// --- what members' sites read ---------------------------------------------------------------------------------------
-
-/** Names in the order SQLite's COLLATE NOCASE gives: ASCII letters without case, everything else as it is. */
-const foldAscii = (name) => String(name).replace(/[A-Z]/g, (c) => c.toLowerCase());
-const byName = (a, b) => {
-  const [x, y] = [foldAscii(a), foldAscii(b)];
-  return x < y ? -1 : x > y ? 1 : 0;
-};
-
-/**
- * The group's members as groupObject last read them, and the count of changes to them then (members_changed, which the
- * database moves on itself, by a trigger), in this object's memory.
- */
-let membersKept = null;
-
-/** The group as a Group: its owner, how many members it has, and (for the member asking) their role. */
-export async function groupObject(db, site, group, member) {
-  // Every member's every pull reads this, so what grows with the group is read only when it's changed: the members
-  // are kept in memory until who's in changes (members_changed, one row to read: the database counts every change to
-  // them itself, after the members list's record and with a move of address that has none), sorted here, not by
-  // SQLite; those waiting are counted only for an admin, who's the only one told.
-  const point = await db.prepare("SELECT n FROM members_changed WHERE id = 1").first();
-  const known = point && membersKept?.n === Number(point.n) ? membersKept.results : null;
-  const [owner, members, pinned, albums, waiting] = await db.batch([
-    ownerQuery(db),
-    known ? db.prepare("SELECT 1 WHERE 0") : db.prepare(`SELECT origin, name, identity FROM group_members WHERE ${memberSql()}`),
-    pinnedQuery(db, group),
-    db.prepare("SELECT id, title, author FROM group_albums ORDER BY created_at DESC LIMIT ?").bind(MAX_ALBUMS),
-    ...(isAdmin(member) ? [db.prepare(`SELECT COUNT(*) AS n FROM group_members WHERE ${memberWaitingSql()}`)] : []),
-  ]);
-  if (known) members.results = known;
-  else {
-    members.results.sort((a, b) => byName(a.name, b.name));
-    if (point) membersKept = { n: Number(point.n), results: members.results };
-  }
-  const o = owner.results[0];
-  const closing = closingOf(group);
-  return {
-    type: "Group", id: groupId(site, group.id), name: group.name, summary: group.about || undefined, published: iso(group.created_at),
-    "afterwrd:rules": group.rules || undefined,
-    attributedTo: o ? { type: "Person", id: actorId(o.origin), name: o.name } : undefined,
-    "afterwrd:members": members.results.length, "afterwrd:role": member.role,
-    "afterwrd:waiting": waiting ? waiting.results[0].n : undefined,
-    // @mentions: who's in it, with who they are, to mention, and who may use @here.
-    "afterwrd:people": members.results.map((m) => ({ type: "Person", id: actorId(m.origin), name: m.name, ...(m.identity && { "afterwrd:person": m.identity }) })),
-    // The labels members may put on posts here (public/static/labels.js), as its admins set them.
-    "afterwrd:labels": groupLabels(group),
-    "afterwrd:hereAnyone": Boolean(group.here_anyone), "afterwrd:mayHere": isAdmin(member) || Boolean(group.here_anyone),
-    // Posts its admins have pinned to the top of its page, newest pin first: only those still here.
-    "afterwrd:pinned": pinned.results.map((r) => String(r.id)),
-    // Its albums, newest first, each with who started it (their posts name them: section 10.16), and how many photos
-    // a post here may have.
-    "afterwrd:albums": albums.results.map((a) => ({ id: String(a.id), name: String(a.title), "afterwrd:by": String(a.author) })),
-    "afterwrd:maxPhotos": MAX_GROUP_PHOTOS,
-    // Closed by its owner: when, and the `close` on its members list, which members' sites check.
-    ...(closing && { "afterwrd:closedAt": iso(closing.at), "afterwrd:goesAt": iso(closing.goes), "afterwrd:close": group.closed_by ?? undefined }),
-  };
-}
-
-/**
- * The group's pinned posts that are still here (deleted or removed ones drop out by themselves), in the order pinned:
- * newest pin first.
- */
-const pinnedQuery = (db, group) => db.prepare(`SELECT i.id FROM json_each(?) j JOIN items i ON i.id = j.value
-  WHERE i.type = 'post' ORDER BY j.key`).bind(group.pinned);
 
 /** Clears up what a removed member wrote (groupposts.js clearUp), a go at a time; marked while there's more to go. */
 async function clearing(env, person) {
@@ -314,40 +243,6 @@ async function closeGroup(env, origin, group, entry) {
   ]);
   const self = await groupSelf(env);
   await outbox(env).sendNote({ origin, kind: "closed", item: self.list, fp: entry.fp, audience: "members" });
-}
-
-/**
- * Empties a closed group, once its 30 days are up: its posts, photos, lists, members and links all go. Only the closed
- * mark stays (so it can't be claimed again), until its owner's site deletes its Worker.
- */
-async function empty(env) {
-  const db = env.DB;
-  if (await hasSetting(db, SETTING.groupClosed)) return;
-  const { results: photos } = await db.prepare("SELECT hash, thumb_hash FROM media WHERE item_id IS NOT NULL").all();
-  await db.batch([
-    ...["group_links", "group_members", "groups",
-      "items", "item_photos", "lists", "list_pages", "checkpoints", "authored", "here_log",
-      // What was raised with its admins (copies of what was said, names, notes), the day's caps, and who was removed:
-      // all of it goes with the group (reports.js).
-      "reports", "report_caps", "group_removed"].map((table) => db.prepare(`DELETE FROM ${table}`)),
-    db.prepare("DELETE FROM media WHERE item_id IS NOT NULL"),
-    setSetting(db, SETTING.groupClosed, "1"),
-  ]);
-  await removeUnusedFiles(env, photos.flatMap((f) => [f.hash, f.thumb_hash]));
-}
-
-/**
- * Whether this group has gone: emptied, or closed more than CLOSE_SECONDS ago (and so emptied now). Every request but a
- * ping and its identity asks first.
- */
-export async function groupHasGone(env) {
-  const db = env.DB;
-  if (await hasSetting(db, SETTING.groupClosed)) return true;
-  const group = await theGroup(db);
-  const shut = closingOf(group);
-  if (!shut || shut.goes > now()) return false;
-  await empty(env);
-  return true;
 }
 
 /** The owner's site claims the group, once, in a signed call, with the GROUP_KEY it made this Worker with. */

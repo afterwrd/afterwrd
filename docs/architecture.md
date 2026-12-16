@@ -125,7 +125,9 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `predicates.js`: the SQL conditions on friends' and groups' rows that many files ask, named once.
 
 **`groupsite/`: what runs as a group's own Worker.**
-- `groups.js`: a group's Worker (group mode): its routes, settings, and closing.
+- `groups.js`: a group's Worker (group mode): its routes, claiming it, the invite link, members, and closing.
+- `groupstate.js`: the group as its own site's code reads it: its row, who runs it, what members' sites are told of
+  it, and whether it has gone.
 - `groupidentity.js`: a group's identity, owned by the person who made it.
 - `groupmembers.js`: the group's signed members list, on the group's own site.
 - `memberrules.js`: the rules of a members list.
