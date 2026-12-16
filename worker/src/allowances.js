@@ -50,7 +50,7 @@ function entry(person, day) {
 
 /**
  * Lets a call from `person` (a friend's site, a member's, a group's, a writer's) go on, counting it; or throws
- * OverAllowance (app.js answers it). The rows the call reads are charged at the end (settle).
+ * OverAllowance (app.js answers it). The rows the call reads are charged at the end (chargeRequest).
  * @param {{ DB: D1Database }} env @param {string | null | undefined} person
  */
 export async function admit(env, person) {
@@ -111,7 +111,7 @@ async function saveNow(env, person, c, at) {
  * and today's usage saved now and then.
  * @param {{ DB: D1Database, HOSTING?: string }} env
  */
-export async function settle(env) {
+export async function chargeRequest(env) {
   const at = now();
   const done = requestCaller();
   if (done?.person) {

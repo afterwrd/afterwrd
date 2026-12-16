@@ -94,7 +94,7 @@ export const willRetry = (record) => (record.kind === "delete" || record.kind ==
 /** @param {any} env @param {string} person @param {any} body @param {{ host: string, mayRead?: (item: string) => Promise<boolean>, rolesOf?: (people: string[]) => Promise<Record<string, any>> }} options */
 export async function answerCheck(env, person, body, { host, mayRead = async (_item) => true, rolesOf = async (_people) => ({}) }) {
   const db = env.DB;
-  // More than a check may ask is refused, not cut short, so the asker never takes part of an answer for all of it (T31).
+  // More than a check may ask is refused, not cut short, so the asker never takes part of an answer for all of it.
   if (Array.isArray(body?.points) && body.points.length > MAX_POINTS) return { error: `At most ${MAX_POINTS} at a time.`, status: 413 };
   const points = (Array.isArray(body?.points) ? body.points : [])
     .filter((p) => isId(p?.fp) && typeof p.list === "string" && (isId(p.list) || parseListId(p.list)));

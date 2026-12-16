@@ -12,7 +12,7 @@ import { createDeviceLink, DEVICE_LINK_SECONDS } from "./admin.js";
 import { holdsKey, keepDelegation, loginDelegation, sentDelegation } from "./keys.js";
 import { handleRecover, recovering, recoveryDone } from "./recover.js";
 import { deviceLinkPage, loginPage, messagePage, setupPage, signOutPage } from "./views/pages.js";
-import { fromBase64Url, html, json, now, randomToken, readCookie, sameSecret, sha256Hex, toBase64Url, readJson } from "./util.js";
+import { fromBase64Url, htmlResponse, json, now, randomToken, readCookie, sameSecret, sha256Hex, toBase64Url, readJson } from "./util.js";
 import { b64url, fingerprintOf, statementsChallenge } from "../public/static/signed.js";
 import { getSetting, SETTING, setSettingIfNone } from "./settings.js";
 import { hasIdentity } from "./owner.js";
@@ -53,10 +53,10 @@ export async function handleAuth(request, env, url) {
       const asked = safeNext(url.searchParams.get("next"), url);
       const next = asked.startsWith("/_cloudflare/") ? "/" : asked;
       if (await currentUser(request, env)) return Response.redirect(new URL(next, url.origin).toString(), 302);
-      return html(loginPage(next, { recoverCommand: selfHosted(env) ? serverCommand("recover") : null }));
+      return htmlResponse(loginPage(next, { recoverCommand: selfHosted(env) ? serverCommand("recover") : null }));
     }
     // Signing out is a form post, so another site can't sign people out by linking here.
-    if (route === "GET /_auth/logout") return html(signOutPage());
+    if (route === "GET /_auth/logout") return htmlResponse(signOutPage());
     if (route === "POST /_auth/logout") return await logout(request, env);
     if (route === "GET /_auth/setup" || route === "POST /_auth/setup") return await setup(request, env, url, body);
     // Lost every passkey: back in through the site's Cloudflare account (recover.js).
@@ -68,8 +68,8 @@ export async function handleAuth(request, env, url) {
     if (request.method === "GET" && url.pathname.startsWith("/_auth/device/")) {
       const link = await findDeviceLink(env, url.pathname.slice("/_auth/device/".length));
       return link
-        ? html(deviceLinkPage(link.name))
-        : html(messagePage("This link has expired or has already been used. Make a new one from Your devices."), 404);
+        ? htmlResponse(deviceLinkPage(link.name))
+        : htmlResponse(messagePage("This link has expired or has already been used. Make a new one from Your devices."), 404);
     }
     // `return await` so a rejected verification lands in the catch below.
     if (route === "POST /_auth/register/options") return await registerOptions(env, url, body);
@@ -93,12 +93,12 @@ export async function handleAuth(request, env, url) {
 async function setup(request, env, url, body) {
   const code = request.method === "POST" ? String(body.code ?? "") : url.searchParams.get("code") ?? "";
   if (!env.SETUP_CODE || !(await sameSecret(code, env.SETUP_CODE))) {
-    return html(messagePage("This setup link isn't valid."), 403);
+    return htmlResponse(messagePage("This setup link isn't valid."), 403);
   }
   if (await env.DB.prepare("SELECT 1 FROM credentials LIMIT 1").first()) {
-    return html(messagePage("This site is already set up. Sign in with your passkey."), 409);
+    return htmlResponse(messagePage("This site is already set up. Sign in with your passkey."), 409);
   }
-  if (request.method === "GET") return html(setupPage());
+  if (request.method === "GET") return htmlResponse(setupPage());
 
   const name = String(body.name ?? "").trim().slice(0, 100);
   if (!name) return json({ error: "Give your name." }, 400);
@@ -253,7 +253,7 @@ async function logout(request, env) {
       env.DB.prepare("DELETE FROM delegations WHERE session_hash = ?").bind(hash),
     ]);
   }
-  const response = html(messagePage("You've signed out.", { href: "/_auth/login", label: "Sign in again" }));
+  const response = htmlResponse(messagePage("You've signed out.", { href: "/_auth/login", label: "Sign in again" }));
   response.headers.append("Set-Cookie", `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
   // Nor should an hour's Cloudflare connection (cloudflare.js), for browsers that don't clear cookies below.
   response.headers.append("Set-Cookie", "cf_token=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict");

@@ -12,7 +12,7 @@
 import { birthdayToSign } from "./birthdays.js";
 import { backTo } from "./auth.js";
 import { addPhotos, checkPhotos, removeUnusedFiles, roleAlbum, ROLE_ALBUMS } from "./posts.js";
-import { cleanText, html, json, now, pageData, Refusal, readJson } from "./util.js";
+import { cleanText, htmlResponse, json, now, pageData, Refusal, readJson } from "./util.js";
 import { recountShared } from "./share.js";
 import { addPage } from "./views/photos.js";
 import { setSetting } from "./settings.js";
@@ -57,7 +57,7 @@ export async function handlePhotos(request, env, url, owner) {
       ORDER BY created_at DESC`).all();
     const role = ROLES.includes(url.searchParams.get("for")) ? url.searchParams.get("for") : null;
     // `chosen` is the one to start with.
-    return html(addPage(pageData(env, { albums,
+    return htmlResponse(addPage(pageData(env, { albums,
       chosen: Number(url.searchParams.get("album")), role, max: role ? 1 : MAX_BATCH, me: await headerMe(db, owner) })));
   }
   if (request.method !== "POST") return new Response("Not found", { status: 404 });

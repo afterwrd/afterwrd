@@ -36,7 +36,7 @@ import { checkNewer, databaseTooOld, ensureSchema } from "./migrate.js";
 import { releaseKey, signedList } from "./signing.js";
 import { askFriendsToCheckSoon, checkGrant, friendCheckStep } from "./friendchecks.js";
 import { groupsBehind } from "./update.js";
-import { DAY, HOUR, html, json, now, randomHex, readCookie, sameSecret, sha256Hex, withCookie, readJson } from "./util.js";
+import { DAY, HOUR, htmlResponse, json, now, randomHex, readCookie, sameSecret, sha256Hex, withCookie, readJson } from "./util.js";
 import { isLaterVersion, VERSION_RE } from "./version.js";
 import { getSetting, SETTING } from "./settings.js";
 import { logError } from "./errors.js";
@@ -117,12 +117,12 @@ export async function handleAutoConnect(request, env, url) {
     // (views/pages.js afterPasskey) it also offers to leave them for now.
     const checks = url.searchParams.get("then") === "checks";
     const setup = checks && url.searchParams.get("setup") === "1";
-    return withCookie(html(allowPage(checks ? "both" : "auto", link, url.host, { skip: setup ? SETUP_DONE : null })),
+    return withCookie(htmlResponse(allowPage(checks ? "both" : "auto", link, url.host, { skip: setup ? SETUP_DONE : null })),
       `${START_COOKIE}=${state}.${verifier}${checks ? ".checks" : ""}${setup ? ".setup" : ""}; Path=/_cloudflare; Max-Age=${START_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
   }
   if (request.method === "GET" && path === "/auto-done") {
     const setup = (readCookie(request, START_COOKIE) ?? "").endsWith(".setup");
-    return html(donePage("/_cloudflare/auto-finish", { carryOn: setup ? SETUP_DONE : null }));
+    return htmlResponse(donePage("/_cloudflare/auto-finish", { carryOn: setup ? SETUP_DONE : null }));
   }
   if (request.method === "POST" && path === "/auto-finish") {
     const clear = `${START_COOKIE}=; Path=/_cloudflare; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
@@ -687,8 +687,9 @@ export function healthCheck(env, origin) {
 }
 
 /**
- * GET /_version?health=1: the migrations have run (every request runs them first) and typical reads work. Not on a
- * database from before 2.11 (migrate.js TooOld), asked afresh each time: this version can't bring it up to date.
+ * GET /_version?health=1 (asked by index.js version, answered in app.js): the migrations have run (every request runs
+ * them first) and typical reads work. Not on a database from before 2.11 (migrate.js TooOld), asked afresh each time:
+ * this version can't bring it up to date.
  */
 export async function health(env) {
   if (await databaseTooOld(env)) return { id: env.VERSION?.id ?? null, ok: false };

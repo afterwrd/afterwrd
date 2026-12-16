@@ -18,6 +18,26 @@ export const PUBLIC_APP = /^\/static\/app\/(manifest\.webmanifest|icon-(180|192|
 export const PUBLIC_SIGNING = /^\/static\/(signed|browserkey)\.js$/;
 export const isPublicStatic = (/** @type {string} */ pathname) => PUBLIC_FONT.test(pathname) || PUBLIC_APP.test(pathname) || PUBLIC_SIGNING.test(pathname);
 
+// A service worker this site didn't make (something that ran here for a moment registered its own, which would
+// otherwise keep answering this browser's pages after the site was put right): its update check, which browsers make
+// at least daily and straight to the site, gets one that removes itself and reloads the pages it had (security review
+// 2026-11 M13). The site's own is only ever /static/app/push-sw.js.
+const UNREGISTER_WORKER = `self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (event) => event.waitUntil((async () => {
+  await self.registration.unregister();
+  for (const client of await self.clients.matchAll({ type: "window" })) client.navigate(client.url);
+})()));`;
+
+/**
+ * The answer to a browser fetching a service worker that isn't the site's own (app.js asks first, before anything
+ * else, signed in or not), or null if this request isn't one.
+ * @param {Request} request @param {URL} url
+ */
+export function strangeWorker(request, url) {
+  if (request.headers.get("Service-Worker") !== "script" || url.pathname === "/static/app/push-sw.js") return null;
+  return new Response(UNREGISTER_WORKER, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
 export async function serveStatic(request, env, hashes = HASHES) {
   const url = new URL(request.url);
   const { pathname } = url;

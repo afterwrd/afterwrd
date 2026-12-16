@@ -31,7 +31,7 @@ export function answered(result) {
 }
 
 /** A page as the reply: `body` is its HTML, as text or as a view draws it (views/html.js). */
-export function html(body, status = 200) {
+export function htmlResponse(body, status = 200) {
   return new Response(String(body), { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
@@ -106,7 +106,6 @@ export const withoutKeys = (row) => {
 
 const ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&#34;", "'": "&#39;" };
 
-// Same output as Jinja's escaping, so pages match the local app's.
 export function escape(text) {
   return String(text).replace(/[&<>"']/g, (c) => ENTITIES[c]);
 }

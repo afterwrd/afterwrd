@@ -20,7 +20,7 @@
 // A site in group mode serves none of this (index.js); only the owner reaches it on their own site.
 import { nonce } from "./nonce.js";
 import pkg from "../package.json";
-import { escape, fromBase64Url, html, json, randomToken, readCookie, sha256, toBase64Url, withCookie, readJson } from "./util.js";
+import { escape, fromBase64Url, htmlResponse, json, randomToken, readCookie, sha256, toBase64Url, withCookie, readJson } from "./util.js";
 
 // The sign-in app ("OAuth client") afterwrd asks Cloudflare through. Earlier ones (package.json cloudflareClientsBefore,
 // oldest first) keep working for what they were given: a lasting permission is renewed with the app that was allowed
@@ -63,7 +63,7 @@ export function tokenFor(request) {
 export async function handleCloudflare(request, env, url) {
   const path = url.pathname.slice("/_cloudflare".length);
   if (request.method === "GET" && path === "/start") return start(request, url);
-  if (request.method === "GET" && path === "/done") return html(donePage("/_cloudflare/finish"));
+  if (request.method === "GET" && path === "/done") return htmlResponse(donePage("/_cloudflare/finish"));
   if (request.method !== "POST") return null;
   if (path === "/finish") return finish(request, env, await readJson(request));
   if (path === "/disconnect") return withCookie(json({ ok: true }), `${TOKEN_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`);
@@ -79,7 +79,7 @@ async function start(request, url) {
   if (!BACK_RE.test(back)) return json({ error: "Unexpected details." }, 400);
   const { verifier, state, link } = await allowLink(`${url.origin}/_cloudflare/done`, SCOPES);
   // Lax, so the cookie comes along when the relay page sends the browser back here.
-  return withCookie(html(allowPage("connect", link, url.host)),
+  return withCookie(htmlResponse(allowPage("connect", link, url.host)),
     `${START_COOKIE}=${state}.${verifier}.${toBase64Url(new TextEncoder().encode(back))}; Path=/; Max-Age=${START_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
 }
 

@@ -49,8 +49,10 @@ async function toSite(request, env) {
 /**
  * GET /_version: which version of the Worker is answering, from the Worker itself. With ?health=1 (what an update
  * waits for before it counts: auto.js), also whether the site's object answers healthily, asked through toSite so
- * it's running this version too where it can. The id is the Worker's: since 0.57.0 the object answered, and a busy one
- * kept its old code and so its old id, so no update could pass (docs/speed-and-scale-plan.md, "Scale test").
+ * it's running this version too where it can. The id is the Worker's, not the object's: a busy object keeps running
+ * its old code, and so says its old id, for a while after an update (docs/speed-and-scale-plan.md, "Scale test"), and
+ * a friend's check compares this id with what Cloudflare says is live (checks.js). So app.js answers only the health
+ * part, asked from here.
  */
 async function version(request, env, url) {
   const id = env.VERSION?.id ?? null;

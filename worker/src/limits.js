@@ -1,5 +1,5 @@
-// Rate limits' windows. (Answers from other sites were once limited here, in answer_log; signed answers are held to
-// each list's caps instead: lists.js, and per-key allowances are step 8 of docs/signed-conversations.md.)
+// Limits that go by time: rate limits' windows, the day the daily allowances count in (allowances.js), the account's
+// daily figures, and today's usage counters. Other sites' signed answers are held to each list's caps instead (lists.js).
 import { DAY, now } from "./util.js";
 
 // A scale test (test/scale: self-hosted, with TEST_SCALE) squeezes a day into an hour or a few, so its rate limits' short

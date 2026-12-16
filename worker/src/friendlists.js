@@ -5,7 +5,7 @@
 // who sees them, which a host may always do (it can refuse anyone), so nothing needs signing again. Adding someone to
 // a list never shows them old posts: that would widen what the owner signed.
 import { queueChangeNotes } from "./notes.js";
-import { html, now, Refusal } from "./util.js";
+import { htmlResponse, now, Refusal } from "./util.js";
 import { backPath } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { friendSql } from "./predicates.js";
@@ -115,7 +115,7 @@ export async function handleFriendLists(request, env, url) {
     }
     const one = /^\/_admin\/lists\/(\d{1,15})(\/delete)?$/.exec(url.pathname);
     const list = one && await db.prepare("SELECT id, name FROM friend_lists WHERE id = ?").bind(Number(one[1])).first();
-    if (!list) return html(messagePage("That list isn't here any more.", { href: "/friend/lists", label: "Go back" }), 404);
+    if (!list) return htmlResponse(messagePage("That list isn't here any more.", { href: "/friend/lists", label: "Go back" }), 404);
     const id = Number(list.id);
     if (one[2]) {
       // Posts it was used for keep who they were for, and the name they were posted with.
@@ -140,7 +140,7 @@ export async function handleFriendLists(request, env, url) {
     if (form.get("earlier") === "1") await hideEarlier(env, url.origin, id, removed);
     return Response.redirect(`${url.origin}/friend/lists`, 303);
   } catch (error) {
-    if (error instanceof Refusal) return html(messagePage(error.message, { href: back, label: "Go back" }), error.status);
+    if (error instanceof Refusal) return htmlResponse(messagePage(error.message, { href: back, label: "Go back" }), error.status);
     throw error;
   }
 }

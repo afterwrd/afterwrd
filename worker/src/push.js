@@ -16,7 +16,7 @@
 // for 14 days, as it does a new passkey. A device goes when the passkey that was signed in when it said yes is
 // removed, when that session signs out, and on "Sign out everywhere".
 import { testingHere } from "./cloudflare.js";
-import { fromBase64Url, html, json, now, Refusal, readJson } from "./util.js";
+import { fromBase64Url, htmlResponse, json, now, Refusal, readJson } from "./util.js";
 import { messagePage } from "./views/pages.js";
 import { makeVapidKeys, pushEndpoint, sendPush } from "./webpush.js";
 import { getSetting, SETTING, setSettingIfNone } from "./settings.js";
@@ -226,6 +226,6 @@ export async function handlePush(request, env, url, owner) {
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     if (request.headers.get("Content-Type")?.startsWith("application/json")) return json({ error: error.message }, error.status);
-    return html(messagePage(error.message, { href: "/events", label: "Back to Events" }), error.status);
+    return htmlResponse(messagePage(error.message, { href: "/events", label: "Back to Events" }), error.status);
   }
 }

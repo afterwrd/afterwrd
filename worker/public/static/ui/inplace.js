@@ -177,7 +177,7 @@ document.addEventListener("submit", async (e) => {
   let res;
   try {
     // Afterwrd-Redraw: the page to redraw this part from, which the site sends back with its answer when it worked
-    // (index.js redrawn), so it isn't asked for again.
+    // (src/redrawn.js), so it isn't asked for again.
     const headers = removing ? {} : { "Afterwrd-Redraw": source };
     res = await fetch(submitter?.getAttribute("formaction") || form.action, { method: "POST", body, headers, redirect: "manual" });
   } catch {

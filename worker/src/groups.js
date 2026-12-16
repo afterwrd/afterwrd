@@ -48,7 +48,7 @@ import pkg from "../package.json";
 import { mediaStore } from "./objects.js";
 import { groupLinkPage, messagePage } from "./views/pages.js";
 import { removeUnusedFiles } from "./posts.js";
-import { answered, cleanText, DAY, html, json, now, randomToken, sameSecret, sha256Hex, toBase64Url, readJson } from "./util.js";
+import { answered, cleanText, DAY, htmlResponse, json, now, randomToken, sameSecret, sha256Hex, toBase64Url, readJson } from "./util.js";
 import { signedFile } from "./share.js";
 import { hostingKey } from "./keys.js";
 import { groupNewKey, setGroupIdentity } from "./groupidentity.js";
@@ -404,10 +404,10 @@ export async function handleJoinLink(request, env, url) {
   const group = self && !(await groupGone(env)) ? await linkedGroup(db, token) : null;
   if (!group) {
     const message = "This invite link has expired. Ask whoever sent it for a new one.";
-    return action ? json({ error: message }, 404) : html(messagePage(message, { href: "https://afterwrd.app/", label: "About afterwrd" }), 404);
+    return action ? json({ error: message }, 404) : htmlResponse(messagePage(message, { href: "https://afterwrd.app/", label: "About afterwrd" }), 404);
   }
   const owner = await groupOwner(db);
-  if (request.method === "GET" && !action) return html(groupLinkPage(group.name, owner?.name ?? "Someone"));
+  if (request.method === "GET" && !action) return htmlResponse(groupLinkPage(group.name, owner?.name ?? "Someone"));
   // Which group it is, and where its members list is up to, for the joiner's browser to sign its `join` (members.js).
   if (request.method === "GET" && action === "/info") {
     const list = await db.prepare("SELECT n, head FROM lists WHERE id = ?").bind(self.list).first();

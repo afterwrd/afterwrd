@@ -27,7 +27,7 @@ import { callFriend } from "./calls.js";
 import { listEntries } from "./hosted.js";
 import { readLimited } from "./sites.js";
 import { keepNotice } from "./notes.js";
-import { DAY, html, isId, json, now, randomToken, sha256Hex } from "./util.js";
+import { DAY, htmlResponse, isId, json, now, randomToken, sha256Hex } from "./util.js";
 import { messagePage } from "./views/pages.js";
 import { recordOf } from "../public/static/records.js";
 import { fromB64url } from "../public/static/signed.js";
@@ -335,7 +335,7 @@ export async function handleReportsAdmin(request, env, url) {
   const back = backPath(form, url);
   const where = String(form.get("where") ?? "");
   const place = Number(form.get("place")) || 0;
-  const said = (message, status = 400) => html(messagePage(message, { href: back, label: "Go back" }), status);
+  const said = (message, status = 400) => htmlResponse(messagePage(message, { href: back, label: "Go back" }), status);
   const group = where === "group"
     ? await env.DB.prepare(`SELECT id, origin, name FROM groups WHERE id = ? AND ${groupSignedSql()}`).bind(place).first() : null;
   if (where === "group" && !group) return said("That group isn't there any more.", 404);

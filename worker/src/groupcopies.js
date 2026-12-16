@@ -42,7 +42,7 @@ import { backTo } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { DATE_RE, recordOf } from "../public/static/records.js";
 import { decode, fromB64url } from "../public/static/signed.js";
-import { html, isId, json, now, Refusal, withoutKeys } from "./util.js";
+import { htmlResponse, isId, json, now, Refusal, withoutKeys } from "./util.js";
 import { chargedTo, keepGroupUsage } from "./allowances.js";
 import { ownHost, ownProfile } from "./owner.js";
 import { CLOSE_SECONDS, groupSignedSql } from "./predicates.js";
@@ -569,7 +569,7 @@ export async function postSigned(env, url, group, body) {
 export async function relayToGroup(request, env, url, group, id) {
   const form = await request.formData().catch(() => new FormData());
   const back = backTo(form, url, `/groups/${group.id}`);
-  const refused = (message, status = 400) => html(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), status);
+  const refused = (message, status = 400) => htmlResponse(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), status);
   let sent = null;
   try { sent = JSON.parse(String(form.get("sent") ?? "")); } catch {}
   if (!sent) return refused("This browser can't sign for you yet. Choose Let this browser sign, on Home or in Your devices.");

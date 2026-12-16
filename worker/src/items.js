@@ -13,7 +13,7 @@ import { decode, fingerprintOf, fromB64url } from "../public/static/signed.js";
 import { EDIT_SECONDS, MAX_COMMENT, MAX_POST_TEXT } from "./limits.js";
 import { backTo } from "./auth.js";
 import { messagePage } from "./views/pages.js";
-import { cleanText, html, ID_PATTERN, json, now, Refusal, readJson } from "./util.js";
+import { cleanText, htmlResponse, ID_PATTERN, json, now, Refusal, readJson } from "./util.js";
 import { queueChangeNotes, queueCommentNote, queueItemNote } from "./notes.js";
 import { CHANGE_SECONDS, dateTally, eventShown, eventTrouble, pollShown, workOut } from "./itemkinds.js";
 import { dateList } from "./lists.js";
@@ -156,7 +156,7 @@ export async function handleItems(request, env, url, owner) {
   const gone = await ownMove(env.DB, url.origin);
   if (gone?.done) {
     const said = `You've moved to ${new URL(gone.to).host}: post there.`;
-    return url.pathname === "/_admin/items" ? json({ error: said }, 410) : html(messagePage(said, { href: gone.to, label: "Go there" }), 410);
+    return url.pathname === "/_admin/items" ? json({ error: said }, 410) : htmlResponse(messagePage(said, { href: gone.to, label: "Go there" }), 410);
   }
   if (url.pathname === "/_admin/items") {
     const body = await readJson(request);
@@ -179,7 +179,7 @@ export async function handleItems(request, env, url, owner) {
     const back = backTo(form, url);
     const id = comments[1];
     if (!(await env.DB.prepare("SELECT 1 FROM items WHERE id = ? AND type = 'post'").bind(id).first())) {
-      return html(messagePage("That post isn't here any more.", { href: back.pathname + back.search, label: "Go back" }), 404);
+      return htmlResponse(messagePage("That post isn't here any more.", { href: back.pathname + back.search, label: "Go back" }), 404);
     }
     const off = form.get("off") === "1";
     await env.DB.prepare(`UPDATE items SET comments_off_at = ${off ? "COALESCE(comments_off_at, ?2)" : "NULL"}
@@ -193,7 +193,7 @@ export async function handleItems(request, env, url, owner) {
     const back = backTo(form, url);
     const parse = (name) => { try { return JSON.parse(String(form.get(name) ?? "")); } catch { return null; } };
     const sent = parse("sent");
-    const refused = (message) => html(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), 400);
+    const refused = (message) => htmlResponse(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), 400);
     if (!host) return refused("Set up signing first, in Your devices.");
     if (!sent) return refused("This browser can't sign for you yet. Choose Let this browser sign, on Home or in Your devices.");
     if (on[2] === "remove-photo") {

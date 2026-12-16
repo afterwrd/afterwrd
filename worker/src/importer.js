@@ -16,7 +16,7 @@ import { importPage } from "./views/import.js";
 import { handleMove, PAST_RE } from "./move.js";
 import { HASH_RE } from "./media.js";
 import { mediaStore } from "./objects.js";
-import { html, json, pageData, readJson, Refusal } from "./util.js";
+import { htmlResponse, json, pageData, readJson, Refusal } from "./util.js";
 import { ACCOUNT, dayOf } from "./limits.js";
 import { ownUsage } from "./allowances.js";
 import { selfHosted } from "./hosting.js";
@@ -36,7 +36,7 @@ export async function handleImport(request, env, url, owner) {
   const path = url.pathname.slice("/_admin/import".length);
   if (path === "/move" || path.startsWith("/move/")) return handleMove(request, env, url, owner);
   if (request.method === "GET" && path === "") {
-    return html(importPage(pageData(env, { owner: owner.name, friendsSee: await friendsSee(env.DB), me: await headerMe(env.DB, owner) })));
+    return htmlResponse(importPage(pageData(env, { owner: owner.name, friendsSee: await friendsSee(env.DB), me: await headerMe(env.DB, owner) })));
   }
 
   const file = /^\/files\/([0-9a-f]{64})$/.exec(path);

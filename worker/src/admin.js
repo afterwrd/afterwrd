@@ -22,7 +22,7 @@ import { handleBirthday } from "./birthdays.js";
 import { handleDiaryKeys } from "./diary.js";
 import { handleUpdate } from "./update.js";
 import { recoveredSeen, recovering } from "./recover.js";
-import { html, ID_PATTERN, json, now, pageData, randomToken, Refusal, sha256Hex, readJson } from "./util.js";
+import { htmlResponse, ID_PATTERN, json, now, pageData, randomToken, Refusal, sha256Hex, readJson } from "./util.js";
 import { devicesPage } from "./views/devices.js";
 import { setupDonePage } from "./views/pages.js";
 import { SETTING, setSetting } from "./settings.js";
@@ -62,10 +62,10 @@ export async function handleAdmin(request, env, url, owner) {
     return handleConnections(request, env, url, owner);
   }
   if (request.method === "GET" && url.pathname === "/_admin") {
-    return html(devicesPage(pageData(env, { ...(await devicesData(env, owner)), pushKey: await pushKey(env), me: await headerMe(env.DB, owner) })));
+    return htmlResponse(devicesPage(pageData(env, { ...(await devicesData(env, owner)), pushKey: await pushKey(env), me: await headerMe(env.DB, owner) })));
   }
   // Where a new site's setup ends, after its permissions (views/pages.js afterPasskey).
-  if (request.method === "GET" && url.pathname === "/_admin/setup/done") return html(setupDonePage());
+  if (request.method === "GET" && url.pathname === "/_admin/setup/done") return htmlResponse(setupDonePage());
   if (request.method !== "POST") return new Response("Not found", { status: 404 });
   // Notifications about events (push.js): turning a device off from here, and "That was me" on Home's notice.
   const forget = /^\/_admin\/notifications\/(\d+)\/forget$/.exec(url.pathname);

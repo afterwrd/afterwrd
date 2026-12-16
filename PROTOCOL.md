@@ -4427,7 +4427,8 @@ friends and small groups, private by default, each site on a free plan.
 ## Appendix: every call
 
 Calls between sites only. The owner's own pages and actions (`/_admin/…`, sign-in, the Update page) go between the
-owner's browser and their own site, and aren't part of the protocol.
+owner's browser and their own site, and aren't part of the protocol. In the code, the calls under `/_p/` are the two
+tables in `src/calltable.js`.
 
 ### On a person's site
 

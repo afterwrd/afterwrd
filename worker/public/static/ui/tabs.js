@@ -4,7 +4,7 @@
 //   - the logo (or Home) goes back to Home in the history, as you left it;
 //   - the tab you opened from Home goes back to it, as it was (a group's post → Groups);
 //   - another tab goes back to the page after Home and takes its place. A short cookie names that page and the tab:
-//     asked for again, the site answers with a page that goes straight on instead of drawing it (src/app.js onwardPage);
+//     asked for again, the site answers with a page that goes straight on instead of drawing it (src/tabswitch.js onwardPage);
 //     shown from the browser's cache, the page's head goes on before it's drawn (nav.js onward()); brought back as it
 //     was (the back/forward cache), this script goes on (below).
 // So back from any tab is Home, and back from Home leaves afterwrd. (Places are taken, never added without a tap:

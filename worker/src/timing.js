@@ -6,8 +6,8 @@
 // - db: time with at least one query waiting, and how many statements ran (a batch counts each of its statements).
 //   On Cloudflare there's a cap of about 1,000 a request. Rounds: how many times the page waited for the database
 //   afresh (queries sent side by side are one round). On Cloudflare each round costs 10–15 ms, so fewer is quicker.
-// - sql: of that, the time D1 says it spent running them, and the rows they read (from each result's meta; not for
-//   raw()). A lot of rows read means a query looking through a whole table.
+// - sql: the rows they read (from each result's meta). A lot of rows read means a query looking through a whole table.
+//   Its time is what the database says it spent running them: D1 said; the site's own SQLite (sqlite.js) says 0.
 // - sites: time with at least one call to another site waiting (friends' sites, groups, GitHub), and how many.
 // - calls: calls out to other sites (fetch) this request has made so far: the free plan allows 50 a request. Calls
 //   to Durable Objects (photos, the Outbox, the site's own object) don't count towards that (tried on Cloudflare,
@@ -18,6 +18,9 @@
 //
 // A Worker's clock only moves while it waits on something (Cloudflare's guard against timing attacks), so these
 // are waiting times. CPU time can't be measured from inside: Cloudflare's dashboard shows it.
+//
+// The same per-request figures also say who a request was from and the rows it read, which allowances.js charges to
+// that caller; and, on a scale test's sites only, each run is counted as Cloudflare would count it (below).
 import { AsyncLocalStorage } from "node:async_hooks";
 import { squeezeFrom } from "./limits.js";
 

@@ -32,7 +32,7 @@ import { backPath, safeNext } from "./auth.js";
 import { loadMembers } from "./membership.js";
 import { connectLinkPage, messagePage } from "./views/pages.js";
 import { callSite, host, linkTarget, siteOrigin } from "./sites.js";
-import { cleanText, html, json, now, pageData, randomToken, Refusal, sha256Hex, readJson } from "./util.js";
+import { cleanText, htmlResponse, json, now, pageData, randomToken, Refusal, sha256Hex, readJson } from "./util.js";
 import { headerMe } from "./photos.js";
 import { confirmPage, connectionsMessage, connectionsPage, introducedPage, introducePage, togetherPage } from "./views/connections.js";
 import { rateWindow } from "./limits.js";
@@ -81,10 +81,10 @@ export async function handleConnectLink(request, env, url) {
   const link = await openLink(db, token);
   if (!link) {
     const message = "This friend link has expired or has already been used. Ask your friend for a new one.";
-    return action ? json({ error: message }, 404) : html(messagePage(message, { href: "https://afterwrd.app/", label: "About afterwrd" }), 404);
+    return action ? json({ error: message }, 404) : htmlResponse(messagePage(message, { href: "https://afterwrd.app/", label: "About afterwrd" }), 404);
   }
   if (request.method === "GET" && !action) {
-    return html(connectLinkPage(await ownerName(db), { invitedAs: link.person_name ?? null }));
+    return htmlResponse(connectLinkPage(await ownerName(db), { invitedAs: link.person_name ?? null }));
   }
   if (request.method === "GET" && action === "/info") return json({ name: await ownerName(db) });
   if (request.method === "POST" && action === "/accept") return accept(request, env, url, token);
@@ -307,18 +307,18 @@ export async function handleConnections(request, env, url, owner) {
   const me = await headerMe(db, owner); // for the header (views/nav.js ownerHeader)
   const path = url.pathname.slice("/_admin/connections".length);
   if (request.method === "GET" && path === "") {
-    return html(connectionsPage(pageData(env, { me })));
+    return htmlResponse(connectionsPage(pageData(env, { me })));
   }
   if (path === "/new") {
     const link = url.searchParams.get("link") ?? "";
     if (request.method === "GET") {
       const target = parseLink(link, url, env);
-      if (target.error) return html(connectionsMessage({ message: target.error, me }), 400);
+      if (target.error) return htmlResponse(connectionsMessage({ message: target.error, me }), 400);
       try {
         const info = await callSite(target.origin, `/_connect/${target.token}/info`);
-        return html(confirmPage(pageData(env, { name: cleanName(info.name), origin: target.origin, me })));
+        return htmlResponse(confirmPage(pageData(env, { name: cleanName(info.name), origin: target.origin, me })));
       } catch (error) {
-        return html(connectionsMessage({ message: error.message, me }), 400);
+        return htmlResponse(connectionsMessage({ message: error.message, me }), 400);
       }
     }
     if (request.method === "POST") return answerJson(async () => ({ ok: true, ...await addFriendByLink(env, url.origin, link) }));
@@ -359,7 +359,7 @@ export async function handleConnections(request, env, url, owner) {
       // A request from an invite is decided on Friends, which warns if the name isn't the one invited.
       return Response.redirect(`${url.origin}${asked.decideOnFriends ? "/friend" : back}`, 303);
     } catch (error) {
-      if (error instanceof Refusal) return html(messagePage(error.message, { href: back, label: "Go back" }), error.status);
+      if (error instanceof Refusal) return htmlResponse(messagePage(error.message, { href: back, label: "Go back" }), error.status);
       throw error;
     }
   }
@@ -367,7 +367,7 @@ export async function handleConnections(request, env, url, owner) {
   if (path === "/together") {
     if (request.method === "GET") {
       const friends = await introducible(env.DB);
-      return html(togetherPage(pageData(env, { friends, max: TOGETHER_MAX, maxNote: MAX_NOTE, me })));
+      return htmlResponse(togetherPage(pageData(env, { friends, max: TOGETHER_MAX, maxNote: MAX_NOTE, me })));
     }
     if (request.method !== "POST") return new Response("Not found", { status: 404 });
     const body = await readJson(request);
@@ -417,18 +417,18 @@ async function introducing(request, env, id, me) {
     const form = await request.formData().catch(() => new FormData());
     try {
       const { friend, other, trouble } = await introduceFriend(env, new URL(request.url).origin, id, { to: Number(form.get("to")), note: String(form.get("note") ?? "") });
-      return html(introducedPage(pageData(env, { friend, other, trouble, me })), trouble.length === 2 ? 400 : 200);
+      return htmlResponse(introducedPage(pageData(env, { friend, other, trouble, me })), trouble.length === 2 ? 400 : 200);
     } catch (error) {
-      if (error instanceof Refusal) return html(connectionsMessage({ message: error.message, me }), error.status);
+      if (error instanceof Refusal) return htmlResponse(connectionsMessage({ message: error.message, me }), error.status);
       throw error;
     }
   }
   const friends = await introducible(env.DB);
   const friend = friends.find((c) => c.id === id);
-  if (!friend) return html(connectionsMessage({ message: NOT_INTRODUCIBLE, me }), 404);
+  if (!friend) return htmlResponse(connectionsMessage({ message: NOT_INTRODUCIBLE, me }), 404);
   if (request.method !== "GET") return new Response("Not found", { status: 404 });
   const others = friends.filter((c) => c.id !== id);
-  return html(introducePage(pageData(env, { friend, others, maxNote: MAX_NOTE, me })));
+  return htmlResponse(introducePage(pageData(env, { friend, others, maxNote: MAX_NOTE, me })));
 }
 
 // --- actions (see util.js Refusal) -----------------------------------------------------------------------------------

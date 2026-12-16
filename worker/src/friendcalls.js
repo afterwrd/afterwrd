@@ -1,5 +1,5 @@
 // What a friend's site may ask of this one besides posts (friendhost.js) and notes (notes.js), always in a signed call
-// (calls.js friendCalling: the calling site's identity, which must be a friend's):
+// (calls.js friendCalling: the calling site's identity, which must be a friend's). Sent here by calltable.js:
 //   POST /_p/disconnect           they've removed the owner here, or withdrawn their request, or declined this one's
 //   POST /_p/introduce            {origin, name, content?}: their owner introduces the owner here to someone
 //                                 (connect.js); either can then ask the other to be friends
@@ -30,10 +30,8 @@ import { giveVersion } from "./friendversions.js";
 import { ownerName } from "./owner.js";
 
 const CHECKS = /^POST \/_p\/(check-token|check-soon|check-failed|checked)$/;
-const SHARED = /^GET \/_p\/(posts|albums|albums\/(\d+|other|videos)|photos\/([0-9a-f]{64})|posts\/(post-\d+-[0-9a-f]{8}))$/;
-
-/** Whether this module answers `route` ("METHOD /path"). */
-export const friendCallRoute = (route) => route === "POST /_p/disconnect" || route === "POST /_p/version" || route === "POST /_p/introduce" || route === "POST /_p/ask-through" || CHECKS.test(route) || SHARED.test(route);
+/** The Facebook archive's paths (GET), as calltable.js routes them here. */
+export const SHARED = /^\/_p\/(posts|albums|albums\/(\d+|other|videos)|photos\/([0-9a-f]{64})|posts\/(post-\d+-[0-9a-f]{8}))$/;
 
 export async function handleFriendCalls(request, env, url) {
   const route = `${request.method} ${url.pathname}`;
@@ -65,7 +63,7 @@ export async function handleFriendCalls(request, env, url) {
   const page = Math.min(10_000, Math.max(1, Number.parseInt(url.searchParams.get("page") ?? "", 10) || 1));
   if (route === "GET /_p/posts") return json(await sharePosts(env, url.origin, page, await ownerName(db), peer));
   if (route === "GET /_p/albums") return json(await shareAlbums(env, url.origin, peer));
-  const shared = SHARED.exec(route);
+  const shared = SHARED.exec(url.pathname);
   const found = shared[2] ? await shareAlbum(env, url.origin, shared[2], page, peer)
     : shared[3] ? await sharePhoto(env, url.origin, shared[3], peer)
     : await sharePost(env, url.origin, shared[4], await ownerName(db), peer);

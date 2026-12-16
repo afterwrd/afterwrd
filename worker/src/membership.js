@@ -42,7 +42,7 @@ import { checkRecord } from "./records.js";
 import { checkHead, headOf } from "./lists.js";
 import { messagePage } from "./views/pages.js";
 import { callError, callSite, linkTarget, siteOrigin } from "./sites.js";
-import { html, ID_PATTERN, idOrNull, isId, isSaid, json, now, Refusal, readJson } from "./util.js";
+import { htmlResponse, ID_PATTERN, idOrNull, isId, isSaid, json, now, Refusal, readJson } from "./util.js";
 import { ownHost, ownOrigin, ownerName } from "./owner.js";
 import { closedGroup, groupJoinedSql, groupSignedSql } from "./predicates.js";
 
@@ -487,7 +487,7 @@ export async function handleGroupActions(request, env, url) {
 }
 
 const problem = (message, back, status = 400) =>
-  html(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), status);
+  htmlResponse(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), status);
 
 // --- calls from groups' sites ------------------------------------------------------------------------------------------
 

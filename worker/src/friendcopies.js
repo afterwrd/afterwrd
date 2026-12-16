@@ -31,7 +31,7 @@ import { pollTrouble } from "./polls.js";
 import { ANSWERS, MAX_REPEAT_DAYS, cleanEvent, hasDate } from "./calendar.js";
 import { backTo } from "./auth.js";
 import { messagePage } from "./views/pages.js";
-import { html, idOrNull, isId, now } from "./util.js";
+import { htmlResponse, idOrNull, isId, now } from "./util.js";
 import { chargedTo } from "./allowances.js";
 import { ownHost, ownMove, ownPerson, ownProfile } from "./owner.js";
 import { friendSql } from "./predicates.js";
@@ -729,7 +729,7 @@ export async function friendThread(env, from, connection, id) {
 export async function relayRecord(request, env, url, connectionId, id) {
   const form = await request.formData().catch(() => new FormData());
   const back = backTo(form, url);
-  const refused = (message) => html(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), 400);
+  const refused = (message) => htmlResponse(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), 400);
   let sent = null;
   try { sent = JSON.parse(String(form.get("sent") ?? "")); } catch {}
   if (!sent) return refused("This browser can't sign for you yet. Choose Let this browser sign, on Home or in Your devices.");

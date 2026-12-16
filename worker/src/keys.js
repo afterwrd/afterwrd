@@ -48,7 +48,7 @@ import { readChain, seenTimes } from "./identities.js";
 import { makeStamp, stampKept } from "./records.js";
 import { readChallenge, safeNext, spendChallenge, withChallenge } from "./auth.js";
 import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, newKeyPair, signAs } from "../public/static/signed.js";
-import { html, isId, json, now, randomToken, readJson } from "./util.js";
+import { htmlResponse, isId, json, now, randomToken, readJson } from "./util.js";
 import { later } from "./later.js";
 import { ownIdentity, ownMove, ownPerson } from "./owner.js";
 import { tellGroupsIdentity } from "./membership.js";
@@ -187,11 +187,11 @@ export async function handleKeys(request, env, url, owner) {
   if (route === "GET /_admin/keys") {
     if (await env.DB.prepare("SELECT 1 FROM own_identity WHERE id = 1").first()) return Response.redirect(`${url.origin}${next}`, 303);
     if (await env.DB.prepare("SELECT 1 FROM move_in WHERE id = 1").first()) return Response.redirect(`${url.origin}/_admin/import/move`, 303);
-    return html(keysPage(next));
+    return htmlResponse(keysPage(next));
   }
-  if (route === "GET /_admin/keys/join") return html(joinPage());
+  if (route === "GET /_admin/keys/join") return htmlResponse(joinPage());
   if (route === "GET /_admin/keys/signing") return await signingNow(env, owner);
-  if (route === "GET /_admin/keys/move") return html(moveOutPage());
+  if (route === "GET /_admin/keys/move") return htmlResponse(moveOutPage());
   // Moved away: the identity is the new site's now, and changes to it are made there (its passkeys sign it).
   const gone = request.method === "POST" ? await ownMove(env.DB, url.origin) : null;
   if (gone?.done) return json({ error: `You've moved to ${new URL(gone.to).host}. Change your identity there.` }, 410);

@@ -20,7 +20,7 @@ import { releaseLock, takeLock } from "./auto.js";
 import { cloudflareReader } from "./checks.js";
 import { allowLink, allowPage, CODE_RE, donePage, exchangeCode, testingHere } from "./cloudflare.js";
 import { switchTo, useApiBase } from "./deploy.js";
-import { DAY, html, json, now, readCookie, sha256Hex, withCookie } from "./util.js";
+import { DAY, htmlResponse, json, now, readCookie, sha256Hex, withCookie } from "./util.js";
 import { recoverPage } from "./views/pages.js";
 import { getSetting, removeSetting, SETTING, setSetting } from "./settings.js";
 
@@ -32,8 +32,8 @@ const MOST_ACCOUNTS = 10; // each is one or two of the 50 outside calls a reques
 /** The steps under /_auth/recover; null for any other path. POSTs have had their Origin checked (auth.js). */
 export async function handleRecover(request, env, url, body, signedIn) {
   const path = url.pathname.slice("/_auth/recover".length);
-  if (request.method === "GET" && path === "") return signedIn ? Response.redirect(`${url.origin}/`, 302) : html(recoverPage());
-  if (request.method === "GET" && path === "/done") return html(donePage("/_auth/recover/finish"));
+  if (request.method === "GET" && path === "") return signedIn ? Response.redirect(`${url.origin}/`, 302) : htmlResponse(recoverPage());
+  if (request.method === "GET" && path === "/done") return htmlResponse(donePage("/_auth/recover/finish"));
   if (request.method === "GET" && path === "/start") return start(request, env, url);
   if (request.method === "POST" && path === "/finish") return finish(request, env, url, body);
   return null;
@@ -47,12 +47,12 @@ const RECOVER_SCOPES = "workers-scripts.edit";
 // on to Cloudflare. Only from this site's own page (or typed in), as cloudflare.js's start.
 async function start(request, env, url) {
   const from = request.headers.get("Sec-Fetch-Site");
-  if (from && from !== "same-origin" && from !== "none") return html(recoverPage(), 403);
+  if (from && from !== "same-origin" && from !== "none") return htmlResponse(recoverPage(), 403);
   const { verifier, state, link } = await allowLink(`${url.origin}/_auth/recover/done`, RECOVER_SCOPES);
   // Lax, so the cookie comes along when the relay page sends the browser back here. Signed by this site, so finish
   // knows it started it before writing anything or taking the update lock (security review 2026-11 L15).
   const mac = await sign(env, `recover.${state}.${verifier}`);
-  return withCookie(html(allowPage("recover", link, url.host)),
+  return withCookie(htmlResponse(allowPage("recover", link, url.host)),
     `${COOKIE}=${state}.${verifier}.${mac}; Path=/; Max-Age=${COOKIE_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
 }
 

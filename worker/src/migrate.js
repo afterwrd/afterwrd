@@ -11,7 +11,7 @@
 // Migrations may change anything, not only add: a release can rename, reshape or drop tables. So an older version can
 // find itself on a database a newer one has already changed: while an update spreads (Cloudflare takes a few minutes
 // to send everyone to the new version), or if an update is undone. It knows, because the database lists a migration
-// it has never heard of (databaseIsNewer); it then shows "being updated" and writes nothing (index.js), and an update
+// it has never heard of (databaseIsNewer); it then shows "being updated" and writes nothing (app.js), and an update
 // that has got that far is never undone (auto.js switchCarefully).
 import baseline from "../migrations/0000_baseline.sql";
 import m0088 from "../migrations/0088_pinned_albums.sql";

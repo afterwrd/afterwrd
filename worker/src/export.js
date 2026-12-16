@@ -8,7 +8,7 @@
 // The rows also go into the zip as they are (site/), so another afterwrd site can take them in (move.js).
 import pkg from "../package.json";
 import { DATABASE } from "./migrate.js";
-import { html, json, pageData } from "./util.js";
+import { htmlResponse, json, pageData } from "./util.js";
 import { headerMe } from "./photos.js";
 import { exportPage } from "./views/export.js";
 import { ownPerson } from "./owner.js";
@@ -68,7 +68,7 @@ export const TABLES = {
 
 export async function handleExport(request, env, url, owner) {
   if (request.method !== "GET") return new Response("Not found", { status: 404 });
-  if (url.pathname === "/_admin/export") return html(exportPage(pageData(env, { me: await headerMe(env.DB, owner) })));
+  if (url.pathname === "/_admin/export") return htmlResponse(exportPage(pageData(env, { me: await headerMe(env.DB, owner) })));
   if (url.pathname === "/_admin/export/about") {
     // signed: how many signed posts and photos it has (afterwrd 2), which a move can't take yet (move.js).
     const signed = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM items").first())?.n ?? 0);

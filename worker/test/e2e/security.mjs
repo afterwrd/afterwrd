@@ -220,7 +220,7 @@ check("a removed passkey can't sign in", (await laptop.$eval("#error", (e) => e.
 check("the last passkey can't be removed", (await post("/_admin/devices/delete-passkey", { credential: ownerKey }, ownerCookie)).status === 400);
 check("there's no inviting anyone else", (await post("/_admin/invite", { name: "Viewer" }, ownerCookie)).status === 404);
 
-// --- a form sent in place gets its page back (index.js redrawn): only a page here, and never past the checks ---------
+// --- a form sent in place gets its page back (redrawn.js): only a page here, and never past the checks ---------
 const sendInPlace = (redraw, origin = BASE) => fetch(`${BASE}/_admin/notifications/seen`, { method: "POST", redirect: "manual",
   headers: { Origin: origin, "Afterwrd-Redraw": redraw, Cookie: `__Host-session=${ownerCookie}`, "Content-Type": "application/x-www-form-urlencoded" },
   body: "back=/" });

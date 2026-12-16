@@ -18,14 +18,17 @@ The rest of this page explains each rule, why it's there, and where the code doe
 [`src/index.js`](../worker/src/index.js) is only the front door: it hands each request to the site's own object
 (`Outbox`, in [`src/outbox.js`](../worker/src/outbox.js)), which holds the database, so a page's queries are made right
 next to the data. (Updates and the daily run are the exception: the Worker answers them itself, outside the object,
-reaching the database through it, as switching versions restarts the object.) The object passes the request to `route` in [`src/app.js`](../worker/src/app.js), which checks its address,
-top to bottom:
+reaching the database through it, as switching versions restarts the object. So is `GET /_version`, the Worker's
+own version id: only its `?health=1` part is asked of the object.) The object passes the request to `route` in
+[`src/app.js`](../worker/src/app.js), which checks its address, top to bottom:
 
-- **Public and machine-to-machine routes:** `/_version`, `/_auth/` (passkeys), `/_connect/` (friend links),
-  `/.well-known/afterwrd` (the owner's identity), `/_p/` (friends' sites, in signed calls), `/_member/` (groups the
+- **Public and machine-to-machine routes:** `/_auth/` (passkeys), `/_connect/` (friend links),
+  `/.well-known/afterwrd` (the owner's identity), `/_p/` (other sites' calls: one table,
+  [`src/calltable.js`](../worker/src/calltable.js), says which handler answers each), `/_member/` (groups the
   owner's in), the public parts of `/static/` (fonts, the signing code, the home-screen app), and signed
-  `/files` links.
-- **A group site** (`env.GROUP_KEY` is set) runs the same code but answers only the group routes (`routeGroup`).
+  `/files` links. A new call under `/_p/` is a row in that table (and in PROTOCOL.md's "every call").
+- **A group site** (`env.GROUP_KEY` is set) runs the same code but answers only the group routes (`routeGroup`, and
+  `calltable.js`'s group table for `/_p/`).
   Nobody signs in to a group site. Members use it from their own sites.
 - **The owner's own pages and actions** (`ownerRoute`). This part needs a session. Each POST, PUT and DELETE is
   checked **once, here**: the browser must say it came from this site's own address (`Origin`), or it's refused.
@@ -217,7 +220,7 @@ The extras:
   a notice put away). `data-stay` marks a form that leads back to the page it is on, which then replaces itself in the
   history. When it's done, the script fires an `afterwrd-inplace` event, which tests wait for.
   - The form sends an `Afterwrd-Redraw` header naming the page to redraw from. When the action succeeds (a redirect),
-    `redrawn()` in `app.js` sends that page back in the same answer, so a slow phone makes one trip, not two.
+    `redrawn()` (`src/redrawn.js`, from `app.js`) sends that page back in the same answer, so a slow phone makes one trip, not two.
   - A refusal's words are read from the site's own message page, so they're written once, in the action.
 - **Settings-type forms stay plain** on purpose: a full reload is fine for them.
 - **Globals** for inline page scripts: `window.askFirst` (the "are you sure" box) and `window.afterwrdSent` (clears a
@@ -231,7 +234,7 @@ offline page. It never makes requests itself, so it can't get round the `Origin`
 | Kind | Which | Rule |
 |---|---|---|
 | **Public**, served before anyone signs in | `signed.js`, `browserkey.js` (`PUBLIC_SIGNING` in `src/static.js`), the fonts and the home-screen app | Code only, the same for every site. May import only other public files, and holds nothing site-specific: an import of anything else would serve that file to everyone and break the sign-in page only in a signed-out browser. |
-| **Shared with the Worker** | `signed.js`, `records.js`, `labels.js`, `activity.js` (imported by `src/`), `onward.js` (the tabs a tab-switch cookie may go on to: `app.js`, `nav.js` and `ui/tabs.js` all read it) | Touch no `window`, `document`, `localStorage`, `IndexedDB` or `fetch`, or the Worker fails to load. |
+| **Shared with the Worker** | `signed.js`, `records.js`, `labels.js`, `activity.js` (imported by `src/`), `onward.js` (the tabs a tab-switch cookie may go on to: `tabswitch.js`, `nav.js` and `ui/tabs.js` all read it) | Touch no `window`, `document`, `localStorage`, `IndexedDB` or `fetch`, or the Worker fails to load. |
 | **Browser only**, behind sign-in | everything else | Free to use the page. |
 
 ## Adding a page
@@ -271,7 +274,7 @@ These parts are step-by-step flows or protocols, not pages and actions, and are 
 ## Small helpers
 
 Look in [`src/util.js`](../worker/src/util.js) before writing one; it imports nothing, so any file may use it.
-It holds: the answers (`json`, `html`), page data and `Refusal`, time (`now()`, `HOUR`, `DAY`; a limit a test shrinks
+It holds: the answers (`json`, `htmlResponse`: a page as the reply, not the escaping `html` tag of `views/html.js`), page data and `Refusal`, time (`now()`, `HOUR`, `DAY`; a limit a test shrinks
 goes through `limits.js` `rateWindow` and `dayOf` instead), text (`escape`, `cleanText`), hashing and encoding
 (`sha256` for bytes, `sha256Hex` for text or bytes as hex, `randomToken`, `randomHex`, `toBase64` and `toBase64Url` with
 their readers, `sameSecret`: the compare that doesn't tell how much matched), ids and cookies (`readCookie`,

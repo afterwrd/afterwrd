@@ -13,7 +13,7 @@ import { backTo } from "./auth.js";
 import { messagePage } from "./views/pages.js";
 import { recordOf } from "../public/static/records.js";
 
-import { html, isId, now } from "./util.js";
+import { htmlResponse, isId, now } from "./util.js";
 import { ownHost } from "./owner.js";
 import { friendSql } from "./predicates.js";
 
@@ -121,7 +121,7 @@ export async function relayLike(request, env, url, { id, connectionId = null, gr
   const db = env.DB;
   const form = await request.formData().catch(() => new FormData());
   const back = backTo(form, url);
-  const refused = (message) => html(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), 400);
+  const refused = (message) => htmlResponse(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), 400);
   let sent = null;
   try { sent = JSON.parse(String(form.get("sent") ?? "")); } catch {}
   if (!sent) return refused("This browser can't sign for you yet. Choose Let this browser sign, on Home or in Your devices.");

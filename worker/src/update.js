@@ -28,7 +28,7 @@ import { recovering } from "./recover.js";
 import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, groupHealthCheck, healthCheck, laterAuto, listForward, releasesBase, runningSince, setEarly, startRunNow, switchCarefully, turnOff } from "./auto.js";
 import { checkNewer, PROBLEM_KEY } from "./migrate.js";
 import { releaseKey, signedList } from "./signing.js";
-import { html, json, now, pageData, sha256Hex, readJson } from "./util.js";
+import { htmlResponse, json, now, pageData, sha256Hex, readJson } from "./util.js";
 import { isLaterVersion, TAG_RE } from "./version.js";
 import { headerMe } from "./photos.js";
 import { selfHostedUpdatePage, updatePage } from "./views/update.js";
@@ -52,13 +52,13 @@ export async function handleUpdate(request, env, url, owner) {
   // Self-hosted (hosting.js), the server updates by pulling a newer image: the page says what's out and how.
   if (selfHosted(env)) {
     if (request.method === "GET" && path === "") {
-      return html(selfHostedUpdatePage(pageData(env, { ...(await selfHostedData(env, url.origin)), me: await headerMe(env.DB, owner) })));
+      return htmlResponse(selfHostedUpdatePage(pageData(env, { ...(await selfHostedData(env, url.origin)), me: await headerMe(env.DB, owner) })));
     }
     if (request.method === "GET" && path === "/version") return json({ version: VERSION });
     return new Response("Not found", { status: 404 });
   }
   if (request.method === "GET" && path === "") {
-    return html(updatePage(pageData(env, { ...(await updateData(request, env, url, owner)), me: await headerMe(env.DB, owner) })));
+    return htmlResponse(updatePage(pageData(env, { ...(await updateData(request, env, url, owner)), me: await headerMe(env.DB, owner) })));
   }
   if (request.method === "GET" && path === "/version") return json({ version: VERSION });
   if (request.method === "GET" && path === "/progress") {

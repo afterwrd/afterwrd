@@ -36,7 +36,7 @@ import { callFriend } from "./calls.js";
 import { signedList } from "./signing.js";
 import { onCloudflare } from "./hosting.js";
 import { knownLatest } from "./update.js";
-import { DAY, html, json, now, readCookie, sha256Hex, withCookie, readJson } from "./util.js";
+import { DAY, htmlResponse, json, now, readCookie, sha256Hex, withCookie, readJson } from "./util.js";
 import { getSetting, getSettingStatement, removeSetting, SETTING, setSetting, setSettingIfNone } from "./settings.js";
 import { friendSql } from "./predicates.js";
 import { logError } from "./errors.js";
@@ -85,11 +85,11 @@ export async function handleChecksConnect(request, env, url) {
     const setup = url.searchParams.get("setup") === "1";
     const cookie = `${START_COOKIE}=${state}.${verifier}${setup ? ".setup" : ""}; Path=/_cloudflare; Max-Age=${START_SECONDS}; HttpOnly; Secure; SameSite=Lax`;
     if (url.searchParams.get("straight") === "1") return withCookie(Response.redirect(link.toString(), 302), cookie);
-    return withCookie(html(allowPage("checks", link, url.host)), cookie);
+    return withCookie(htmlResponse(allowPage("checks", link, url.host)), cookie);
   }
   if (request.method === "GET" && path === "/checks-done") {
     const setup = (readCookie(request, START_COOKIE) ?? "").endsWith(".setup");
-    return html(donePage("/_cloudflare/checks-finish", { carryOn: setup ? SETUP_DONE : null }));
+    return htmlResponse(donePage("/_cloudflare/checks-finish", { carryOn: setup ? SETUP_DONE : null }));
   }
   if (request.method === "POST" && path === "/checks-finish") {
     const clear = `${START_COOKIE}=; Path=/_cloudflare; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
