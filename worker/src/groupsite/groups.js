@@ -120,7 +120,7 @@ async function tellRemoved(env, member, proof) {
 
 /**
  * The owner's `close`, just taken onto the members list (`entry`): the group is closed from now. No more invite links;
- * every member's site is told with a signed note (groupposts.js groupNoteFor), and it goes CLOSE_SECONDS from now.
+ * every member's site is told with a signed note (groupnotes.js groupNoteFor), and it goes CLOSE_SECONDS from now.
  */
 async function closeGroup(env, origin, group, entry) {
   const db = env.DB;

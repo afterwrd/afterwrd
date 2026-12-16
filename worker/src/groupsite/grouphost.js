@@ -1,7 +1,8 @@
 // The group's own site as host of its posts: who it is (hostOf: its identity, hosting key, members list and owner),
 // who may act on a post there (its owner, and its admins for a remove or a calloff), the proofs of an admin's role a
-// reader needs (roleProofs), a member's signed profile kept, and clearing up what a removed member wrote. groups.js,
-// groupposts.js and groupnotes.js all need these, and none of them needs the rest of each other.
+// reader needs (roleProofs), a post as a member's site is sent it (memberItem), a member's signed profile kept, and
+// clearing up what a removed member wrote. groups.js, groupposts.js and groupnotes.js all need these, and none of them
+// needs the rest of each other.
 import { groupSelf, membersNow } from "./groupmembers.js";
 import { listEntries, takeRecord, tombstone } from "../signed/listhost.js";
 import { checkProfile, identityState, keepNewerProfile } from "../signed/identities.js";
@@ -11,6 +12,9 @@ import { makeRecord, recordOf } from "../../public/static/records.js";
 import { decode, fromB64url } from "../../public/static/signed.js";
 import { markRemoved } from "./reports.js";
 import { ownIdentity } from "../owner/owner.js";
+import { likesOf } from "../posts/likes.js";
+import { itemForCaller } from "../friends/friendhost.js";
+import { dateList } from "../signed/lists.js";
 
 /**
  * This group as host: its identity and hosting key, its members list's id, and its owner (from its identity); null
@@ -117,4 +121,34 @@ export async function roleProofs(env, self, people) {
     }
   }
   return out;
+}
+
+/**
+ * A post (an `items` row joined with its list's n and head) as `member` is sent it: as a friend's site sends one
+ * (friendhost.js itemForCaller, with photo links for them), plus the signed records that make it what it is now (its
+ * writer's edits and changes, and an admin calling it off), each with when it was taken, so a member's site works its
+ * words and details out from what's signed, not from this site's say-so (friendcopies.js keepCopy).
+ */
+export async function memberItem(env, origin, row, member, entries = null) {
+  entries ??= await listEntries(env.DB, String(row.id));
+  const item = await itemForCaller(env, origin, row, Number(member.id), entries);
+  const records = [...item.records];
+  for (const e of entries.slice(1)) {
+    const r = recordOf(e.sent);
+    if (r?.kind === "calloff") records.push({ n: e.n, fp: e.fp, taken: e.taken, sent: e.sent });
+  }
+  records.sort((a, b) => a.n - b.n);
+  // A repeating event's dates called off, each from its own list, so members see which are off by signature.
+  const tally = row.tally ? JSON.parse(String(row.tally)) : null;
+  for (const [date, d] of Object.entries(tally?.dates ?? {})) {
+    if (!d?.off) continue;
+    const e = (await listEntries(env.DB, dateList(String(row.id), date))).find((x) => recordOf(x.sent)?.kind === "calloff");
+    if (e) records.push({ n: e.n, fp: e.fp, taken: e.taken, date, sent: e.sent });
+  }
+  // Likes on it (likes.js): to the member who wrote it, and to nobody else.
+  if (String(row.author) === String(member.identity)) {
+    const l = (await likesOf(env.DB, [String(row.id)])).get(String(row.id));
+    return { ...item, records, likes: { count: l?.count ?? 0, people: l?.people ?? [] } };
+  }
+  return { ...item, records };
 }

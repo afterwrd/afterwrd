@@ -17,7 +17,7 @@ import { checkKey, siteObject } from "./objects.js";
 import { measured, scaleTest } from "./timing.js";
 import { noteFor } from "../copies/notes.js";
 import { sendReceipt } from "../copies/receipts.js";
-import { groupNoteFor } from "../groupsite/groupposts.js";
+import { groupNoteFor } from "../groupsite/groupnotes.js";
 import { signCall } from "../signed/signedcalls.js";
 import { tellGroupsAfter } from "../groups/membership.js";
 import { ownHost, ownOrigin } from "../owner/owner.js";
@@ -38,7 +38,7 @@ const byteLength = (text) => new TextEncoder().encode(text).length;
  * Each fat note's body for its recipient (a friend's connection, or in a group's site a member), and the signed call
  * that sends it: [{known, call?: {url, headers, body}, error?}], in order. `known`: the friend or member is still here
  * (approved); without `call`, there's nothing to send them (what it's about has gone, or they may not see it). What's
- * the same for every recipient of a note is worked out once (notes.js noteFor, groupposts.js groupNoteFor).
+ * the same for every recipient of a note is worked out once (notes.js noteFor, groupnotes.js groupNoteFor).
  * @param {Env} env @param {{ note: any, connection: number }[]} calls @param {boolean} group
  */
 export async function prepareNotes(env, calls, group) {

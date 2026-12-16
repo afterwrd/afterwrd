@@ -1727,7 +1727,7 @@ It will be a breaking migration: a holding page, and no rollback.
    - **Notes worked out once per recipient:** each Outbox run made 641 separate statement calls into the site's
      object (about 16 per note it sent), and on Cloudflare each is a billed request: 264,645 requests in the group's
      day, 2.6 times the free allowance, for 60 members. Fixed: a note's shared parts (`notes.js noteFor`,
-     `groupposts.js groupNoteFor`) are worked out once a run and only photo links per recipient.
+     `groupnotes.js groupNoteFor`) are worked out once a run and only photo links per recipient.
    - **Every request read every identity the site knows:** `keys.js ownIdentity` read the whole `identity_seen`
      table (thousands of rows on a site with 1,000 friends) to read the owner's own few documents. Fixed: only theirs.
    - **Every member's call scanned the members:** `group_members` had no index on `origin` (migration 0043), and
