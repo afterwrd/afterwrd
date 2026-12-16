@@ -39,7 +39,21 @@ const views = { ...archiveViews, ...homeViews, ...friendViews, ...groupViews, ..
 // data and returns it as plain data (no HTML, and never a key: util.js pageData), or a Response (a redirect, a file),
 // or null for 404; the view (views/: archive, home, friends, groups, events) turns the data into the page. A loader that can't reach a friend's or
 // group's site throws a Problem, shown by that view instead.
-/** @type {Array<[RegExp, string | string[] | null, (ctx: any, params: URLSearchParams, ...match: string[]) => any, ((frame: any, data: any) => any) | null]>} */
+/**
+ * What every loader is given. A loader for a page shown whatever's published starts before the header's own lookups are
+ * done (renderArchive), so this is all there is: what the header shows (`frame`) is never here.
+ * @typedef {object} Ctx
+ * @property {any} env
+ * @property {any} db the site's database (env.DB)
+ * @property {URL} url
+ * @property {any} user the signed-in owner (auth.js currentUser)
+ * @property {any} work the request's waitUntil, for work after the answer (later.js)
+ * @property {string} zone where the reader is, as near as Cloudflare can tell
+ * @property {boolean} connected an hour's Cloudflare token from Connect (cloudflare.js), for groups
+ * @property {boolean} fromElsewhere opened from a link on another site (security review 2026-12 K2)
+ * @property {Promise<string[]>} chosen the sections published from Facebook: `await ctx.chosen`
+ */
+/** @type {Array<[RegExp, string | string[] | null, (ctx: Ctx, params: URLSearchParams, ...match: string[]) => any, ((frame: any, data: any) => any) | null]>} */
 const ROUTES = [
   [/^\/$/, null, home, views.homePage],
   [/^\/overview$/, "overview", overview, views.overviewPage],
@@ -106,14 +120,6 @@ const ROUTES = [
 
 export async function renderArchive(request, env, url, user, work) {
   const db = env.DB;
-  const ctx = {
-    env, db, url, user, work,
-    zone: request.cf?.timezone ?? "Europe/London", // where the reader is, as near as Cloudflare can tell
-    connected: Boolean(connectedToken(request)), // an hour's Cloudflare token from Connect (cloudflare.js), for groups
-    // Opened from a link on another site, not from this site's own pages or typed in (the session cookie is Lax, so it
-    // comes along): a page that does outbound work on a GET asks first (security review 2026-12 K2).
-    fromElsewhere: ["cross-site", "same-site"].includes(request.headers.get("Sec-Fetch-Site") ?? ""),
-  };
   const framing = db.batch([
     getSettingStatement(db, SETTING.sections),
     db.prepare(`SELECT p.*, pm.hash AS profile_hash, cm.hash AS cover_hash FROM facebook_people p
@@ -121,16 +127,27 @@ export async function renderArchive(request, env, url, user, work) {
       LEFT JOIN media cm ON cm.id = p.cover_media_id
       WHERE p.is_me = 1`),
   ]);
-  // `chosen` is what the owner published from Facebook: until it's known, a loader waits for it (await ctx.chosen).
-  ctx.chosen = framing.then(([settings]) => settings.results[0] ? JSON.parse(settings.results[0].value) : []);
+  /** @type {Ctx} */
+  const ctx = {
+    env, db, url, user, work,
+    zone: request.cf?.timezone ?? "Europe/London",
+    connected: Boolean(connectedToken(request)),
+    // Opened from a link on another site, not from this site's own pages or typed in (the session cookie is Lax, so it
+    // comes along): a page that does outbound work on a GET asks first (security review 2026-12 K2).
+    fromElsewhere: ["cross-site", "same-site"].includes(request.headers.get("Sec-Fetch-Site") ?? ""),
+    // What the owner published from Facebook: until it's known, a loader waits for it.
+    chosen: framing.then(([settings]) => (settings.results[0] ? JSON.parse(settings.results[0].value) : [])),
+  };
   ctx.chosen.catch(() => {}); // a failure comes through `framing` below
-  // A page shown whatever's published needs nothing else the header looks up, so its own lookups start now,
-  // alongside the header's, instead of after them: on Cloudflare each wait for the database costs 10–15 ms.
+  // Each address is one route at most (ROUTES never overlap). A page shown whatever's published needs nothing else the
+  // header looks up, so its own lookups start now, alongside the header's, instead of after them: on Cloudflare each
+  // wait for the database costs 10–15 ms.
   const route = ROUTES.find(([pattern]) => pattern.test(url.pathname));
   const early = route && (!route[1] || [route[1]].flat().some((s) => ALWAYS_SHOWN.includes(s))) ? loaded(route, ctx) : null;
   // The header's own lookups, all at once (each would otherwise wait for the one before).
-  const [[settings, me], [newComments, requests, newRelease, name, profile, faces]] = await Promise.all([
+  const [[, me], chosen, [newComments, requests, newRelease, name, profile, faces]] = await Promise.all([
     framing,
+    ctx.chosen,
     Promise.all([
       newCount(db, user),
       first(db, `SELECT COUNT(*) AS n FROM connections WHERE ${friendAskingSql()}`),
@@ -140,44 +157,39 @@ export async function renderArchive(request, env, url, user, work) {
       friendFaces(db),
     ]),
   ]);
-  const chosen = settings.results[0] ? JSON.parse(settings.results[0].value) : [];
   const sections = [...new Set([...chosen, ...ALWAYS_SHOWN])];
-  Object.assign(ctx, {
-    chosen, sections, newComments,
+  if (!route || (route[1] && ![route[1]].flat().some((s) => sections.includes(s)))) return new Response("Not found", { status: 404 });
+  const [, , , view] = route;
+  const outcome = await (early ?? loaded(route, ctx));
+  if (outcome.error && !(outcome.error instanceof Problem)) throw outcome.error;
+  const [show, data] = outcome.error ? [outcome.error.view, outcome.error.data] : [view, outcome.data];
+  if (data instanceof Response) return data;
+  if (!data) return new Response("Not found", { status: 404 });
+  const owner = me.results[0] ?? { id: -1, name, is_me: 1 };
+  // A profile picture or cover chosen here takes over from Facebook's.
+  if (profile.profile) Object.assign(owner, { profile_hash: profile.profile.hash, profile_media_id: profile.profile.id });
+  if (profile.cover) Object.assign(owner, { cover_hash: profile.cover.hash, cover_media_id: profile.cover.id });
+  const framed = frame({
+    url, user, chosen, sections, zone: ctx.zone,
+    // The Notifications page has just been seen (activity: markedSeen): nothing new on its menu item now.
+    newComments: data.markedSeen ? 0 : newComments,
     requests: requests.n,
-    newRelease, // the newer afterwrd that's out, if any
-    me: me.results[0] ?? { id: -1, name, is_me: 1 },
+    updateWaiting: Boolean(newRelease), // a newer afterwrd is out
+    me: owner,
     ownerName: name, // their name here, which can differ from the Facebook one (me.name)
     profile,
     friendFaces: faces.faces,
     people: faces.people, // friends to mention (ui/mentions.js)
   });
-  ctx.updateWaiting = Boolean(ctx.newRelease);
-  // A profile picture or cover chosen here takes over from Facebook's.
-  if (ctx.profile.profile) Object.assign(ctx.me, { profile_hash: ctx.profile.profile.hash, profile_media_id: ctx.profile.profile.id });
-  if (ctx.profile.cover) Object.assign(ctx.me, { cover_hash: ctx.profile.cover.hash, cover_media_id: ctx.profile.cover.id });
-
-  for (const r of ROUTES) {
-    const [pattern, section, , view] = r;
-    if (!pattern.test(url.pathname) || (section && ![section].flat().some((s) => sections.includes(s)))) continue;
-    const outcome = await (r === route && early ? early : loaded(r, ctx));
-    if (outcome.error && !(outcome.error instanceof Problem)) throw outcome.error;
-    const [show, data] = outcome.error ? [outcome.error.view, outcome.error.data] : [view, outcome.data];
-    // The Notifications page has been seen: nothing new on its menu item now.
-    if (ctx.activitySeen) ctx.newComments = 0;
-    if (data instanceof Response) return data;
-    if (!data) break;
-    const shown = pageData(env, data);
-    try {
-      return page(show(frame(ctx), shown));
-    } catch (error) {
-      // Something from a friend's or group's site that its page couldn't show: said on the page, as it always was.
-      if (show !== view || !(data.friend || data.membership)) throw error;
-      return page(data.friend ? views.friendProblem(frame(ctx), { friend: data.friend, message: error.message })
-        : views.groupProblem(frame(ctx), { membership: data.membership, message: error.message }));
-    }
+  const shown = pageData(env, data);
+  try {
+    return page(show(framed, shown));
+  } catch (error) {
+    // Something from a friend's or group's site that its page couldn't show: said on the page, as it always was.
+    if (show !== view || !(data.friend || data.membership)) throw error;
+    return page(data.friend ? views.friendProblem(framed, { friend: data.friend, message: error.message })
+      : views.groupProblem(framed, { membership: data.membership, message: error.message }));
   }
-  return new Response("Not found", { status: 404 });
 }
 
 // Posts and Photos are always there, for posts written on afterwrd, even before anything is imported; without their
@@ -198,9 +210,8 @@ function loaded([pattern, , load], ctx) {
  * What every page's header and links need, apart from its own data: who's signed in, where they are, their
  * picture, what they've published, and the counts on the menu. No database or secrets: views only draw.
  */
-function frame(ctx) {
-  const { url, chosen, sections, newComments, zone, requests, updateWaiting, me, ownerName, profile, friendFaces, people } = ctx;
-  return { url, user: { id: ctx.user.id, name: ctx.user.name }, chosen, sections, newComments, zone, requests, updateWaiting,
+function frame({ url, user, chosen, sections, newComments, zone, requests, updateWaiting, me, ownerName, profile, friendFaces, people }) {
+  return { url, user: { id: user.id, name: user.name }, chosen, sections, newComments, zone, requests, updateWaiting,
     me, ownerName, profile, friendFaces, people };
 }
 

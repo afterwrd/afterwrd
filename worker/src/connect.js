@@ -178,13 +178,26 @@ async function ask(request, env, url) {
   return json({ name: await ownerName(db), profile: await ownProfile(db) });
 }
 
-// Introductions still good: from a friend still here who has also approved the owner here (their site has answered).
-const LIVE_INTRODUCTION = `JOIN connections c ON c.id = i.connection_id AND ${friendReachedSql("c")}
-  WHERE i.origin = ? AND i.created_at > ? AND i.dismissed_at IS NULL`;
+// Introductions still good (`i`, with `c` the friend who made it): from a friend still here who has also approved the
+// owner here (their site has answered), not put away, and younger than INTRODUCTIONS.days. One ? : stillGoodSince().
+const STILL_GOOD = `JOIN connections c ON c.id = i.connection_id AND ${friendReachedSql("c")}
+  WHERE i.created_at > ? AND i.dismissed_at IS NULL`;
+const stillGoodSince = () => now() - INTRODUCTIONS.days * 86400;
 
 /** The introduction to `origin` the owner here holds, as { id, name, by }, or null. */
-const liveIntroduction = (db, origin) => db.prepare(`SELECT i.id, i.name, i.asked, c.name AS by FROM introductions i ${LIVE_INTRODUCTION}
-  ORDER BY i.created_at DESC LIMIT 1`).bind(origin, now() - INTRODUCTIONS.days * 86400).first();
+const liveIntroduction = (db, origin) => db.prepare(`SELECT i.id, i.name, i.asked, c.name AS by FROM introductions i ${STILL_GOOD}
+  AND i.origin = ? ORDER BY i.created_at DESC LIMIT 1`).bind(stillGoodSince(), origin).first();
+
+/**
+ * The introductions to show the owner (Home, Friends), newest first, as a statement (for db.batch or .all()): those
+ * still good, to people the owner isn't connected with or asking yet. Not one a friend passed on for someone asking
+ * (ask-through): their request follows it at once.
+ * @param {any} db @param {{ limit?: number }} [options]
+ */
+export const introductionsToShow = (db, { limit } = {}) => db.prepare(`SELECT i.id, i.origin, i.name, i.note, c.name AS by_name
+  FROM introductions i ${STILL_GOOD} AND i.asked IS NULL
+    AND NOT EXISTS (SELECT 1 FROM connections k WHERE k.origin = i.origin AND k.connected_at IS NOT NULL)
+  ORDER BY i.created_at DESC${limit ? ` LIMIT ${Number(limit)}` : ""}`).bind(stillGoodSince());
 
 /**
  * Why `origin` may ask without a link, as { kind, name }, or null: an introduction to them from a friend, or a group

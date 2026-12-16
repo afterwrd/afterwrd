@@ -72,7 +72,7 @@ A loader reads; it doesn't change the owner's own data, with **four allowed kind
 because it is bookkeeping on the owner's own data, bounded, safe to repeat, and nothing a link from another site can
 make bigger:
 
-1. **A "seen" marker:** opening Notifications marks them seen (`activity`).
+1. **A "seen" marker:** opening Notifications marks them seen (`activity`, which says so in its data: `markedSeen`).
 2. **Bookkeeping from what was just read:** how a friend's site just answered (`noteAnswer`), their picture
    (`rememberPicture`), a poll or a repeating event's tally, `forgetGoneWords` blanking the words of something gone.
 3. **Keeping what another site just sent:** opening a friend's post keeps its fresh copy and recounts a poll from its
@@ -87,9 +87,16 @@ prefetch is a GET and a hover must never write. Adding a write to a loader on th
 If a friend's or group's site can't be reached, the loader throws a `Problem(view, data)`. The page then shows that
 view instead (`friendProblem` or `groupProblem`).
 
-**`ctx` vs `frame`:** loaders get `ctx`, which holds `env` and `db`. Views get `frame(ctx)`, which is only what the
-header and links need (who's signed in, their picture, the menu counts, the time zone), with no database and no
-secrets.
+**`ctx` vs `frame`:** loaders get `ctx` (the `Ctx` type in `routes.js`): `env`, `db`, `url`, `user`, `work`, `zone`,
+`connected`, `fromElsewhere`, and `chosen`, a promise of what's published from Facebook (`await ctx.chosen`). That's
+all: some loaders start before the header's lookups are done, so nothing the header shows is in `ctx`. Views get the
+`frame`, which is only what the header and links need (who's signed in, their picture, the menu counts, the time
+zone, `chosen` as a list), with no database and no secrets. A loader tells the router something only through its data
+(`activity`'s `markedSeen` clears the menu's count), never by changing `ctx`.
+
+A page with many parts gathers them by name, not by position: `together({ a: …, b: … })` in `archive/data.js` waits
+for them all at once and gives back an object, so one added in the middle can't put the rest out of step (Home's
+`home` is the example: its stream, notices, friends, On this day and composer).
 
 ## 2. Views: they only draw
 

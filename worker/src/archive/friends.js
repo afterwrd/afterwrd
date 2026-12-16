@@ -17,7 +17,7 @@ import { safeNext } from "../auth.js";
 import { peopleShown } from "../names.js";
 import { FRIEND_PAGE, Problem, first, pageNumber } from "./data.js";
 import { fromGroup } from "./groups.js";
-import { INTRODUCTIONS_SQL, INTRODUCTION_DAYS } from "./home.js";
+import { introductionsToShow } from "../connect.js";
 import { friendAskingSql, friendSql, groupSignedSql } from "../predicates.js";
 import { attempt } from "../errors.js";
 
@@ -70,7 +70,7 @@ export async function friendsIndex(ctx) {
       WHERE ${friendAskingSql()} ORDER BY connected_at DESC`),
     db.prepare(`SELECT person_name, MAX(created_at) AS invited_at FROM connect_links
       WHERE person_name IS NOT NULL AND used_at IS NULL AND expires_at > ? GROUP BY person_name`).bind(now()),
-    db.prepare(INTRODUCTIONS_SQL).bind(now() - INTRODUCTION_DAYS * 86400),
+    introductionsToShow(db),
   ]);
   const same = (a, b) => a.localeCompare(b, "en", { sensitivity: "accent" }) === 0;
   const linked = new Map(links.results.map((l) => [l.connection_id, l]));

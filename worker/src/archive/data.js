@@ -40,6 +40,16 @@ export class Problem extends Error {
 
 export const all = (db, sql, params = []) => db.prepare(sql).bind(...params).all().then((r) => r.results);
 export const first = (db, sql, params = []) => db.prepare(sql).bind(...params).first();
+/**
+ * Each of `promises` waited for at once, as an object with the same names: a page's lookups started side by side, so it
+ * waits once, for the slowest, and named, so a lookup added among them can't put the rest out of step.
+ * @template {Record<string, any>} T @param {T} promises @returns {Promise<{ [K in keyof T]: Awaited<T[K]> }>}
+ */
+export async function together(promises) {
+  const names = Object.keys(promises);
+  const values = await Promise.all(Object.values(promises));
+  return /** @type {any} */ (Object.fromEntries(names.map((name, i) => [name, values[i]])));
+}
 export const marks = (list) => list.map(() => "?").join(",");
 export const pageNumber = (params) => Math.min(10_000, Math.max(1, Number.parseInt(params.get("page"), 10) || 1));
 
