@@ -4,7 +4,7 @@ import { tidyLabel } from "../../public/static/labels.js";
 import { groupProblem } from "../views/groups.js";
 import { likedHere } from "../posts/likes.js";
 import { blockedAmong } from "../friends/blocks.js";
-import { friendshipsOf } from "../friends/connect.js";
+import { friendshipsOf } from "../friends/friendship.js";
 import { friendEvents } from "../friends/friendcopies.js";
 import { dateOver } from "../posts/items.js";
 import { workOut } from "../posts/itemkinds.js";

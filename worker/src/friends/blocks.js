@@ -7,7 +7,7 @@
 // from the owner only (Remove is for the group).
 //   POST /_admin/blocks                    form: person, name, back: block someone
 //   POST /_admin/blocks/<person>/unblock   form: back
-import { removeFriend } from "./connect.js";
+import { removeFriend } from "./friendship.js";
 import { forgetFriend } from "./forgetting.js";
 import { personList, shownName } from "./peoplelists.js";
 import { now } from "../base/util.js";

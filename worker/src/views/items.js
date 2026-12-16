@@ -84,7 +84,7 @@ function commentsButton(comments) {
  * A commenter's name (not the owner's own). A friend's leads to their page. Anyone else's, where the owner here could
  * ask them (on a friend's post, through that friend: `list.askVia.through`, introductions.js passOnAsk; in a group, as a
  * member: `list.askVia.group`), opens a small menu: ask them to be friends, or where that's got to. `c.tie`: how the
- * owner stands with them (connect.js friendshipsOf).
+ * owner stands with them (friendship.js friendshipsOf).
  */
 function commenterName(c, name, list, back) {
   const t = c.tie;

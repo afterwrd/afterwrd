@@ -3,7 +3,7 @@
 import { diaryData } from "../posts/diary.js";
 import { likedHere } from "../posts/likes.js";
 import { blockedAmong } from "../friends/blocks.js";
-import { friendshipsOf } from "../friends/connect.js";
+import { friendshipsOf } from "../friends/friendship.js";
 import { friendItem } from "../friends/friendcopies.js";
 import { friendThread } from "../friends/friendthread.js";
 import { pullItems, refreshLinks } from "../friends/friendpull.js";
