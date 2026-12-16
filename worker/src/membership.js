@@ -44,7 +44,7 @@ import { messagePage } from "./views/pages.js";
 import { callError, callSite, linkTarget, siteOrigin } from "./sites.js";
 import { htmlResponse, ID_PATTERN, idOrNull, isId, isSaid, json, now, Refusal, readJson } from "./util.js";
 import { ownHost, ownOrigin, ownerName } from "./owner.js";
-import { closedGroup, groupJoinedSql, groupSignedSql } from "./predicates.js";
+import { closingOf, groupJoinedSql, groupSignedSql } from "./predicates.js";
 
 const LIKE_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/like$`);
 const RECORDS_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/records$`);
@@ -290,7 +290,7 @@ async function findGroup(db, id, { unfinished = false } = {}) {
 }
 
 /** Whether a group's closed and its 30 days are up: it's gone (its site empties itself: groups.js). */
-export const groupGoneHere = (group) => { const shut = closedGroup(group); return Boolean(shut && shut.goes <= now()); };
+export const groupGoneHere = (group) => { const shut = closingOf(group); return Boolean(shut && shut.goes <= now()); };
 
 /** Forgets a group here (its signed posts kept here, and notices). The owner's own copies of what they said stay. */
 export const forgetGroup = (db, group) => db.batch([

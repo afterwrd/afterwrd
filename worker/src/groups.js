@@ -57,7 +57,7 @@ import { outbox } from "./objects.js";
 import { leaveIt, raised } from "./reports.js";
 import { bodyBytes, bodyJson, siteCalling } from "./calls.js";
 import { hasSetting, SETTING, setSetting } from "./settings.js";
-import { closedGroup, memberSql, memberWaitingSql } from "./predicates.js";
+import { closingOf, memberSql, memberWaitingSql } from "./predicates.js";
 import { logError } from "./errors.js";
 
 export const MAX_MEMBERS = 1000; // besides its owner (docs/signed-conversations.md: up to 1,000 members)
@@ -132,7 +132,7 @@ export async function groupObject(db, site, group, member) {
     if (point) membersKept = { n: Number(point.n), results: members.results };
   }
   const o = owner.results[0];
-  const closed = closedGroup(group);
+  const closing = closingOf(group);
   return {
     type: "Group", id: groupId(site, group.id), name: group.name, summary: group.about || undefined, published: iso(group.created_at),
     "afterwrd:rules": group.rules || undefined,
@@ -151,7 +151,7 @@ export async function groupObject(db, site, group, member) {
     "afterwrd:albums": albums.results.map((a) => ({ id: String(a.id), name: String(a.title), "afterwrd:by": String(a.author) })),
     "afterwrd:maxPhotos": MAX_GROUP_PHOTOS,
     // Closed by its owner (step 6e): when, and the `close` on its members list, which members' sites check.
-    ...(closed && { "afterwrd:closedAt": iso(closed.at), "afterwrd:goesAt": iso(closed.goes), "afterwrd:close": group.closed_by ?? undefined }),
+    ...(closing && { "afterwrd:closedAt": iso(closing.at), "afterwrd:goesAt": iso(closing.goes), "afterwrd:close": group.closed_by ?? undefined }),
   };
 }
 
@@ -319,7 +319,7 @@ async function tellRemoved(env, member, proof) {
  * The owner's `close`, just taken onto the members list (`entry`): the group is closed from now. No more invite links;
  * every member's site is told with a signed note (groupposts.js groupNoteFor), and it goes CLOSE_SECONDS from now.
  */
-async function closed(env, origin, group, entry) {
+async function closeGroup(env, origin, group, entry) {
   const db = env.DB;
   await db.batch([
     db.prepare("UPDATE groups SET closed_at = ?, closed_by = ? WHERE id = ? AND closed_at IS NULL").bind(entry.taken, entry.fp, group.id),
@@ -353,11 +353,11 @@ async function empty(env) {
  * Whether this group has gone: emptied, or closed more than CLOSE_SECONDS ago (and so emptied now). Every request but a
  * ping and its identity asks first.
  */
-export async function groupGone(env) {
+export async function groupHasGone(env) {
   const db = env.DB;
   if (await hasSetting(db, SETTING.groupClosed)) return true;
   const group = await theGroup(db);
-  const shut = closedGroup(group);
+  const shut = closingOf(group);
   if (!shut || shut.goes > now()) return false;
   await empty(env);
   return true;
@@ -401,7 +401,7 @@ export async function handleJoinLink(request, env, url) {
   const [, token, action] = match;
   const db = env.DB;
   const self = await groupSelf(env);
-  const group = self && !(await groupGone(env)) ? await linkedGroup(db, token) : null;
+  const group = self && !(await groupHasGone(env)) ? await linkedGroup(db, token) : null;
   if (!group) {
     const message = "This invite link has expired. Ask whoever sent it for a new one.";
     return action ? json({ error: message }, 404) : htmlResponse(messagePage(message, { href: "https://afterwrd.app/", label: "About afterwrd" }), 404);
@@ -442,17 +442,17 @@ export async function handleGroupApi(request, env, url) {
   if (route === "POST /_group/claim") return claim(request, env, url);
   // Its identity, once, from the site that claimed it (its owner's: the only member until it has one).
   if (route === "POST /_group/identity") return answered(await setGroupIdentity(request, env, url));
-  const gone = await groupGone(env);
+  const gone = await groupHasGone(env);
   const member = await signedMember(request, env, url);
   const group = member && !gone ? await theGroup(db) : null;
   // Once it's gone, its owner's site may still ask it to empty itself (it has), before deleting its Worker.
   if (gone && route === "POST /_group/admin/end") return json({ ok: true });
   if (gone) return json({ error: "This group has closed." }, 410);
   if (!member || !group) return json({ error: "Not a member of this group." }, 401);
-  const shut = closedGroup(group);
+  const shut = closingOf(group);
   // A group that has closed (its last 30 days) takes no more members' decisions.
   const record = async (body) => answered(shut ? { error: "This group has closed.", status: 409 } : await takeMemberRecord(env, group, member, body, { maxMembers: maxMembers(env),
-    tell: (m, proof) => tellRemoved(env, m, proof), onClose: (entry) => closed(env, url.origin, group, entry),
+    tell: (m, proof) => tellRemoved(env, m, proof), onClose: (entry) => closeGroup(env, url.origin, group, entry),
     // "Remove and clear up" (docs/safety-plan.md 3.4): everything they wrote here goes too, removed by the group itself.
     onRemoved: async (target, body) => { if (body?.clear === true) await clearing(env, String(target.identity)); } }));
   // Their identity changed (a passkey, recovery, a move): fetched again from where they are (groupmembers.js).

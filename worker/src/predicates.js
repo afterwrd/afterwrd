@@ -81,4 +81,4 @@ export function testCloseSeconds(seconds) {
 }
 
 /** Whether a group (its row) has closed, and when it goes. */
-export const closedGroup = (group) => (group?.closed_at ? { at: Number(group.closed_at), goes: Number(group.closed_at) + CLOSE_SECONDS } : null);
+export const closingOf = (group) => (group?.closed_at ? { at: Number(group.closed_at), goes: Number(group.closed_at) + CLOSE_SECONDS } : null);

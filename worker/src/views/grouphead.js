@@ -1,7 +1,7 @@
 // The head every page of a group has: its name, what it's about, whose it is, whether it has closed, and the tabs
 // (Posts, Photos, Calendar, Members). Its own file because a group's pages (groups.js) and its calendar (events.js) both
 // draw it. Views only draw: they read nothing and change nothing.
-import { closedGroup } from "../predicates.js";
+import { closingOf } from "../predicates.js";
 import { fmtDate } from "./format.js";
 import { dataScript, html } from "./html.js";
 import { tabLink } from "./nav.js";
@@ -17,7 +17,7 @@ export const runs = (g) => g.role === "owner" || g.role === "admin";
  * says each group is a site of its own, and joining one shows where it is.
  */
 export function groupWhere(g) {
-  const shut = closedGroup(g);
+  const shut = closingOf(g);
   const where = g.role === "owner" ? "Your group" : html`${g.host_name}'s group`;
   return html`${where}${!g.identity ? " · not on afterwrd 2 yet" : shut ? ` · closed${shut.goes > Date.now() / 1000 ? `, goes ${fmtDate(shut.goes)}` : ""}` : ""}`;
 }
@@ -47,7 +47,7 @@ ${info && dataScript("mention-group", { people: info.people ?? [], here: Boolean
  * members can still delete what they wrote.
  */
 function closedNotice(g) {
-  const shut = closedGroup(g);
+  const shut = closingOf(g);
   if (!shut) return "";
   const gone = shut.goes <= Date.now() / 1000;
   return html`<p class="notice">${gone ? "This group has closed, and gone." : html`This group is closed. You can read it, and delete what you wrote,

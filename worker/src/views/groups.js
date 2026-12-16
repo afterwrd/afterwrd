@@ -2,7 +2,7 @@
 // making, joining and closing one. Views only draw: they read nothing and change nothing.
 import { nonce } from "../nonce.js";
 import { connectLink } from "../cloudflare.js";
-import { closedGroup } from "../predicates.js";
+import { closingOf } from "../predicates.js";
 
 import { count } from "./format.js";
 import { asset } from "./assets.js";
@@ -279,7 +279,7 @@ function signedGroupPage(ctx, { membership: g, group: info, posts, pinned = [], 
   const ownerPerson = info.ownerPerson;
   return page(ctx, info.name, html`
 ${groupHead(ctx, g, info, "posts")}
-${!before && !label && !closedGroup(g) && composer("group", { action: `/_groups/${g.id}/items`, max: info.maxPhotos ?? maxPhotos, placeholder: `Write something for ${info.name}`, host: g.identity,
+${!before && !label && !closingOf(g) && composer("group", { action: `/_groups/${g.id}/items`, max: info.maxPhotos ?? maxPhotos, placeholder: `Write something for ${info.name}`, host: g.identity,
     groupLabels: info.labels ?? [] })}
 ${pinned.length > 0 && html`<section class="pinned-posts" aria-label="Pinned posts">${pinned.map((p) => groupItemCard(ctx, g, p, { ownerPerson }))}</section>`}
 ${labelShown(label, groupBase(g))}
@@ -311,7 +311,7 @@ const pagerFor = (base, before, next) => (before || next) && html`<nav class="pa
 /** A group's Photos: its albums (and starting one), then every photo posted in it, newest first. */
 export function groupPhotosPage(ctx, { membership: g, group: info, albums, posts, next, before }) {
   const base = `${groupBase(g)}/photos`;
-  const open = !closedGroup(g);
+  const open = !closingOf(g);
   return page(ctx, `Photos · ${info.name}`, html`
 ${groupHead(ctx, g, info, "photos")}
 ${!before && html`<section class="group-albums">
@@ -337,7 +337,7 @@ ${pagerFor(base, before, next)}`, "wide");
 /** One of a group's albums: its photos, newest first; adding to it (anyone); renaming or deleting it (who started it, or an admin). */
 export function groupAlbumPage(ctx, { membership: g, group: info, album, posts, next, before, me }) {
   const base = `${groupBase(g)}/albums/${album.id}`;
-  const open = !closedGroup(g);
+  const open = !closingOf(g);
   const starter = album.by === me ? "you" : info.people?.find((p) => p.person === album.by)?.name ?? "someone who's left";
   const mayChange = open && (album.by === me || runs(g));
   return page(ctx, `${album.name} · ${info.name}`, html`
@@ -635,7 +635,7 @@ function decisionButtons(ctx, g, owner, shut) {
 /** Who's in a group. For its admins: requests to join, the invite link, roles, and (its owner) deleting it. */
 export function groupMembersPage(ctx, { membership: g, group: info, members, removed = [], max, connected, friends = [], deleteCommand = null, gone = false }) {
   const owner = g.role === "owner";
-  const shut = closedGroup(g);
+  const shut = closingOf(g);
   const here = `/groups/${g.id}/members`;
   const person = memberCard(ctx, g, friends, here);
   const decide = decisionButtons(ctx, g, owner, shut);

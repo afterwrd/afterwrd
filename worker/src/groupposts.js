@@ -33,7 +33,7 @@ import { likesOf, takeLike } from "./likes.js";
 import { finishedAt } from "./calendar.js";
 import { delegationsFor, itemForCaller, signingKeyOf, learntSince, peopleFor } from "./friendhost.js";
 import { signedLink } from "./friends.js";
-import { ALBUM_RE, copyPhotos, GROUP_BYTES, groupGone, groupObject, HERE_LIMITS, isAdmin, MAX_GROUP_PHOTOS, MAX_GROUP_TEXT, PHOTO_BYTES, POST_RATE, theGroup, THUMB_BYTES } from "./groups.js";
+import { ALBUM_RE, copyPhotos, GROUP_BYTES, groupHasGone, groupObject, HERE_LIMITS, isAdmin, MAX_GROUP_PHOTOS, MAX_GROUP_TEXT, PHOTO_BYTES, POST_RATE, theGroup, THUMB_BYTES } from "./groups.js";
 import { groupLabels, groupOwner, groupSelf, membersAmong, membersNow, signedMember, theirs, waitingAnswer } from "./groupmembers.js";
 import { DAILY_RECORDS_SAID, entryRecords, listEntries, overDailyRecords, readList, takeRecord, tombstone, tombstoneDates } from "./hosted.js";
 import { checkProfile, identityState, keepNewerProfile } from "./identities.js";
@@ -52,7 +52,7 @@ import { selfHosted } from "./hosting.js";
 import { ownUsage } from "./allowances.js";
 import { markRemoved, takeReport } from "./reports.js";
 import { ownIdentity } from "./owner.js";
-import { closedGroup, memberSql } from "./predicates.js";
+import { closingOf, memberSql } from "./predicates.js";
 import { takeLog } from "./counted.js";
 
 const ITEM_CALL_RE = new RegExp(String.raw`^/_p/items/(${ID_PATTERN})(?:/dates/(\d{4}-\d{2}-\d{2}))?$`);
@@ -142,7 +142,7 @@ export async function clearUp(env, author, { limit = 300 } = {}) {
 }
 
 /** A member's signed name, if they sent one: kept, to name them to others in the group. */
-export async function keepProfile(env, person, profile) {
+export async function keepMemberProfile(env, person, profile) {
   if (!profile) return;
   const state = await identityState(env, person);
   const named = state && (await checkProfile(profile, state));
@@ -150,7 +150,7 @@ export async function keepProfile(env, person, profile) {
 }
 
 export async function handleGroupItems(request, env, url) {
-  if (await groupGone(env)) return json({ error: "This group has closed." }, 410);
+  if (await groupHasGone(env)) return json({ error: "This group has closed." }, 410);
   const member = await signedMember(request, env, url);
   const group = member && (await theGroup(env.DB));
   if (!member || !group) return json({ error: "Not a member of this group." }, 401);
@@ -160,7 +160,7 @@ export async function handleGroupItems(request, env, url) {
   const db = env.DB;
   const body = request.method === "POST" ? await readJson(request) : null;
   // Closed (step 6e: groups.js): read-only for its last 30 days, but for members deleting what they wrote.
-  const shut = Boolean(closedGroup(group));
+  const shut = Boolean(closingOf(group));
   if (request.method === "POST" && url.pathname === "/_p/items") return answered(shut ? { error: "This group has closed.", status: 409 } : await newPost(env, url, self, group, member, body));
   if (request.method === "POST" && url.pathname === "/_p/records") return answered(await memberRecord(env, url, self, member, body, { shut }));
   // A member liking a post or photo here, or taking it back (likes.js): kept apart, for its writer alone.
@@ -362,7 +362,7 @@ export async function roleProofs(env, self, people) {
  * What's wrong with who a member's record mentions (`got`: {record, content}), or null: only members, as its words say,
  * and @here (content `here`) only if they may use it.
  */
-async function wrongMentions(env, got, text, self) {
+async function groupMentionsWrong(env, got, text, self) {
   const listed = got.record.mentions ?? [];
   const shown = Array.isArray(got.content?.mentions) ? got.content.mentions : [];
   if (got.content?.here !== undefined && (got.content.here !== true || !says(text, "here"))) return "That says @here when its words don't.";
@@ -515,7 +515,7 @@ async function newPost(env, url, self, group, member, body) {
   const listed = Array.isArray(post.content.photos) ? post.content.photos : [];
   const { copies, error: photoError } = await checkPhotos(post, photos, files, self, member);
   if (photoError) return { error: photoError, status: 400 };
-  const wrong = await wrongMentions(env, post, text, self);
+  const wrong = await groupMentionsWrong(env, post, text, self);
   if (wrong) return { error: wrong, status: 400 };
   // Into one of the group's albums (section 10.16): photos only, and the album has to be here.
   if (post.content.album !== undefined) {
@@ -531,7 +531,7 @@ async function newPost(env, url, self, group, member, body) {
     if (here.error) return { error: here.error, status: here.status };
     release = here.release;
   }
-  await keepProfile(env, String(member.identity), body.profile);
+  await keepMemberProfile(env, String(member.identity), body.profile);
   const made = await takeGroupPost(env, self, String(member.identity), { sent: body.sent, post, photosSent, photos }, { delegation: mine.delegation });
   if (made.error) { await release(); return { error: made.error, status: 400 }; }
   const id = made.id;
@@ -618,7 +618,7 @@ async function memberRecord(env, url, self, member, body, { shut = false } = {})
       return { error: now_.poll ? "A poll needs its question." : "A post with no photos needs words.", status: 400 };
     }
     if (record.kind === "comment" || record.kind === "edit") {
-      const wrong = await wrongMentions(env, got, text, self);
+      const wrong = await groupMentionsWrong(env, got, text, self);
       if (wrong) return { error: wrong, status: 400 };
     }
   }
@@ -631,7 +631,7 @@ async function memberRecord(env, url, self, member, body, { shut = false } = {})
   if (record.date && item.type !== "post") return { error: "That isn't an event.", status: 400 };
   const plan = await kindPlan(env, item, now_, got, { guestIds: null, salt: null, isGuest: async () => true });
   if (plan.refused) return { error: plan.refused, status: 409 };
-  await keepProfile(env, String(member.identity), body.profile);
+  await keepMemberProfile(env, String(member.identity), body.profile);
   const rules = record.kind === "remove" || record.kind === "calloff" ? await adminRules(env, self) : ownerOnlyRules(self);
   // One date of a repeating event (step 6d): its own list, started by the first answer to it, the event's writer's.
   const answer = await takeRecord(db, { sent: body.sent, host: self, lookups: mine.lookups, group: rules, owner: String(item.author) });
@@ -714,7 +714,7 @@ async function queueComment(env, origin, id, item, record, fp) {
  * Names for `people` as this group's members list has them (the name each signed into their join, or the owner's), for
  * members' sites that have no signed name or friend's name for someone (groupcopies.js).
  */
-async function memberNames(env, people, host) {
+async function namesInGroup(env, people, host) {
   const results = await membersAmong(env.DB, people, "identity, name");
   const own = await groupOwner(env.DB);
   const out = Object.fromEntries(results.map((r) => [String(r.identity), String(r.name)]));
@@ -755,7 +755,7 @@ export async function groupNoteFor(env, note, member, shared = new Map()) {
       const entries = await listEntries(db, note.item);
       const sample = await memberItem(env, String(note.origin), row, member, entries);
       return { row, entries, records: sample.records, delegations: await delegationsFor(db, [signingKeyOf(sample.sent)]),
-        people: await peopleFor(db, [String(row.author)]), names: await memberNames(env, [String(row.author)], await host()) };
+        people: await peopleFor(db, [String(row.author)]), names: await namesInGroup(env, [String(row.author)], await host()) };
     });
     if (!base) return null;
     // Only the photo links are each member's.
@@ -797,6 +797,6 @@ async function sameForMembers(env, note, host) {
     ...(photo && { photo: { post: String(photo.post), index: Number(photo.position) + 1 } }),
     entry: { n: entry.n, fp: entry.fp, taken: entry.taken, prev: at > 0 ? entries[at - 1].head : "", sent: entry.sent },
     receipt, delegations: await delegationsFor(db, [record.key]), people: await peopleFor(db, [record.author]),
-    names: await memberNames(env, [record.author], host),
+    names: await namesInGroup(env, [record.author], host),
   };
 }
