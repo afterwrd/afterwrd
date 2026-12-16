@@ -207,12 +207,7 @@ export async function handleConnections(request, env, url, owner) {
   const rename = /^\/(\d+)\/rename$/.exec(path);
   if (request.method === "POST" && rename) {
     const form = await request.formData().catch(() => new FormData());
-    const row = await env.DB.prepare(`SELECT identity FROM connections WHERE id = ? AND ${friendSql()}`).bind(Number(rename[1])).first();
-    const now_ = row?.identity ? (await peopleShown(env.DB, [String(row.identity)])).tags.get(String(row.identity))?.renamed : null;
-    // Only the name their profile signs now, not whatever the form says.
-    if (now_ && now_ === String(form.get("name") ?? "")) {
-      await env.DB.prepare("UPDATE connections SET name = ? WHERE id = ?").bind(now_.slice(0, 100), Number(rename[1])).run();
-    }
+    await renameFriend(env, Number(rename[1]), String(form.get("name") ?? ""));
     return Response.redirect(`${url.origin}/friend/${Number(rename[1])}`, 303);
   }
   // Asking someone to be friends without a link: someone in one of the owner's groups, or someone a friend introduced.
@@ -278,6 +273,18 @@ async function answerJson(act) {
 }
 
 // --- actions (see util.js Refusal) -----------------------------------------------------------------------------------
+
+/**
+ * A friend's name here changed to the name their profile signs now (the "renamed" a page offers), if that's what was
+ * asked for: only the signed name, never whatever the form says.
+ */
+async function renameFriend(env, id, name) {
+  const row = await env.DB.prepare(`SELECT identity FROM connections WHERE id = ? AND ${friendSql()}`).bind(id).first();
+  const now_ = row?.identity ? (await peopleShown(env.DB, [String(row.identity)])).tags.get(String(row.identity))?.renamed : null;
+  if (now_ && now_ === name) {
+    await env.DB.prepare("UPDATE connections SET name = ? WHERE id = ?").bind(now_.slice(0, 100), id).run();
+  }
+}
 
 /** Adds a friend from their friend link: this site asks theirs, and is approved here at once. Returns { name }. */
 async function addFriendByLink(env, origin, link) {
