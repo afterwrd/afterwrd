@@ -36,7 +36,7 @@ import { logError } from "./errors.js";
 
 const ITEM_CALL_RE = new RegExp(String.raw`^/_p/items/(${ID_PATTERN})$`);
 
-const PAGE = 50;
+const ITEMS_A_PAGE = 50;
 const OLDER = 20; // older posts a page (?before)
 const GONE_PAGE = 500; // deletions sent in one answer: a friend's site keeps only this many of them (friendcopies.js)
 
@@ -94,13 +94,13 @@ export async function peopleFor(db, people) {
 
 /**
  * One of the owner's posts (an `items` row joined with its list's n and head, as list_n and list_head) as a friend's
- * site is sent it: its first record as signed, its words now, its photos with links to their files for that friend
- * (`connectionId`), and where its list is up to. Sent by `/_p/items?since` and in new-post notes (notes.js). With it,
+ * site is sent it: its first record as signed, its words now, its photos with links to their files for that caller
+ * (`callerId`: a friend's connection id, or a group member's id), and where its list is up to. Sent by `/_p/items?since` and in new-post notes (notes.js). With it,
  * `records`: its writer's signed edits and changes, each with when it was taken, so the friend's site works out its
  * words and details from what's signed, not from this site's say-so (friendcopies.js keepCopy). A group's site adds
  * calling off (groupposts.js memberItem), and passes the list's `entries` when it has them already.
  */
-export async function itemForFriend(env, origin, r, connectionId, entries = null) {
+export async function itemForCaller(env, origin, r, callerId, entries = null) {
   const [first, ...rest] = entries ?? (await listEntries(env.DB, String(r.id)));
   const records = [];
   for (const e of rest) {
@@ -111,7 +111,7 @@ export async function itemForFriend(env, origin, r, connectionId, entries = null
   }
   const content = JSON.parse(String(r.content));
   const photos = await Promise.all((content.photos ?? []).map(async (p) => ({ ...p,
-    src: await signedFile(env, origin, p.hash, { friend: connectionId }), thumbSrc: await signedFile(env, origin, p.thumb_hash, { friend: connectionId }) })));
+    src: await signedFile(env, origin, p.hash, { friend: callerId }), thumbSrc: await signedFile(env, origin, p.thumb_hash, { friend: callerId }) })));
   // A poll's votes or an event's answers, as this site counts them (the reader counts again when it opens one), and how
   // many are invited to an event.
   const tally = r.tally ? JSON.parse(String(r.tally)) : null;
@@ -134,7 +134,7 @@ export async function mayCallerSee(db, id, connectionId) {
   return Boolean(row);
 }
 
-export const keyOf = (sent) => recordOf(sent)?.key;
+export const signingKeyOf = (sent) => recordOf(sent)?.key;
 
 export async function handleFriendItems(request, env, url, work) {
   const body = request.method === "POST" ? new Uint8Array(await request.arrayBuffer()) : null;
@@ -149,18 +149,18 @@ export async function handleFriendItems(request, env, url, work) {
     const { results } = await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
       WHERE i.type = 'post' AND i.created_at < ?2 AND ${SEES()} ORDER BY i.created_at DESC LIMIT ?3`).bind(caller.connection.id, before, OLDER + 1).all();
     const rows = results.slice(0, OLDER);
-    const items = await Promise.all(rows.map((r) => itemForFriend(env, url.origin, r, caller.connection.id)));
+    const items = await Promise.all(rows.map((r) => itemForCaller(env, url.origin, r, caller.connection.id)));
     return json({ v: 2, before, items, more: results.length > OLDER,
-      delegations: await delegationsFor(db, items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map(keyOf)) });
+      delegations: await delegationsFor(db, items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map(signingKeyOf)) });
   }
   if (request.method === "GET" && url.pathname === "/_p/items") {
     const since = Number(url.searchParams.get("since") ?? 0) || 0;
     // The owner's birthday post, if it's due and not up yet: it goes up the first time anyone looks on the day (birthdays.js).
     await birthdayPostDue(env, url.origin).catch((error) => logError("Birthday post", error));
     const { results } = await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
-      WHERE i.type = 'post' AND i.changed_at > ?2 AND ${SEES()} ORDER BY i.changed_at LIMIT ?3`).bind(caller.connection.id, since, PAGE + 1).all();
-    const more = results.length > PAGE;
-    const rows = results.slice(0, PAGE);
+      WHERE i.type = 'post' AND i.changed_at > ?2 AND ${SEES()} ORDER BY i.changed_at LIMIT ?3`).bind(caller.connection.id, since, ITEMS_A_PAGE + 1).all();
+    const more = results.length > ITEMS_A_PAGE;
+    const rows = results.slice(0, ITEMS_A_PAGE);
     // Deleted since, oldest first, GONE_PAGE at a time, and none on a first ask (which has nothing to take away). The rest
     // comes at the next ask: `until` stops before the last second sent, so none of that second is missed. (An event
     // only to those it was for, and events this friend's invitation to was taken back from, or that were deleted while
@@ -170,7 +170,7 @@ export async function handleFriendItems(request, env, url, work) {
       .bind(caller.connection.id, since, GONE_PAGE + 1).all()).results : [];
     const gone = deleted.slice(0, GONE_PAGE).map((g) => String(g.id));
     const goneCut = deleted.length > GONE_PAGE ? Number(deleted[GONE_PAGE - 1].at) : null;
-    const items = await Promise.all(rows.map((r) => itemForFriend(env, url.origin, r, caller.connection.id)));
+    const items = await Promise.all(rows.map((r) => itemForCaller(env, url.origin, r, caller.connection.id)));
     // Up to the last change sent, but never this second: something changing later this second would otherwise be
     // missed (times are to the second), so the next ask covers this second again (taking a copy twice is harmless).
     let until = more ? Number(rows.at(-1).changed_at) : Math.min(Number(rows.at(-1)?.changed_at ?? since), Math.max(since, now() - 1));
@@ -186,7 +186,7 @@ export async function handleFriendItems(request, env, url, work) {
     const birthday = await birthdaySigned(db);
     // mine: the caller's owner's records taken here since, for their site to compare with what it sent (sentchecks.js).
     return json({ v: 2, items, gone, until, more: more || goneCut !== null, identity: Number(own?.n ?? 0),
-      delegations: await delegationsFor(db, items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map(keyOf)), mine: await mineSince(db, caller.person, since),
+      delegations: await delegationsFor(db, items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map(signingKeyOf)), mine: await mineSince(db, caller.person, since),
       // The owner's signed name now, so a friend's site can show a rename (names.js).
       ...(own?.profile && { profile: JSON.parse(String(own.profile)) }),
       // …and their signed say-so about their birthday, to friends only (birthdays.js).

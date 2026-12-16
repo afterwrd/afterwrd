@@ -6,7 +6,7 @@ import { dateRange, fmtAgo, fmtDate, fmtDatetime, linkify, number, safeUrl, summ
 
 import { icon } from "./icons.js";
 import { initial, tabLink } from "./nav.js";
-import { gone } from "../predicates.js";
+import { isQuiet } from "../predicates.js";
 import { host } from "../sites.js";
 import { html } from "./html.js";
 import { page } from "./layout.js";
@@ -226,7 +226,7 @@ function removeFriend(c, look) {
 /** Why a friend's site isn't being heard from, once it's gone quiet (friendcopies.js), or null. */
 function friendSilence(c) {
   if (c.said_no) return html`Their site says you're no longer connected, so ${c.name} may have removed you as a friend.`;
-  if (!gone(c)) return null;
+  if (!isQuiet(c)) return null;
   return html`Their site hasn't answered since ${fmtDate(c.reached_at ?? c.connected_at)}. It may be offline, or gone for good.`;
 }
 

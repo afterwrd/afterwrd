@@ -213,7 +213,7 @@ async function nameOf(env, person, learnt) {
  * What became of one of the owner's records, as found (by a check, or a thread opened): updates `sent` and tells the
  * owner if it was removed, or went with nothing signed saying why. `found`: {state, removedBy?}.
  */
-async function settle(env, row, where, found, learnt = new Map()) {
+async function applyFound(env, row, where, found, learnt = new Map()) {
   const db = env.DB;
   const at = now();
   const fp = String(row.fp);
@@ -354,7 +354,7 @@ async function checkHost(env, from, me, host, where, rows) {
       // Who did it, from what they signed: a host can't say an admin removed something they didn't.
       found = (await checkMarker(env, a.marker, { fp: String(row.fp), host, delegations: data.delegations, me: me.person, mayRemove })) ?? { state: "missing" };
     } else if (!["there", "gone", "missing"].includes(a.state)) continue;
-    await settle(env, row, where, found, learnt);
+    await applyFound(env, row, where, found, learnt);
   }
 }
 
@@ -371,10 +371,10 @@ export async function compareThread(env, { where, host, list, entries, me, names
   for (const e of entries) {
     const row = mine.get(e.fp);
     if (row) {
-      if (e.state === "removed") await settle(env, row, where, { state: "removed", removedBy: e.removedBy ?? null }, names);
-      else if (e.state === "left-out") await settle(env, row, where, { state: "missing" }, names);
-      else if (e.state === "deleted" && row.state !== "deleted") await settle(env, row, where, { state: "deleted" }, names);
-      else if (e.state === "ok" && (row.state === "unsure" || row.state === "held")) await settle(env, row, where, { state: "there" }, names);
+      if (e.state === "removed") await applyFound(env, row, where, { state: "removed", removedBy: e.removedBy ?? null }, names);
+      else if (e.state === "left-out") await applyFound(env, row, where, { state: "missing" }, names);
+      else if (e.state === "deleted" && row.state !== "deleted") await applyFound(env, row, where, { state: "deleted" }, names);
+      else if (e.state === "ok" && (row.state === "unsure" || row.state === "held")) await applyFound(env, row, where, { state: "there" }, names);
     } else if (e.record?.author === me && e.state === "ok") {
       await forged(env, where, list, e.fp);
     }
@@ -390,7 +390,7 @@ export async function compareThread(env, { where, host, list, entries, me, names
     if (!(Number(row.created_at) < askedAt)) continue;
     let at = null;
     try { at = decode(fromB64url(JSON.parse(String(row.receipt)).bytes))?.n; } catch {}
-    if (Number.isSafeInteger(at) && at >= first) await settle(env, row, where, { state: "missing" }, names);
+    if (Number.isSafeInteger(at) && at >= first) await applyFound(env, row, where, { state: "missing" }, names);
   }
 }
 

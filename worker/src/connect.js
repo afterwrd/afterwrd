@@ -451,7 +451,7 @@ async function addFriendByLink(env, origin, link) {
   const here = new URL(origin);
   const target = parseLink(link, here, env);
   if (target.error) throw new Refusal(target.error, 400);
-  const done = await handshake(env, here, target.origin, `/_connect/${target.token}/accept`);
+  const done = await handshake(env, here.origin, target.origin, `/_connect/${target.token}/accept`);
   if (done.error) throw new Refusal(done.error, done.status);
   return { name: done.name };
 }
@@ -555,7 +555,7 @@ function parseLink(link, url, env) {
  * asking; their answer (their signed name) comes from that address too. Returns { name } or { error, status }: `status`
  * is what this site tells the owner; `theirs` what their site answered, when it did.
  */
-async function handshake(env, url, origin, path, extra = {}, expect = null) {
+async function handshake(env, site, origin, path, extra = {}, expect = null) {
   const db = env.DB;
   const existing = await db.prepare("SELECT * FROM connections WHERE origin = ?").bind(origin).first();
   if (existing?.connected_at) return { error: `You're already connected with ${existing.name}.`, status: 409 };
@@ -564,7 +564,7 @@ async function handshake(env, url, origin, path, extra = {}, expect = null) {
   if (expect && identity.id !== expect) return { error: `The site at ${host(origin)} isn't theirs, so nothing was asked.`, status: 409 };
   let reply;
   try {
-    reply = await callFriend(env, url.origin, origin, path,
+    reply = await callFriend(env, site, origin, path,
       { body: { name: await ownerName(db), profile: await ownProfile(db), ...extra }, timeout: 25_000 });
   } catch (error) {
     return { error: error.message, status: 400, theirs: error.status };
@@ -620,11 +620,11 @@ async function approve(env, connection) {
  * a friend, hears of it from that friend's site only after that has answered this one: so up to twice more, a few
  * seconds apart, in case that's what it was waiting for (security review 2026-12 C1).
  */
-async function askWithRetry(env, url, origin, extra, expect = null) {
-  let done = await handshake(env, url, origin, "/_connect/ask", extra, expect);
+async function askWithRetry(env, site, origin, extra, expect = null) {
+  let done = await handshake(env, site, origin, "/_connect/ask", extra, expect);
   for (let again = 0; again < 2 && done.theirs === 403; again++) {
     await new Promise((resolve) => setTimeout(resolve, 4000));
-    done = await handshake(env, url, origin, "/_connect/ask", extra, expect);
+    done = await handshake(env, site, origin, "/_connect/ask", extra, expect);
   }
   return done;
 }
@@ -646,9 +646,9 @@ function notAsked(name, done, otherwise = null) {
  */
 export async function askToBeFriends(env, here, { origin: asked, group: groupId, through = null, name: knownAs = null, person = null }) {
   const db = env.DB;
-  const url = new URL(here);
+  const site = new URL(here).origin; // this site's own address
   const origin = siteOrigin(asked, env);
-  if (!origin || origin === url.origin) throw new Refusal("That isn't someone to ask.");
+  if (!origin || origin === site) throw new Refusal("That isn't someone to ask.");
   const theirs = await db.prepare("SELECT * FROM connections WHERE origin = ? AND connected_at IS NOT NULL").bind(origin).first();
   if (theirs?.invited_as && !theirs.approved_at) return { decideOnFriends: true };
   if (theirs && !theirs.approved_at) await approve(env, theirs);
@@ -660,7 +660,7 @@ export async function askToBeFriends(env, here, { origin: asked, group: groupId,
     const friend = await db.prepare(`SELECT * FROM connections WHERE id = ? AND ${friendReachedSql()}`).bind(Number(through)).first();
     if (!friend) throw new Refusal("You can ask a friend's friends once you've seen that friend's posts here.");
     try {
-      await callFriend(env, url.origin, String(friend.origin), "/_p/ask-through", { body: { origin } });
+      await callFriend(env, site, String(friend.origin), "/_p/ask-through", { body: { origin } });
     } catch (error) {
       throw new Refusal(`Couldn't ask through ${friend.name}: ${error.message}`);
     }
@@ -668,7 +668,7 @@ export async function askToBeFriends(env, here, { origin: asked, group: groupId,
     // The commenter's own site, as its address says now: only if it's theirs (whoever wrote the comment), so a name that
     // claims someone else's address can't send this request to that someone else.
     const expect = typeof person === "string" ? person : null;
-    const done = await askWithRetry(env, url, origin, { via }, expect);
+    const done = await askWithRetry(env, site, origin, { via }, expect);
     if (done.error) {
       throw notAsked(name, done, `${name}'s site didn't take the request. Perhaps they're no longer friends with ${friend.name}. `
         + `You could ask ${friend.name} to introduce you, or send ${name} a friend link.`);
@@ -686,7 +686,7 @@ export async function askToBeFriends(env, here, { origin: asked, group: groupId,
     via = { introduction: true };
     name = made.name;
   }
-  const done = await askWithRetry(env, url, origin, { via });
+  const done = await askWithRetry(env, site, origin, { via });
   if (done.error) throw notAsked(name, done);
   // Asking someone answers any introduction to them (and, in handshake, takes back having turned them down).
   await db.prepare("DELETE FROM introductions WHERE origin = ?").bind(origin).run();

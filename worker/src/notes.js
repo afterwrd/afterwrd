@@ -3,7 +3,7 @@
 // about, signed, so the site it reaches checks it there and then and needn't call back.
 //   POST /_p/notes   a signed call from a friend's site (calls.js friendCalling), one of:
 //     {v: 2, kind: "item", item, delegations}
-//         a new post of its owner's, exactly as /_p/items?since sends it (friendhost.js itemForFriend), with links to
+//         a new post of its owner's, exactly as /_p/items?since sends it (friendhost.js itemForCaller), with links to
 //         its photos for this friend. Kept in `copies` at once; a notice for the live bar; and, if its record mentions
 //         the owner here, a mention.
 //     {v: 2, kind: "comment", item, photo?: {post, index}, entry: {n, fp, taken, prev, sent}, receipt, delegations, people}
@@ -22,7 +22,7 @@ import { isBlocked } from "./blocks.js";
 import { bodyJson, friendCalling } from "./calls.js";
 import { signedGroup } from "./groupjoin.js";
 import { receiveGroupNote } from "./groupcopies.js";
-import { delegationsFor, itemForFriend, keyOf, peopleFor } from "./friendhost.js";
+import { delegationsFor, itemForCaller, signingKeyOf, peopleFor } from "./friendhost.js";
 import { copyAllowance, countCopies, friendCopies, keepItem, trimFriend } from "./friendcopies.js";
 import { listEntries } from "./hosted.js";
 import { identityState, learnPeopleIn } from "./identities.js";
@@ -132,11 +132,11 @@ export async function noteFor(env, note, connection, shared = new Map()) {
       if (!row) return null;
       const entries = await listEntries(db, note.item);
       // The delegations are the same for everyone: only the photo links are each friend's.
-      const sample = await itemForFriend(env, note.origin, row, connection.id, entries);
-      return { row, entries, delegations: await delegationsFor(db, [sample.sent, ...sample.records.map((x) => x.sent)].map(keyOf)) };
+      const sample = await itemForCaller(env, note.origin, row, connection.id, entries);
+      return { row, entries, delegations: await delegationsFor(db, [sample.sent, ...sample.records.map((x) => x.sent)].map(signingKeyOf)) };
     });
     if (!base) return null;
-    return { v: 2, kind: "item", item: await itemForFriend(env, note.origin, base.row, connection.id, base.entries), delegations: base.delegations };
+    return { v: 2, kind: "item", item: await itemForCaller(env, note.origin, base.row, connection.id, base.entries), delegations: base.delegations };
   }
   return once("body", () => sameForEveryone(env, note));
 }

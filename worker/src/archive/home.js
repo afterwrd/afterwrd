@@ -23,7 +23,7 @@ import { HOME_PAGE, PAGE_SIZE, all, pageNumber, together } from "./data.js";
 import { onThisDay } from "./facebook.js";
 import { getSetting, SETTING } from "../settings.js";
 import { ownMove } from "../owner.js";
-import { friendAskingSql, friendSql, gone, waitingFor } from "../predicates.js";
+import { friendAskingSql, friendSql, isQuiet, isWaitingForThem } from "../predicates.js";
 import { introductionsToShow } from "../connect.js";
 
 /** Help's details to copy (errors.js): what went wrong lately, where the site runs, and which upload of it this is. */
@@ -113,8 +113,8 @@ export async function home(ctx, params) {
  */
 async function homeFriends(db) {
   const rows = await all(db, `SELECT * FROM connections WHERE ${friendSql()} ORDER BY name COLLATE NOCASE`);
-  const shown = rows.filter((c) => !gone(c));
-  return { shown, unreachable: shown.filter((c) => c.missing_since), waiting: shown.filter(waitingFor) };
+  const shown = rows.filter((c) => !isQuiet(c));
+  return { shown, unreachable: shown.filter((c) => c.missing_since), waiting: shown.filter(isWaitingForThem) };
 }
 
 /**
@@ -141,7 +141,7 @@ async function homeNotices(ctx) {
     // A change to the owner's identity waiting to take effect (keys.js): shown until it does, or is cancelled.
     identityChange: identitySummary(env).then((identity) => identity?.pending ?? null),
     // The owner has moved away (owner.js ownMove): this site only says where now.
-    moved: ownMove(db, ctx.url.origin).then((gone) => (gone?.done ? gone : null)),
+    moved: ownMove(db, ctx.url.origin).then((move) => (move?.done ? move : null)),
     // Friends moving, or moved and not yet followed here (identities.js, calls.js).
     friendsMoving: all(db, `SELECT c.name, i.moving_to, i.moving_at FROM connections c JOIN identities i ON i.person = c.identity
       WHERE ${friendSql("c")} AND i.moving_to IS NOT NULL AND i.moving_to != c.origin ORDER BY i.moving_at LIMIT 5`)

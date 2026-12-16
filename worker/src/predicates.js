@@ -68,10 +68,10 @@ const QUIET_SECONDS = DAY;
  * Whether the owner here asked to be friends and is still waiting for them to approve: their site has been asked, is
  * there, and has never shared anything (friendcopies.js noteAnswer). Home says so, and asks their site each time it opens.
  */
-export const waitingFor = (c) => Boolean(c.items_checked_at && !c.reached_at && !c.missing_since && !c.said_no);
+export const isWaitingForThem = (c) => Boolean(c.items_checked_at && !c.reached_at && !c.missing_since && !c.said_no);
 
 /** Whether a friend's site has gone quiet, or says this site isn't connected any more: shown on Friends, not Home. */
-export const gone = (c, at = now()) => Boolean(c.said_no || (c.missing_since && c.missing_since <= at - QUIET_SECONDS));
+export const isQuiet = (c, at = now()) => Boolean(c.said_no || (c.missing_since && c.missing_since <= at - QUIET_SECONDS));
 
 // How long a closed group goes on answering (step 6e). Shorter only on local test sites (app.js, with ALLOW_LOCAL_SITES
 // and TEST_CLOSE_SECONDS), so a test can see one end.

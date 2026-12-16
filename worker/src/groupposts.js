@@ -31,7 +31,7 @@
 import { labelsOk } from "../public/static/labels.js";
 import { likesOf, takeLike } from "./likes.js";
 import { finishedAt } from "./calendar.js";
-import { delegationsFor, itemForFriend, keyOf, learntSince, peopleFor } from "./friendhost.js";
+import { delegationsFor, itemForCaller, signingKeyOf, learntSince, peopleFor } from "./friendhost.js";
 import { signedLink } from "./friends.js";
 import { ALBUM_RE, copyPhotos, GROUP_BYTES, groupGone, groupObject, HERE_LIMITS, isAdmin, MAX_GROUP_PHOTOS, MAX_GROUP_TEXT, PHOTO_BYTES, POST_RATE, theGroup, THUMB_BYTES } from "./groups.js";
 import { groupLabels, groupOwner, groupSelf, membersAmong, membersNow, signedMember, theirs, waitingAnswer } from "./groupmembers.js";
@@ -259,7 +259,7 @@ export async function handleGroupItems(request, env, url) {
       until = more ? Math.min(until, goneDone) : goneDone;
     }
     const andMore = more || goneCut !== null;
-    const keys = [...items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]), ...Object.values(roles).flatMap((p) => [p.join, p.role])].map(keyOf);
+    const keys = [...items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]), ...Object.values(roles).flatMap((p) => [p.join, p.role])].map(signingKeyOf);
     const authors = items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map((x) => recordOf(x)?.author).filter(Boolean);
     const people = [...new Set([...authors, self.owner])];
     // A member who has asked before (`since`) is sent only who's new to this site since; one that's missing someone
@@ -291,7 +291,7 @@ export async function handleGroupItems(request, env, url) {
     const acting = [...new Set(records.filter((r) => (r.kind === "remove" || r.kind === "calloff") && r.author !== self.owner && r.author !== self.person)
       .map((r) => r.author))];
     const roles = acting.length ? await roleProofs(env, self, acting) : {};
-    const roleKeys = Object.values(roles).flatMap((p) => [p.join, p.role]).map((s) => keyOf(s));
+    const roleKeys = Object.values(roles).flatMap((p) => [p.join, p.role]).map((s) => signingKeyOf(s));
     // Comments turned off (hosted.js; docs/safety-plan.md: admins' switch for it comes later): said, as a friend's site does.
     const off = !one[2] && (await db.prepare("SELECT 1 FROM items WHERE id = ? AND comments_off_at IS NOT NULL").bind(one[1]).first());
     // Likes on it, to the member who wrote it alone (likes.js).
@@ -307,13 +307,13 @@ export async function handleGroupItems(request, env, url) {
 
 /**
  * A post (an `items` row joined with its list's n and head) as `member` is sent it: as a friend's site sends one
- * (friendhost.js itemForFriend, with photo links for them), plus the signed records that make it what it is now (its
+ * (friendhost.js itemForCaller, with photo links for them), plus the signed records that make it what it is now (its
  * writer's edits and changes, and an admin calling it off), each with when it was taken, so a member's site works its
  * words and details out from what's signed, not from this site's say-so (friendcopies.js keepCopy).
  */
 async function memberItem(env, origin, row, member, entries = null) {
   entries ??= await listEntries(env.DB, String(row.id));
-  const item = await itemForFriend(env, origin, row, Number(member.id), entries);
+  const item = await itemForCaller(env, origin, row, Number(member.id), entries);
   const records = [...item.records];
   for (const e of entries.slice(1)) {
     const r = recordOf(e.sent);
@@ -754,12 +754,12 @@ export async function groupNoteFor(env, note, member, shared = new Map()) {
       if (!row) return null;
       const entries = await listEntries(db, note.item);
       const sample = await memberItem(env, String(note.origin), row, member, entries);
-      return { row, entries, records: sample.records, delegations: await delegationsFor(db, [keyOf(sample.sent)]),
+      return { row, entries, records: sample.records, delegations: await delegationsFor(db, [signingKeyOf(sample.sent)]),
         people: await peopleFor(db, [String(row.author)]), names: await memberNames(env, [String(row.author)], await host()) };
     });
     if (!base) return null;
     // Only the photo links are each member's.
-    const item = { ...(await itemForFriend(env, String(note.origin), base.row, Number(member.id), base.entries)), records: base.records };
+    const item = { ...(await itemForCaller(env, String(note.origin), base.row, Number(member.id), base.entries)), records: base.records };
     return { v: 2, kind: "item", item, here: note.kind === "here", delegations: base.delegations, people: base.people, names: base.names };
   }
   return once("body", async () => sameForMembers(env, note, await host()));
