@@ -7,40 +7,27 @@
 //   node mentions.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
 import { createECDH, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import puppeteer from "puppeteer-core";
-import { befriend, count as n, letInto, newOwner, settled, setUpSigning, signedGroupPost, signedGroupRecord, siteCall, siteSql as sql, startSignedGroup } from "./helpers.mjs";
+import {
+  A, B, befriend, C, checks, count as n, G, GROUP_KEY, launch, letInto, newOwner, quiet, settled, signedGroupPost, signedGroupRecord, siteCall, siteSql, startSignedGroup, text, waitFor,
+} from "./helpers.mjs";
 import { signCall } from "../../src/signed/signedcalls.js";
 import { signHead } from "../../src/signed/lists.js";
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const { check, finish } = checks();
 
 const [, , stateA, stateB, stateC, stateG] = process.argv.slice(2);
-const A = "http://localhost:8787";
-const B = "http://localhost:8788";
-const C = "http://localhost:8789";
-const G = "http://localhost:8790";
 const PUSH = "http://localhost:8796";
-const CODE = "local-test-setup-code";
-const GROUP_KEY = "local-test-group-key";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
-const waitFor = async (test, ms = 20_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 300))) if (await test()) return true;
-  return false;
-};
 
 // --- people, friends, phones ------------------------------------------------------------------------------------------
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, options);
-const text = (page, selector = "main") => page.$eval(selector, (m) => m.innerText).catch(() => "");
 const call = (site, path, key, body) => fetch(site + path, { method: body ? "POST" : "GET", redirect: "manual",
   headers: { ...(key && { Authorization: `Bearer ${key}` }), ...(body && { "Content-Type": "application/json" }) }, body: body && JSON.stringify(body) });
 const post = (page, path, body) => page.evaluate(async (p, b) => {
   const res = await fetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
   return { status: res.status, ...(await res.json().catch(() => ({}))) };
 }, path, body);
-
 
 // A stand-in push service: what reaches each phone is counted (notifications.mjs checks what's in them).
 const pushes = [];
@@ -90,8 +77,8 @@ check("…and to mentions, unless they say otherwise", (await post(cat, "/_push/
 
 // --- a post that mentions a friend (signed: step 4c, docs/signed-conversations.md) -------------------------------------------
 
-const personOf = (state, origin) => sql(state, `SELECT identity FROM connections WHERE origin = '${origin}'`)[0]?.identity;
-const ownPerson = (state) => sql(state, "SELECT person FROM own_identity")[0].person;
+const personOf = (state, origin) => siteSql(state, `SELECT identity FROM connections WHERE origin = '${origin}'`)[0]?.identity;
+const ownPerson = (state) => siteSql(state, "SELECT person FROM own_identity")[0].person;
 const notices = (state, kind) => n(state, `notices WHERE kind = '${kind}'`);
 check("making friends tied each to the other's identity", personOf(stateA, B) === ownPerson(stateB) && personOf(stateA, C) === ownPerson(stateC)
   && personOf(stateB, A) === ownPerson(stateA));
@@ -105,7 +92,7 @@ check("…noting who that is, by their identity", JSON.stringify(await mentionsF
 await ann.type("#composer textarea", "who's in?");
 await Promise.all([ann.waitForNavigation({ timeout: 60_000 }), ann.click("#composer button.post")]);
 check("Ann's post shows the mention", (await ann.$eval("article.own .text strong.mention", (s) => s.textContent).catch(() => "")) === "@Bob Example");
-check("…and its signed record names Bob by his identity", sql(stateA, "SELECT content FROM items WHERE type = 'post'")
+check("…and its signed record names Bob by his identity", siteSql(stateA, "SELECT content FROM items WHERE type = 'post'")
   .some((r) => JSON.parse(r.content).mentions?.[0]?.person === ownPerson(stateB)));
 check("Bob's site is told he's mentioned", await waitFor(() => notices(stateB, "mention") === 1));
 check("…and his phone", await waitFor(() => toPhone("bob") === 1), String(toPhone("bob")));
@@ -133,7 +120,7 @@ const notSaid = await signPost(ann, "Hello", [{ name: "Cat Example", person: own
 check("…the site refuses a mention its words don't say", notSaid.status === 400 && /its words don't/.test(notSaid.error ?? ""), JSON.stringify(notSaid));
 const stranger = await signPost(ann, "Hello @Zed Stranger", [{ name: "Zed Stranger", person: "z".repeat(43) }]);
 check("…or of someone who can't see it", stranger.status === 400 && /can see this/.test(stranger.error ?? ""), JSON.stringify(stranger));
-await new Promise((r) => setTimeout(r, 3000));
+await quiet(3000, "a mention notice for a post refused for its mentions");
 check("…and neither tells anyone", notices(stateC, "mention") === 0);
 
 // --- comments: on a friend's post, and passed on by the site that holds the post --------------------------------------------
@@ -155,7 +142,7 @@ const asked = await mention(ann, `${tennis} .say textarea`, "@Bo");
 check("…only its writer and those already in its thread", asked.join() === "@Bob Example", asked.join());
 await ann.type(`${tennis} .say textarea`, "count me in");
 await Promise.all([settled(ann), ann.click(`${tennis} .say button`)]);
-check("Ann's comment on Bob's post mentions him, and his site tells him", await waitFor(() => sql(stateB, "SELECT own, actor FROM notices WHERE kind = 'mention'")
+check("Ann's comment on Bob's post mentions him, and his site tells him", await waitFor(() => siteSql(stateB, "SELECT own, actor FROM notices WHERE kind = 'mention'")
   .some((r) => r.own === 1 && r.actor === "Ann Example")));
 check("…and his phone, as its owner", await waitFor(() => toPhone("bob") === 2), String(toPhone("bob")));
 check("…and shows as a mention under his post, on Ann's Home", await ann.$eval(`${tennis} .comment strong.mention`, (s) => s.textContent).catch(() => "") === "@Bob Example");
@@ -176,14 +163,14 @@ await Promise.all([settled(bob), bob.click(`${walkBob} .say button`)]);
 check("Ann's site tells Cat, who can see the post", await waitFor(() => notices(stateC, "mention") === 1));
 check("…and her phone", await waitFor(() => toPhone("cat") === 1), String(toPhone("cat")));
 check("…once: not a comment note as well", notices(stateC, "comment") === catComments);
-check("…and Ann hears Bob commented on her post", await waitFor(() => sql(stateA, "SELECT own, actor FROM notices WHERE kind = 'comment'")
+check("…and Ann hears Bob commented on her post", await waitFor(() => siteSql(stateA, "SELECT own, actor FROM notices WHERE kind = 'comment'")
   .some((r) => r.own === 1 && r.actor === "Bob Example")));
 await cat.goto(`${C}/activity`);
 check("Cat's Notifications says who mentioned her, and where", (await text(cat)).includes("Bob Example mentioned you on Ann Example's post"));
 
 // On someone else's post, its site only takes mentions of its writer and of those already in the thread, whatever's signed.
-const typedPost = sql(stateA, "SELECT id FROM items WHERE type = 'post' AND content LIKE '%typed by hand%'")[0].id;
-const annForBob = sql(stateB, `SELECT id FROM connections WHERE origin = '${A}'`)[0].id;
+const typedPost = siteSql(stateA, "SELECT id FROM items WHERE type = 'post' AND content LIKE '%typed by hand%'")[0].id;
+const annForBob = siteSql(stateB, `SELECT id FROM connections WHERE origin = '${A}'`)[0].id;
 const signComment = (page, path, words, mentions) => page.evaluate(async (path, words, mentions) => {
   const [{ makeRecord }, { savedKey }] = await Promise.all([import("/static/records.js"), import("/static/browserkey.js")]);
   const doc = new DOMParser().parseFromString(await (await fetch(path)).text(), "text/html");
@@ -196,7 +183,7 @@ const signComment = (page, path, words, mentions) => page.evaluate(async (path, 
   return (await fetch(form.getAttribute("action"), { method: "POST", body, redirect: "manual" })).status;
 }, path, words, mentions);
 const sneaked = await signComment(bob, `/friend/${annForBob}/posts/${typedPost}`, "@Cat Example look at this", [{ name: "Cat Example", person: ownPerson(stateC) }]);
-await new Promise((r) => setTimeout(r, 3000));
+await quiet(3000, "a mention notice for a comment refused for mentioning someone who isn't there");
 check("…so mentioning someone who isn't there is refused, and tells no one", sneaked === 400 && notices(stateC, "mention") === 1, String(sneaked));
 
 // Cat says no to mentions on her phone: she's still told, but her phone isn't.
@@ -208,25 +195,25 @@ await mention(bob, `${again} .say textarea`, "@Ca");
 await bob.type(`${again} .say textarea`, "bring a flask");
 await Promise.all([settled(bob), bob.click(`${again} .say button`)]);
 check("…then she's told on her site", await waitFor(() => notices(stateC, "mention") === 2));
-await new Promise((r) => setTimeout(r, 2000));
+await quiet(2000, "a push to Cat's phone past her limit");
 check("…but her phone isn't", toPhone("cat") === 1, String(toPhone("cat")));
 
 // Mention receipts (step 5, decision 18): Bob's own site also sends Cat Ann's site's receipt for each comment of his that
 // mentions her, and her site checks Ann's shows her that comment just where the receipt says.
 check("Bob's site sends Cat the receipts, and Ann's site shows her both comments where they say", await waitFor(() =>
-  n(stateC, "mention_receipts WHERE state = 'ok'") === 2), JSON.stringify(sql(stateC, "SELECT state FROM mention_receipts")));
+  n(stateC, "mention_receipts WHERE state = 'ok'") === 2), JSON.stringify(siteSql(stateC, "SELECT state FROM mention_receipts")));
 check("…still one mention each", notices(stateC, "mention") === 2);
-const firstReceipt = sql(stateC, "SELECT fp FROM mention_receipts ORDER BY created_at, rowid LIMIT 1")[0].fp;
+const firstReceipt = siteSql(stateC, "SELECT fp FROM mention_receipts ORDER BY created_at, rowid LIMIT 1")[0].fp;
 const receiptBody = (fp, changes = {}) => {
-  const row = sql(stateB, `SELECT host, item, record, receipt FROM sent WHERE fp = '${fp}'`)[0];
+  const row = siteSql(stateB, `SELECT host, item, record, receipt FROM sent WHERE fp = '${fp}'`)[0];
   const sent = JSON.parse(row.record);
   const key = JSON.parse(Buffer.from(sent.record, "base64url")).key;
-  const d = sql(stateB, `SELECT bytes, proof FROM known_delegations WHERE key = '${key}'`)[0];
-  const own = sql(stateB, "SELECT person, chain, profile FROM own_identity")[0];
+  const d = siteSql(stateB, `SELECT bytes, proof FROM known_delegations WHERE key = '${key}'`)[0];
+  const own = siteSql(stateB, "SELECT person, chain, profile FROM own_identity")[0];
   return { v: 2, kind: "receipt", host: row.host, item: row.item, sent, receipt: JSON.parse(row.receipt), delegation: { bytes: d.bytes, proof: JSON.parse(d.proof) },
     people: { [own.person]: { chain: JSON.parse(own.chain), ...(own.profile && { profile: JSON.parse(own.profile) }) } }, ...changes };
 };
-const forgetAtCat = (fp) => sql(stateC, `DELETE FROM notices WHERE fp = '${fp}'; DELETE FROM mention_receipts WHERE fp = '${fp}'`);
+const forgetAtCat = (fp) => siteSql(stateC, `DELETE FROM notices WHERE fp = '${fp}'; DELETE FROM mention_receipts WHERE fp = '${fp}'`);
 // Had Ann's site never told her, Bob's alone would have.
 forgetAtCat(firstReceipt);
 const resent = await siteCall(stateB, B, `${C}/_p/mention`, receiptBody(firstReceipt));
@@ -235,7 +222,7 @@ check("from Bob's site alone, Cat is told she's mentioned, and it checks", resen
 // Ann's site signing one thing for Bob and showing Cat another at that point: Cat's site says so, plainly.
 forgetAtCat(firstReceipt);
 const real = JSON.parse(Buffer.from(receiptBody(firstReceipt).receipt.bytes, "base64url").toString());
-const annHosting = await crypto.subtle.importKey("pkcs8", Buffer.from(sql(stateA, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
+const annHosting = await crypto.subtle.importKey("pkcs8", Buffer.from(siteSql(stateA, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
   { name: "Ed25519" }, false, ["sign"]);
 const otherVersion = await signHead(annHosting, { host: real.host, list: real.list, n: real.n, head: "x".repeat(43) });
 await siteCall(stateB, B, `${C}/_p/mention`, receiptBody(firstReceipt, { receipt: otherVersion }));
@@ -253,7 +240,7 @@ check("receipts about a stranger's post, or unsigned, are quietly ignored", notF
 
 // A friend's site can only send notes about its own posts, and only comments its receipts vouch for. Bob's site, signing
 // as itself (its hosting key), tries both on Ann's.
-const bobHosting = await crypto.subtle.importKey("pkcs8", Buffer.from(sql(stateB, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
+const bobHosting = await crypto.subtle.importKey("pkcs8", Buffer.from(siteSql(stateB, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
   { name: "Ed25519" }, false, ["sign"]);
 const asBob = async (body) => {
   const url = `${A}/_p/notes`;
@@ -261,11 +248,11 @@ const asBob = async (body) => {
   const headers = await signCall({ method: "POST", url, body: text, person: ownPerson(stateB), from: B, privateKey: bobHosting });
   return (await fetch(url, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: text })).status;
 };
-const annsPost = sql(stateB, "SELECT id, record, created_at FROM copies LIMIT 1")[0]; // Bob's copy of one of Ann's
+const annsPost = siteSql(stateB, "SELECT id, record, created_at FROM copies LIMIT 1")[0]; // Bob's copy of one of Ann's
 const mentionsBefore = notices(stateA, "mention");
 check("a new-post note about someone else's post is refused", (await asBob({ v: 2, kind: "item",
   item: { id: annsPost.id, sent: JSON.parse(annsPost.record), taken: annsPost.created_at, content: { text: "forged" } } })) === 400);
-const realEntry = sql(stateB, "SELECT entries FROM list_pages ORDER BY rowid DESC LIMIT 1")[0];
+const realEntry = siteSql(stateB, "SELECT entries FROM list_pages ORDER BY rowid DESC LIMIT 1")[0];
 const lastEntry = JSON.parse(realEntry.entries).at(-1);
 check("a comment note whose receipt doesn't check is refused", (await asBob({ v: 2, kind: "comment", item: JSON.parse(Buffer.from(lastEntry.sent.record, "base64url")).item,
   entry: { n: lastEntry.n, fp: lastEntry.fp, taken: lastEntry.taken, prev: "", sent: lastEntry.sent },
@@ -279,7 +266,7 @@ const annGroup = await startSignedGroup(ann, { origin: G, setup: GROUP_KEY, name
 const bobGroup = await letInto(ann, A, annGroup, bob, B, stateB);
 const catGroup = await letInto(ann, A, annGroup, cat, C, stateC);
 check("the group has three members", n(stateG, "group_members WHERE approved_at IS NOT NULL") === 3);
-const groupPerson = sql(stateG, "SELECT person FROM own_identity")[0].person;
+const groupPerson = siteSql(stateG, "SELECT person FROM own_identity")[0].person;
 const groupNotices = (state, kind) => n(state, `notices WHERE group_id IS NOT NULL AND kind = '${kind}'`);
 const here = (words) => ({ type: "post", text: words, here: true });
 
@@ -315,18 +302,18 @@ check("…and no more", heres[3].status === 400 && /used a lot today/.test(heres
 check("…each telling the others", await waitFor(() => groupNotices(stateB, "here") === 4));
 
 // Mentioning by name in a group: members only, by who they are.
-const gPost = sql(stateG, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at LIMIT 1")[0].id;
-const point = (id) => { const r = sql(stateG, `SELECT n, head FROM lists WHERE id = '${id}'`)[0]; return { n: r.n, h: r.head }; };
-const catPerson = sql(stateC, "SELECT person FROM own_identity")[0].person;
+const gPost = siteSql(stateG, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at LIMIT 1")[0].id;
+const point = (id) => { const r = siteSql(stateG, `SELECT n, head FROM lists WHERE id = '${id}'`)[0]; return { n: r.n, h: r.head }; };
+const catPerson = siteSql(stateC, "SELECT person FROM own_identity")[0].person;
 const outsider = "z".repeat(43);
 const sayTo = (people, words) => signedGroupRecord(bob, bobGroup, { kind: "comment", host: groupPerson, item: gPost, seen: point(gPost),
-  prev: sql(stateB, `SELECT fp FROM sent WHERE item = '${gPost}' ORDER BY created_at DESC, rowid DESC LIMIT 1`)[0]?.fp ?? null, mentions: people.map((p) => p.person) },
+  prev: siteSql(stateB, `SELECT fp FROM sent WHERE item = '${gPost}' ORDER BY created_at DESC, rowid DESC LIMIT 1`)[0]?.fp ?? null, mentions: people.map((p) => p.person) },
   { text: words, mentions: people });
 check("a group comment mentioning someone who isn't in it is refused", (await sayTo([{ name: "Zed Stranger", person: outsider }], "@Zed Stranger, thoughts?")) === 400);
 check("…and one mentioning a member, by who they are, tells them", (await sayTo([{ name: "Cat Example", person: catPerson }], "@Cat Example, thoughts?")) !== 400
   && await waitFor(() => groupNotices(stateC, "mention") === 1));
 // The group's @here allowance holds back ordinary members only: with it used up, Ann (its owner) can still.
-sql(stateG, `INSERT INTO here_log (member_id, at) VALUES ${Array.from({ length: 10 }, () => "(999, strftime('%s','now'))").join(",")}`);
+siteSql(stateG, `INSERT INTO here_log (member_id, at) VALUES ${Array.from({ length: 10 }, () => "(999, strftime('%s','now'))").join(",")}`);
 const bobHere = await signedGroupPost(bob, bobGroup, groupPerson, here("Again @here"));
 const annHere = await signedGroupPost(ann, annGroup, groupPerson, here("Admins can still @here"));
 check("with the group's @here allowance used, members can't, but its admins can", bobHere.status === 400 && annHere.status === 200,
@@ -334,6 +321,4 @@ check("with the group's @here allowance used, members can't, but its admins can"
 
 check("no script errors", errors.length === 0, errors.join("; "));
 pushService.close();
-await browser.close();
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);

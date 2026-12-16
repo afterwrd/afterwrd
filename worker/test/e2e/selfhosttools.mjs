@@ -9,14 +9,14 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checks } from "./helpers.mjs";
+const { check, finish } = checks();
 
 const WORKER = fileURLToPath(new URL("../..", import.meta.url));
 const OUT = resolve(process.env.OUT ?? "out");
 const HOST = "ann.example.com";
 const GROUP = "walkers.example.com";
 const PORT = 8791;
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 
 const build = join(OUT, "selfhost-build");
 const data = join(OUT, "selfhost-data");
@@ -108,6 +108,4 @@ try {
   rmSync(run, { recursive: true, force: true });
 }
 
-const failed = results.filter((ok) => !ok).length;
-console.log(failed ? `${failed} of ${results.length} failed` : `All ${results.length} passed`);
-process.exit(failed ? 1 : 0);
+await finish();

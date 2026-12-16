@@ -10,10 +10,10 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { statements } from "../../src/base/statements.js";
+import { checks } from "./helpers.mjs";
+const { check, finish } = checks();
 
 const { ensureSchema, FOLDED, TooOld, health, local } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 
 /** A database as a site from 2.11 to 2.14 has it (the baseline's tables), listing `names` as its migrations. */
 function siteDatabase(names) {
@@ -75,6 +75,4 @@ check("the folded migrations are the 87 from 0001 to 0087, in order, each once",
   check("…and its health says it's ready", answer.ok === true, JSON.stringify(answer));
 }
 
-const failed = results.filter((ok) => !ok).length;
-console.log(failed ? `${failed} of ${results.length} failed` : `${results.length}/${results.length} passed`);
-process.exit(failed ? 1 : 0);
+await finish();

@@ -9,30 +9,18 @@
 //   node groups.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { count as n, newOwner, settled, setUpSigning, siteCall, siteSql as sql } from "./helpers.mjs";
+import {
+  A, B, C, checks, count as n, G, GROUP_KEY, launch, newOwner, quiet, settled, SETUP_CODE, siteCall, siteSql, text, waitFor,
+} from "./helpers.mjs";
+const { check, finish } = checks();
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const [, fixtures, stateA, stateB, stateC, stateG] = process.argv.slice(2);
-const A = "http://localhost:8787";
-const B = "http://localhost:8788";
-const C = "http://localhost:8789";
-const G = "http://localhost:8790";
-const CODE = "local-test-setup-code";
-const GROUP_KEY = "local-test-group-key";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
-const waitFor = async (test, ms = 15_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 400))) if (await test()) return true;
-  return false;
-};
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, options);
-const text = (page, selector = "main") => page.$eval(selector, (m) => m.innerText).catch(() => "");
 const cards = (page) => page.$$eval("article.in-group", (l) => l.map((a) => ({
   id: a.id, who: a.querySelector("header strong").textContent, text: a.querySelector(".text")?.textContent ?? "",
   photos: a.querySelectorAll(".collage img").length, canDelete: Boolean(a.querySelector("header .delete")),
@@ -111,7 +99,7 @@ const cat = await owner(C, "Cat Example");
 
 // The group's Worker serves its members' sites and nothing else; people's sites don't serve groups.
 check("a group's Worker has no pages, sign-in or friends", (await fetch(`${G}/`)).status === 404
-  && (await fetch(`${G}/_auth/setup?code=${CODE}`)).status === 404 && (await fetch(`${G}/_p/profile`, { headers: { "Afterwrd-From": A } })).status === 404);
+  && (await fetch(`${G}/_auth/setup?code=${SETUP_CODE}`)).status === 404 && (await fetch(`${G}/_p/profile`, { headers: { "Afterwrd-From": A } })).status === 404);
 check("…and says it's a group", (await (await fetch(`${G}/`)).text()).includes("This is an afterwrd group"));
 check("a person's site doesn't answer as a group", (await call(A, "/_group/ping")).status !== 200);
 
@@ -138,16 +126,16 @@ const signGroup = (page, id) => page.evaluate(async (id) => {
   return send(`/_groups/${id}/identity/finish`, { doc: start.doc, response });
 }, id);
 const signedGroup = await signGroup(ann, annGroup);
-const groupDoc = (() => { const row = sql(stateG, "SELECT person, chain FROM own_identity")[0];
+const groupDoc = (() => { const row = siteSql(stateG, "SELECT person, chain FROM own_identity")[0];
   return row && { person: row.person, doc: JSON.parse(Buffer.from(JSON.parse(row.chain)[0].bytes, "base64url").toString()) }; })();
-const annPerson = sql(stateA, "SELECT person FROM own_identity")[0].person;
+const annPerson = siteSql(stateA, "SELECT person FROM own_identity")[0].person;
 check("Ann's passkey signs the group's identity: owned by her, at its address, with its hosting key", signedGroup.status === 200
   && groupDoc?.doc.owner === annPerson && groupDoc.doc.origin === G && groupDoc.doc.passkeys.length === 0 && !("recovery" in groupDoc.doc)
   && groupDoc.doc.hosting === (await (await call(G, "/_group/ping")).json()).hosting, JSON.stringify(signedGroup));
-check("…and her site ties the group to it", sql(stateA, `SELECT identity FROM groups WHERE id = ${annGroup}`)[0]?.identity === groupDoc?.person);
+check("…and her site ties the group to it", siteSql(stateA, `SELECT identity FROM groups WHERE id = ${annGroup}`)[0]?.identity === groupDoc?.person);
 const published = await (await fetch(`${G}/.well-known/afterwrd`)).json().catch(() => ({}));
 check("the group publishes its identity, with Ann's beside it", published.chain?.length === 1
-  && JSON.stringify(published.owner) === sql(stateA, "SELECT chain FROM own_identity")[0].chain);
+  && JSON.stringify(published.owner) === siteSql(stateA, "SELECT chain FROM own_identity")[0].chain);
 check("…once: it can't be signed again", (await signGroup(ann, annGroup)).status === 409);
 await ann.goto(`${A}/groups/${annGroup}/members`);
 check("the group's page names it, and whose it is, without its site's address", (await ann.$eval("h1", (h) => h.textContent)) === "Book club"
@@ -179,39 +167,39 @@ check("Members lists both asking to join", (await text(ann, ".requests")).includ
 await Promise.all([ann.waitForNavigation(), ann.click('.requests button[data-group-record="approve"]')]);
 await Promise.all([ann.waitForNavigation(), ann.click('.requests button[data-group-record="approve"]')]);
 check("Ann lets them both in", !(await ann.$(".requests")) && n(stateG, "group_members WHERE approved_at IS NOT NULL") === 3);
-const bobMember = sql(stateG, `SELECT id FROM group_members WHERE origin = '${B}'`)[0].id;
-const bobJoin = sql(stateG, `SELECT join_fp FROM group_members WHERE origin = '${B}'`)[0].join_fp;
+const bobMember = siteSql(stateG, `SELECT id FROM group_members WHERE origin = '${B}'`)[0].id;
+const bobJoin = siteSql(stateG, `SELECT join_fp FROM group_members WHERE origin = '${B}'`)[0].join_fp;
 check("each is in by their own signed join, and Ann's signed approval, on the group's members list",
   n(stateG, `lists WHERE id = '${groupDoc.person}' AND n = 4`) === 1);
 await Promise.all([ann.waitForNavigation(), ann.click(`button[data-group-record="role"][data-role="admin"][data-about="${bobJoin}"]`)]);
-check("Ann makes Bob an admin", sql(stateG, `SELECT role FROM group_members WHERE id = ${bobMember}`)[0].role === "admin");
+check("Ann makes Bob an admin", siteSql(stateG, `SELECT role FROM group_members WHERE id = ${bobMember}`)[0].role === "admin");
 check("Cat can't run the group", (await call(G, "/_group/admin/link", catKey, {})).status === 403);
 // Something raised with the admins reaches an admin the owner made (by their signed role: membership.js signedRole), and
 // not a member the group's site merely calls one (security review 2026-12 E4).
-await bob.goto(`${B}/groups/${sql(stateB, "SELECT id FROM groups")[0].id}/members`);
+await bob.goto(`${B}/groups/${siteSql(stateB, "SELECT id FROM groups")[0].id}/members`);
 const reportNote = (state, id) => siteCall(stateG, G, `${state === stateB ? B : C}/_p/notes`, { v: 2, kind: "report", id, illegal: true });
 check("an admin's site is told when something's raised with the admins", (await reportNote(stateB, "r".repeat(20))).status === 202
   && n(stateB, "notices WHERE kind = 'report' AND about = 'illegal'") === 1);
-sql(stateC, "UPDATE groups SET role = 'admin'"); // as if the group's site had said so
+siteSql(stateC, "UPDATE groups SET role = 'admin'"); // as if the group's site had said so
 check("…but a member the group's site only says is an admin isn't", (await reportNote(stateC, "s".repeat(20))).status === 202
   && n(stateC, "notices WHERE kind = 'report'") === 0);
-sql(stateC, "UPDATE groups SET role = 'member'");
-sql(stateB, "DELETE FROM notices WHERE kind = 'report'"); // (the notices counted below are about posts and comments)
-const linkRow = sql(stateG, "SELECT requests FROM group_links")[0];
+siteSql(stateC, "UPDATE groups SET role = 'member'");
+siteSql(stateB, "DELETE FROM notices WHERE kind = 'report'"); // (the notices counted below are about posts and comments)
+const linkRow = siteSql(stateG, "SELECT requests FROM group_links")[0];
 check("each request counts against the invite link", linkRow?.requests === 2);
-sql(stateG, "UPDATE group_links SET requests = 100");
+siteSql(stateG, "UPDATE group_links SET requests = 100");
 check("a link that's been used too often stops working", (await fetch(link)).status === 404);
-sql(stateG, "UPDATE group_links SET requests = 2");
+siteSql(stateG, "UPDATE group_links SET requests = 2");
 
 // Posting (afterwrd 2, step 6c): each post is signed in its writer's browser and hosted by the group (groupposts.js);
 // members' sites keep copies of the newest (groupcopies.js). Bob's photos are copied to the group's Worker.
 const groupPerson = groupDoc.person;
-const bobPerson = sql(stateB, "SELECT person FROM own_identity")[0].person;
-const catPerson = sql(stateC, "SELECT person FROM own_identity")[0].person;
-const postBy = (person) => sql(stateG, `SELECT id FROM items WHERE type = 'post' AND author = '${person}' ORDER BY created_at`).map((r) => r.id);
+const bobPerson = siteSql(stateB, "SELECT person FROM own_identity")[0].person;
+const catPerson = siteSql(stateC, "SELECT person FROM own_identity")[0].person;
+const postBy = (person) => siteSql(stateG, `SELECT id FROM items WHERE type = 'post' AND author = '${person}' ORDER BY created_at`).map((r) => r.id);
 // Where a list on the group's site is up to, and the newest record a member's site sent to it (what theirs follows).
-const point = (id) => { const r = sql(stateG, `SELECT n, head FROM lists WHERE id = '${id}'`)[0]; return { n: r.n, h: r.head }; };
-const lastSent = (state, item) => sql(state, `SELECT fp FROM sent WHERE item = '${item}' ORDER BY created_at DESC, rowid DESC LIMIT 1`)[0]?.fp ?? null;
+const point = (id) => { const r = siteSql(stateG, `SELECT n, head FROM lists WHERE id = '${id}'`)[0]; return { n: r.n, h: r.head }; };
+const lastSent = (state, item) => siteSql(state, `SELECT fp FROM sent WHERE item = '${item}' ORDER BY created_at DESC, rowid DESC LIMIT 1`)[0]?.fp ?? null;
 // A record signed in `page`'s browser and passed on by its site, as a form would be: 303 if the group took it, 400 if not.
 // `roleAt`: an admin's, saying where the members list was (as the page does: ui/sign.js).
 const relaySigned = (page, group, fields, content, { roleAt = false } = {}) => page.evaluate(async (g, f, c, withRole) => {
@@ -238,7 +226,7 @@ const signedPost = (page, group, content, { photos = [] } = {}) => page.evaluate
 // …sent straight to the group by the member's site, as their site would, with links of its own choosing (`files`).
 const delegationOf = (state, sent) => {
   const key = JSON.parse(Buffer.from(sent.record, "base64url").toString()).key;
-  const d = sql(state, `SELECT bytes, proof FROM delegations WHERE key = '${key}'`)[0];
+  const d = siteSql(state, `SELECT bytes, proof FROM delegations WHERE key = '${key}'`)[0];
   return { bytes: d.bytes, proof: JSON.parse(d.proof) };
 };
 const toGroup = async (state, from, signed, files) => {
@@ -253,7 +241,7 @@ check("Ann's post shows as hers", annCards.length === 1 && annCards[0].who === "
 const annPost = postBy(annPerson)[0];
 check("…signed by Ann, hosted by the group, with her own record of it", Boolean(annPost) && n(stateG, `lists WHERE id = '${annPost}' AND owner = '${annPerson}'`) === 1
   && n(stateA, `sent WHERE item = '${annPost}' AND kind = 'item' AND receipt IS NOT NULL`) === 1);
-const bobGroup = sql(stateB, "SELECT id FROM groups")[0].id;
+const bobGroup = siteSql(stateB, "SELECT id FROM groups")[0].id;
 await bob.goto(`${B}/groups/${bobGroup}`);
 let bobCards = await cards(bob);
 check("Bob reads the group from his site", bobCards.length === 1 && bobCards[0].who === "Ann Example" && bobCards[0].text === "Welcome, everyone", JSON.stringify(bobCards));
@@ -261,7 +249,7 @@ check("…with its name and members", (await text(bob)).includes("Book club") &&
 check("…keeping a copy of it", n(stateB, `copies WHERE group_id = ${bobGroup} AND id = '${annPost}' AND connection_id IS NULL`) === 1);
 await postInGroup(bob, "Started the first book", [`${fixtures}/photo1.jpg`, `${fixtures}/big.jpg`]);
 const bobPost = postBy(bobPerson)[0];
-const photo = sql(stateG, "SELECT hash, thumb_hash FROM media WHERE item_id IS NOT NULL")[0];
+const photo = siteSql(stateG, "SELECT hash, thumb_hash FROM media WHERE item_id IS NOT NULL")[0];
 check("Bob's photos are kept on the group's Worker, each an item of its own", Boolean(photo) && n(stateG, `item_photos WHERE post = '${bobPost}'`) === 2);
 check("…and not left behind on his site", (await bob.evaluate((h) => fetch(`/files/${h}`, { cache: "no-store" }).then((r) => r.status), photo?.hash)) === 404);
 bobCards = await cards(bob);
@@ -291,15 +279,15 @@ check("…but never back to another site", (await bob.$eval("#close", (a) => a.g
 // A group's site sends a post again only when it changes, and its photo links run out (the end of the next day, as a
 // friend's): the group's page, and a post opened, ask again for posts about to be shown whose links have run out or
 // soon will (groupcopies.js refreshGroupLinks).
-const groupCopyOf = (id) => JSON.parse(String(sql(stateB, `SELECT content FROM copies WHERE id = '${id}' AND group_id = ${bobGroup}`)[0]?.content ?? "{}"));
+const groupCopyOf = (id) => JSON.parse(String(siteSql(stateB, `SELECT content FROM copies WHERE id = '${id}' AND group_id = ${bobGroup}`)[0]?.content ?? "{}"));
 const groupLinksExp = (id) => Math.min(...(groupCopyOf(id).photos ?? []).flatMap((p) => [p.src, p.thumbSrc]).map((l) => Number(/exp=(\d+)/.exec(l)?.[1])));
 const groupFresh = (id) => groupLinksExp(id) - Math.floor(Date.now() / 1000) > 86400 - 120;
 const groupRunOut = (id) => {
   const content = groupCopyOf(id);
   const past = Math.floor(Date.now() / 1000) - 60;
   for (const p of content.photos) for (const k of ["src", "thumbSrc"]) p[k] = p[k].replace(/exp=\d+/, `exp=${past}`);
-  sql(stateB, `UPDATE copies SET content = '${JSON.stringify(content).replaceAll("'", "''")}' WHERE id = '${bobPost}' AND group_id = ${bobGroup}`);
-  sql(stateB, "UPDATE groups SET links_asked_at = NULL");
+  siteSql(stateB, `UPDATE copies SET content = '${JSON.stringify(content).replaceAll("'", "''")}' WHERE id = '${bobPost}' AND group_id = ${bobGroup}`);
+  siteSql(stateB, "UPDATE groups SET links_asked_at = NULL");
 };
 check("Bob's copy of his group post has its photo links", (groupCopyOf(bobPost).photos ?? []).length === 2 && groupFresh(bobPost), String(groupLinksExp(bobPost)));
 groupRunOut(bobPost);
@@ -317,7 +305,7 @@ const edit = async (page, item, v, words) => {
   await page.$eval(`${item} div.edit textarea`, (t, w) => { t.value = w; }, words);
   await Promise.all([settled(page), page.click(`${item} div.edit button`)]);
 };
-const bobRow = () => sql(stateG, `SELECT content, earlier FROM items WHERE id = '${bobPost}'`)[0];
+const bobRow = () => siteSql(stateG, `SELECT content, earlier FROM items WHERE id = '${bobPost}'`)[0];
 await bob.goto(`${B}/groups/${bobGroup}`);
 check("Bob's new post offers Edit", Boolean(await bob.$(`#gi-${bobPost} > div.edit`)));
 await edit(bob, `#gi-${bobPost}`, "> header", "Started the first book: The Hobbit");
@@ -335,10 +323,10 @@ const openThread = async (page, card) => {
   if (!(await page.$(`${card} details.comments[open]`))) await page.click(`${card} details.comments summary`);
   await page.waitForSelector(`${card} .say textarea`, { timeout: 15_000 });
 };
-const commentFp = (item, words) => sql(stateG, `SELECT entries FROM list_pages WHERE list = '${item}'`).flatMap((r) => JSON.parse(r.entries))
+const commentFp = (item, words) => siteSql(stateG, `SELECT entries FROM list_pages WHERE list = '${item}'`).flatMap((r) => JSON.parse(r.entries))
   .find((e) => e.sent?.content && Buffer.from(e.sent.content, "base64url").toString().includes(words))?.fp ?? null;
 const groupNotices = (state, kind = null) => n(state, `notices WHERE group_id IS NOT NULL${kind ? ` AND kind = '${kind}'` : ""}`);
-const catGroup = sql(stateC, "SELECT id FROM groups")[0].id;
+const catGroup = siteSql(stateC, "SELECT id FROM groups")[0].id;
 await cat.goto(`${C}/groups/${catGroup}`);
 check("Cat sees both posts, and can't delete or remove either", (await cards(cat)).length === 2 && (await cards(cat)).every((c) => !c.canDelete));
 await comment(cat, `gi-${bobPost}`, "Which book?");
@@ -393,43 +381,43 @@ check("Bob's open page offers the new comment", await waitFor(async () => {
 // The group can't put words in a member's mouth (lists.js checkList, friendcopies.js keepCopy): its database edited by
 // hand, as whoever runs it could.
 const bobsComment = commentFp(bobPost, "Ah, of course");
-const pages = sql(stateG, `SELECT page, entries FROM list_pages WHERE list = '${bobPost}'`);
+const pages = siteSql(stateG, `SELECT page, entries FROM list_pages WHERE list = '${bobPost}'`);
 const tampered = JSON.parse(pages[0].entries);
 const bobsEntry = tampered.find((e) => e.fp === bobsComment);
 const wasContent = bobsEntry.sent.content;
 bobsEntry.sent.content = Buffer.from(JSON.stringify({ text: "forged words" })).toString("base64url");
-sql(stateG, `UPDATE list_pages SET entries = '${JSON.stringify(tampered).replace(/'/g, "''")}' WHERE list = '${bobPost}' AND page = 0`);
+siteSql(stateG, `UPDATE list_pages SET entries = '${JSON.stringify(tampered).replace(/'/g, "''")}' WHERE list = '${bobPost}' AND page = 0`);
 // Read afresh each time (as a site that hasn't kept the conversation would: threads.js), so each change is caught.
-const freshRead = () => sql(stateA, `DELETE FROM thread_cache WHERE list = '${bobPost}'`);
+const freshRead = () => siteSql(stateA, `DELETE FROM thread_cache WHERE list = '${bobPost}'`);
 freshRead();
 await ann.goto(`${A}/groups/${annGroup}/posts/${bobPost}`);
 check("words the group changed are caught: the conversation says it doesn't check, and they aren't shown",
   Boolean(await ann.$("article.in-group .notice.alert")) && !(await text(ann)).includes("forged words"));
 bobsEntry.sent.content = wasContent;
-sql(stateG, `UPDATE list_pages SET entries = '${JSON.stringify(tampered.filter((e) => e.fp !== bobsComment)).replace(/'/g, "''")}' WHERE list = '${bobPost}' AND page = 0`);
+siteSql(stateG, `UPDATE list_pages SET entries = '${JSON.stringify(tampered.filter((e) => e.fp !== bobsComment)).replace(/'/g, "''")}' WHERE list = '${bobPost}' AND page = 0`);
 freshRead();
 await ann.goto(`${A}/groups/${annGroup}/posts/${bobPost}`);
 check("a comment the group dropped: the conversation doesn't add up", (await text(ann, "article.in-group .notice.alert")).includes("doesn't add up"));
-sql(stateG, `UPDATE list_pages SET entries = '${pages[0].entries.replace(/'/g, "''")}' WHERE list = '${bobPost}' AND page = 0`);
+siteSql(stateG, `UPDATE list_pages SET entries = '${pages[0].entries.replace(/'/g, "''")}' WHERE list = '${bobPost}' AND page = 0`);
 freshRead();
 await ann.goto(`${A}/groups/${annGroup}/posts/${bobPost}`);
 check("…and with it put back, all's well again", !(await ann.$("article.in-group .notice.alert")) && (await cards(ann))[0].comments.length === 4);
 // A post's words as the group says them, changed: members' sites work them out from what Bob signed.
 const bobContent = bobRow().content;
-sql(stateG, `UPDATE items SET content = '${bobContent.replace("The Hobbit", "something forged").replace(/'/g, "''")}', changed_at = changed_at + 1 WHERE id = '${bobPost}'`);
+siteSql(stateG, `UPDATE items SET content = '${bobContent.replace("The Hobbit", "something forged").replace(/'/g, "''")}', changed_at = changed_at + 1 WHERE id = '${bobPost}'`);
 await cat.goto(`${C}/groups/${catGroup}`);
 check("Bob's post as the group rewords it shows as Bob signed it", (await cards(cat)).find((c) => c.id === `gi-${bobPost}`)?.text === "Started the first book: The Hobbit");
-sql(stateG, `UPDATE items SET content = '${bobContent.replace(/'/g, "''")}' WHERE id = '${bobPost}'`);
+siteSql(stateG, `UPDATE items SET content = '${bobContent.replace(/'/g, "''")}' WHERE id = '${bobPost}'`);
 // A post claiming to be Bob's that he never signed (Ann's, under another id) isn't kept.
 const fakeId = "f".repeat(43);
-const annFirst = JSON.parse(sql(stateG, `SELECT entries FROM list_pages WHERE list = '${annPost}' AND page = 0`)[0].entries)[0];
-sql(stateG, `INSERT INTO items (id, author, type, content, created_at, changed_at, author_last, audience) VALUES ('${fakeId}', '${bobPerson}', 'post',
+const annFirst = JSON.parse(siteSql(stateG, `SELECT entries FROM list_pages WHERE list = '${annPost}' AND page = 0`)[0].entries)[0];
+siteSql(stateG, `INSERT INTO items (id, author, type, content, created_at, changed_at, author_last, audience) VALUES ('${fakeId}', '${bobPerson}', 'post',
   '{"type":"post","text":"never said this","photos":[]}', strftime('%s','now'), strftime('%s','now'), '${fakeId}', 'group');
   INSERT INTO lists (id, owner, n, head, created_at) VALUES ('${fakeId}', '${bobPerson}', 1, '${annFirst.head}', strftime('%s','now'));
   INSERT INTO list_pages (list, page, entries) VALUES ('${fakeId}', 0, '${JSON.stringify([annFirst]).replace(/'/g, "''")}');`);
 await cat.goto(`${C}/groups/${catGroup}`);
 check("a post Bob never signed isn't shown as his", !(await text(cat)).includes("never said this") && n(stateC, `copies WHERE id = '${fakeId}'`) === 0);
-sql(stateG, `DELETE FROM items WHERE id = '${fakeId}'; DELETE FROM lists WHERE id = '${fakeId}'; DELETE FROM list_pages WHERE list = '${fakeId}';`);
+siteSql(stateG, `DELETE FROM items WHERE id = '${fakeId}'; DELETE FROM lists WHERE id = '${fakeId}'; DELETE FROM list_pages WHERE list = '${fakeId}';`);
 
 // Signed calls open only what they're for.
 check("an unsigned call gets nothing", (await call(G, "/_p/items")).status === 401 && (await fetch(`${G}/_p/items`, { headers: { "Afterwrd-From": B } })).status === 401);
@@ -476,7 +464,7 @@ const lovely = commentFp(bobPost, "Lovely photo");
 await bob.click(`#c-${lovely} .under details.more summary`);
 await Promise.all([settled(bob), bob.click(`#c-${lovely} .under .delete`)]);
 check("…and removes Cat's, signed, with where he stood as an admin", !commentFp(bobPost, "Lovely photo")
-  && sql(stateG, `SELECT entries FROM list_pages WHERE list = '${bobPost}'`).flatMap((r) => JSON.parse(r.entries))
+  && siteSql(stateG, `SELECT entries FROM list_pages WHERE list = '${bobPost}'`).flatMap((r) => JSON.parse(r.entries))
     .some((e) => e.sent && JSON.parse(Buffer.from(e.sent.record, "base64url").toString()).kind === "remove"
       && JSON.parse(Buffer.from(e.sent.record, "base64url").toString()).role_at?.n >= 1));
 check("Bob can't remove Ann's comment", (await relaySigned(bob, bobGroup, { kind: "remove", host: groupPerson, item: bobPost, seen: point(bobPost),
@@ -501,19 +489,19 @@ check("renaming reaches members' sites", (await cat.$eval("h1", (h) => h.textCon
 // Events: posts with an event, for everyone in the group (itemkinds.js). Ann adds one; nobody is sent anything about it.
 for (const page of [ann, bob, cat]) await page.emulateTimezone("Europe/London");
 const tells = () => [stateA, stateB, stateC].map((st) => groupNotices(st)).join();
-const quiet = tells();
+const toldBefore = tells();
 await ann.goto(`${A}/groups/${annGroup}/calendar`);
 check("the Calendar starts empty, with adding an event open", (await text(ann)).includes("Nothing this month.") && await ann.$eval("details.add-event", (d) => d.open)
   && Boolean(await ann.$(".calendar .cal-grid")));
 await addEvent(ann, { title: "Book swap", start_date: "2027-06-12", start_time: "19:00", end_time: "21:00", place: "Ann's house", text: "Bring a book" });
-const swap = postBy(annPerson).find((id) => JSON.parse(sql(stateG, `SELECT content FROM items WHERE id = '${id}'`)[0].content).type === "event");
-const swapEvent = () => JSON.parse(sql(stateG, `SELECT content FROM items WHERE id = '${swap}'`)[0].content).event;
+const swap = postBy(annPerson).find((id) => JSON.parse(siteSql(stateG, `SELECT content FROM items WHERE id = '${id}'`)[0].content).type === "event");
+const swapEvent = () => JSON.parse(siteSql(stateG, `SELECT content FROM items WHERE id = '${swap}'`)[0].content).event;
 check("Ann adds an event, in her time zone, signed", swapEvent()?.title === "Book swap" && swapEvent().time_zone === "Europe/London"
   && swapEvent().starts_at === Date.UTC(2027, 5, 12, 18) / 1000 && swapEvent().ends_at === Date.UTC(2027, 5, 12, 20) / 1000, JSON.stringify(swapEvent()));
 check("…lands on its page, saying when and where", (await text(ann)).includes("Sat 12 Jun 2027, 19:00–21:00") && (await text(ann)).includes("Ann's house"), (await text(ann)).slice(0, 400));
 await pause(2500);
-check("no one is sent anything about a new event", tells() === quiet, `${quiet} -> ${tells()}`);
-const tally = () => JSON.parse(sql(stateG, `SELECT tally FROM items WHERE id = '${swap}'`)[0].tally ?? "{}");
+check("no one is sent anything about a new event", tells() === toldBefore, `${toldBefore} -> ${tells()}`);
+const tally = () => JSON.parse(siteSql(stateG, `SELECT tally FROM items WHERE id = '${swap}'`)[0].tally ?? "{}");
 await bob.goto(`${B}/groups/${bobGroup}/calendar?month=2027-06`);
 check("Bob's Calendar lists it under its month", (await text(bob)).includes("June 2027") && (await text(bob, ".calendar")).includes("Book swap"));
 await answer(bob, `gi-${swap}`, "going");
@@ -523,7 +511,7 @@ check("the event shows in Posts too", (await text(cat)).includes("Book swap") &&
 await answer(cat, `gi-${swap}`, "maybe");
 check("Cat might go", tally().answers?.[catPerson]?.answer === "maybe");
 await pause(2500);
-check("…and no one is told who's going", tells() === quiet);
+check("…and no one is told who's going", tells() === toldBefore);
 await bob.goto(`${B}/events?month=2027-06`);
 check("Bob's Events calendar shows it, as a group's", (await bob.$$eval(".cal-event.cal-group", (es) => es.map((e) => e.textContent).join())).includes("Book swap"));
 await cat.goto(`${C}/groups/${catGroup}/posts/${swap}`);
@@ -536,7 +524,7 @@ check("Ann's form shows the event as it is", await ann.$eval("form.event-form", 
 await ann.$eval("form.event-form", (f) => { f.elements.text.value = "Bring a book or two"; });
 await Promise.all([ann.waitForNavigation(), ann.click("form.event-form button.primary")]);
 await pause(2500);
-check("changing only the words tells no one", tells() === quiet && (await text(ann)).includes("Bring a book or two"), `${quiet} -> ${tells()}`);
+check("changing only the words tells no one", tells() === toldBefore && (await text(ann)).includes("Bring a book or two"), `${toldBefore} -> ${tells()}`);
 await ann.goto(`${A}/groups/${annGroup}/posts/${swap}/edit`);
 await ann.$eval("form.event-form", (f) => { f.elements.start_time.value = "20:00"; f.elements.end_time.value = "22:00"; });
 await Promise.all([ann.waitForNavigation(), ann.click("form.event-form button.primary")]);
@@ -546,7 +534,7 @@ const moved = (hour) => ({ title: "Book swap", starts_at: Date.UTC(2027, 5, 12, 
   time_zone: "Europe/London", place: "Ann's house" });
 check("changing it again straight away is refused", (await relaySigned(ann, annGroup, { kind: "change", host: groupPerson, item: swap, seen: point(swap),
   prev: lastSent(stateA, swap) }, { event: moved(17), text: "" })) === 400);
-check("Bob's copy is brought up to date", JSON.parse(sql(stateB, `SELECT content FROM copies WHERE id = '${swap}'`)[0].content).event.starts_at === Date.UTC(2027, 5, 12, 19) / 1000);
+check("Bob's copy is brought up to date", JSON.parse(siteSql(stateB, `SELECT content FROM copies WHERE id = '${swap}'`)[0].content).event.starts_at === Date.UTC(2027, 5, 12, 19) / 1000);
 await bob.goto(`${B}/activity`);
 check("Bob's Notifications say what changed", (await text(bob)).includes("Ann Example changed an event you're going to in Book club (2026)")
   && (await text(bob)).includes("Sat 12 Jun 2027, 20:00–22:00"), (await text(bob)).slice(0, 400));
@@ -564,29 +552,29 @@ check("Bob can't change Ann's event", (await relaySigned(bob, bobGroup, { kind: 
 check("Bob, an admin, can't call off the owner's event", (await relaySigned(bob, bobGroup, { kind: "calloff", host: groupPerson, item: swap, seen: point(swap),
   prev: lastSent(stateB, swap), about: swap }, null, { roleAt: true })) === 400 && !swapEvent().cancelled);
 check("a made-up answer is refused", (await relaySigned(bob, bobGroup, { kind: "answer", host: groupPerson, item: swap, seen: point(swap),
-  prev: lastSent(stateB, swap), version: sql(stateG, `SELECT version FROM items WHERE id = '${swap}'`)[0].version }, { answer: "definitely" })) === 400);
+  prev: lastSent(stateB, swap), version: siteSql(stateG, `SELECT version FROM items WHERE id = '${swap}'`)[0].version }, { answer: "definitely" })) === 400);
 const marsEvent = await signedPost(bob, bobGroup, { type: "event", text: "", event: { ...moved(18), time_zone: "Mars/Olympus" } });
 check("an event with a made-up time zone is refused", (await toGroup(stateB, B, marsEvent, [])) === 400);
 const pastEvent = await signedPost(bob, bobGroup, { type: "event", text: "", event: { ...moved(18), starts_at: Date.UTC(2020, 0, 1, 19) / 1000, ends_at: null } });
 check("…or one that's already over", (await toGroup(stateB, B, pastEvent, [])) === 400);
-const swapContent = sql(stateG, `SELECT content FROM items WHERE id = '${swap}'`)[0].content;
-sql(stateG, `UPDATE items SET content = '${swapContent.replace(/Book swap/g, "Forged swap").replace(/'/g, "''")}', changed_at = changed_at + 1 WHERE id = '${swap}'`);
+const swapContent = siteSql(stateG, `SELECT content FROM items WHERE id = '${swap}'`)[0].content;
+siteSql(stateG, `UPDATE items SET content = '${swapContent.replace(/Book swap/g, "Forged swap").replace(/'/g, "''")}', changed_at = changed_at + 1 WHERE id = '${swap}'`);
 await ann.goto(`${A}/groups/${annGroup}`);
 check("Ann sees her event as she signed it, not the group's version", (await text(ann)).includes("Book swap") && !(await text(ann)).includes("Forged swap"));
-sql(stateG, `UPDATE items SET content = '${swapContent.replace(/'/g, "''")}' WHERE id = '${swap}'`);
+siteSql(stateG, `UPDATE items SET content = '${swapContent.replace(/'/g, "''")}' WHERE id = '${swap}'`);
 check("Ann can't move her event into the past", (await relaySigned(ann, annGroup, { kind: "change", host: groupPerson, item: swap, seen: point(swap),
   prev: lastSent(stateA, swap) }, { event: { ...moved(18), starts_at: Date.UTC(2020, 5, 12, 19) / 1000, ends_at: null }, text: "" })) === 400);
 
 // Bob adds one and is going; Ann, the owner, calls it off (a signed calloff); Bob is told.
 await bob.goto(`${B}/groups/${bobGroup}/calendar`);
 await addEvent(bob, { title: "Pub quiz", start_date: "2027-07-01", start_time: "", place: "The Crown" });
-const quiz = postBy(bobPerson).find((id) => JSON.parse(sql(stateG, `SELECT content FROM items WHERE id = '${id}'`)[0].content).event?.title === "Pub quiz");
-check("Bob adds an all-day event", JSON.parse(sql(stateG, `SELECT content FROM items WHERE id = '${quiz}'`)[0]?.content ?? "{}").event?.all_day === 1
+const quiz = postBy(bobPerson).find((id) => JSON.parse(siteSql(stateG, `SELECT content FROM items WHERE id = '${id}'`)[0].content).event?.title === "Pub quiz");
+check("Bob adds an all-day event", JSON.parse(siteSql(stateG, `SELECT content FROM items WHERE id = '${quiz}'`)[0]?.content ?? "{}").event?.all_day === 1
   && (await text(bob)).includes("Thu 1 Jul 2027"));
 await answer(bob, `gi-${quiz}`, "going");
 await ann.goto(`${A}/groups/${annGroup}/posts/${quiz}`);
 await Promise.all([settled(ann), ann.click(".event form[data-sign='calloff'] button")]);
-check("Ann calls it off", JSON.parse(sql(stateG, `SELECT content FROM items WHERE id = '${quiz}'`)[0].content).event.cancelled === true
+check("Ann calls it off", JSON.parse(siteSql(stateG, `SELECT content FROM items WHERE id = '${quiz}'`)[0].content).event.cancelled === true
   && (await text(ann)).includes("Called off"));
 check("…and Bob is told", await waitFor(() => groupNotices(stateB, "cancelled") === 1));
 await bob.goto(`${B}/activity`);
@@ -600,11 +588,11 @@ await ann.setViewport({ width: 1280, height: 800 });
 await cat.goto(`${C}/groups/${catGroup}/calendar`);
 await addEvent(cat, { title: "Reading circle", start_date: "2027-08-03", start_time: "18:30", end_time: "20:00", place: "The library",
   repeat: "weekly", repeat_until: "2027-08-31" });
-const circle = postBy(catPerson).find((id) => JSON.parse(sql(stateG, `SELECT content FROM items WHERE id = '${id}'`)[0].content).event?.title === "Reading circle");
-const circleEvent = () => JSON.parse(sql(stateG, `SELECT content FROM items WHERE id = '${circle}'`)[0].content).event;
-const circleTally = () => JSON.parse(sql(stateG, `SELECT tally FROM items WHERE id = '${circle}'`)[0].tally ?? "{}");
+const circle = postBy(catPerson).find((id) => JSON.parse(siteSql(stateG, `SELECT content FROM items WHERE id = '${id}'`)[0].content).event?.title === "Reading circle");
+const circleEvent = () => JSON.parse(siteSql(stateG, `SELECT content FROM items WHERE id = '${circle}'`)[0].content).event;
+const circleTally = () => JSON.parse(siteSql(stateG, `SELECT tally FROM items WHERE id = '${circle}'`)[0].tally ?? "{}");
 const dateAnswer = (date, person) => circleTally().dates?.[date]?.answers?.[person]?.answer ?? null;
-const datePoint = (date) => { const r = sql(stateG, `SELECT n, head FROM lists WHERE id = '${circle}/${date}'`)[0]; return r ? { n: r.n, h: r.head } : null; };
+const datePoint = (date) => { const r = siteSql(stateG, `SELECT n, head FROM lists WHERE id = '${circle}/${date}'`)[0]; return r ? { n: r.n, h: r.head } : null; };
 check("Cat adds a weekly event, its rule signed into her post", circleEvent()?.rrule === "FREQ=WEEKLY;UNTIL=20270831", JSON.stringify(circleEvent()));
 await cat.goto(`${C}/groups/${catGroup}`);
 check("its card says how it repeats, and its next date", (await text(cat, `#gi-${circle}`)).includes("Every week on Tuesday, until 31 Aug 2027")
@@ -619,13 +607,13 @@ await Promise.all([settled(bob, { timeout: 30_000 }), bob.click("#d-2027-08-03 .
 check("Bob answers two dates, each on its own", dateAnswer("2027-08-10", bobPerson) === "going" && dateAnswer("2027-08-03", bobPerson) === "going"
   && dateAnswer("2027-08-10", catPerson) === null, JSON.stringify(circleTally()));
 check("…the second following on from Cat's answer to the 3rd", datePoint("2027-08-03")?.n === 2);
-const version = () => sql(stateG, `SELECT version FROM items WHERE id = '${circle}'`)[0].version;
+const version = () => siteSql(stateG, `SELECT version FROM items WHERE id = '${circle}'`)[0].version;
 check("an answer that doesn't say which date is refused", (await relaySigned(bob, bobGroup, { kind: "answer", host: groupPerson, item: circle,
   seen: point(circle), prev: lastSent(stateB, circle), version: version() }, { answer: "going" })) === 400);
 check("…as is one to a date it hasn't got", (await relaySigned(bob, bobGroup, { kind: "answer", host: groupPerson, item: circle, date: "2027-08-04",
   seen: null, prev: null, version: version() }, { answer: "going" })) === 400 && n(stateG, `lists WHERE id = '${circle}/2027-08-04'`) === 0);
 check("…and a dated answer to an event that doesn't repeat", (await relaySigned(bob, bobGroup, { kind: "answer", host: groupPerson, item: swap,
-  date: "2027-06-12", seen: null, prev: null, version: sql(stateG, `SELECT version FROM items WHERE id = '${swap}'`)[0].version }, { answer: "going" })) === 400);
+  date: "2027-06-12", seen: null, prev: null, version: siteSql(stateG, `SELECT version FROM items WHERE id = '${swap}'`)[0].version }, { answer: "going" })) === 400);
 await bob.goto(`${B}/groups/${bobGroup}/posts/${circle}?date=2027-08-03`);
 check("Bob sees who's coming on the 3rd", (await text(bob, "#d-2027-08-03")).includes("Cat Example") && (await text(bob, "#d-2027-08-03")).includes("You"));
 
@@ -636,7 +624,7 @@ await Promise.all([settled(cat, { timeout: 30_000 }), cat.click("#d-2027-08-10 f
 check("Cat calls off the 10th, on its own list", circleTally().dates?.["2027-08-10"]?.off?.by === catPerson && !circleEvent().cancelled
   && datePoint("2027-08-10")?.n === 2);
 check("…Bob, going that day, is told", await waitFor(() => groupNotices(stateB, "cancelled") === bobOff + 1));
-check("…and his copy marks the 10th off, from Cat's signed calloff", await waitFor(() => JSON.parse(sql(stateB, `SELECT content FROM copies WHERE id = '${circle}'`)[0].content)
+check("…and his copy marks the 10th off, from Cat's signed calloff", await waitFor(() => JSON.parse(siteSql(stateB, `SELECT content FROM copies WHERE id = '${circle}'`)[0].content)
   .event.skipped?.includes("2027-08-10")));
 await bob.goto(`${B}/activity`);
 check("Bob's Notifications say one date is off", (await text(bob)).includes("Cat Example called off one date of an event you're going to"), (await text(bob)).slice(0, 300));
@@ -666,14 +654,14 @@ check("…where his answer says it was before the change", (await text(bob, "#d-
 await bob.screenshot({ path: `${OUT}/group-repeating.png`, fullPage: true });
 
 // The group can't make up answers: the date opened is counted from what's signed.
-const realTally = sql(stateG, `SELECT tally FROM items WHERE id = '${circle}'`)[0].tally;
+const realTally = siteSql(stateG, `SELECT tally FROM items WHERE id = '${circle}'`)[0].tally;
 const madeUp = JSON.parse(realTally);
 madeUp.dates["2027-08-03"].answers[annPerson] = { answer: "going", version: version() };
-sql(stateG, `UPDATE items SET tally = '${JSON.stringify(madeUp).replace(/'/g, "''")}', changed_at = changed_at + 5 WHERE id = '${circle}'`);
+siteSql(stateG, `UPDATE items SET tally = '${JSON.stringify(madeUp).replace(/'/g, "''")}', changed_at = changed_at + 5 WHERE id = '${circle}'`);
 await bob.goto(`${B}/groups/${bobGroup}/posts/${circle}?date=2027-08-03`);
 check("a group that adds Ann's answer to the 3rd is caught when it's opened", (await text(bob)).includes("answers for that date were wrong")
   && !(await text(bob, "#d-2027-08-03")).includes("Ann Example"), (await text(bob)).slice(0, 400));
-sql(stateG, `UPDATE items SET tally = '${realTally.replace(/'/g, "''")}' WHERE id = '${circle}'`);
+siteSql(stateG, `UPDATE items SET tally = '${realTally.replace(/'/g, "''")}' WHERE id = '${circle}'`);
 
 // Each date on the calendars; the calendar file leaves out those called off.
 await bob.goto(`${B}/events?month=2027-08`);
@@ -705,13 +693,13 @@ const optionBoxes = await cat.$$("#composer .poll-options input");
 await optionBoxes[0].type("Dune");
 await optionBoxes[1].type("Emma");
 await Promise.all([cat.waitForNavigation({ timeout: 60_000 }), cat.click("#composer button.post")]);
-const pollPost = postBy(catPerson).find((id) => JSON.parse(sql(stateG, `SELECT content FROM items WHERE id = '${id}'`)[0].content).poll);
+const pollPost = postBy(catPerson).find((id) => JSON.parse(siteSql(stateG, `SELECT content FROM items WHERE id = '${id}'`)[0].content).poll);
 check("Cat asks a poll in the group, signed into her post", Boolean(pollPost));
 await bob.goto(`${B}/groups/${bobGroup}`);
 await Promise.all([settled(bob, { timeout: 30_000 }), bob.click(`#poll-${pollPost} button[value="0"]`)]);
 await ann.goto(`${A}/groups/${annGroup}`);
 await Promise.all([settled(ann, { timeout: 30_000 }), ann.click(`#poll-${pollPost} button[value="1"]`)]);
-const pollVotes = () => JSON.parse(sql(stateG, `SELECT tally FROM items WHERE id = '${pollPost}'`)[0].tally).votes;
+const pollVotes = () => JSON.parse(siteSql(stateG, `SELECT tally FROM items WHERE id = '${pollPost}'`)[0].tally).votes;
 check("Bob and Ann answer it, each signed", pollVotes()[bobPerson] === 1 && pollVotes()[annPerson] === 2, JSON.stringify(pollVotes()));
 await cat.goto(`${C}/groups/${catGroup}/posts/${pollPost}`);
 const whoChose = await cat.$eval(`#poll-${pollPost} .poll-who`, (d) => d.textContent).catch(() => "");
@@ -728,7 +716,7 @@ await cat.type(`#gi-${annPost} form.say textarea`, " what do you think?");
 await Promise.all([settled(cat, { timeout: 30_000 }), cat.click(`#gi-${annPost} form.say button`)]);
 check("Cat's @ list offers the group's members", offeredToCat.includes("@Bob Example"), offeredToCat.join());
 const mentionFp = commentFp(annPost, "what do you think?");
-const sentRecord = (state, fp) => JSON.parse(Buffer.from(JSON.parse(sql(state, `SELECT record FROM sent WHERE fp = '${fp}'`)[0]?.record ?? "{}").record ?? "", "base64url").toString() || "{}");
+const sentRecord = (state, fp) => JSON.parse(Buffer.from(JSON.parse(siteSql(state, `SELECT record FROM sent WHERE fp = '${fp}'`)[0]?.record ?? "{}").record ?? "", "base64url").toString() || "{}");
 check("…her comment names Bob by who he is, signed", Boolean(mentionFp) && sentRecord(stateC, mentionFp).mentions?.includes(bobPerson));
 check("Bob is told he's mentioned, once (the group's note and Cat's receipt are the same mention)", await waitFor(() => groupNotices(stateB, "mention") === 1)
   && await waitFor(() => n(stateB, `mention_receipts WHERE fp = '${mentionFp}' AND group_id IS NOT NULL`) === 1) && groupNotices(stateB, "mention") === 1);
@@ -742,7 +730,7 @@ await ann.goto(`${A}/groups/${annGroup}`);
 const offeredToAnn = await mention(ann, "#composer textarea", "Meeting moved to Friday @he");
 check("Ann's @ list offers @here on a new post", offeredToAnn.includes("@here"), offeredToAnn.join());
 await Promise.all([ann.waitForNavigation({ timeout: 60_000 }), ann.click("#composer button.post")]);
-const herePost = postBy(annPerson).find((id) => JSON.parse(sql(stateG, `SELECT content FROM items WHERE id = '${id}'`)[0].content).here === true);
+const herePost = postBy(annPerson).find((id) => JSON.parse(siteSql(stateG, `SELECT content FROM items WHERE id = '${id}'`)[0].content).here === true);
 check("…signed as for everyone", Boolean(herePost));
 check("Bob and Cat are told", await waitFor(() => groupNotices(stateB, "here") === 1 && groupNotices(stateC, "here") === 1));
 await bob.goto(`${B}/activity`);
@@ -754,14 +742,14 @@ const catHere = await signedPost(cat, catGroup, { type: "post", text: "Hello @he
 check("…and the group refuses one from her", (await toGroup(stateC, C, catHere, [])) === 403);
 
 // A photo goes with its post: neither its writer nor the group's owner can take one out on its own.
-const firstPhoto = sql(stateG, `SELECT photo FROM item_photos WHERE post = '${bobPost}' ORDER BY position`)[0].photo;
+const firstPhoto = siteSql(stateG, `SELECT photo FROM item_photos WHERE post = '${bobPost}' ORDER BY position`)[0].photo;
 check("a photo can't be deleted from a group post on its own", (await relaySigned(bob, bobGroup, { kind: "delete", host: groupPerson, item: firstPhoto,
   seen: point(firstPhoto), prev: lastSent(stateB, firstPhoto), about: firstPhoto })) === 400 && n(stateG, `items WHERE id = '${firstPhoto}'`) === 1);
 check("…nor removed by the group's owner", (await relaySigned(ann, annGroup, { kind: "remove", host: groupPerson, item: firstPhoto,
   seen: point(firstPhoto), prev: lastSent(stateA, firstPhoto), about: firstPhoto }, null, { roleAt: true })) === 400 && n(stateG, `items WHERE id = '${firstPhoto}'`) === 1);
 
 // Home asks signed groups what's new in the background, as it does friends' sites, once an hour at most.
-sql(stateB, `DELETE FROM copies WHERE group_id = ${bobGroup}; UPDATE groups SET items_since = NULL, items_checked_at = NULL WHERE id = ${bobGroup};`);
+siteSql(stateB, `DELETE FROM copies WHERE group_id = ${bobGroup}; UPDATE groups SET items_since = NULL, items_checked_at = NULL WHERE id = ${bobGroup};`);
 await bob.goto(`${B}/`);
 check("Home asks the group for its posts in the background", await waitFor(() => n(stateB, `copies WHERE group_id = ${bobGroup}`) > 0));
 
@@ -803,7 +791,7 @@ check("…with every record he signed there in signed.json", bobZip("signed.json
 // Asking to be friends from a group's members, and introductions by friends. Nobody here is friends yet.
 const ask = (page, from) => Promise.all([page.waitForNavigation({ timeout: 30_000 }), page.click(`li[data-from="${from}"] .friendship button`)]);
 const friendship = (page, from) => page.$eval(`li[data-from="${from}"] .friendship`, (e) => e.innerText.trim()).catch(() => "");
-const remoteGroup = sql(stateB, "SELECT remote_id FROM groups")[0].remote_id;
+const remoteGroup = siteSql(stateB, "SELECT remote_id FROM groups")[0].remote_id;
 await bob.goto(`${B}/groups/${bobGroup}/members`);
 check("in a group, Bob can ask Ann and Cat to be friends", (await friendship(bob, A)) === "Ask to be friends"
   && (await friendship(bob, C)) === "Ask to be friends" && (await friendship(bob, B)) === "");
@@ -839,8 +827,8 @@ check("…which she does, staying on the page", n(stateC, `connections WHERE ori
   && new URL(cat.url()).pathname === `/groups/${catGroup}/members`);
 
 // Cat, friends with both, introduces Ann and Bob.
-const catsAnn = sql(stateC, `SELECT id FROM connections WHERE origin = '${A}'`)[0].id;
-const catsBob = sql(stateC, `SELECT id FROM connections WHERE origin = '${B}'`)[0].id;
+const catsAnn = siteSql(stateC, `SELECT id FROM connections WHERE origin = '${A}'`)[0].id;
+const catsBob = siteSql(stateC, `SELECT id FROM connections WHERE origin = '${B}'`)[0].id;
 await cat.goto(`${C}/`); // her site hears from Ann's, so she knows Ann approved her too
 await cat.goto(`${C}/friend`);
 check("Cat's friends each have an Introduce link", Boolean(await cat.$(`a[href="/_admin/connections/${catsAnn}/introduce"]`)));
@@ -904,7 +892,7 @@ check("…and Ann approves", n(stateA, `connections WHERE origin = '${B}' AND ap
 // An introduction Ann puts away isn't taken again from Cat for its 60 days (security review 2026-12 C2).
 const NOBODY = "https://nobody.example";
 await siteCall(stateC, C, `${A}/_p/introduce`, { origin: NOBODY, name: "Nobody" });
-const nobodyId = sql(stateA, `SELECT id FROM introductions WHERE origin = '${NOBODY}'`)[0]?.id;
+const nobodyId = siteSql(stateA, `SELECT id FROM introductions WHERE origin = '${NOBODY}'`)[0]?.id;
 await ann.goto(`${A}/friend`);
 const dismissed = await ann.evaluate((id) => fetch(`/_admin/connections/introductions/${id}/dismiss`, { method: "POST", redirect: "manual" }).then((r) => r.status), nobodyId);
 await siteCall(stateC, C, `${A}/_p/introduce`, { origin: NOBODY, name: "Nobody again" });
@@ -917,7 +905,7 @@ await bob.setViewport({ width: 390, height: 844 });
 await bob.goto(`${B}/groups/${bobGroup}/members`);
 await bob.screenshot({ path: `${OUT}/group-members-friends-phone.png`, fullPage: true });
 await bob.setViewport({ width: 1280, height: 800 });
-const annAtBob = sql(stateB, `SELECT id FROM connections WHERE origin = '${A}'`)[0].id;
+const annAtBob = siteSql(stateB, `SELECT id FROM connections WHERE origin = '${A}'`)[0].id;
 // As the Remove friend button does it: a form, answered with a redirect to Friends.
 const removed = await bob.evaluate(async (p) => (await fetch(p, { method: "POST", redirect: "manual", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "" })).type,
   `/_admin/connections/${annAtBob}/disconnect`);
@@ -939,19 +927,19 @@ await ann.goto(`${A}/groups/${annGroup}/posts/${pollPost}`);
 check("a poll's count is split by who Ann knows", (await text(ann, `#poll-${pollPost} .meta`)).includes("2 people answered, 1 you know"),
   await text(ann, `#poll-${pollPost} .meta`));
 // A look-alike: Ann's friend Cat, as Ann calls her here, made to look like Bob's name: Bob is flagged as not her.
-const annCat = sql(stateA, `SELECT id, name FROM connections WHERE origin = '${C}'`)[0];
-sql(stateA, `UPDATE connections SET name = 'B0b  Examрle' WHERE id = ${annCat.id}`);
+const annCat = siteSql(stateA, `SELECT id, name FROM connections WHERE origin = '${C}'`)[0];
+siteSql(stateA, `UPDATE connections SET name = 'B0b  Examрle' WHERE id = ${annCat.id}`);
 await ann.goto(`${A}/groups/${annGroup}/members`);
 check("someone whose name looks like a friend's is flagged", (await tagsOn(ann, B)).some((t) => t.startsWith("not your friend B0b")), JSON.stringify(await tagsOn(ann, B)));
 // A rename: Ann approved Cat as "Catherine"; Cat's signed name is "Cat Example".
-sql(stateA, `UPDATE connections SET name = 'Catherine' WHERE id = ${annCat.id}`);
+siteSql(stateA, `UPDATE connections SET name = 'Catherine' WHERE id = ${annCat.id}`);
 await ann.goto(`${A}/groups/${annGroup}/members`);
 check("a friend is shown by the name Ann approved, with their new one", (await text(ann, `li[data-from="${C}"] .what strong`)) === "Catherine"
   && (await tagsOn(ann, C)).includes("now calling themselves Cat Example"), JSON.stringify(await tagsOn(ann, C)));
 await ann.goto(`${A}/friend/${annCat.id}/posts`);
 check("…and her page offers to use it", (await text(ann, "main")).includes("Catherine now calls themselves Cat Example"));
 await Promise.all([ann.waitForNavigation(), ann.click(`form[action="/_admin/connections/${annCat.id}/rename"] button`)]);
-check("…which Ann does", sql(stateA, `SELECT name FROM connections WHERE id = ${annCat.id}`)[0].name === "Cat Example");
+check("…which Ann does", siteSql(stateA, `SELECT name FROM connections WHERE id = ${annCat.id}`)[0].name === "Cat Example");
 
 // Step 7c (blocks.js): Ann blocks Bob, quietly, from the group's members.
 await ann.goto(`${A}/groups/${annGroup}/members`);
@@ -965,7 +953,7 @@ await ann.goto(`${A}/groups/${annGroup}/posts/${annPost}`);
 const annNotesBefore = groupNotices(stateA, "comment");
 await bob.goto(`${B}/groups/${bobGroup}`);
 await comment(bob, `gi-${annPost}`, "Ann won't see this");
-await new Promise((r) => setTimeout(r, 3000));
+await quiet(3000, "a notice to Ann for a comment she shouldn't hear of");
 check("his comment on her post isn't told to her", groupNotices(stateA, "comment") === annNotesBefore);
 await ann.goto(`${A}/groups/${annGroup}/posts/${annPost}`);
 check("…and is folded away in the thread", (await text(ann, "main")).includes("Hidden: someone you've blocked") && !(await text(ann, "main")).includes("Ann won't see this"));
@@ -983,15 +971,15 @@ check("…seeing his comment again", (await text(ann, "main")).includes("Ann won
 // still reaches a member's site, which takes its copy away (security review 2026-12 F4).
 {
   const base = Math.floor(Date.now() / 1000) - 3000;
-  sql(stateG, `WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 1001)
+  siteSql(stateG, `WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 1001)
     INSERT INTO lists (id, owner, n, head, created_at, deleted_at) SELECT 'gone' || printf('%039d', n), 'x', 1, 'x', ${base}, ${base} + n FROM i`);
   const newest = `gone${String(1001).padStart(39, "0")}`;
-  sql(stateC, `INSERT INTO copies (id, group_id, author, record, content, comments, created_at, changed_at)
+  siteSql(stateC, `INSERT INTO copies (id, group_id, author, record, content, comments, created_at, changed_at)
     VALUES ('${newest}', ${catGroup}, 'x', '{}', '{"text":"","photos":[]}', 0, ${base}, ${base})`);
-  sql(stateC, `UPDATE groups SET items_checked_at = 0, items_since = ${base} WHERE id = ${catGroup}`);
+  siteSql(stateC, `UPDATE groups SET items_checked_at = 0, items_since = ${base} WHERE id = ${catGroup}`);
   await cat.goto(`${C}/`);
   check("a member's site hears of the newest deletion even after a thousand older ones", await waitFor(() => n(stateC, `copies WHERE id = '${newest}'`) === 0, 30_000));
-  sql(stateG, "DELETE FROM lists WHERE id LIKE 'gone0%'");
+  siteSql(stateG, "DELETE FROM lists WHERE id LIKE 'gone0%'");
 }
 
 // Leaving and removing.
@@ -1024,13 +1012,13 @@ await Promise.all([ann.waitForNavigation(), ann.click("#removed form button")]);
 await join(cat, C, link);
 check("Cat can ask again once Ann lets her", n(stateG, `group_members WHERE origin = '${C}' AND approved_at IS NULL`) === 1);
 // Still only asking, she can't leave (she isn't in): she can forget the group here instead, and ask again later.
-const asking = sql(stateC, "SELECT id FROM groups")[0].id;
+const asking = siteSql(stateC, "SELECT id FROM groups")[0].id;
 await post(cat, `/_groups/${asking}/forget`, {});
 check("…and while only asking, can forget it on her own site", n(stateC, "groups") === 0);
 await join(cat, C, link);
 await ann.goto(`${A}/groups/${annGroup}/members`);
 await Promise.all([ann.waitForNavigation(), ann.click('.requests button[data-group-record="approve"]')]);
-const catAgain = sql(stateC, "SELECT id FROM groups")[0].id;
+const catAgain = siteSql(stateC, "SELECT id FROM groups")[0].id;
 await cat.goto(`${C}/groups/${catAgain}`);
 await comment(cat, `gi-${bobPost}`, "Still here");
 check("…and is back in", Boolean(commentFp(bobPost, "Still here")));
@@ -1038,7 +1026,7 @@ check("…and is back in", Boolean(commentFp(bobPost, "Still here")));
 // A new key for the group's site (security review 2026-12 A1): Ann's passkey signs the group's next identity document,
 // naming a key the group's site made and keeps; it takes over after 7 days, and meanwhile the old one signs.
 check("only the owner can give the group's site a new key", (await call(G, "/_group/admin/key/start", catKey, {})).status === 403);
-const groupChain = () => JSON.parse(sql(stateG, "SELECT chain FROM own_identity")[0].chain).map((d) => JSON.parse(Buffer.from(d.bytes, "base64url").toString()));
+const groupChain = () => JSON.parse(siteSql(stateG, "SELECT chain FROM own_identity")[0].chain).map((d) => JSON.parse(Buffer.from(d.bytes, "base64url").toString()));
 const keyBefore = (await (await call(G, "/_group/ping")).json()).hosting;
 await ann.goto(`${A}/groups/${annGroup}/members`);
 await ann.click("#group-key summary");
@@ -1059,12 +1047,12 @@ check("…the group publishes it", groupPublished.chain?.length === 2);
 check("Ann can't delete the group's site before closing it", (await post(ann, `/_groups/${annGroup}/delete`, {})).status === 400);
 await ann.goto(`${A}/groups/${annGroup}/members`);
 await Promise.all([ann.waitForNavigation(), ann.click('button[data-group-record="close"]')]);
-const closedAt = sql(stateG, "SELECT closed_at FROM groups WHERE origin IS NULL")[0]?.closed_at;
+const closedAt = siteSql(stateG, "SELECT closed_at FROM groups WHERE origin IS NULL")[0]?.closed_at;
 check("Ann closes the group, signed, on its members list", Boolean(closedAt)
-  && sql(stateG, `SELECT entries FROM list_pages WHERE list = '${groupDoc.person}'`).flatMap((r) => JSON.parse(r.entries))
+  && siteSql(stateG, `SELECT entries FROM list_pages WHERE list = '${groupDoc.person}'`).flatMap((r) => JSON.parse(r.entries))
     .some((e) => e.sent && JSON.parse(Buffer.from(e.sent.record, "base64url").toString()).kind === "close")
   && (await text(ann)).includes("This group is closed"), (await text(ann)).slice(0, 300));
-check("…Cat is told, with Ann's signed close", await waitFor(() => groupNotices(stateC, "closed") === 1) && Boolean(sql(stateC, "SELECT closed_at FROM groups")[0]?.closed_at));
+check("…Cat is told, with Ann's signed close", await waitFor(() => groupNotices(stateC, "closed") === 1) && Boolean(siteSql(stateC, "SELECT closed_at FROM groups")[0]?.closed_at));
 await cat.goto(`${C}/activity`);
 check("…on her Notifications", (await text(cat)).includes("Ann Example closed Book club (2026)"), (await text(cat)).slice(0, 300));
 await cat.goto(`${C}/groups/${catAgain}`);
@@ -1089,5 +1077,4 @@ await Promise.all([ann.waitForNavigation(), ann.click("#delete-go")]);
 check("Ann deletes the group's site, and her site forgets it", n(stateA, "groups") === 0 && new URL(ann.url()).pathname === "/groups");
 
 check("no script errors", errors.length === 0, errors.join("; "));
-await browser.close();
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);

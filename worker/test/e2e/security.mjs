@@ -1,22 +1,18 @@
 // Checks for the security review's fixes. Run against a fresh local database with SETUP_CODE=local-test-setup-code.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { sql, setUpSigning } from "./helpers.mjs";
+import { checks, launch, ownSql, SETUP_CODE, setUpSigning } from "./helpers.mjs";
+const { check, finish } = checks();
 const WORKER = fileURLToPath(new URL("../../", import.meta.url));
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const BASE = "http://localhost:8787";
-const CODE = "local-test-setup-code";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const post = (path, body, cookie, origin = BASE) => fetch(BASE + path, { method: "POST", redirect: "manual",
   headers: { Origin: origin, "Content-Type": "application/json", ...(cookie ? { Cookie: `__Host-session=${cookie}` } : {}) },
   body: JSON.stringify(body ?? {}) });
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 async function person() {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
@@ -34,28 +30,28 @@ const session = async (page) => (await page.cookies()).find((c) => c.name === "_
 
 // --- setup link ------------------------------------------------------------------
 check("setup with a wrong code is refused", (await fetch(`${BASE}/_auth/setup?code=wrong`)).status === 403);
-check("setup page shows with the right code", (await fetch(`${BASE}/_auth/setup?code=${CODE}`)).status === 200);
-const first = await (await post("/_auth/setup", { code: CODE, name: "Owner One" })).json();
-const again = await (await post("/_auth/setup", { code: CODE, name: "Owner One" })).json();
+check("setup page shows with the right code", (await fetch(`${BASE}/_auth/setup?code=${SETUP_CODE}`)).status === 200);
+const first = await (await post("/_auth/setup", { code: SETUP_CODE, name: "Owner One" })).json();
+const again = await (await post("/_auth/setup", { code: SETUP_CODE, name: "Owner One" })).json();
 check("an unfinished setup can be resumed (no passkey yet)", Boolean(first.link && again.link && first.link !== again.link)
-  && sql("SELECT COUNT(*) AS n FROM users")[0].n === 1);
+  && ownSql("SELECT COUNT(*) AS n FROM users")[0].n === 1);
 check("…and only the newest setup link works", (await fetch(first.link)).status === 404
-  && sql("SELECT COUNT(*) AS n FROM device_links WHERE used_at IS NULL")[0].n === 1);
-const spareSetup = await (await post("/_auth/setup", { code: CODE, name: "Owner One" })).json();
-const setupPage = await (await fetch(`${BASE}/_auth/setup?code=${CODE}`)).text();
+  && ownSql("SELECT COUNT(*) AS n FROM device_links WHERE used_at IS NULL")[0].n === 1);
+const spareSetup = await (await post("/_auth/setup", { code: SETUP_CODE, name: "Owner One" })).json();
+const setupPage = await (await fetch(`${BASE}/_auth/setup?code=${SETUP_CODE}`)).text();
 check("the setup page takes the code off the address bar", setupPage.includes('history.replaceState(null, "", "/_auth/setup")'));
-const ownerInvite = sql("SELECT MAX(expires_at) - strftime('%s','now') AS left FROM device_links")[0].left;
+const ownerInvite = ownSql("SELECT MAX(expires_at) - strftime('%s','now') AS left FROM device_links")[0].left;
 check("the owner's setup link lasts an hour", ownerInvite > 3500 && ownerInvite <= 3600, `${ownerInvite}s`);
 // A stray unused link (as an older release could leave) is cancelled by the first passkey.
-sql(`INSERT INTO device_links (token_hash, user_id, expires_at) VALUES ('${"a".repeat(64)}', (SELECT id FROM users), strftime('%s','now') + 3600)`);
+ownSql(`INSERT INTO device_links (token_hash, user_id, expires_at) VALUES ('${"a".repeat(64)}', (SELECT id FROM users), strftime('%s','now') + 3600)`);
 const owner = await person();
 await owner.goto(spareSetup.link);
 await Promise.all([owner.waitForNavigation(), owner.click("#go")]);
 check("a site's first passkey goes on to its recovery code (afterwrd 2)", new URL(owner.url()).pathname === "/_admin/keys");
 await setUpSigning(owner);
 check("owner registers from the resumed link", ["/", "/posts"].includes(new URL(owner.url()).pathname) || (await owner.content()).includes("Nothing has been published"));
-check("setup is closed once a passkey exists", (await fetch(`${BASE}/_auth/setup?code=${CODE}`)).status === 409);
-check("the first passkey cancels any other setup link", sql("SELECT COUNT(*) AS n FROM device_links WHERE used_at IS NULL")[0].n === 0);
+check("setup is closed once a passkey exists", (await fetch(`${BASE}/_auth/setup?code=${SETUP_CODE}`)).status === 409);
+check("the first passkey cancels any other setup link", ownSql("SELECT COUNT(*) AS n FROM device_links WHERE used_at IS NULL")[0].n === 0);
 
 // --- cookies and headers ---------------------------------------------------------------
 const cookie = await session(owner);
@@ -132,7 +128,7 @@ for (const [next, expected] of [["/%5Cevil.example", "/"], ["/%09/evil.example",
 
 // --- anonymous sign-in requests don't write --------------------------------------------
 // (latest_release is the owner's update check, saved in the background after their page loads.)
-const count = () => sql(`SELECT (SELECT COUNT(*) FROM sessions) + (SELECT COUNT(*) FROM used_challenges)
+const count = () => ownSql(`SELECT (SELECT COUNT(*) FROM sessions) + (SELECT COUNT(*) FROM used_challenges)
   + (SELECT COUNT(*) FROM settings WHERE key != 'latest_release') AS n`)[0].n;
 const before = count();
 for (let i = 0; i < 15; i++) await post("/_auth/login/options");
@@ -176,7 +172,7 @@ check("the sign-in carried this browser's own signature of its delegation (it ho
   owner.off("request", strip);
   await owner.setRequestInterception(false);
   check("…and without it, the sign-in is refused and nothing signs", !(await session(owner))
-    && sql("SELECT COUNT(*) AS n FROM delegations WHERE created_at > strftime('%s','now') - 20")[0].n === 0);
+    && ownSql("SELECT COUNT(*) AS n FROM delegations WHERE created_at > strftime('%s','now') - 20")[0].n === 0);
   await owner.goto(`${BASE}/_auth/login`);
   await Promise.all([owner.waitForNavigation(), owner.click("#go")]);
 }
@@ -193,18 +189,18 @@ await Promise.all([owner.waitForNavigation(), owner.click("#go")]);
 let ownerCookie = (await session(owner)).value;
 
 // --- Your devices: links, sign-out everywhere, passkeys ------------------------------------
-const ownerId = sql("SELECT id FROM users")[0].id;
+const ownerId = ownSql("SELECT id FROM users")[0].id;
 const deviceLink = (await (await post("/_admin/devices/link", {}, ownerCookie)).json()).link;
-const left = sql(`SELECT MAX(expires_at) - strftime('%s','now') AS left FROM device_links WHERE user_id = ${ownerId} AND used_at IS NULL`)[0].left;
+const left = ownSql(`SELECT MAX(expires_at) - strftime('%s','now') AS left FROM device_links WHERE user_id = ${ownerId} AND used_at IS NULL`)[0].left;
 check("a device link lasts an hour", left > 3500 && left <= 3600, `${left}s`);
 const laptop = await person();
 await laptop.goto(deviceLink);
 await Promise.all([laptop.waitForNavigation(), laptop.click("#go")]);
 check("a second device signs in as the owner", Boolean(await session(laptop)));
-const [ownerKey, laptopKey] = sql(`SELECT id FROM credentials WHERE user_id = ${ownerId} ORDER BY created_at, rowid`).map((k) => k.id);
+const [ownerKey, laptopKey] = ownSql(`SELECT id FROM credentials WHERE user_id = ${ownerId} ORDER BY created_at, rowid`).map((k) => k.id);
 const spare = (await (await post("/_admin/devices/link", {}, ownerCookie)).json()).link;
 await post("/_admin/devices/cancel-links", {}, ownerCookie);
-check("Cancel unused links removes them", sql(`SELECT COUNT(*) AS n FROM device_links WHERE user_id = ${ownerId} AND used_at IS NULL`)[0].n === 0
+check("Cancel unused links removes them", ownSql(`SELECT COUNT(*) AS n FROM device_links WHERE user_id = ${ownerId} AND used_at IS NULL`)[0].n === 0
   && (await fetch(spare)).status === 404);
 await post("/_admin/devices/sign-out", {}, ownerCookie);
 await laptop.goto(`${BASE}/posts`);
@@ -274,7 +270,7 @@ const served = Buffer.from(await (await fetch(`${BASE}/files/${hash}`, { headers
 check("re-uploading a stored file leaves it intact", second.existing === true && served.equals(bytes));
 
 // --- lookups by name can't reach object internals --------------------------------------------
-sql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('sections', '["overview","timeline","posts","photos","comments","likes","friends"]');
+ownSql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('sections', '["overview","timeline","posts","photos","comments","likes","friends"]');
      INSERT OR REPLACE INTO facebook_people (id, name, is_me) VALUES (1, 'Me', 1)`);
 for (const path of ["/friends?sort=constructor", "/friends?sort=__proto__", "/people/1?tab=__proto__", "/people/1?tab=constructor"]) {
   const res = await fetch(BASE + path, { headers: { Cookie: `__Host-session=${ownerCookie}` } });
@@ -304,6 +300,4 @@ const update404 = await fetch(`${BASE}/_admin/update/version`, { redirect: "manu
 check("Update isn't reachable signed out", update404.status === 302);
 check("Update refuses a made-up release name", (await post("/_admin/update/check", { token: "x", tag: "v1;rm" }, ownerCookie)).status === 400);
 
-await browser.close();
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);

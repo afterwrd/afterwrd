@@ -2,19 +2,16 @@
 // Posts, ticked: Posts and Photos stay for afterwrd posts, while imported material follows what was ticked.
 // Needs a fresh local database with SETUP_CODE=local-test-setup-code.
 //   node fresh.mjs <zip> <fixtures dir>
-import puppeteer from "puppeteer-core";
-import { allowAsks, isAllowPage, siteSql, setUpSigning } from "./helpers.mjs";
+import { allowAsks, checks, isAllowPage, launch, setUpSigning, siteSql } from "./helpers.mjs";
 import { fileURLToPath } from "node:url";
+const { check, finish } = checks();
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const [zipPath, fixtures] = process.argv.slice(2);
 const BASE = "http://localhost:8787";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const page = await browser.newPage();
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => { if (/Content Security Policy|'integrity'/.test(m.text())) errors.push(m.text()); }); // blocked by the page's policy
@@ -122,6 +119,4 @@ check("Facebook's picture and cover head the profile", Boolean(await page.$("sec
 check("…and the picture is in the header", Boolean(await page.$("header.site .face img")));
 
 check("no script errors", errors.length === 0, errors.join(" | "));
-await browser.close();
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);

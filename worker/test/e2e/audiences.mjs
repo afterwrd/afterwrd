@@ -5,32 +5,21 @@
 // learns it exists. Taking Bob off Family, with "Also hide earlier posts" ticked, takes him off the Family post too;
 // putting him back on doesn't put him back on it.
 //   node audiences.mjs <zip> <fixtures dir> <A state> <B state> <C state>
-import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { befriend, chooseAudience, count as n, newOwner, settled, setUpDiary, setUpSigning, siteSql as sql } from "./helpers.mjs";
+import {
+  A, B, befriend, C, checks, chooseAudience, count, launch, newOwner, quiet, settled, setUpDiary, siteSql, text, waitFor,
+} from "./helpers.mjs";
 import { signCall } from "../../src/signed/signedcalls.js";
+const { check, finish } = checks();
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const [, fixtures, stateA, stateB, stateC] = process.argv.slice(2);
-const A = "http://localhost:8787";
-const B = "http://localhost:8788";
-const C = "http://localhost:8789";
-const CODE = "local-test-setup-code";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
-const waitFor = async (test, ms = 15_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 300))) if (await test()) return true;
-  return false;
-};
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, options);
-const text = (page, selector = "main") => page.$eval(selector, (m) => m.innerText).catch(() => "");
 /** Everything in it, as written: a closed <details> too. */
 const words = (page, selector) => page.$eval(selector, (m) => m.textContent.replace(/\s+/g, " ")).catch(() => "");
-
 
 /** Ticks the friends named in the picker inside `scope`. */
 async function tick(page, scope, names, on = true) {
@@ -57,14 +46,14 @@ async function postAs(page, words, { audience = "friends", pick = [], save = "",
     await tick(page, "#composer", pick);
     if (save) await page.type("#composer input[name=save]", save);
   }
-  const before = new Set(sql(stateA, "SELECT id FROM items WHERE type = 'post'").map((r) => r.id));
+  const before = new Set(siteSql(stateA, "SELECT id FROM items WHERE type = 'post'").map((r) => r.id));
   await Promise.all([page.waitForNavigation({ timeout: 60_000 }), page.click("#composer button.post")]);
-  return sql(stateA, "SELECT id FROM items WHERE type = 'post'").map((r) => r.id).find((id) => !before.has(id)) ?? null;
+  return siteSql(stateA, "SELECT id FROM items WHERE type = 'post'").map((r) => r.id).find((id) => !before.has(id)) ?? null;
 }
 
 // Signed calls as a friend's own site would make them (its hosting key), to see what Ann's site gives each.
-const personOf = (state) => sql(state, "SELECT person FROM own_identity")[0].person;
-const hostingOf = async (state) => crypto.subtle.importKey("pkcs8", Buffer.from(sql(state, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
+const personOf = (state) => siteSql(state, "SELECT person FROM own_identity")[0].person;
+const hostingOf = async (state) => crypto.subtle.importKey("pkcs8", Buffer.from(siteSql(state, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
   { name: "Ed25519" }, false, ["sign"]);
 const asSite = async (state, from, to, path, body = null) => {
   const url = to + path;
@@ -87,9 +76,9 @@ const bob = await owner(B, "Bob Example");
 const cat = await owner(C, "Cat Example");
 await befriend(ann, A, bob, B);
 await befriend(ann, A, cat, C);
-check("Ann is friends with Bob and Cat", n(stateA, "connections WHERE approved_at IS NOT NULL") === 2);
-const bobId = sql(stateA, `SELECT id FROM connections WHERE origin = '${B}'`)[0].id;
-const catId = sql(stateA, `SELECT id FROM connections WHERE origin = '${C}'`)[0].id;
+check("Ann is friends with Bob and Cat", count(stateA, "connections WHERE approved_at IS NOT NULL") === 2);
+const bobId = siteSql(stateA, `SELECT id FROM connections WHERE origin = '${B}'`)[0].id;
+const catId = siteSql(stateA, `SELECT id FROM connections WHERE origin = '${C}'`)[0].id;
 
 // --- lists -------------------------------------------------------------------------------------------------------------
 
@@ -100,15 +89,15 @@ check("Lists says they're private, with none yet", (await text(ann)).includes("O
 await ann.type("form.list-form input[name=name]", "Family");
 await tick(ann, "form.list-form", ["Bob Example"]);
 await Promise.all([ann.waitForNavigation(), ann.click("form.list-form button.primary")]);
-const familyId = sql(stateA, "SELECT id FROM friend_lists WHERE name = 'Family'")[0]?.id;
+const familyId = siteSql(stateA, "SELECT id FROM friend_lists WHERE name = 'Family'")[0]?.id;
 check("Ann makes a list, Family, with Bob on it", Boolean(familyId)
-  && sql(stateA, `SELECT connection_id FROM friend_list_members WHERE list_id = ${familyId}`).map((r) => r.connection_id).join() === String(bobId));
+  && siteSql(stateA, `SELECT connection_id FROM friend_list_members WHERE list_id = ${familyId}`).map((r) => r.connection_id).join() === String(bobId));
 await ann.screenshot({ path: `${OUT}/audience-lists.png`, fullPage: true });
 check("…shown on Lists with who's on it", (await text(ann, ".friend-lists")).includes("Family") && (await text(ann, ".friend-lists")).includes("Bob Example"));
 await ann.goto(`${A}/friend/lists`);
 await ann.type("form.list-form input[name=name]", "Nobody");
 await Promise.all([ann.waitForNavigation(), ann.click("form.list-form button.primary")]);
-check("a list needs someone on it", (await text(ann, "body")).includes("Tick at least one friend") && n(stateA, "friend_lists") === 1);
+check("a list needs someone on it", (await text(ann, "body")).includes("Tick at least one friend") && count(stateA, "friend_lists") === 1);
 
 // --- the composer --------------------------------------------------------------------------------------------------------
 
@@ -153,10 +142,10 @@ check("…and to everyone, both", forAll.some((t) => t.includes("Bob Example")) 
 await setUpDiary(ann, A);
 const mine = await postAs(ann, "A note to self.", { audience: "me" });
 check("Ann posts something for herself only: signed for an empty list", Boolean(mine)
-  && sql(stateA, `SELECT audience, audience_label FROM items WHERE id = '${mine}'`)[0]?.audience === "invited"
-  && n(stateA, `item_guests WHERE item = '${mine}'`) === 0);
+  && siteSql(stateA, `SELECT audience, audience_label FROM items WHERE id = '${mine}'`)[0]?.audience === "invited"
+  && count(stateA, `item_guests WHERE item = '${mine}'`) === 0);
 check("…marked as in her diary on her Home, locked before it was signed", (await text(ann, `#i-${mine} header`)).includes("Diary")
-  && !sql(stateA, `SELECT content FROM items WHERE id = '${mine}'`)[0].content.includes("note to self"));
+  && !siteSql(stateA, `SELECT content FROM items WHERE id = '${mine}'`)[0].content.includes("note to self"));
 check("…and on the composer, Friends is chosen again", await ann.$eval("#composer input[name=audience]", (s) => s.value === "friends"));
 let seen = await sees(asBob, mine);
 check("Bob's site can't see it, by the feed or its id", !seen.inFeed && seen.byId === 404, JSON.stringify(seen));
@@ -166,15 +155,15 @@ check("…and neither can Cat's", !seen.inFeed && seen.byId === 404, JSON.string
 // --- for Family --------------------------------------------------------------------------------------------------------
 
 const family = await postAs(ann, "Family news.", { audience: `list:${familyId}`, photo: `${fixtures}/photo1.jpg` });
-const familyPhoto = sql(stateA, `SELECT photo FROM item_photos WHERE post = '${family}'`)[0]?.photo;
+const familyPhoto = siteSql(stateA, `SELECT photo FROM item_photos WHERE post = '${family}'`)[0]?.photo;
 check("Ann posts to Family, with a photo: Bob is its one guest", Boolean(family) && Boolean(familyPhoto)
-  && sql(stateA, `SELECT connection_id FROM item_guests WHERE item = '${family}'`).map((r) => r.connection_id).join() === String(bobId)
-  && sql(stateA, `SELECT audience_label, audience_list FROM items WHERE id = '${family}'`)[0]?.audience_label === "Family");
+  && siteSql(stateA, `SELECT connection_id FROM item_guests WHERE item = '${family}'`).map((r) => r.connection_id).join() === String(bobId)
+  && siteSql(stateA, `SELECT audience_label, audience_list FROM items WHERE id = '${family}'`)[0]?.audience_label === "Family");
 check("…shown to her as Family · 1 friend", (await text(ann, `#i-${family} header`)).includes("Family · 1 friend"));
-check("Bob's site is sent it", await waitFor(() => n(stateB, `copies WHERE id = '${family}'`) === 1));
-check("…marked as for some of Ann's friends", JSON.parse(sql(stateB, `SELECT content FROM copies WHERE id = '${family}'`)[0].content).limited === true);
+check("Bob's site is sent it", await waitFor(() => count(stateB, `copies WHERE id = '${family}'`) === 1));
+check("…marked as for some of Ann's friends", JSON.parse(siteSql(stateB, `SELECT content FROM copies WHERE id = '${family}'`)[0].content).limited === true);
 await bob.goto(`${B}/`);
-const bobOnAnn = sql(stateB, "SELECT id FROM connections")[0].id;
+const bobOnAnn = siteSql(stateB, "SELECT id FROM connections")[0].id;
 const bobSays = (await text(bob, `#fi${bobOnAnn}-${family} header`)).replace(/\s+/g, " ");
 check("Bob's Home says it's shared with some of Ann's friends, not who", bobSays.includes("Shared with some of Ann Example's friends")
   && !bobSays.includes("Family"), bobSays);
@@ -185,13 +174,13 @@ check("Cat's site doesn't, either way", !seen.inFeed && seen.byId === 404, JSON.
 check("…nor its photo", (await asCat(`/_p/items/${familyPhoto}`)).status === 404 && (await asBob(`/_p/items/${familyPhoto}`)).status === 200);
 check("…nor can Cat's site check a record on it", (await asCat("/_p/records/check", { points: [{ fp: family, list: family }] })).status !== 200
   || !JSON.stringify((await asCat("/_p/records/check", { points: [{ fp: family, list: family }] })).data).includes("Family news"));
-await new Promise((r) => setTimeout(r, 2000));
-check("Cat's site was sent nothing about it", n(stateC, `copies WHERE id = '${family}'`) === 0 && n(stateC, "notices") === 0,
-  JSON.stringify(sql(stateC, "SELECT kind FROM notices")));
+await quiet(2000, "a copy or notice on Cat's site of a post not for her");
+check("Cat's site was sent nothing about it", count(stateC, `copies WHERE id = '${family}'`) === 0 && count(stateC, "notices") === 0,
+  JSON.stringify(siteSql(stateC, "SELECT kind FROM notices")));
 
 // Its photo is seen only through the post: never in an album a friend's site is shown, nor by its fingerprint
 // (security review 2026-11-30 H1).
-const photoHash = sql(stateA, `SELECT hash FROM media WHERE item_id = '${familyPhoto}'`)[0]?.hash;
+const photoHash = siteSql(stateA, `SELECT hash FROM media WHERE item_id = '${familyPhoto}'`)[0]?.hash;
 const albums = await asCat("/_p/albums");
 const pages = await Promise.all((albums.data.items ?? []).map((a) => asCat(`/_p/albums/${a["afterwrd:key"]}`)));
 check("the Family photo isn't in any album Cat's site is shown", Boolean(photoHash) && albums.status === 200
@@ -227,8 +216,8 @@ check("…nor go to more people than it was signed for", wrongList.status === 40
 await bob.goto(`${B}/friend/${bobOnAnn}/posts/${family}`);
 await bob.type(".say textarea", "Lovely.");
 await Promise.all([settled(bob), bob.click(".say button.primary, .say button:not([type=button])")]);
-check("Bob comments on it", await waitFor(() => sql(stateA, `SELECT comments FROM items WHERE id = '${family}'`)[0]?.comments === 1));
-check("…and still nothing reaches Cat's site", n(stateC, `copies WHERE id = '${family}'`) === 0 && n(stateC, "notices") === 0);
+check("Bob comments on it", await waitFor(() => siteSql(stateA, `SELECT comments FROM items WHERE id = '${family}'`)[0]?.comments === 1));
+check("…and still nothing reaches Cat's site", count(stateC, `copies WHERE id = '${family}'`) === 0 && count(stateC, "notices") === 0);
 
 // The post's page says exactly who.
 await ann.goto(`${A}/posts/${family}`);
@@ -239,12 +228,12 @@ check("Ann's page for it says who can see it", (await words(ann, "#who")).includ
 // --- picked by hand, and saved as a list --------------------------------------------------------------------------------
 
 const club = await postAs(ann, "Book club on Thursday.", { audience: "pick", pick: ["Cat Example"], save: "Book club" });
-const clubList = sql(stateA, "SELECT id FROM friend_lists WHERE name = 'Book club'")[0]?.id;
+const clubList = siteSql(stateA, "SELECT id FROM friend_lists WHERE name = 'Book club'")[0]?.id;
 check("Ann picks Cat by hand and saves her as a list, Book club", Boolean(club) && Boolean(clubList)
-  && sql(stateA, `SELECT connection_id FROM friend_list_members WHERE list_id = ${clubList}`).map((r) => r.connection_id).join() === String(catId)
-  && sql(stateA, `SELECT audience_label, audience_list FROM items WHERE id = '${club}'`)[0]?.audience_list === clubList);
-check("Cat's site is sent it, and Bob's isn't", await waitFor(() => n(stateC, `copies WHERE id = '${club}'`) === 1)
-  && n(stateB, `copies WHERE id = '${club}'`) === 0 && (await asBob(`/_p/items/${club}`)).status === 404);
+  && siteSql(stateA, `SELECT connection_id FROM friend_list_members WHERE list_id = ${clubList}`).map((r) => r.connection_id).join() === String(catId)
+  && siteSql(stateA, `SELECT audience_label, audience_list FROM items WHERE id = '${club}'`)[0]?.audience_list === clubList);
+check("Cat's site is sent it, and Bob's isn't", await waitFor(() => count(stateC, `copies WHERE id = '${club}'`) === 1)
+  && count(stateB, `copies WHERE id = '${club}'`) === 0 && (await asBob(`/_p/items/${club}`)).status === 404);
 await ann.goto(`${A}/`);
 await clearDraft(ann);
 await ann.type("#composer textarea", "For nobody picked.");
@@ -259,7 +248,7 @@ await ann.$eval("#make", (d) => { d.open = true; });
 await ann.$eval("#make input[name=title]", (i) => { i.value = "Picnic"; });
 await ann.$eval("#make input[name=start_date]", (i, v) => { i.value = v; }, new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10));
 await Promise.all([ann.waitForNavigation({ timeout: 30_000 }), ann.click("#make button.primary")]);
-check("Ann can still make an event", n(stateA, "items WHERE json_extract(content, '$.type') = 'event'") === 1, ann.url());
+check("Ann can still make an event", count(stateA, "items WHERE json_extract(content, '$.type') = 'event'") === 1, ann.url());
 
 // --- written to one friend, from their page ---------------------------------------------------------------------------
 
@@ -285,14 +274,14 @@ await ann.type("#composer textarea", "Happy birthday, Bob!");
 await Promise.all([ann.waitForNavigation({ timeout: 60_000 }), ann.click("#composer button.post")]);
 const toBob = new URL(ann.url()).pathname.split("/").pop();
 check("sending it posts it on Ann's own site, for Bob alone, and opens it", /^[A-Za-z0-9_-]{43}$/.test(toBob)
-  && sql(stateA, `SELECT connection_id FROM item_guests WHERE item = '${toBob}'`).map((r) => r.connection_id).join() === String(bobId)
-  && sql(stateA, `SELECT audience_label FROM items WHERE id = '${toBob}'`)[0]?.audience_label === "To Bob Example");
+  && siteSql(stateA, `SELECT connection_id FROM item_guests WHERE item = '${toBob}'`).map((r) => r.connection_id).join() === String(bobId)
+  && siteSql(stateA, `SELECT audience_label FROM items WHERE id = '${toBob}'`)[0]?.audience_label === "To Bob Example");
 check("…labelled for Ann as to Bob", (await text(ann, `#i-${toBob} header`)).includes("To Bob Example"));
-check("Bob's site keeps it as written to him", await waitFor(() => JSON.parse(sql(stateB, `SELECT content FROM copies WHERE id = '${toBob}'`)[0]?.content ?? "{}").to === personOf(stateB)));
+check("Bob's site keeps it as written to him", await waitFor(() => JSON.parse(siteSql(stateB, `SELECT content FROM copies WHERE id = '${toBob}'`)[0]?.content ?? "{}").to === personOf(stateB)));
 await bob.goto(`${B}/`);
-check("…his Home says Ann wrote to him", (await text(bob, `#fi${sql(stateB, "SELECT id FROM connections")[0].id}-${toBob} header`)).includes("Wrote to you"));
-check("…and so do his Notifications, with no phone buzz", n(stateB, "notices WHERE kind = 'wrote'") === 1 && (await bob.goto(`${B}/activity`), (await text(bob)).includes("wrote to you")));
-check("Cat's site gets nothing of it", (await asCat(`/_p/items/${toBob}`)).status === 404 && n(stateC, `copies WHERE id = '${toBob}'`) === 0);
+check("…his Home says Ann wrote to him", (await text(bob, `#fi${siteSql(stateB, "SELECT id FROM connections")[0].id}-${toBob} header`)).includes("Wrote to you"));
+check("…and so do his Notifications, with no phone buzz", count(stateB, "notices WHERE kind = 'wrote'") === 1 && (await bob.goto(`${B}/activity`), (await text(bob)).includes("wrote to you")));
+check("Cat's site gets nothing of it", (await asCat(`/_p/items/${toBob}`)).status === 404 && count(stateC, `copies WHERE id = '${toBob}'`) === 0);
 const toTwo = await ann.evaluate(async (bobPerson, catPerson, bobConnection, catConnection) => {
   const [{ audienceOf, makeRecord }, { savedKey }, { b64url }] = await Promise.all([import("/static/records.js"), import("/static/browserkey.js"), import("/static/signed.js")]);
   const key = await savedKey();
@@ -308,10 +297,10 @@ check("a post said to be to Bob but for others too is refused", toTwo.status ===
 // --- for everyone --------------------------------------------------------------------------------------------------------
 
 const open = await postAs(ann, "Hello, everyone.");
-check("a post for Friends has no audience, as before", sql(stateA, `SELECT audience FROM items WHERE id = '${open}'`)[0]?.audience === "friends"
+check("a post for Friends has no audience, as before", siteSql(stateA, `SELECT audience FROM items WHERE id = '${open}'`)[0]?.audience === "friends"
   && !(await text(ann, `#i-${open} header`)).includes("friend"));
-check("…and reaches both", await waitFor(() => n(stateB, `copies WHERE id = '${open}'`) === 1 && n(stateC, `copies WHERE id = '${open}'`) === 1));
-check("…unmarked for them", JSON.parse(sql(stateC, `SELECT content FROM copies WHERE id = '${open}'`)[0].content).limited !== true);
+check("…and reaches both", await waitFor(() => count(stateB, `copies WHERE id = '${open}'`) === 1 && count(stateC, `copies WHERE id = '${open}'`) === 1));
+check("…unmarked for them", JSON.parse(siteSql(stateC, `SELECT content FROM copies WHERE id = '${open}'`)[0].content).limited !== true);
 
 // --- taking Bob off Family ------------------------------------------------------------------------------------------------
 
@@ -321,10 +310,10 @@ check("changing Family offers to hide earlier posts too, ticked", await ann.$eva
 await tick(ann, "form.list-form", ["Bob Example"], false);
 await tick(ann, "form.list-form", ["Cat Example"]);
 await Promise.all([ann.waitForNavigation(), ann.click("form.list-form button.primary")]);
-check("Ann takes Bob off Family (and puts Cat on)", sql(stateA, `SELECT connection_id FROM friend_list_members WHERE list_id = ${familyId}`).map((r) => r.connection_id).join() === String(catId));
-check("…which takes him off the Family post, too", n(stateA, `item_guests WHERE item = '${family}'`) === 0
-  && n(stateA, `item_uninvited WHERE item = '${family}' AND connection_id = ${bobId}`) === 1);
-check("…and his site forgets it", await waitFor(() => n(stateB, `copies WHERE id = '${family}'`) === 0));
+check("Ann takes Bob off Family (and puts Cat on)", siteSql(stateA, `SELECT connection_id FROM friend_list_members WHERE list_id = ${familyId}`).map((r) => r.connection_id).join() === String(catId));
+check("…which takes him off the Family post, too", count(stateA, `item_guests WHERE item = '${family}'`) === 0
+  && count(stateA, `item_uninvited WHERE item = '${family}' AND connection_id = ${bobId}`) === 1);
+check("…and his site forgets it", await waitFor(() => count(stateB, `copies WHERE id = '${family}'`) === 0));
 seen = await sees(asBob, family);
 check("…and is told it's gone, and can't read it any more", !seen.inFeed && seen.byId === 404 && seen.gone, JSON.stringify(seen));
 seen = await sees(asCat, family);
@@ -337,7 +326,7 @@ check("its page says it's for nobody else now, and that Family has changed", (aw
 await ann.goto(`${A}/friend/lists/${familyId}`);
 await tick(ann, "form.list-form", ["Bob Example"]);
 await Promise.all([ann.waitForNavigation(), ann.click("form.list-form button.primary")]);
-check("putting Bob back on Family doesn't show him the earlier post", n(stateA, `item_guests WHERE item = '${family}'`) === 0
+check("putting Bob back on Family doesn't show him the earlier post", count(stateA, `item_guests WHERE item = '${family}'`) === 0
   && (await asBob(`/_p/items/${family}`)).status === 404);
 
 // Without "Also hide earlier", taking someone off leaves earlier posts as they were.
@@ -349,15 +338,15 @@ await tick(ann, "form.list-form", ["Cat Example"], false);
 await ann.$eval("input[name=earlier]", (b) => { b.checked = false; });
 await Promise.all([ann.waitForNavigation(), ann.click("form.list-form button.primary")]);
 check("taking Cat off Book club without hiding earlier posts leaves her on the Book club post", (await asCat(`/_p/items/${club}`)).status === 200
-  && n(stateA, `item_guests WHERE item = '${club}' AND connection_id = ${catId}`) === 1);
+  && count(stateA, `item_guests WHERE item = '${club}' AND connection_id = ${catId}`) === 1);
 
 // --- deleting a list -------------------------------------------------------------------------------------------------------
 
 await ann.goto(`${A}/friend/lists/${clubList}`);
 await Promise.all([ann.waitForNavigation(), ann.$eval('form[action$="/delete"]', (f) => f.requestSubmit())]);
-check("deleting Book club keeps who its post was for, and its name", n(stateA, "friend_lists WHERE name = 'Book club'") === 0
-  && sql(stateA, `SELECT audience_label, audience_list FROM items WHERE id = '${club}'`)[0]?.audience_label === "Book club"
-  && sql(stateA, `SELECT audience_list FROM items WHERE id = '${club}'`)[0]?.audience_list === null
+check("deleting Book club keeps who its post was for, and its name", count(stateA, "friend_lists WHERE name = 'Book club'") === 0
+  && siteSql(stateA, `SELECT audience_label, audience_list FROM items WHERE id = '${club}'`)[0]?.audience_label === "Book club"
+  && siteSql(stateA, `SELECT audience_list FROM items WHERE id = '${club}'`)[0]?.audience_list === null
   && (await asCat(`/_p/items/${club}`)).status === 200);
 
 // Download everything includes the lists.
@@ -367,9 +356,8 @@ check("Download everything includes Ann's lists", exported[0].rows?.some((r) => 
 // Removing a friend takes them off every list.
 await ann.goto(`${A}/friend/${catId}/posts`);
 await ann.$eval('form[action$="/disconnect"]', (f) => f.requestSubmit());
-await waitFor(() => n(stateA, `connections WHERE id = ${catId}`) === 0);
-check("removing Cat takes her off Family", n(stateA, `friend_list_members WHERE connection_id = ${catId}`) === 0);
+await waitFor(() => count(stateA, `connections WHERE id = ${catId}`) === 0);
+check("removing Cat takes her off Family", count(stateA, `friend_list_members WHERE connection_id = ${catId}`) === 0);
 
 check("no script errors", errors.length === 0, errors.join("; "));
-await browser.close();
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);

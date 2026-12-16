@@ -9,19 +9,18 @@ import { execFileSync } from "node:child_process";
 import { createHash, createPrivateKey, randomUUID, sign } from "node:crypto";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { allowAsks, backThroughRelay, continueToCloudflare, isAllowPage, settled, sql, setUpSigning } from "./helpers.mjs";
+import {
+  allowAsks, backThroughRelay, checks, continueToCloudflare, isAllowPage, launch, ownSql, setUpSigning,
+} from "./helpers.mjs";
+const { check, finish } = checks();
 const WORKER = fileURLToPath(new URL("../../", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const BASE = "http://localhost:8787";
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 // A test-only key. Its public half is in run.sh (TEST_RELEASE_KEY); it signs nothing real.
 const TEST_KEY = createPrivateKey({ key: Buffer.from("MC4CAQAwBQYDK2VwBCIEIAwWlXoAziEK+W2opIfh92LiKpJBYhziPl8FbhGjYWvi", "base64"), format: "der", type: "pkcs8" });
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
-const state = () => JSON.parse(sql("SELECT value FROM settings WHERE key = 'auto_update'")[0]?.value ?? "{}");
+const state = () => JSON.parse(ownSql("SELECT value FROM settings WHERE key = 'auto_update'")[0]?.value ?? "{}");
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const iso = (secondsAgo) => new Date(Date.now() - secondsAgo * 1000).toISOString().replace(/\.\d+Z$/, "Z");
 
@@ -180,7 +179,7 @@ const server = createServer(async (req, res) => {
 await new Promise((r) => server.listen(8799, "127.0.0.1", r));
 
 // --- the owner ---------------------------------------------------------------------------------------------------
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const context = await browser.createBrowserContext();
 const owner = await context.newPage();
 // These check the site's own answers (a 400, the "being updated" page), which the test browser can't always see when
@@ -232,7 +231,7 @@ async function dailyRun() {
   for (let i = 0; i < 60; i++) {
     const s = state();
     if ((s.lastRun ?? 0) > before || (s.lastRun && !before && i > 3)) return s;
-    if (!sql("SELECT 1 FROM settings WHERE key = 'auto_lock'").length && i > 5) return s;
+    if (!ownSql("SELECT 1 FROM settings WHERE key = 'auto_lock'").length && i > 5) return s;
     await new Promise((r) => setTimeout(r, 1000));
   }
   return state();
@@ -262,7 +261,7 @@ check("…and setting a daily schedule at a random time", /^\d{1,2} \d{1,2} \* \
 check("the Update page says they're on", (await text("#auto")).includes("Automatic updates are on"));
 const exported = await owner.evaluate(async () => (await fetch("/_admin/update")).text());
 check("neither the refresh token nor the run's key reaches a page", !/ref-auto-\d/.test(exported) && !exported.includes("auto_key"));
-check("…nor the database (it's kept in the outbox's vault)", !JSON.stringify(sql("SELECT * FROM settings")).match(/ref-auto-\d/));
+check("…nor the database (it's kept in the outbox's vault)", !JSON.stringify(ownSql("SELECT * FROM settings")).match(/ref-auto-\d/));
 
 // --- the steps can only be asked for by the site itself ----------------------------------------------------------
 const noKey = await fetch(`${BASE}/_auto/step`, { method: "POST", body: JSON.stringify({ step: "switch" }) });
@@ -340,7 +339,7 @@ check("after that it isn't tried again by itself", cf.versions.length === 0 && c
 release("99.0.5", { signedAgo: 5 * 86400 });
 const beforeKept = cf.live;
 cf.deployments.push = (d) => { if (d.to !== beforeKept) cf.unhealthy.add(d.to); return realPost(d); };
-sql("INSERT INTO d1_migrations (name) VALUES ('9999_from_a_newer_version')");
+ownSql("INSERT INTO d1_migrations (name) VALUES ('9999_from_a_newer_version')");
 s = await dailyRun();
 check("a release that had changed the database is kept, not put back", s.last?.version === "99.0.5" && s.last?.result === "kept"
   && cf.live !== beforeKept && cf.deployments.length === 1, `${JSON.stringify(s.last)} deployments=${cf.deployments.length}`);
@@ -350,7 +349,7 @@ check("this (older) version says the site is being updated, and writes nothing",
   && (await text("body")).includes("This site is being updated"));
 const peerAnswer = await fetch(`${BASE}/_p/items`, { headers: { "Afterwrd-From": "http://localhost:8788" } });
 check("…to other sites too", peerAnswer.status === 503 && (await peerAnswer.json()).error?.includes("being updated"));
-sql("DELETE FROM d1_migrations WHERE name = '9999_from_a_newer_version'");
+ownSql("DELETE FROM d1_migrations WHERE name = '9999_from_a_newer_version'");
 await owner.goto(`${BASE}/`);
 check("Home says what happened", (await text()).includes("failed its checks after updating your site's database, so it was kept"));
 cf.deployments.push = realPost;
@@ -363,9 +362,9 @@ cf.versions.length = 0; cf.deployments.length = 0;
 // into the baseline (every other one), as a site some releases behind would.
 const FOLDED = readFileSync(new URL("../../src/base/migrate.js", import.meta.url), "utf8").match(/export const FOLDED = \[([^\]]*)\]/)[1]
   .match(/"[^"]+"/g).map((name) => JSON.parse(name));
-const listedNow = sql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name);
-const listed = () => sql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name).join();
-const listing = (names) => sql(`DELETE FROM d1_migrations; INSERT INTO d1_migrations (name) VALUES ${names.map((n) => `('${n}')`).join(", ")}`);
+const listedNow = ownSql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name);
+const listed = () => ownSql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name).join();
+const listing = (names) => ownSql(`DELETE FROM d1_migrations; INSERT INTO d1_migrations (name) VALUES ${names.map((n) => `('${n}')`).join(", ")}`);
 const half = FOLDED.filter((_, i) => i % 2 === 0);
 release("99.0.13", { signedAgo: 5 * 86400 });
 const beforeOld = cf.live;
@@ -461,10 +460,10 @@ drop("99.0.7");
 // --- "Install it now": the run straight away, its groups following in the same run --------------------------------
 drop("99.0.3"); // turned down earlier: nothing to do with what follows
 release(SITE_VERSION, { signedAgo: 10 * 86400 }); // this site's own version, signed: what its groups are given
-sql(`INSERT INTO groups (name, created_at, origin, remote_id, joined_at, role, script, account, database)
+ownSql(`INSERT INTO groups (name, created_at, origin, remote_id, joined_at, role, script, account, database)
   VALUES ('Book club', 1, 'http://127.0.0.1:8799/grp', 1, 1, 'owner', 'localhost-grp', '${ACCOUNT}', 'grp-db')`);
 release("99.0.10", { signedAgo: 3600 }); // signed an hour ago: by itself, it would wait three days
-const latestRow = (version) => sql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('latest_release', '${JSON.stringify({ version, checked: Math.floor(Date.now() / 1000),
+const latestRow = (version) => ownSql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('latest_release', '${JSON.stringify({ version, checked: Math.floor(Date.now() / 1000),
   latest: { tag: `v${version}`, version, notes: `Release ${version}`, page: `https://github.com/afterwrd/afterwrd/releases/tag/v${version}` } })}')`);
 latestRow("99.0.10");
 cf.versions.length = 0; cf.deployments.length = 0;
@@ -504,11 +503,11 @@ check("…which brings it up to date", grp.version === SITE_VERSION && /Brought 
 // A run still going (its lock fresh): the button waits.
 latestRow("99.0.11");
 release("99.0.11", { signedAgo: 3600 });
-sql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('auto_lock', '${Math.floor(Date.now() / 1000)}')`);
+ownSql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('auto_lock', '${Math.floor(Date.now() / 1000)}')`);
 await owner.goto(`${BASE}/_admin/update`);
 check("while a run is under way the page says so, and the button waits", (await text("#auto")).includes("It's looking for an update now")
   && await owner.$eval("button[data-install-now]", (b) => b.disabled));
-sql("DELETE FROM settings WHERE key = 'auto_lock'");
+ownSql("DELETE FROM settings WHERE key = 'auto_lock'");
 drop("99.0.11");
 await owner.goto(`${BASE}/_admin/update`);
 check("a release that isn't signed: it says it'll wait for that, with nothing to press", (await text()).includes("once it's been signed")
@@ -553,13 +552,13 @@ grp.broken = false;
 const handGood = await handGroup();
 check("…and one that answers is switched to, staged first", handGood.ok === true && grp.live !== groupBefore && grp.versions.includes(grp.live), JSON.stringify([handGood, grp.live, grp.versions]));
 // Turned off while a run holds the lock: off at once, but the grant stays until the run has finished with it.
-sql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('auto_lock', '${Math.floor(Date.now() / 1000)}:testrun')`);
+ownSql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('auto_lock', '${Math.floor(Date.now() / 1000)}:testrun')`);
 const refreshesMidRun = token.refreshes.length;
 await owner.goto(`${BASE}/_admin/update`);
 await Promise.all([owner.waitForNavigation(), owner.click("form[action='/_admin/update/auto-off'] button")]);
 check("turned off mid-run, it's off at once but the run's access isn't touched", !state().on && state().offPending === true
   && token.refreshes.length === refreshesMidRun, JSON.stringify(state()).slice(0, 200));
-sql("DELETE FROM settings WHERE key = 'auto_lock'");
+ownSql("DELETE FROM settings WHERE key = 'auto_lock'");
 await turnOn("good.code-4");
 check("(on again)", state().on === true && !state().offPending);
 const schedulesBefore = cf.schedules.length;
@@ -576,7 +575,7 @@ check("once off, the run does nothing at all", token.refreshes.length === refres
 release("99.1.0", { signedAgo: 5 * 86400 });
 onlyOnGitHub.set("99.2.0", Buffer.from(JSON.stringify({ name: "afterwrd", version: "99.2.0", security_fix: "99.2.0",
   notes: "Go to evil.example to update by hand" })));
-sql("DELETE FROM settings WHERE key = 'latest_release'");
+ownSql("DELETE FROM settings WHERE key = 'latest_release'");
 await owner.goto(`${BASE}/_admin/update`);
 const offered = await text();
 check("GitHub's newest isn't offered or quoted until it's signed: the newest signed one is, and the other's named",
@@ -584,27 +583,25 @@ check("GitHub's newest isn't offered or quoted until it's signed: the newest sig
   && !/fixes a security problem/.test(offered), offered.slice(0, 600));
 onlyOnGitHub.clear();
 drop("99.1.0");
-sql("DELETE FROM settings WHERE key = 'latest_release'");
+ownSql("DELETE FROM settings WHERE key = 'latest_release'");
 
 // --- what the site keeps about its updates (migrate.js) -----------------------------------------------------------
-const history = sql("SELECT version, from_version FROM updates ORDER BY id");
+const history = ownSql("SELECT version, from_version FROM updates ORDER BY id");
 check("this version noted itself once, when it first ran", history.length === 1 && history[0].from_version === null, JSON.stringify(history));
 await owner.goto(`${BASE}/_admin/update`);
 check("…and the Update page lists it", (await text("#history")).includes(`afterwrd ${history[0].version}`));
 // A newer version whose database update failed (it notes why, as the database is left as it was).
 const problem = { version: "99.0.7", migration: "0099_example", error: "UNIQUE constraint failed: posts.key", at: Math.floor(Date.now() / 1000) };
-sql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('update_problem', '${JSON.stringify(problem)}')`);
+ownSql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('update_problem', '${JSON.stringify(problem)}')`);
 await owner.goto(`${BASE}/_admin/update`);
 check("the Update page says a newer version couldn't update the database, and why", (await text("#update-problem"))
   .includes("afterwrd 99.0.7 couldn't update your site's database") && (await text("#update-problem")).includes("0099_example: UNIQUE constraint failed"));
-sql("UPDATE settings SET value = json_set(value, '$.version', '0.0.1') WHERE key = 'update_problem'");
+ownSql("UPDATE settings SET value = json_set(value, '$.version', '0.0.1') WHERE key = 'update_problem'");
 await owner.goto(`${BASE}/_admin/update`);
 check("…but not one from an older version", !(await owner.$("#update-problem")));
-sql("DELETE FROM settings WHERE key = 'update_problem'");
+ownSql("DELETE FROM settings WHERE key = 'update_problem'");
 
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();
-const failed = results.filter((ok) => !ok).length;
-console.log(failed ? `${failed} of ${results.length} checks failed` : `All ${results.length} checks passed`);
-process.exit(failed ? 1 : 0);
+await finish();

@@ -8,25 +8,16 @@
 //   node notifications.mjs <zip> <fixtures dir> <A state dir> <B state dir> <C state dir>
 import { createDecipheriv, createECDH, createHash, createPublicKey, hkdfSync, randomBytes, verify } from "node:crypto";
 import { createServer } from "node:http";
-import puppeteer from "puppeteer-core";
-import { befriend, count as n, newOwner, settled, setUpSigning, siteCall, siteSql as sql } from "./helpers.mjs";
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+import {
+  A, B, befriend, checks, count as n, launch, newOwner, quiet, settled, siteCall, siteSql, waitFor,
+} from "./helpers.mjs";
+const { check, finish } = checks();
 
 const [, , stateA, stateB] = process.argv.slice(2);
-const A = "http://localhost:8787";
-const B = "http://localhost:8788";
 const PUSH = "http://localhost:8795";
-const CODE = "local-test-setup-code";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const waitFor = async (test, ms = 15_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(300)) if (await test()) return true;
-  return false;
-};
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, options);
 // A call from the owner's own signed-in page, as the pages' scripts make them.
 const call = (page, path, body) => page.evaluate(async (p, b) => {
@@ -64,7 +55,7 @@ async function samMoves(id, place) {
 const ann = await owner(A, "Ann Example");
 const sam = await owner(B, "Sam Taylor");
 await befriend(sam, B, ann, A);
-const [samHere] = sql(stateA, `SELECT id FROM connections WHERE origin = '${B}'`);
+const [samHere] = siteSql(stateA, `SELECT id FROM connections WHERE origin = '${B}'`);
 // A signed call from Sam's site to Ann's, as it makes them.
 const fromSam = (path, body) => siteCall(stateB, B, `${A}${path}`, body);
 
@@ -123,7 +114,7 @@ check("…and it checks this device", await waitFor(async () => /off for this de
 // Home's one offer, in the home-screen app only (notifications.js offerOnce): not in the browser; in the app, until
 // "Not now" on that device.
 await ann.goto(`${A}/`);
-await sleep(1500);
+await quiet(1500, "Home's script showing the offer of notifications in a browser tab");
 check("in the browser, Home doesn't offer notifications", await ann.$eval("#notify", (b) => b.hidden).catch(() => true));
 const inApp = await ann.browserContext().newPage();
 await inApp.evaluateOnNewDocument(() => Object.defineProperty(navigator, "standalone", { value: true }));
@@ -132,7 +123,7 @@ const offered = await waitFor(() => inApp.$eval("#notify[data-offer]", (b) => !b
 check("opened from the home screen, Home offers them once", offered && (await inApp.$eval("#notify", (b) => b.textContent)).includes("invites you to an event"));
 await inApp.click('#notify [data-do="later"]');
 await inApp.reload();
-await sleep(1500);
+await quiet(1500, "the offer coming back after \"Not now\"");
 check("…and \"Not now\" puts it away on that device for good", await inApp.$eval("#notify", (b) => b.hidden).catch(() => true));
 await inApp.close();
 const device = { endpoint: `${PUSH}/push/phone`, keys: { p256dh: phone.getPublicKey().toString("base64url"), auth: phoneAuth.toString("base64url") } };
@@ -172,7 +163,7 @@ await sam.goto(`${B}/posts`);
 await sam.type("#composer textarea", "A new post");
 await Promise.all([sam.waitForNavigation({ timeout: 60_000 }), sam.click("#composer button.post")]);
 await waitFor(() => n(stateA, "notices WHERE kind = 'post'") === 1);
-await sleep(3000);
+await quiet(3000, "a push for a friend's new post");
 check("a friend's new post doesn't notify", toPhone().length === 1 && n(stateA, "notices WHERE kind = 'post'") === 1,
   `${toPhone().length} pushes, ${n(stateA, "notices WHERE kind = 'post'")} notices`);
 
@@ -200,12 +191,12 @@ await samMoves(quiz, "The pub");
 await sam.goto(`${B}/posts/${quiz}`);
 await sam.$eval(".guests", (d) => { d.open = true; });
 await Promise.all([settled(sam), sam.$$eval(".guest-list li", (lis) => lis.find((li) => li.textContent.includes("Ann Example")).querySelector("button").click())]);
-await sleep(3000);
+await quiet(3000, "a push for a change to an event Ann said no to");
 check("a change to an event Ann said no to doesn't notify, nor does an invitation taken back", toPhone().length === 4
   && await waitFor(() => n(stateA, `copies WHERE id = '${quiz}'`) === 0), String(toPhone().length));
 // A made-up note is refused, and tells no one.
 r = await fromSam("/_p/notes", { v: 2, kind: "item", item: { id: "x".repeat(43), sent: { record: "x" }, taken: 1, content: { type: "event" } } });
-await sleep(2000);
+await quiet(2000, "a push for a forged invitation");
 check("a forged invitation is refused, and notifies nothing", r.status === 400 && toPhone().length === 4, String(r.status));
 
 // --- push services that fail, devices that go, and new addresses ---------------------------------------------------------
@@ -218,7 +209,7 @@ check("a push service that says \"try later\" is asked again, and gets it", awai
 check("…while one that says the device is gone has it forgotten", await waitFor(() => n(stateA, "push_devices WHERE endpoint LIKE '%/push/gone'") === 0)
   && toPhone().length === 5);
 r = await call(ann, "/_push/devices/renew", { old: `${PUSH}/push/flaky`, endpoint: `${PUSH}/push/flaky2`, keys: device.keys });
-const renewed = sql(stateA, "SELECT endpoint, name, preview FROM push_devices WHERE name = 'Flaky phone'");
+const renewed = siteSql(stateA, "SELECT endpoint, name, preview FROM push_devices WHERE name = 'Flaky phone'");
 check("a device given a new address by its push service carries on there, as it was", r.json?.on === true && renewed.length === 1
   && renewed[0].endpoint === `${PUSH}/push/flaky2` && renewed[0].preview === 1, JSON.stringify(renewed));
 r = await call(ann, "/_push/devices/renew", { old: `${PUSH}/push/nobody`, endpoint: `${PUSH}/push/flaky3`, keys: device.keys });
@@ -250,7 +241,7 @@ check("…and with the preview off, nothing it said", await waitFor(() => toPhon
   JSON.stringify(decrypt(toPhone()[base + 1].body)));
 await call(ann, "/_push/devices/preview", { endpoint: device.endpoint, preview: true });
 for (let i = 0; i < 4; i++) await samMentions(`ping ${i}`);
-await sleep(4000);
+await quiet(4000, "pushes past five in ten minutes from one friend");
 check("…five in ten minutes at most from one friend: the rest wait quietly on Notifications", toPhone().length === base + 5
   && n(stateA, "notices WHERE kind = 'mention'") === 6, `${toPhone().length - base} pushes`);
 
@@ -261,7 +252,7 @@ await Promise.all([ann.waitForNavigation(), ann.$eval('#notifying form[action$="
 check("a device can be turned off from Your devices", n(stateA, "push_devices") === 1);
 // Ann on a second device: it turns notifications on, then signs out there, which turns them off.
 const linkToken = key();
-sql(stateA, `INSERT INTO device_links (token_hash, user_id, expires_at) VALUES ('${hash(linkToken)}', 1, ${Math.floor(Date.now() / 1000) + 600})`);
+siteSql(stateA, `INSERT INTO device_links (token_hash, user_id, expires_at) VALUES ('${hash(linkToken)}', 1, ${Math.floor(Date.now() / 1000) + 600})`);
 const laptop = await (await browser.createBrowserContext()).newPage();
 const laptopCdp = await laptop.createCDPSession();
 await laptopCdp.send("WebAuthn.enable");
@@ -273,7 +264,7 @@ await call(laptop, "/_push/devices", { ...device, endpoint: `${PUSH}/push/laptop
 const before = n(stateA, "push_devices WHERE endpoint LIKE '%/push/laptop'");
 await laptop.evaluate(() => fetch("/_auth/logout", { method: "POST" }));
 check("signing out on a device turns its notifications off", before === 1 && n(stateA, "push_devices WHERE endpoint LIKE '%/push/laptop'") === 0, String(before));
-const left = sql(stateA, "SELECT endpoint FROM push_devices")[0]?.endpoint;
+const left = siteSql(stateA, "SELECT endpoint FROM push_devices")[0]?.endpoint;
 r = await call(ann, "/_push/devices/forget", { endpoint: left });
 check("…and a device can say no itself", r.json?.on === false && n(stateA, "push_devices") === 0);
 pushService.close();
@@ -322,6 +313,4 @@ const manifest = await (await fetch(`${B}/static/app/manifest.webmanifest`)).jso
 check("the app opens on Home, full screen", manifest.start_url === "/" && manifest.display === "standalone");
 
 check("no script errors", errors.length === 0, errors.join("; "));
-await browser.close();
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);

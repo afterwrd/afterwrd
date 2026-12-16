@@ -4,23 +4,20 @@
 // comments, which arrive from their own sites, are in feed.mjs.)
 //   node comments.mjs <zip>
 import { execFileSync } from "node:child_process";
-import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { settled, sql, setUpSigning } from "./helpers.mjs";
+import { checks, launch, ownSql, settled, setUpSigning } from "./helpers.mjs";
+const { check, finish } = checks();
 const WORKER = fileURLToPath(new URL("../../", import.meta.url));
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const [zipPath] = process.argv.slice(2);
 const BASE = "http://localhost:8787";
 const cli = (...a) => execFileSync("node", ["scripts/owner.mjs", ...a, "--local"], { cwd: WORKER, encoding: "utf8" });
 // Each suite starts on a new site (run.sh), and makes its owner from the terminal: the link to add their first device.
 const newOwner = (name) => cli(name).match(/http\S+\/_auth\/device\/\S+/)[0];
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 async function person(link) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
@@ -75,7 +72,7 @@ check("tiny export imports", !(await importZip(owner)));
 // Facebook's posts and photos take no comments, for now: their addresses may not survive a new download.
 await owner.goto(`${BASE}/posts`);
 check("imported posts have no comment box", (await owner.$$("article.card")).length === 2 && !(await owner.$("article.card .say")));
-const [imported] = sql("SELECT id, hash, thumb_hash, width, height, size FROM media WHERE source = 'facebook' AND kind = 'photo' AND thumb_hash IS NOT NULL ORDER BY id LIMIT 1");
+const [imported] = ownSql("SELECT id, hash, thumb_hash, width, height, size FROM media WHERE source = 'facebook' AND kind = 'photo' AND thumb_hash IS NOT NULL ORDER BY id LIMIT 1");
 await owner.goto(`${BASE}/photos/${imported.id}`);
 check("an imported photo has no comment box", Boolean(await owner.$(".info")) && !(await owner.$(".info .say")));
 check("…and there's no way to comment unsigned any more", ![200, 302, 303].includes(await owner.evaluate((target) => fetch("/_comments", { method: "POST", redirect: "manual",
@@ -213,7 +210,7 @@ check("post comments survive a re-import", beforeImport > 0 && (await bubbles(ow
 await owner.goto(BASE + photoHref);
 check("photo comment survives a re-import", (await bubbles(owner, ".info")).some((c) => c.text === "Great photo"));
 await owner.goto(`${BASE}/posts`);
-check("…and the posts written here keep their addresses", sql("SELECT COUNT(*) AS n FROM items WHERE type = 'post'")[0].n === 2
+check("…and the posts written here keep their addresses", ownSql("SELECT COUNT(*) AS n FROM items WHERE type = 'post'")[0].n === 2
   && (await owner.$eval(`${firstCard} a.when`, (a) => a.getAttribute("href"))) === postHref);
 
 // Offline (public/static/app/push-sw.js) and what's being written (ui.js): a comment typed and not sent is kept on the
@@ -233,14 +230,14 @@ const offline = async (on) => { // the worker first: the page reloads itself as 
   await worker.send("Network.emulateNetworkConditions", { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await owner.setOfflineMode(on);
 };
-const countBefore = sql(`SELECT n FROM lists WHERE id = '${postId}'`)[0].n;
+const countBefore = ownSql(`SELECT n FROM lists WHERE id = '${postId}'`)[0].n;
 await owner.evaluate(() => { window.samePage = true; });
 await offline(true);
 await Promise.all([settled(owner), owner.click(`${firstCard} .say button`)]);
 check("sending with no connection says so, on the same page, words still in the box",
   (await owner.evaluate(() => window.samePage)) && (await owner.$eval(box, (t) => t.value)) === "Half-written"
   && /not connected/.test(await owner.$eval(`${firstCard} .say + .form-error`, (p) => p.textContent).catch(() => "")));
-check("…and nothing was sent", sql(`SELECT n FROM lists WHERE id = '${postId}'`)[0].n === countBefore);
+check("…and nothing was sent", ownSql(`SELECT n FROM lists WHERE id = '${postId}'`)[0].n === countBefore);
 await owner.click(`${firstCard} .comment:first-of-type .under details.more summary`);
 await Promise.all([settled(owner), owner.click(`${firstCard} .comment:first-of-type .under .delete`)]);
 check("a Delete that can't go says so where it can be seen, not in its closed menu",
@@ -265,7 +262,7 @@ check("a comment shows at once, faded and saying Sending…", (await owner.evalu
 check("…and the site sends the redrawn page back with its answer: one trip, not two",
   answer.status() === 200 && answer.headers()["afterwrd-redrawn"] === "1" && !(await owner.$(".comment.pending")));
 check("sent once connected, still on the same page, with no note left", (await owner.evaluate(() => window.samePage))
-  && sql(`SELECT n FROM lists WHERE id = '${postId}'`)[0].n === countBefore + 1
+  && ownSql(`SELECT n FROM lists WHERE id = '${postId}'`)[0].n === countBefore + 1
   && (await bubbles(owner, firstCard)).at(-1).text === "Half-written" && !(await owner.$(`${firstCard} .form-error`)));
 const drafts = await owner.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("afterwrd-draft:")));
 check("…the box is empty, and the words no longer kept on the device", (await owner.$eval(box, (t) => t.value)) === "" && drafts.length === 0,
@@ -340,6 +337,4 @@ check("signing out clears what was being written", (await owner.evaluate(() => O
   .filter((k) => k.startsWith("afterwrd-draft:")).length)) === 0);
 
 check("no script errors", errors.length === 0, errors.join(" | "));
-await browser.close();
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);

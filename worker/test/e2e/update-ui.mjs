@@ -7,18 +7,17 @@
 // Connecting Cloudflare is run end to end with Cloudflare's Allow page stood in for (helpers.mjs): the test answers for
 // it, reads what the site asked for from the address it sent the browser to, and comes back the way afterwrd.app's
 // relay page would.
-import { allowAsks, backThroughRelay, continueToCloudflare, isAllowPage, setUpSigning } from "./helpers.mjs";
-import puppeteer from "puppeteer-core";
+import {
+  allowAsks, backThroughRelay, checks, continueToCloudflare, isAllowPage, launch, setUpSigning,
+} from "./helpers.mjs";
 import { createServer } from "node:http";
 import { createHash, createPrivateKey, sign } from "node:crypto";
 import { fileURLToPath } from "node:url";
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const mode = process.argv[2];
 const BASE = "http://localhost:8787";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  [${mode}] ${name}${extra ? `  (${extra})` : ""}`); };
+const { check, finish } = checks(mode);
 const errors = [];
 
 // The signed list of releases (src/update/releases.js) for the "behind" site (run.sh gives it the test key): GitHub's real
@@ -47,7 +46,7 @@ const tokenServer = createServer(async (req, res) => {
 });
 await new Promise((r) => tokenServer.listen(8799, "127.0.0.1", r));
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const page = await browser.newPage();
 // These check the site's own answers (a 400, the "being updated" page), which the test browser can't always see when
 // the service worker (public/static/app/push-sw.js) passes a page on; it's tested in comments.mjs.
@@ -177,5 +176,4 @@ await page.screenshot({ path: `${OUT}/update-${mode}.png`, fullPage: true });
 check("no script errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 tokenServer.close();
-console.log(`${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish();

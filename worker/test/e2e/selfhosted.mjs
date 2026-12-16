@@ -4,21 +4,15 @@
 // there, and Connect, automatic updates and checks aren't there at all. Bob's site never offers to check Ann's, or to
 // have hers check his. Ann starts a group from an address and a setup code, as a command on her server gives them.
 //   node selfhosted.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
-import puppeteer from "puppeteer-core";
-import { count as n, siteCall, siteSql as sql, setUpSigning } from "./helpers.mjs";
+import {
+  A, B, checks, count as n, G, GROUP_KEY, launch, SETUP_CODE, setUpSigning, siteCall, siteSql,
+} from "./helpers.mjs";
+const { check, finish } = checks();
 
 const [, , stateA, stateB, , stateG] = process.argv.slice(2);
-const A = "http://localhost:8787";
-const B = "http://localhost:8788";
-const G = "http://localhost:8790";
-const CODE = "local-test-setup-code";
-const GROUP_KEY = "local-test-group-key";
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 async function person() {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
@@ -35,7 +29,7 @@ async function person() {
 }
 async function owner(site, name) {
   const page = await person();
-  await page.goto(`${site}/_auth/setup?code=${CODE}`);
+  await page.goto(`${site}/_auth/setup?code=${SETUP_CODE}`);
   await page.type("#name", name);
   await Promise.all([page.waitForNavigation(), page.click("#go")]);
   await Promise.all([page.waitForNavigation(), page.click("#go")]);
@@ -115,7 +109,7 @@ const madeUp = {
   "checked": await fromAnn("/_p/checked", { type: "Checked", site: A, version: "0.0.1" }),
 };
 check("Bob's site refuses check calls from Ann's self-hosted site", Object.values(madeUp).every((s) => s === 404), JSON.stringify(madeUp));
-check("…and notes no attempt to check it", sql(stateB, "SELECT COUNT(*) AS n FROM settings WHERE key = 'check_attempts'")[0].n === 0);
+check("…and notes no attempt to check it", siteSql(stateB, "SELECT COUNT(*) AS n FROM settings WHERE key = 'check_attempts'")[0].n === 0);
 check("…while Ann's site's signed calls work for everything else", (await fromAnn("/_p/items?since=0")) === 200);
 
 // --- a group, made on the server, claimed here ------------------------------------------------------------------
@@ -141,7 +135,7 @@ check("with the right code, Ann's site claims the group", /\/groups\/\d+\/member
 check("…and her passkey signs its identity, as it's made", n(stateG, "own_identity") === 1 && n(stateA, "groups WHERE identity IS NOT NULL") === 1);
 // Closing it (step 6e): it goes 10 seconds after, here (TEST_CLOSE_SECONDS), then its site can be removed.
 await Promise.all([ann.waitForNavigation({ timeout: 30_000 }), ann.click('button[data-group-record="close"]')]);
-const closedAt = sql(stateG, "SELECT closed_at FROM groups WHERE origin IS NULL")[0]?.closed_at;
+const closedAt = siteSql(stateG, "SELECT closed_at FROM groups WHERE origin IS NULL")[0]?.closed_at;
 check("Ann closes it", Boolean(closedAt));
 await new Promise((r) => setTimeout(r, Math.max(0, (closedAt + 11) * 1000 - Date.now())));
 await ann.goto(new URL(ann.url()).href);
@@ -156,5 +150,4 @@ await ann.goto(`${A}/`);
 check("Home has nothing about checks or automatic updates", !(await ann.$("#check-failure, .friend-check, #look-after")));
 
 check("no script errors", errors.length === 0, errors.join("; "));
-await browser.close();
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);

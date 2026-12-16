@@ -7,24 +7,19 @@
 //   node move.mjs <zip> <fixtures dir> <A state dir> <B state dir> <C state dir>
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { befriend, count, letInto, newOwner, settled, setUpDiary, setUpSigning, signedGroupPost, siteCall, siteSql as sql, startSignedGroup } from "./helpers.mjs";
+import {
+  A, B, befriend, C, checks, count, launch, letInto, newOwner, settled, setUpDiary, signedGroupPost, siteCall, siteSql, startSignedGroup,
+} from "./helpers.mjs";
 import { signCall } from "../../src/signed/signedcalls.js";
+const { check, finish } = checks();
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const [zipPath, fixtures, stateA, stateB, stateC, stateG] = process.argv.slice(2);
-const A = "http://localhost:8787";
-const B = "http://localhost:8788";
-const C = "http://localhost:8789";
 const G = "http://localhost:8790"; // Bob's group's own site
-const CODE = "local-test-setup-code";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, options);
 async function importZip(page, site) {
   await page.goto(`${site}/_admin/import`);
@@ -111,18 +106,18 @@ const notices = async (page, site) => { await page.goto(`${site}/`); return page
 // the change: waiting for the last of them (Bob's site, which hears at its next ask) is "a week later".
 const SLOW_SECONDS = 30;
 async function weekLater() {
-  const last = Math.max(...[stateA, stateB, stateC].map((s) => Number(sql(s, "SELECT MAX(first_seen) AS t FROM identity_seen")[0]?.t ?? 0)));
+  const last = Math.max(...[stateA, stateB, stateC].map((s) => Number(siteSql(s, "SELECT MAX(first_seen) AS t FROM identity_seen")[0]?.t ?? 0)));
   const wait = (last + SLOW_SECONDS + 2) * 1000 - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
 }
 // A call signed with C's hosting key, claiming to be Ann at C: what C's own code sends once she's moved.
 async function callFromC(url) {
-  const person = sql(stateA, "SELECT person FROM own_identity")[0].person;
+  const person = siteSql(stateA, "SELECT person FROM own_identity")[0].person;
   const privateKey = await crypto.subtle.importKey("pkcs8",
-    Buffer.from(sql(stateC, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"), { name: "Ed25519" }, false, ["sign"]);
+    Buffer.from(siteSql(stateC, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"), { name: "Ed25519" }, false, ["sign"]);
   return fetch(url, { redirect: "manual", headers: await signCall({ method: "GET", url, body: null, person, from: C, privateKey }) });
 }
-const chainOf = (state, table = "own_identity") => JSON.parse(sql(state, `SELECT chain FROM ${table}`)[0]?.chain ?? "[]");
+const chainOf = (state, table = "own_identity") => JSON.parse(siteSql(state, `SELECT chain FROM ${table}`)[0]?.chain ?? "[]");
 const docs = (state) => chainOf(state).map((d) => JSON.parse(Buffer.from(d.bytes, "base64url").toString()));
 
 // --- Ann's site, with a bit of everything, and her friend Bob ---------------------------------------------------------
@@ -135,8 +130,8 @@ await compose(ann, A, "Picnic in the park");
 await setUpDiary(ann, A);
 await ann.type("#composer textarea", "Dear diary, packing again.");
 await Promise.all([ann.waitForNavigation({ timeout: 30_000 }), ann.click("#composer button.post")]);
-check("Ann writes in her diary, locked", sql(stateA, "SELECT count(*) AS n FROM items WHERE content LIKE '%\"sealed\"%'")[0].n === 1
-  && sql(stateA, "SELECT count(*) AS n FROM items WHERE content LIKE '%packing again%'")[0].n === 0);
+check("Ann writes in her diary, locked", siteSql(stateA, "SELECT count(*) AS n FROM items WHERE content LIKE '%\"sealed\"%'")[0].n === 1
+  && siteSql(stateA, "SELECT count(*) AS n FROM items WHERE content LIKE '%packing again%'")[0].n === 0);
 await befriend(ann, A, bob, B);
 for (const end = Date.now() + 20_000; Date.now() < end && !(await bob.$("article.from-friend")); await new Promise((r) => setTimeout(r, 500))) {
   await bob.goto(`${B}/`);
@@ -148,19 +143,19 @@ await comment(bob, "#moving", "Good luck with the move!");
 await ann.goto(`${A}/posts`);
 await (await moving(ann)).evaluate((a) => { a.id = "moving"; });
 await comment(ann, "#moving", "Thanks, all!");
-const movingPost = sql(stateA, "SELECT id FROM items WHERE type = 'post' AND content LIKE '%Moving day soon%'")[0].id;
-check("Ann's post has Bob's comment and hers, signed", sql(stateA, `SELECT comments FROM items WHERE id = '${movingPost}'`)[0]?.comments === 2);
-const person = sql(stateA, "SELECT person FROM own_identity")[0].person;
+const movingPost = siteSql(stateA, "SELECT id FROM items WHERE type = 'post' AND content LIKE '%Moving day soon%'")[0].id;
+check("Ann's post has Bob's comment and hers, signed", siteSql(stateA, `SELECT comments FROM items WHERE id = '${movingPost}'`)[0]?.comments === 2);
+const person = siteSql(stateA, "SELECT person FROM own_identity")[0].person;
 /** Waits up to `ms` for `ok()`, a second at a time. */
 const until = async (ok, ms = 60_000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 1000))) if (await ok()) return true; return Boolean(await ok()); };
 
 // Bob's group, which Ann's in and has posted in: it comes with her, and follows her to C.
 const bobGroup = await startSignedGroup(bob, { origin: G, setup: "local-test-group-key", name: "Our street" });
 const annGroup = await letInto(bob, B, bobGroup, ann, A, stateA);
-const groupHost = sql(stateA, `SELECT identity FROM groups WHERE id = ${annGroup}`)[0].identity;
+const groupHost = siteSql(stateA, `SELECT identity FROM groups WHERE id = ${annGroup}`)[0].identity;
 const bins = await signedGroupPost(ann, annGroup, groupHost, { type: "post", text: "Bins go out on Tuesday" });
 check("Ann is in Bob's group, and posts there", Boolean(bins.id), JSON.stringify(bins));
-const groupOrigin = () => sql(stateG, `SELECT origin FROM group_members WHERE identity = '${person}'`)[0]?.origin;
+const groupOrigin = () => siteSql(stateG, `SELECT origin FROM group_members WHERE identity = '${person}'`)[0]?.origin;
 
 // --- The new site, C: no identity of its own ---------------------------------------------------------------------------
 const ann2 = await owner(C, "Ann Example", { signing: false });
@@ -192,11 +187,11 @@ async function agree(link) {
 }
 const link = await ask();
 check("C's passkey signs a request to move, and sends Ann to A to agree", link.startsWith(`${A}/_admin/keys/move?move=`)
-  && sql(stateC, "SELECT from_origin FROM move_in")[0]?.from_origin === A, link.slice(0, 80));
+  && siteSql(stateC, "SELECT from_origin FROM move_in")[0]?.from_origin === A, link.slice(0, 80));
 const asked = JSON.parse(Buffer.from(new URL(link).searchParams.get("move"), "base64url").toString());
 const request = JSON.parse(Buffer.from(asked.request, "base64url").toString());
 check("…naming C, its hosting key and its passkey", request.kind === "move" && request.from === A && request.to === C
-  && request.passkey.origin === C && request.passkey.id === sql(stateC, "SELECT id FROM credentials")[0].id);
+  && request.passkey.origin === C && request.passkey.id === siteSql(stateC, "SELECT id FROM credentials")[0].id);
 // Forged requests: a key swapped in after C's passkey signed (as a dishonest new host might), or a move of another site.
 const forge = (changes) => ann.evaluate(async (body) => {
   const r = await fetch("/_admin/keys/move/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -208,7 +203,7 @@ const elsewhere = await forge({ from: B });
 check("…or a request to move another site", elsewhere.startsWith("400") && elsewhere.includes("isn't a request to move this site"), elsewhere);
 const first = await agree(link);
 check("Bob's group hears at once that Ann is moving, as her friends do", await until(() =>
-  sql(stateG, `SELECT moving_to FROM identities WHERE person = '${person}'`)[0]?.moving_to === C, 15_000));
+  siteSql(stateG, `SELECT moving_to FROM identities WHERE person = '${person}'`)[0]?.moving_to === C, 15_000));
 check("A offers to move to C, saying it waits 7 days", first.offered.includes("localhost:8789") && first.offered.includes("7 days"), first.error || first.offered);
 const docsA = docs(stateA);
 check("A's identity now has a change of address to C: C's hosting key and passkey only", docsA.length === 2 && docsA[1].origin === C
@@ -217,7 +212,7 @@ check("A's identity now has a change of address to C: C's hosting key and passke
 await ann2.goto(`${C}/_admin/import/move`);
 await ann2.waitForSelector("#waiting", { timeout: 15_000 }).catch(() => {});
 check("C sees it, and waits 7 days", (await ann2.$eval("#identity", (s) => s.innerText).catch(() => "")).includes("Moving here on")
-  && sql(stateC, "SELECT person FROM move_in")[0]?.person === person);
+  && siteSql(stateC, "SELECT person FROM move_in")[0]?.person === person);
 check("A's Home says Ann is moving, and how to cancel", (await notices(ann, A)).some((t) => t.includes("you're moving to localhost:8789")
   && t.includes("Cancel")), (await notices(ann, A)).join(" | "));
 
@@ -233,7 +228,7 @@ const again = await agree(await ask());
 await ann2.goto(`${C}/_admin/import/move`);
 await ann2.waitForSelector("#waiting", { timeout: 15_000 }).catch(() => {});
 check("…and that it was cancelled, and agreed again", await until(() =>
-  sql(stateG, `SELECT json_array_length(chain) AS n FROM identities WHERE person = '${person}'`)[0]?.n === 4, 15_000));
+  siteSql(stateG, `SELECT json_array_length(chain) AS n FROM identities WHERE person = '${person}'`)[0]?.n === 4, 15_000));
 check("asked and agreed again, C waits again", Boolean(again.offered) && docs(stateA).length === 4 && docs(stateA)[3].origin === C
   && Boolean(await ann2.$("#waiting")));
 const waitingZip = await download(ann, A, "waiting");
@@ -241,9 +236,9 @@ const tooSoon = await move(ann2, waitingZip.file);
 check("the posts can't come during the 7 days", tooSoon.includes("no zip picker") && nothingMoved(), tooSoon);
 
 // Bob's site hears at its next ask (A's identity is longer than it knows), and Home says so.
-sql(stateB, "UPDATE connections SET items_checked_at = NULL");
+siteSql(stateB, "UPDATE connections SET items_checked_at = NULL");
 const bobNotices = await notices(bob, B);
-check("Bob's site hears Ann is moving, and his Home says so", sql(stateB, "SELECT moving_to FROM identities WHERE moving_to IS NOT NULL")[0]?.moving_to === C
+check("Bob's site hears Ann is moving, and his Home says so", siteSql(stateB, "SELECT moving_to FROM identities WHERE moving_to IS NOT NULL")[0]?.moving_to === C
   && bobNotices.some((t) => t.startsWith("Ann Example is moving to localhost:8789")), bobNotices.join(" | "));
 const notYet = await callFromC(`${B}/_p/items?since=0`);
 check("a call from C as Ann, before the 7 days are up, is 'not yet' (not 'not connected')", notYet.status === 409, String(notYet.status));
@@ -262,9 +257,9 @@ const changing = await ann.evaluate(async () => (await fetch("/_admin/keys/chang
   body: JSON.stringify({ change: "allow" }) })).status);
 check("…nor any change to Ann's identity (that's C's to make now)", changing === 410, String(changing));
 // Bob's site asks A, is told, and follows Ann to C (which isn't ready for it yet: "not yet", not "gone").
-sql(stateB, "UPDATE connections SET items_checked_at = NULL");
+siteSql(stateB, "UPDATE connections SET items_checked_at = NULL");
 await bob.goto(`${B}/`);
-const followed = sql(stateB, "SELECT origin, said_no, missing_since FROM connections")[0];
+const followed = siteSql(stateB, "SELECT origin, said_no, missing_since FROM connections")[0];
 check("Bob's site follows Ann to C, and doesn't count her as gone while C waits for her posts", followed?.origin === C
   && followed.said_no === 0 && followed.missing_since === null, JSON.stringify(followed));
 
@@ -275,7 +270,7 @@ const about = zip.json("site/about.json");
 check("it has the signed posts, their lists, friends, identities and browser keys", about.signed > 0
   && ["items", "lists", "list_pages", "sent", "connections", "known_delegations", "identities", "own_identity"].every((t) => zip.list.some((f) => f.endsWith(`/site/${t}.json`))));
 const rowsText = zip.list.filter((f) => f.includes("/site/") && f.endsWith(".json")).map((f) => zip.read(f.slice(f.indexOf("/") + 1)).toString()).join("");
-const hosting = sql(stateA, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value;
+const hosting = siteSql(stateA, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value;
 check("no keys in it", !rowsText.includes(hosting) && !rowsText.includes("hosting_key") && !rowsText.includes("challenge_key") && !rowsText.includes("media_key"));
 await ann2.goto(`${C}/_admin/import/move`);
 check("C says the identity has moved, and offers the zip", Boolean(await ann2.$("#moved-here")) && Boolean(await ann2.$("#zip")));
@@ -331,10 +326,10 @@ check("…without a friend or a like A doesn't have, however the download names 
   && count(stateC, `likes WHERE person = '${stranger}'`) === 0 && count(stateC, "connections") === count(stateA, "connections"));
 await ann2.screenshot({ path: `${OUT}/move-done.png` });
 check("Ann's identity is C's now: the same chain, nothing waiting", JSON.stringify(chainOf(stateC)) === JSON.stringify(chainOf(stateA))
-  && sql(stateC, "SELECT person FROM own_identity")[0]?.person === person && count(stateC, "move_in") === 0);
+  && siteSql(stateC, "SELECT person FROM own_identity")[0]?.person === person && count(stateC, "move_in") === 0);
 const wellKnown = await (await fetch(`${C}/.well-known/afterwrd`)).json();
 check("…and C publishes it", wellKnown.chain?.length === 4);
-const same = (state, table, columns) => JSON.stringify(sql(state, `SELECT ${columns} FROM ${table} ORDER BY 1, 2`));
+const same = (state, table, columns) => JSON.stringify(siteSql(state, `SELECT ${columns} FROM ${table} ORDER BY 1, 2`));
 for (const [table, columns] of [["lists", "id, owner, n, head"], ["list_pages", "list, page, entries"], ["items", "id, author, type, comments, others, created_at"],
   // A post's row is worked out again from its list on C (a photo's, never changed on A, gains what that adds).
   ["items WHERE type = 'post'", "id, content, earlier, version, tally"],
@@ -342,9 +337,9 @@ for (const [table, columns] of [["lists", "id, owner, n, head"], ["list_pages", 
   check(`${table} came over as they were`, (count(stateA, table) > 0 || table === "sent") && same(stateA, table, columns) === same(stateC, table, columns),
     `${count(stateA, table)} on A, ${count(stateC, table)} here`);
 }
-check("Bob came over as Ann's friend", JSON.stringify(sql(stateC, "SELECT origin, identity, approved_at IS NOT NULL AS approved FROM connections"))
-  === JSON.stringify(sql(stateA, "SELECT origin, identity, 1 AS approved FROM connections")));
-check("nothing is left half-way", sql(stateC, "SELECT name FROM sqlite_master WHERE name LIKE '%_move' OR name = 'move_checked'").length === 0);
+check("Bob came over as Ann's friend", JSON.stringify(siteSql(stateC, "SELECT origin, identity, approved_at IS NOT NULL AS approved FROM connections"))
+  === JSON.stringify(siteSql(stateA, "SELECT origin, identity, 1 AS approved FROM connections")));
+check("nothing is left half-way", siteSql(stateC, "SELECT name FROM sqlite_master WHERE name LIKE '%_move' OR name = 'move_checked'").length === 0);
 check("this browser can sign for Ann on C", count(stateC, "delegations") === 1);
 
 const posts = await text(ann2, `${C}/posts`);
@@ -357,7 +352,7 @@ check("…with both comments, checked", thread.includes("Good luck with the move
 const notLoaded = await ann2.$$eval("main article.card img", (l) => (l.length ? l.filter((i) => !(i.complete && i.naturalWidth > 0)).map((i) => i.getAttribute("src")) : ["no images"]));
 check("…and photos that load", !notLoaded.length, notLoaded.join(" "));
 check("her group came too, as a member, with nothing of the group's own in the download",
-  JSON.stringify(sql(stateC, "SELECT id, name, role, identity FROM groups")) === JSON.stringify([{ id: annGroup, name: "Our street", role: "member", identity: groupHost }]));
+  JSON.stringify(siteSql(stateC, "SELECT id, name, role, identity FROM groups")) === JSON.stringify([{ id: annGroup, name: "Our street", role: "member", identity: groupHost }]));
 check("Bob's group follows her to C once she calls from there, and shows her its posts", await until(async () => {
   await ann2.goto(`${C}/groups/${annGroup}`);
   return groupOrigin() === C && (await ann2.$eval("main", (m) => m.innerText)).includes("Bins go out on Tuesday");
@@ -377,14 +372,14 @@ await Promise.all([ann2.waitForNavigation(), ann2.click("#code-go")]);
 await ann2.waitForFunction(() => document.documentElement.dataset.diary === "open", { timeout: 15_000 }).catch(() => null);
 check("her diary came too, and her recovery code opens it on C (her passkey there gets a copy)",
   (await ann2.$eval("main .feed", (f) => f.innerText).catch(() => "")).includes("Dear diary, packing again.")
-  && sql(stateC, "SELECT kind FROM diary_keys ORDER BY kind").map((r) => r.kind).join() === "passkey,recovery");
+  && siteSql(stateC, "SELECT kind FROM diary_keys ORDER BY kind").map((r) => r.kind).join() === "passkey,recovery");
 
 // --- Bob's site at C ----------------------------------------------------------------------------------------------------
-sql(stateB, "UPDATE connections SET items_checked_at = NULL");
+siteSql(stateB, "UPDATE connections SET items_checked_at = NULL");
 await bob.goto(`${B}/`);
 const bobHome = await bob.$eval("main", (m) => m.innerText);
 check("Bob's Home has Ann's posts again, from C", bobHome.includes("Moving day soon") && count(stateB, "copies") >= 2
-  && sql(stateB, "SELECT reached_at IS NOT NULL AS ok FROM connections")[0]?.ok === 1, bobHome.slice(0, 200));
+  && siteSql(stateB, "SELECT reached_at IS NOT NULL AS ok FROM connections")[0]?.ok === 1, bobHome.slice(0, 200));
 check("…and no longer says she's moving", !(await notices(bob, B)).some((t) => t.includes("moving to") || t.includes("moved to")));
 await bob.goto(`${B}/`);
 await (await moving(bob)).evaluate((a) => { a.id = "moving"; });
@@ -392,7 +387,7 @@ const bobThread = await (async () => { await openThread(bob, "#moving"); return 
 check("Bob opens Ann's post at C, and every comment checks", bobThread.includes("Good luck with the move!") && bobThread.includes("Thanks, all!")
   && !bobThread.includes("couldn't be checked"), bobThread.slice(0, 300));
 await comment(bob, "#moving", "Lovely new place!");
-check("Bob's new comment reaches Ann's post at C", sql(stateC, `SELECT comments FROM items WHERE id = '${movingPost}'`)[0]?.comments === 3);
+check("Bob's new comment reaches Ann's post at C", siteSql(stateC, `SELECT comments FROM items WHERE id = '${movingPost}'`)[0]?.comments === 3);
 await compose(ann2, C, "Hello from my new site");
 let heard = false;
 for (const end = Date.now() + 20_000; Date.now() < end && !heard; await new Promise((r) => setTimeout(r, 500))) {
@@ -406,7 +401,4 @@ const twice = await move(ann2, zip.file);
 check("a site that has things on it can't take a move", Boolean(twice) && count(stateC, "items") === count(stateA, "items") + 1, twice);
 check("no errors in the pages", errors.length === 0, errors.join(" | "));
 
-await browser.close();
-const failed = results.filter((ok) => !ok).length;
-console.log(`${results.length - failed}/${results.length} passed`);
-process.exit(failed ? 1 : 0);
+await finish(browser);

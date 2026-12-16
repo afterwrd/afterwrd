@@ -3,19 +3,17 @@
 // Sites send the browser to Cloudflare themselves and name their return address in the state (src/update/cloudflare.js
 // allowLink); this page hands Cloudflare's answer back, asking first for a site this browser hasn't been back to. The
 // old way out through this page (?to=…, for sites before 2.4) is gone.
-import puppeteer from "puppeteer-core";
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+import { checks, launch } from "./helpers.mjs";
+const { check, finish } = checks();
 // The page as afterwrd.app serves it: from the installer's Worker (central/site.js, run by run.sh on 8791).
 const served = []; // what afterwrd.app answered: {path, status, policy}
 const RELAY = "https://afterwrd.app/connect/";
 const SITE = "https://ann.example-1.workers.dev";
 const NEW = "https://afterwrd.cat-example.workers.dev"; // sites this browser hasn't been back to before
 const LOOKALIKE = "https://afterwrd.cat-examp1e.workers.dev";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 let backAt = null; // where it sent the browser back to
 /** A tab, everything around afterwrd.app stood in for. (Tabs share what the page keeps in localStorage, not sessionStorage.) */
 async function openTab() {
@@ -119,7 +117,4 @@ check("afterwrd.app's Connect page comes from the installer's Worker, its script
   served.length > 0 && served.every((p) => p.path !== "/connect/" || (p.status === 200 && /script-src 'nonce-[\w-]{24}'/.test(p.policy ?? ""))),
   JSON.stringify(served.slice(0, 2)));
 check("no script errors", errors.length === 0, errors.join(" | "));
-await browser.close();
-const failed = results.filter((ok) => !ok).length;
-console.log(failed ? `${failed} of ${results.length} checks failed` : `${results.length}/${results.length} passed`);
-process.exit(failed ? 1 : 0);
+await finish(browser);

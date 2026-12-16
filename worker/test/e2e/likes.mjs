@@ -4,34 +4,22 @@
 // older like sent again can't undo that, nobody can like as someone else, and a like never goes on a post's list. In
 // Ann's group, Cat likes Bob's post: Bob alone hears, not Ann, who runs the group.
 //   node likes.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
-import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { befriend, count as n, letInto, newOwner, settled, setUpSigning, signedGroupPost, siteSql as sql, startSignedGroup } from "./helpers.mjs";
+import {
+  A, B, befriend, C, checks, count, G, GROUP_KEY, launch, letInto, newOwner, settled, signedGroupPost, siteSql, startSignedGroup, text, waitFor,
+} from "./helpers.mjs";
 import { signCall } from "../../src/signed/signedcalls.js";
+const { check, finish } = checks();
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const [, fixtures, stateA, stateB, stateC] = process.argv.slice(2);
-const A = "http://localhost:8787";
-const B = "http://localhost:8788";
-const C = "http://localhost:8789";
-const G = "http://localhost:8790";
-const CODE = "local-test-setup-code";
-const GROUP_KEY = "local-test-group-key";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
-const waitFor = async (test, ms = 15_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 300))) if (await test()) return true;
-  return false;
-};
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, options);
-const text = (page, selector = "main") => page.$eval(selector, (m) => m.innerText).catch(() => "");
-const personOf = (state) => sql(state, "SELECT person FROM own_identity")[0].person;
-const hostingOf = async (state) => crypto.subtle.importKey("pkcs8", Buffer.from(sql(state, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
+const personOf = (state) => siteSql(state, "SELECT person FROM own_identity")[0].person;
+const hostingOf = async (state) => crypto.subtle.importKey("pkcs8", Buffer.from(siteSql(state, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
   { name: "Ed25519" }, false, ["sign"]);
 const asSite = async (state, from, to, path, body = null) => {
   const url = to + path;
@@ -41,7 +29,7 @@ const asSite = async (state, from, to, path, body = null) => {
   return { status: res.status, data: await res.json().catch(() => ({})) };
 };
 /** A site's owner's live delegation, as their site passes it on with what they sign. */
-const delegationOf = (state) => { const d = sql(state, "SELECT bytes, proof FROM delegations ORDER BY created_at DESC LIMIT 1")[0]; return { bytes: d.bytes, proof: JSON.parse(d.proof) }; };
+const delegationOf = (state) => { const d = siteSql(state, "SELECT bytes, proof FROM delegations ORDER BY created_at DESC LIMIT 1")[0]; return { bytes: d.bytes, proof: JSON.parse(d.proof) }; };
 /** A like (or unlike) signed in `page`'s browser, as the heart does, without sending it. */
 const signLike = (page, kind, host, item) => page.evaluate(async (k, h, i) => {
   const [{ makeRecord }, { savedKey }] = await Promise.all([import("/static/records.js"), import("/static/browserkey.js")]);
@@ -58,8 +46,8 @@ const bob = await owner(B, "Bob Example");
 const cat = await owner(C, "Cat Example");
 await befriend(ann, A, bob, B);
 await befriend(ann, A, cat, C);
-const annOnBob = sql(stateB, "SELECT id FROM connections")[0].id;
-const annOnCat = sql(stateC, "SELECT id FROM connections")[0].id;
+const annOnBob = siteSql(stateB, "SELECT id FROM connections")[0].id;
+const annOnCat = siteSql(stateC, "SELECT id FROM connections")[0].id;
 const [annP, bobP] = [personOf(stateA), personOf(stateB)];
 
 // Ann posts, with a photo.
@@ -67,9 +55,9 @@ await ann.goto(`${A}/`);
 await ann.type("#composer textarea", "Look at this.");
 await (await ann.$("#composer input[type=file]")).uploadFile(`${fixtures}/photo1.jpg`);
 await Promise.all([ann.waitForNavigation({ timeout: 60_000 }), ann.click("#composer button.post")]);
-const post = sql(stateA, "SELECT id FROM items WHERE type = 'post'")[0].id;
-const photo = sql(stateA, `SELECT photo FROM item_photos WHERE post = '${post}'`)[0].photo;
-check("Bob's and Cat's sites have Ann's post", await waitFor(() => n(stateB, `copies WHERE id = '${post}'`) === 1 && n(stateC, `copies WHERE id = '${post}'`) === 1));
+const post = siteSql(stateA, "SELECT id FROM items WHERE type = 'post'")[0].id;
+const photo = siteSql(stateA, `SELECT photo FROM item_photos WHERE post = '${post}'`)[0].photo;
+check("Bob's and Cat's sites have Ann's post", await waitFor(() => count(stateB, `copies WHERE id = '${post}'`) === 1 && count(stateC, `copies WHERE id = '${post}'`) === 1));
 
 // --- Bob likes it --------------------------------------------------------------------------------------------------------
 
@@ -78,11 +66,11 @@ const card = `#fi${annOnBob}-${post}`;
 check("Bob's Home shows a heart on it, not pressed, with no count", await bob.$eval(`${card} .like-form button`, (b) => b.getAttribute("aria-pressed") === "false"
   && !/\d/.test(b.textContent)).catch(() => false));
 await press(bob, `${card} .like-form button`);
-check("Bob likes it: signed in his browser, kept on Ann's site apart from its list", await waitFor(() => n(stateA, `likes WHERE item = '${post}' AND person = '${bobP}' AND liked = 1`) === 1)
-  && !sql(stateA, `SELECT entries FROM list_pages WHERE list = '${post}'`).some((p) => p.entries.includes('"like"')));
-const kept = JSON.parse(sql(stateA, `SELECT sent FROM likes WHERE item = '${post}'`)[0].sent);
+check("Bob likes it: signed in his browser, kept on Ann's site apart from its list", await waitFor(() => count(stateA, `likes WHERE item = '${post}' AND person = '${bobP}' AND liked = 1`) === 1)
+  && !siteSql(stateA, `SELECT entries FROM list_pages WHERE list = '${post}'`).some((p) => p.entries.includes('"like"')));
+const kept = JSON.parse(siteSql(stateA, `SELECT sent FROM likes WHERE item = '${post}'`)[0].sent);
 check("…as a record of kind like, signed by his browser key", JSON.parse(Buffer.from(kept.record, "base64url").toString()).kind === "like" && typeof kept.sig === "string");
-check("…his site remembers it, and his heart is filled in", n(stateB, `liked WHERE item = '${post}'`) === 1
+check("…his site remembers it, and his heart is filled in", count(stateB, `liked WHERE item = '${post}'`) === 1
   && (await bob.$eval(`${card} .like-form button`, (b) => b.getAttribute("aria-pressed")).catch(() => "")) === "true");
 await (await bob.$(card)).screenshot({ path: `${OUT}/likes-liked.png` });
 await ann.goto(`${A}/`);
@@ -97,8 +85,8 @@ check("Ann sees one like on her post, and who: Bob", annSees.includes("1") && an
 // A like taken before stamps (from a site on an older release) is kept as it was, and nothing looks at it again: it still counts past the cut-over.
 // (Every record needs a stamp to be taken.)
 check("…his like came with his site's stamp", typeof kept.stamp?.at === "number" && typeof kept.stamp?.sig === "string");
-sql(stateA, `UPDATE likes SET sent = json_remove(sent, '$.stamp') WHERE item = '${post}'`);
-check("(its stamp is gone, as on a like taken before stamps)", sql(stateA, `SELECT json_extract(sent, '$.stamp') AS s FROM likes WHERE item = '${post}'`)[0].s === null);
+siteSql(stateA, `UPDATE likes SET sent = json_remove(sent, '$.stamp') WHERE item = '${post}'`);
+check("(its stamp is gone, as on a like taken before stamps)", siteSql(stateA, `SELECT json_extract(sent, '$.stamp') AS s FROM likes WHERE item = '${post}'`)[0].s === null);
 await ann.goto(`${A}/`);
 await ann.$eval(`#i-${post} details.likes-count`, (d) => { d.open = true; }).catch(() => {});
 const annSeesOld = await ann.$eval(`#i-${post} details.likes-count`, (d) => d.textContent.replace(/\s+/g, " ")).catch(() => "");
@@ -117,8 +105,8 @@ check("…and Ann's site tells Cat's nothing about who likes it", !JSON.stringif
 
 await bob.goto(`${B}/friend/${annOnBob}/posts/${post}/photos/1`);
 await press(bob, ".like-form button");
-check("Bob likes the photo too, from its page", await waitFor(() => n(stateA, `likes WHERE item = '${photo}' AND liked = 1`) === 1));
-const media = sql(stateA, `SELECT id FROM media WHERE item_id = '${photo}'`)[0].id;
+check("Bob likes the photo too, from its page", await waitFor(() => count(stateA, `likes WHERE item = '${photo}' AND liked = 1`) === 1));
+const media = siteSql(stateA, `SELECT id FROM media WHERE item_id = '${photo}'`)[0].id;
 await ann.goto(`${A}/photos/${media}`);
 check("…and Ann's photo page says so, to her", (await text(ann, "details.likes-count")).includes("1"));
 
@@ -126,20 +114,20 @@ check("…and Ann's photo page says so, to her", (await text(ann, "details.likes
 
 await bob.goto(`${B}/`);
 await press(bob, `${card} .like-form button`);
-check("Bob takes his like back: kept as taken back, and Ann's count goes", await waitFor(() => n(stateA, `likes WHERE item = '${post}' AND liked = 0`) === 1)
-  && n(stateB, `liked WHERE item = '${post}'`) === 0);
+check("Bob takes his like back: kept as taken back, and Ann's count goes", await waitFor(() => count(stateA, `likes WHERE item = '${post}' AND liked = 0`) === 1)
+  && count(stateB, `liked WHERE item = '${post}'`) === 0);
 await ann.goto(`${A}/`);
 check("…so Ann's post shows no count", !(await ann.$(`#i-${post} details.likes-count`)));
 const again = await asSite(stateB, B, A, "/_p/like", { sent: kept, delegation: delegationOf(stateB) });
-check("his first like, sent again, can't undo that", again.status === 200 && again.data.liked === false && n(stateA, `likes WHERE item = '${post}' AND liked = 1`) === 0,
+check("his first like, sent again, can't undo that", again.status === 200 && again.data.liked === false && count(stateA, `likes WHERE item = '${post}' AND liked = 1`) === 0,
   JSON.stringify(again));
 const asBob = await signLike(bob, "like", annP, post);
 check("nobody can pass on someone else's like", (await asSite(stateC, C, A, "/_p/like", { sent: asBob, delegation: delegationOf(stateB) })).status === 403);
 const unstamped = await asSite(stateB, B, A, "/_p/like", { sent: asBob, delegation: delegationOf(stateB) });
-check("a new like with no stamp is refused", unstamped.status === 400 && n(stateA, `likes WHERE item = '${post}' AND liked = 1`) === 0, JSON.stringify(unstamped));
+check("a new like with no stamp is refused", unstamped.status === 400 && count(stateA, `likes WHERE item = '${post}' AND liked = 1`) === 0, JSON.stringify(unstamped));
 check("…or a like for another host", (await asSite(stateB, B, A, "/_p/like", { sent: await signLike(bob, "like", bobP, post), delegation: delegationOf(stateB) })).status === 400);
 check("…or put a like on a post's list", (await asSite(stateB, B, A, "/_p/records", { sent: asBob, delegation: delegationOf(stateB) })).status >= 400
-  && n(stateA, `likes WHERE item = '${post}' AND liked = 1`) === 0);
+  && count(stateA, `likes WHERE item = '${post}' AND liked = 1`) === 0);
 const own = await signLike(ann, "like", annP, post);
 check("Ann has no heart on her own post", !(await ann.$(`#i-${post} .like-form`)) && Boolean(own));
 
@@ -148,12 +136,12 @@ check("Ann has no heart on her own post", !(await ann.$(`#i-${post} .like-form`)
 const annGroup = await startSignedGroup(ann, { origin: G, setup: GROUP_KEY, name: "Walkers" });
 const bobGroup = await letInto(ann, A, annGroup, bob, B, stateB);
 const catGroup = await letInto(ann, A, annGroup, cat, C, stateC);
-const groupHost = sql(stateB, `SELECT identity FROM groups WHERE id = ${bobGroup}`)[0].identity;
+const groupHost = siteSql(stateB, `SELECT identity FROM groups WHERE id = ${bobGroup}`)[0].identity;
 const made = await signedGroupPost(bob, bobGroup, groupHost, { type: "post", text: "Walk on Sunday?" });
 check("Bob posts in Ann's group", Boolean(made.id), JSON.stringify(made));
 await ann.goto(`${A}/groups/${annGroup}`);
-await waitFor(() => n(stateA, `copies WHERE id = '${made.id}'`) === 1);
-const annSaw = sql(stateA, `SELECT changed_at FROM copies WHERE id = '${made.id}'`)[0]?.changed_at;
+await waitFor(() => count(stateA, `copies WHERE id = '${made.id}'`) === 1);
+const annSaw = siteSql(stateA, `SELECT changed_at FROM copies WHERE id = '${made.id}'`)[0]?.changed_at;
 await cat.goto(`${C}/groups/${catGroup}`);
 await press(cat, `#gi-${made.id} .like-form button`);
 check("Cat likes it, and her heart fills in", await waitFor(async () => {
@@ -166,8 +154,8 @@ check("Bob's site hears, and only his", await waitFor(async () => {
 }, 30_000) && (await bob.$eval(`#gi-${made.id} details.likes-count`, (d) => d.textContent)).includes("Cat Example"));
 await ann.goto(`${A}/groups/${annGroup}`);
 check("Ann, who runs the group, sees no count on Bob's post", !(await ann.$(`#gi-${made.id} details.likes-count`))
-  && !sql(stateA, `SELECT content FROM copies WHERE id = '${made.id}'`)[0]?.content.includes('"likes"'));
-check("…and her site isn't even sent it again: a like isn't a change for her", sql(stateA, `SELECT changed_at FROM copies WHERE id = '${made.id}'`)[0]?.changed_at === annSaw);
+  && !siteSql(stateA, `SELECT content FROM copies WHERE id = '${made.id}'`)[0]?.content.includes('"likes"'));
+check("…and her site isn't even sent it again: a like isn't a change for her", siteSql(stateA, `SELECT changed_at FROM copies WHERE id = '${made.id}'`)[0]?.changed_at === annSaw);
 
 // Which release a friend's site runs (friendversions.js): asked in a signed call, told only to a friend, and asked by the owner from Update.
 {
@@ -183,21 +171,20 @@ check("…and her site isn't even sent it again: a like isn't a change for her",
   await press(ann, "#versions button");
   const listed = await text(ann, "#versions");
   check("…and 'Ask them now' says which release each friend's site runs", listed.includes(`Bob Example: afterwrd ${mine}`) && listed.includes(`Cat Example: afterwrd ${mine}`), listed);
-  const keptVersions = JSON.parse(sql(stateA, "SELECT value FROM settings WHERE key = 'friend_versions'")[0].value);
+  const keptVersions = JSON.parse(siteSql(stateA, "SELECT value FROM settings WHERE key = 'friend_versions'")[0].value);
   check("…kept, so it's there next time without asking", Object.values(keptVersions).length === 2 && Object.values(keptVersions).every((v) => v.state === "ok" && v.version === mine));
   // A friend's site from before the question answers an unknown /_p/ route with a JSON "Not found." and a 404 (here, an address on Bob's site that has no such route).
-  sql(stateA, `UPDATE connections SET origin = '${B}/_p/nothing' WHERE origin = '${C}'`);
+  siteSql(stateA, `UPDATE connections SET origin = '${B}/_p/nothing' WHERE origin = '${C}'`);
   await press(ann, "#versions button");
   const older = await text(ann, "#versions");
-  sql(stateA, `UPDATE connections SET origin = '${C}' WHERE origin = '${B}/_p/nothing'`);
+  siteSql(stateA, `UPDATE connections SET origin = '${C}' WHERE origin = '${B}/_p/nothing'`);
   check("a friend's site that doesn't know the question is shown as older", older.includes("Cat Example: an older afterwrd") && older.includes(`Bob Example: afterwrd ${mine}`), older);
 }
 
 // Removing a friend forgets their likes.
-await ann.goto(`${A}/friend/${sql(stateA, `SELECT id FROM connections WHERE origin = '${B}'`)[0].id}/posts`);
+await ann.goto(`${A}/friend/${siteSql(stateA, `SELECT id FROM connections WHERE origin = '${B}'`)[0].id}/posts`);
 await ann.$eval('form[action$="/disconnect"]', (f) => f.requestSubmit());
-check("removing Bob forgets his likes on Ann's posts", await waitFor(() => n(stateA, `likes WHERE person = '${bobP}'`) === 0));
+check("removing Bob forgets his likes on Ann's posts", await waitFor(() => count(stateA, `likes WHERE person = '${bobP}'`) === 0));
 
 check("no script errors", errors.length === 0, errors.join("; "));
-await browser.close();
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);

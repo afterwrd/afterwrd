@@ -9,24 +9,15 @@
 // post stayed; signing in again works (a new browser, the same passkeys); everything made before shows, photos load,
 // and both of them can carry on: a new comment across sites, and a new post in the group, each seen by the other.
 import { readFileSync, writeFileSync } from "node:fs";
-import puppeteer from "puppeteer-core";
-import { befriend, letInto, newOwner, settled, siteSql as sql, setUpDiary, signedGroupPost, startSignedGroup } from "./helpers.mjs";
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+import {
+  A, B, befriend, checks, G, launch, letInto, newOwner, settled, setUpDiary, signedGroupPost, siteSql, startSignedGroup, text, waitFor,
+} from "./helpers.mjs";
 
 const [stage, fixtures, stateA, stateB, stateG] = process.argv.slice(2);
-const A = "http://localhost:8787";
-const B = "http://localhost:8788";
-const G = "http://localhost:8790";
 const SAVED = `${process.env.OUT}/upgrade-saved.json`;
-let failed = 0;
-const check = (name, ok, extra = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  [${stage}] ${name}${extra ? `  (${extra})` : ""}`); };
+const { check, finish } = checks(stage);
 const errors = [];
-const text = (page, selector = "main") => page.$eval(selector, (m) => m.innerText).catch(() => "");
-const waitFor = async (test, ms = 20_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 400))) if (await test()) return true;
-  return false;
-};
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 /** Opens a post's comments and writes one, as a person would. */
 const comment = async (page, card, words) => {
   if (!(await page.$(`${card} details.comments[open]`))) await page.click(`${card} details.comments summary`);
@@ -69,26 +60,26 @@ if (stage === "before") {
     return res.status;
   });
   check("Ann writes in her diary", diaryEntry === 200, String(diaryEntry));
-  sql(stateA, "INSERT INTO posts (key, source, created_at, text) VALUES ('post-1600000000-fb0057ed', 'facebook', 1600000000, 'From Facebook')");
+  siteSql(stateA, "INSERT INTO posts (key, source, created_at, text) VALUES ('post-1600000000-fb0057ed', 'facebook', 1600000000, 'From Facebook')");
   // Their passkeys, for the browser after the update; and what's here, to compare.
   const passkeys = async (page) => (await page.authenticator.cdp.send("WebAuthn.getCredentials", { authenticatorId: page.authenticator.authenticatorId })).credentials;
   writeFileSync(SAVED, JSON.stringify({ ann: await passkeys(ann), bob: await passkeys(bob), annGroup, bobGroup,
-    items: { A: sql(stateA, "SELECT COUNT(*) AS n FROM items")[0].n, G: sql(stateG, "SELECT COUNT(*) AS n FROM items")[0].n } }));
-  check("all made on the older release", sql(stateG, "SELECT COUNT(*) AS n FROM items WHERE type = 'post'")[0].n === 1);
+    items: { A: siteSql(stateA, "SELECT COUNT(*) AS n FROM items")[0].n, G: siteSql(stateG, "SELECT COUNT(*) AS n FROM items")[0].n } }));
+  check("all made on the older release", siteSql(stateG, "SELECT COUNT(*) AS n FROM items WHERE type = 'post'")[0].n === 1);
 } else {
   const was = JSON.parse(readFileSync(SAVED, "utf8"));
-  const names = (state) => sql(state, "SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name);
+  const names = (state) => siteSql(state, "SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name);
   const migrated = (state) => names(state).includes("0088_pinned_albums.sql");
   // The sites run their migrations on the first request each gets.
   for (const site of [A, B, G]) await fetch(`${site}/_version`).catch(() => null);
   check("the update's migrations ran on both people's sites and the group's", await waitFor(() => migrated(stateA) && migrated(stateB) && migrated(stateG)));
   check("…on from the 87 they had, without the baseline", [stateA, stateB, stateG].every((s) => names(s).length === 88 && !names(s).includes("0000_baseline.sql")),
     [stateA, stateB, stateG].map((s) => names(s).length).join());
-  check("every group's pinned posts and albums are lists", [stateA, stateB, stateG].every((s) => sql(s, "SELECT COUNT(*) AS n FROM groups WHERE pinned IS NULL OR albums IS NULL")[0].n === 0)
-    && sql(stateB, "SELECT COUNT(*) AS n FROM groups")[0].n === 1);
-  check("Ann's Facebook post stays", sql(stateA, "SELECT group_concat(source) AS s FROM posts")[0].s === "facebook", sql(stateA, "SELECT group_concat(source) AS s FROM posts")[0].s);
-  check("nothing signed was lost, on her site or the group's", sql(stateA, "SELECT COUNT(*) AS n FROM items")[0].n === was.items.A
-    && sql(stateG, "SELECT COUNT(*) AS n FROM items")[0].n === was.items.G);
+  check("every group's pinned posts and albums are lists", [stateA, stateB, stateG].every((s) => siteSql(s, "SELECT COUNT(*) AS n FROM groups WHERE pinned IS NULL OR albums IS NULL")[0].n === 0)
+    && siteSql(stateB, "SELECT COUNT(*) AS n FROM groups")[0].n === 1);
+  check("Ann's Facebook post stays", siteSql(stateA, "SELECT group_concat(source) AS s FROM posts")[0].s === "facebook", siteSql(stateA, "SELECT group_concat(source) AS s FROM posts")[0].s);
+  check("nothing signed was lost, on her site or the group's", siteSql(stateA, "SELECT COUNT(*) AS n FROM items")[0].n === was.items.A
+    && siteSql(stateG, "SELECT COUNT(*) AS n FROM items")[0].n === was.items.G);
 
   /** Someone signing in on a new browser with the passkeys they had: a new browser key in the same prompt. */
   const signIn = async (site, credentials) => {
@@ -119,7 +110,7 @@ if (stage === "before") {
   check("Bob's Home has Ann's post, its photo loading from her site", await waitFor(async () => (await bob.goto(`${B}/`),
     (await text(bob)).includes("Ann before the update"))) && await photoLoads(bob, "article.from-friend .collage"));
   await comment(bob, "article.from-friend", "Bob after the update");
-  const annPost = sql(stateA, "SELECT id FROM items WHERE type = 'post' AND json_extract(content, '$.text') = 'Ann before the update'")[0].id;
+  const annPost = siteSql(stateA, "SELECT id FROM items WHERE type = 'post' AND json_extract(content, '$.text') = 'Ann before the update'")[0].id;
   await ann.goto(`${A}/posts/${annPost}`);
   check("Bob's comments from before and after the update are both on Ann's post", await waitFor(async () => (await ann.reload(),
     (await text(ann)).includes("Bob before the update") && (await text(ann)).includes("Bob after the update"))), await text(ann));
@@ -127,7 +118,7 @@ if (stage === "before") {
   await ann.goto(`${A}/groups/${was.annGroup}`);
   check("Ann's group page has Bob's post from before, its photo loading", await waitFor(async () => (await ann.reload(),
     (await text(ann)).includes("Bob's group post before the update"))) && await photoLoads(ann, "article .collage"));
-  const host = sql(stateA, `SELECT identity FROM groups WHERE id = ${was.annGroup}`)[0].identity;
+  const host = siteSql(stateA, `SELECT identity FROM groups WHERE id = ${was.annGroup}`)[0].identity;
   const posted = await signedGroupPost(ann, was.annGroup, host, { type: "post", text: "Ann's group post after the update" });
   check("Ann posts in the group after the update", posted.status < 400, JSON.stringify(posted));
   await bob.goto(`${B}/groups/${was.bobGroup}`);
@@ -138,6 +129,4 @@ if (stage === "before") {
 }
 
 check("no script errors", errors.length === 0, errors.join(" | "));
-await browser.close();
-console.log(failed ? `${failed} checks failed` : "All checks passed");
-process.exit(failed ? 1 : 0);
+await finish(browser);

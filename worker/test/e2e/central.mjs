@@ -5,12 +5,10 @@
 // the code Cloudflare would have sent: fresh (no workers.dev name yet), leftover (an old database), two (two accounts).
 import { createHash, createPrivateKey, sign } from "node:crypto";
 import { createServer } from "node:http";
-import puppeteer from "puppeteer-core";
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+import { checks, launch } from "./helpers.mjs";
+const { check, finish } = checks();
 const BASE = "http://localhost:8791";
 const NEW_SITE = "http://127.0.0.1:8797";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
 const requestsSeen = []; // everything the browser sends to the installer, with its body
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -181,7 +179,7 @@ const site = createServer((req, res) => {
 await new Promise((r) => site.listen(8797, "127.0.0.1", r));
 
 // --- a person installing ------------------------------------------------------------------------------------------
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 async function install(code, { person = "Ann Example", domains = [], account = null, invite = null, rename = null, start = BASE } = {}) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
@@ -474,5 +472,4 @@ check("no script errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();
 site.close();
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish();

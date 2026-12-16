@@ -1,18 +1,15 @@
 // Albums, photos and profile pictures on a fresh site (SETUP_CODE=local-test-setup-code):
 //   node albums.mjs <fixtures dir>
-import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { siteSql, setUpSigning } from "./helpers.mjs";
+import { checks, launch, quiet, setUpSigning, siteSql } from "./helpers.mjs";
+const { check, finish } = checks();
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const [fixtures] = process.argv.slice(2);
 const BASE = "http://localhost:8787";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 async function person(start) {
   const page = await (await browser.createBrowserContext()).newPage();
   page.on("pageerror", (e) => errors.push(e.message));
@@ -94,7 +91,7 @@ const asked = await asker.$eval("dialog.ask", (d) => ({ words: d.querySelector("
 check("deleting a photo asks in afterwrd's own box, with Cancel ready and the button saying what it does", asked.words.startsWith("Delete this photo")
   && asked.buttons.join() === "Cancel,Delete" && asked.focused === "Cancel", JSON.stringify(asked));
 await asker.click("dialog.ask button.chip:not(.danger)");
-await new Promise((r) => setTimeout(r, 500));
+await quiet(500, "Cancel deleting the photo anyway");
 check("…and Cancel leaves the photo be", asker.url() === photoUrl && (await asker.$("dialog.ask")) === null
   && (await asker.goto(BASE + albumPath), (await asker.$$eval(".tile", (l) => l.length)) === tilesBefore));
 await asker.close();
@@ -209,6 +206,4 @@ check("the logo goes back to Home, not on to a new one", await arrive("/") && aw
   && await owner.evaluate(() => navigation.currentEntry.index < navigation.entries().length - 1), await historyNow());
 
 check("no script errors", errors.length === 0, errors.join(" | "));
-await browser.close();
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);

@@ -8,16 +8,15 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { allowAsks, backThroughRelay, continueToCloudflare, isAllowPage, sql, setUpSigning } from "./helpers.mjs";
+import {
+  allowAsks, backThroughRelay, checks, continueToCloudflare, isAllowPage, launch, ownSql, setUpSigning,
+} from "./helpers.mjs";
+const { check, finish } = checks();
 const WORKER = fileURLToPath(new URL("../../", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const BASE = "http://localhost:8787";
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const OTHER_ACCOUNT = "fedcba9876543210fedcba9876543210";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
 
 // The version answering here: what wrangler says, or the test's (run.sh TEST_VERSION_ID).
@@ -62,7 +61,7 @@ const server = createServer(async (req, res) => {
 await new Promise((r) => server.listen(8799, "127.0.0.1", r));
 
 // --- people: the owner's old phone (still signed in), and the new one ------------------------------------------------
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 async function device() {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
@@ -93,9 +92,9 @@ await setUpSigning(lost);
 const lostCookie = (await lost.cookies()).find((c) => c.name === "__Host-session").value;
 const signedIn = async (cookie) => (await fetch(`${BASE}/`, { redirect: "manual", headers: { Cookie: `__Host-session=${cookie}` } })).status === 200;
 check("the old phone is signed in", await signedIn(lostCookie));
-const lostKeys = sql("SELECT COUNT(*) AS n FROM delegations")[0].n;
+const lostKeys = ownSql("SELECT COUNT(*) AS n FROM delegations")[0].n;
 // Notifications turned on for it, as if it had them (push.js): they should stop.
-sql(`INSERT INTO push_devices (endpoint, p256dh, auth, name, created_at, session_hash, credential_id)
+ownSql(`INSERT INTO push_devices (endpoint, p256dh, auth, name, created_at, session_hash, credential_id)
   VALUES ('https://push.example/lost', 'k', 'a', 'Lost phone', ${Math.floor(Date.now() / 1000)}, 'x', NULL)`);
 
 const phone = await device();
@@ -149,11 +148,11 @@ const forged = await connect("good", { state: "s".repeat(32) });
 check("a code for a connection this browser didn't start is refused", forged.error.includes("isn't the one this page started"), forged.error);
 // While an update holds the lock: a code Cloudflare won't take is refused without it (anyone can start a recovery, so
 // a made-up code mustn't hold up updates or write anything: security review 2026-12 S-1).
-sql(`INSERT INTO settings (key, value) VALUES ('auto_lock', '${Math.floor(Date.now() / 1000)}:held-by-update')`);
+ownSql(`INSERT INTO settings (key, value) VALUES ('auto_lock', '${Math.floor(Date.now() / 1000)}:held-by-update')`);
 const refused = await connect("bad");
 check("Cloudflare refusing the code says so", refused.error.includes("Cloudflare didn't finish connecting"), refused.error);
-check("…before the update lock is asked for", sql("SELECT value FROM settings WHERE key = 'auto_lock'")[0]?.value.endsWith(":held-by-update"));
-sql("DELETE FROM settings WHERE key = 'auto_lock'");
+check("…before the update lock is asked for", ownSql("SELECT value FROM settings WHERE key = 'auto_lock'")[0]?.value.endsWith(":held-by-update"));
+ownSql("DELETE FROM settings WHERE key = 'auto_lock'");
 // Words in the address (anyone can make the link) never show on the site's page: only fixed ones (2026-12 J3).
 await phone.goto("about:blank"); // (only the # part differs from where it is: a new page, not a jump within it)
 await phone.goto(`${BASE}/_auth/recover/done#error=${encodeURIComponent("Your site has been reported. Call 01234 567890")}`);
@@ -165,7 +164,7 @@ await phone.goto("about:blank");
 await phone.goto(`${BASE}/_auth/recover/done#error=invalid_scope`);
 await phone.waitForFunction(() => document.getElementById("error")?.textContent, { timeout: 15000 });
 check("…naming it only if it's one of OAuth's own", (await words(phone, "#error")).includes("(invalid_scope)"), await words(phone, "#error"));
-check("none of those got anyone a device link, or changed anything", sql("SELECT COUNT(*) AS n FROM device_links WHERE used_at IS NULL")[0].n === 0
+check("none of those got anyone a device link, or changed anything", ownSql("SELECT COUNT(*) AS n FROM device_links WHERE used_at IS NULL")[0].n === 0
   && deploys.length === 0 && await signedIn(lostCookie));
 
 // The reviewers' attack: someone starts a recovery themselves (so they hold its PKCE secret, from the cookie), gets the
@@ -194,18 +193,18 @@ const fromElsewhere = await fetch(`${BASE}/_auth/recover/finish`, { method: "POS
 check("…as is one sent from another site", fromElsewhere.status === 403);
 
 // --- the right account --------------------------------------------------------------------------------------------
-sql(`UPDATE settings SET value = json_set(value, '$.early', json('true')) WHERE key = 'auto_update'`);
-sql(`INSERT OR IGNORE INTO settings (key, value) VALUES ('auto_update', '{"on":false,"early":true}')`);
+ownSql(`UPDATE settings SET value = json_set(value, '$.early', json('true')) WHERE key = 'auto_update'`);
+ownSql(`INSERT OR IGNORE INTO settings (key, value) VALUES ('auto_update', '{"on":false,"early":true}')`);
 const before = asked.length;
 const good = await connect("good");
 check("this site's own account gets a link to add the phone", phone.url().startsWith(`${BASE}/_auth/device/`) && !good.error, `${phone.url()} ${good.error}`);
 const writes = asked.slice(before).filter((a) => !a.startsWith("GET "));
 check("…its one change in Cloudflare making the running version live again, as it was", writes.length === 1 && deploys.length === 1
   && JSON.stringify(deploys[0].body.versions) === JSON.stringify([{ version_id: LIVE, percentage: 100 }]), writes.join(", "));
-check("every device was signed out, the lost phone too", !(await signedIn(lostCookie)) && sql("SELECT COUNT(*) AS n FROM sessions")[0].n === 0);
-check("…and its notifications turned off, and \"Get updates first\" too", sql("SELECT COUNT(*) AS n FROM push_devices")[0].n === 0
-  && !sql("SELECT value FROM settings WHERE key = 'auto_update'")[0].value.includes("early"));
-check("Cloudflare's token was kept nowhere", !JSON.stringify(sql("SELECT * FROM settings")).includes("tok-good"));
+check("every device was signed out, the lost phone too", !(await signedIn(lostCookie)) && ownSql("SELECT COUNT(*) AS n FROM sessions")[0].n === 0);
+check("…and its notifications turned off, and \"Get updates first\" too", ownSql("SELECT COUNT(*) AS n FROM push_devices")[0].n === 0
+  && !ownSql("SELECT value FROM settings WHERE key = 'auto_update'")[0].value.includes("early"));
+check("Cloudflare's token was kept nowhere", !JSON.stringify(ownSql("SELECT * FROM settings")).includes("tok-good"));
 
 // Meanwhile, the lost phone (with its passkey) can't get back in to cancel the link.
 await lost.goto(`${BASE}/`);
@@ -216,20 +215,20 @@ check("while the link waits, the older passkeys can't sign in", (await words(los
 
 // A sign-in that began just before the recovery and slipped through (as if): it can't make a way in of its own,
 // cancel the recovery's link, or turn "Get updates first" back on.
-const oldKey = sql("SELECT id FROM credentials ORDER BY created_at LIMIT 1")[0].id;
-sql(`INSERT INTO sessions (token_hash, user_id, expires_at, credential_id) VALUES ('${createHash("sha256").update("slipped-in").digest("hex")}', 1,
+const oldKey = ownSql("SELECT id FROM credentials ORDER BY created_at LIMIT 1")[0].id;
+ownSql(`INSERT INTO sessions (token_hash, user_id, expires_at, credential_id) VALUES ('${createHash("sha256").update("slipped-in").digest("hex")}', 1,
   ${Math.floor(Date.now() / 1000) + 3600}, '${oldKey}')`);
 const asSlipped = (path) => fetch(`${BASE}${path}`, { method: "POST", redirect: "manual",
   headers: { Cookie: "__Host-session=slipped-in", Origin: BASE, "Content-Type": "application/json" }, body: "{}" });
 check("a session from before can't make a device link, cancel the recovery's, or turn early updates on",
   (await asSlipped("/_admin/devices/link")).status === 409 && (await asSlipped("/_admin/devices/cancel-links")).status === 409
-  && (await asSlipped("/_admin/update/early-on")).status === 409 && sql("SELECT COUNT(*) AS n FROM device_links WHERE used_at IS NULL")[0].n === 1);
+  && (await asSlipped("/_admin/update/early-on")).status === 409 && ownSql("SELECT COUNT(*) AS n FROM device_links WHERE used_at IS NULL")[0].n === 1);
 
 await Promise.all([phone.waitForNavigation(), phone.click("#go")]);
 check("making a passkey signs the new phone in, and it replaces the others", phone.url() === `${BASE}/`
-  && sql("SELECT COUNT(*) AS n FROM credentials")[0].n === 1 && sql("SELECT COUNT(*) AS n FROM sessions")[0].n === 1);
+  && ownSql("SELECT COUNT(*) AS n FROM credentials")[0].n === 1 && ownSql("SELECT COUNT(*) AS n FROM sessions")[0].n === 1);
 check("…and the lost phone's browser key no longer signs for Ann (2026-12 B1)", lostKeys > 0
-  && sql("SELECT COUNT(*) AS n FROM delegations")[0].n === 0, String(lostKeys));
+  && ownSql("SELECT COUNT(*) AS n FROM delegations")[0].n === 0, String(lostKeys));
 const notice = await words(phone, "#recovered");
 check("Home says how it got back in, that the other passkeys went, and where to add devices again", notice.includes("without a passkey")
   && notice.includes("passkey removed") && Boolean(await phone.$("#recovered a[href='/_admin']")), notice);
@@ -246,11 +245,9 @@ check("the lost phone's passkey no longer signs in", (await words(lost, "#error"
 await phone.goto(`${BASE}/`);
 await phone.click("#recovered button"); // in place (ui.js data-inplace)
 await phone.waitForFunction(() => !document.getElementById("recovered"), { timeout: 10000 }).catch(() => {});
-check("Done puts the notice away", !(await phone.$("#recovered")) && sql("SELECT COUNT(*) AS n FROM settings WHERE key = 'recovered'")[0].n === 0);
+check("Done puts the notice away", !(await phone.$("#recovered")) && ownSql("SELECT COUNT(*) AS n FROM settings WHERE key = 'recovered'")[0].n === 0);
 
 check("no script errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();
-const failed = results.filter((ok) => !ok).length;
-console.log(failed ? `${failed} of ${results.length} checks failed` : `${results.length}/${results.length} passed`);
-process.exit(failed ? 1 : 0);
+await finish();

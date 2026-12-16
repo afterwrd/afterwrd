@@ -6,38 +6,25 @@
 //   node hosts.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
 // Cat's site checks what she sent with a "day" of 8 seconds (run.sh: TEST_SENT_SECONDS).
 import { createServer } from "node:http";
-import puppeteer from "puppeteer-core";
 import { makeRecord } from "../../public/static/records.js";
 import { b64url, concat, encode, fingerprintOf, fromB64url, newKeyPair, newRecoveryCode, publicKeyText, recoveryKey, sha256, signAs,
   statementsChallenge, utf8 } from "../../public/static/signed.js";
 import { headOf, PAGE, signHead } from "../../src/signed/lists.js";
 import { signCall } from "../../src/signed/signedcalls.js";
 import { makeStamp, stampKept } from "../../src/signed/recordcheck.js";
-import { befriend, count as n, letInto, newOwner, settled, setUpSigning, siteCall, siteSql as sql, startSignedGroup } from "./helpers.mjs";
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+import {
+  A, B, befriend, C, checks, count as n, G, GROUP_KEY, launch, letInto, newOwner, quiet, settled, siteCall, siteSql, sleep, startSignedGroup, text, waitFor,
+} from "./helpers.mjs";
+const { check, finish } = checks();
 
 const [, , stateA, stateB, stateC, stateG] = process.argv.slice(2);
-const A = "http://localhost:8787";
-const B = "http://localhost:8788";
-const C = "http://localhost:8789";
-const G = "http://localhost:8790";
-const CODE = "local-test-setup-code";
-const GROUP_KEY = "local-test-group-key";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const waitFor = async (test, ms = 20_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(300)) if (await test()) return true;
-  return false;
-};
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 
 // --- people, friends, a group ----------------------------------------------------------------------------------------
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, { ...{ confirm: false }, ...options });
-const text = (page, selector = "main") => page.$eval(selector, (m) => m.innerText).catch(() => "");
 async function compose(page, site, words, path = "/posts") {
   await page.goto(`${site}${path}`);
   await page.type("#composer textarea", words);
@@ -51,21 +38,21 @@ await befriend(ann, A, bob, B);
 await befriend(ann, A, cat, C);
 await befriend(bob, B, cat, C);
 check("Ann, Bob and Cat are all friends", n(stateA, "connections WHERE approved_at IS NOT NULL") === 2 && n(stateC, "connections WHERE approved_at IS NOT NULL") === 2);
-const person = (state) => sql(state, "SELECT person FROM own_identity")[0].person;
+const person = (state) => siteSql(state, "SELECT person FROM own_identity")[0].person;
 const annPerson = person(stateA), bobPerson = person(stateB), catPerson = person(stateC);
-const friendId = (state, who) => sql(state, `SELECT id FROM connections WHERE identity = ${q(who)}`)[0].id;
+const friendId = (state, who) => siteSql(state, `SELECT id FROM connections WHERE identity = ${q(who)}`)[0].id;
 const bobOnA = friendId(stateA, bobPerson), bobOnC = friendId(stateC, bobPerson);
 
 // --- the host's database, as whoever runs it could change it ---------------------------------------------------------
 
 /** A list as it's kept: its row and its pages, to put back later. */
-const snapshot = (state, list) => ({ row: sql(state, `SELECT n, head FROM lists WHERE id = ${q(list)}`)[0],
-  pages: sql(state, `SELECT page, entries FROM list_pages WHERE list = ${q(list)} ORDER BY page`) });
+const snapshot = (state, list) => ({ row: siteSql(state, `SELECT n, head FROM lists WHERE id = ${q(list)}`)[0],
+  pages: siteSql(state, `SELECT page, entries FROM list_pages WHERE list = ${q(list)} ORDER BY page`) });
 function restore(state, list, { row, pages }) {
-  sql(state, `DELETE FROM list_pages WHERE list = ${q(list)}; ${pages.map((p) => `INSERT INTO list_pages (list, page, entries) VALUES (${q(list)}, ${p.page}, ${q(p.entries)});`).join(" ")}
+  siteSql(state, `DELETE FROM list_pages WHERE list = ${q(list)}; ${pages.map((p) => `INSERT INTO list_pages (list, page, entries) VALUES (${q(list)}, ${p.page}, ${q(p.entries)});`).join(" ")}
     UPDATE lists SET n = ${row.n}, head = ${q(row.head)} WHERE id = ${q(list)};`);
 }
-const entriesOf = (state, list) => sql(state, `SELECT entries FROM list_pages WHERE list = ${q(list)} ORDER BY page`).flatMap((p) => JSON.parse(p.entries));
+const entriesOf = (state, list) => siteSql(state, `SELECT entries FROM list_pages WHERE list = ${q(list)} ORDER BY page`).flatMap((p) => JSON.parse(p.entries));
 /**
  * Puts `entries` (in this order) in place of host `host`'s list `list`, numbered and chained again as a host would: its
  * site then signs the new end whenever it's read, as a modified site would.
@@ -96,12 +83,12 @@ async function say(page, site, friend, id, words) {
   await page.type("article.from-friend .say textarea", words);
   await Promise.all([settled(page), page.click("article.from-friend .say button")]);
   const state = page === ann ? stateA : stateC;
-  return sql(state, "SELECT fp FROM sent WHERE kind = 'comment' ORDER BY created_at DESC, rowid DESC LIMIT 1")[0].fp;
+  return siteSql(state, "SELECT fp FROM sent WHERE kind = 'comment' ORDER BY created_at DESC, rowid DESC LIMIT 1")[0].fp;
 }
 /** A post of Bob's, once Ann's and Cat's sites both have it. */
 async function bobPosts(words) {
   await compose(bob, B, words);
-  const id = sql(stateB, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at DESC, rowid DESC LIMIT 1")[0].id;
+  const id = siteSql(stateB, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at DESC, rowid DESC LIMIT 1")[0].id;
   const arrived = await waitFor(() => n(stateA, `copies WHERE id = ${q(id)}`) === 1 && n(stateC, `copies WHERE id = ${q(id)}`) === 1);
   if (!arrived) errors.push(`Bob's post "${words}" didn't reach Ann's and Cat's sites`);
   return id;
@@ -133,7 +120,7 @@ await say(cat, C, bobOnC, p2, "I'll bring pens");
 const p2Old = snapshot(stateB, p2);
 await say(ann, A, bobOnA, p2, "Shall we be the Owls?");
 await postPage(ann, A, bobOnA, p2);
-check("Ann's site has checked the conversation up to her latest", sql(stateA, `SELECT checked_n FROM copies WHERE id = ${q(p2)}`)[0].checked_n === 4);
+check("Ann's site has checked the conversation up to her latest", siteSql(stateA, `SELECT checked_n FROM copies WHERE id = ${q(p2)}`)[0].checked_n === 4);
 const p2Now = snapshot(stateB, p2);
 restore(stateB, p2, p2Old);
 await postPage(ann, A, bobOnA, p2);
@@ -156,13 +143,13 @@ await relist(stateB, bobPerson, p3, entriesOf(stateB, p3).filter((e) => e.fp !==
 await postPage(ann, A, bobOnA, p3);
 check("3. Bob's site rebuilds the conversation without Cat's newest comment, signed: Ann (who saw it) is told it's changed",
   (await alertOn(ann)).includes("has changed this conversation"), await alertOn(ann));
-sql(stateA, `UPDATE copies SET checked_n = NULL, checked_head = NULL WHERE id = ${q(p3)}`);
+siteSql(stateA, `UPDATE copies SET checked_n = NULL, checked_head = NULL WHERE id = ${q(p3)}`);
 await postPage(ann, A, bobOnA, p3);
 check("…someone reading it for the first time sees a clean conversation (section 10: this can't be caught)",
   !(await alertOn(ann)) && (await commentsOn(ann)).join("|") === "Love to|Who else?", (await commentsOn(ann)).join("|"));
 await sleep(1100); // her comment taken a second before she asks (sentchecks.js compareThread: askedAt)
 await postPage(cat, C, bobOnC, p3);
-check("…but Cat, opening it, finds her comment missing", await waitFor(() => sql(stateC, `SELECT state FROM sent WHERE fp = ${q(catThird)}`)[0]?.state === "missing"));
+check("…but Cat, opening it, finds her comment missing", await waitFor(() => siteSql(stateC, `SELECT state FROM sent WHERE fp = ${q(catThird)}`)[0]?.state === "missing"));
 await cat.goto(`${C}/activity`);
 check("…and her Notifications say so", (await text(cat)).includes("Your comment on Bob Example's post is missing"), (await text(cat)).slice(0, 200));
 restore(stateB, p3, p3Kept);
@@ -170,12 +157,12 @@ restore(stateB, p3, p3Kept);
 // --- 4. a post's words changed by its host, with nothing signed ------------------------------------------------------------
 
 const p4 = await bobPosts("Bob's own words");
-const bobContent = sql(stateB, `SELECT content FROM items WHERE id = ${q(p4)}`)[0].content;
-sql(stateB, `UPDATE items SET content = ${q(bobContent.replace("Bob's own words", "Words Bob never signed"))}, changed_at = changed_at + 5 WHERE id = ${q(p4)}`);
-sql(stateA, `UPDATE connections SET items_checked_at = NULL WHERE id = ${bobOnA}`);
+const bobContent = siteSql(stateB, `SELECT content FROM items WHERE id = ${q(p4)}`)[0].content;
+siteSql(stateB, `UPDATE items SET content = ${q(bobContent.replace("Bob's own words", "Words Bob never signed"))}, changed_at = changed_at + 5 WHERE id = ${q(p4)}`);
+siteSql(stateA, `UPDATE connections SET items_checked_at = NULL WHERE id = ${bobOnA}`);
 await ann.goto(`${A}/`);
-await waitFor(() => sql(stateA, `SELECT changed_at FROM copies WHERE id = ${q(p4)}`)[0]?.changed_at
-  === sql(stateB, `SELECT changed_at FROM items WHERE id = ${q(p4)}`)[0].changed_at, 15_000);
+await waitFor(() => siteSql(stateA, `SELECT changed_at FROM copies WHERE id = ${q(p4)}`)[0]?.changed_at
+  === siteSql(stateB, `SELECT changed_at FROM items WHERE id = ${q(p4)}`)[0].changed_at, 15_000);
 await ann.goto(`${A}/`);
 const p4Card = (await ann.$$eval("article.from-friend", (l) => l.map((a) => a.innerText))).find((t) => t.includes("words")) ?? "";
 check("4. Bob's site changes his post's words without his signature: Ann's Home shows them as he signed them",
@@ -183,7 +170,7 @@ check("4. Bob's site changes his post's words without his signature: Ann's Home 
 await postPage(ann, A, bobOnA, p4);
 const p4Page = await text(ann, "article.from-friend");
 check("…and so does the post's own page", p4Page.includes("Bob's own words") && !p4Page.includes("Words Bob never signed"), p4Page.slice(0, 120));
-sql(stateB, `UPDATE items SET content = ${q(bobContent)} WHERE id = ${q(p4)}`);
+siteSql(stateB, `UPDATE items SET content = ${q(bobContent)} WHERE id = ${q(p4)}`);
 
 // --- 7. an old note sent again ---------------------------------------------------------------------------------------------
 
@@ -197,10 +184,10 @@ async function noteAgain(list, fp) {
   const entries = entriesOf(stateB, list);
   const at = entries.findIndex((e) => e.fp === fp);
   const entry = entries[at];
-  const hostingKey = await crypto.subtle.importKey("pkcs8", Buffer.from(sql(stateB, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
+  const hostingKey = await crypto.subtle.importKey("pkcs8", Buffer.from(siteSql(stateB, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
     { name: "Ed25519" }, false, ["sign"]);
-  const own = sql(stateB, "SELECT person, chain, profile FROM own_identity")[0];
-  const delegations = Object.fromEntries(sql(stateB, "SELECT key, bytes, proof FROM delegations").map((d) => [d.key, { bytes: d.bytes, proof: JSON.parse(d.proof) }]));
+  const own = siteSql(stateB, "SELECT person, chain, profile FROM own_identity")[0];
+  const delegations = Object.fromEntries(siteSql(stateB, "SELECT key, bytes, proof FROM delegations").map((d) => [d.key, { bytes: d.bytes, proof: JSON.parse(d.proof) }]));
   return { v: 2, kind: "comment", item: list, entry: { n: entry.n, fp: entry.fp, taken: entry.taken, prev: at > 0 ? entries[at - 1].head : "", sent: entry.sent },
     receipt: await signHead(hostingKey, { host: own.person, list, n: entry.n, head: entry.head }), delegations,
     people: { [own.person]: { chain: JSON.parse(own.chain), ...(own.profile && { profile: JSON.parse(own.profile) }) } } };
@@ -222,11 +209,11 @@ const madeRemoval = await ann.evaluate(async (about) => {
     prev: d.signPrev || null, about }, undefined, key);
 }, catSecond);
 // Stamped by Ann's site as it passes it on (recordcheck.js), as it would: so Bob's site has a removal truly from Ann.
-const annHosting = await crypto.subtle.importKey("pkcs8", Buffer.from(sql(stateA, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
+const annHosting = await crypto.subtle.importKey("pkcs8", Buffer.from(siteSql(stateA, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
   { name: "Ed25519" }, false, ["sign"]);
 madeRemoval.sent = { ...madeRemoval.sent, stamp: await makeStamp(annHosting, madeRemoval.fp, Math.floor(Date.now() / 1000)) };
 const honest = await siteCall(stateA, A, `${B}/_p/records`, { sent: madeRemoval.sent,
-  delegation: (({ bytes, proof }) => ({ bytes, proof: JSON.parse(proof) }))(sql(stateA, "SELECT bytes, proof FROM delegations ORDER BY expires_at DESC LIMIT 1")[0]) });
+  delegation: (({ bytes, proof }) => ({ bytes, proof: JSON.parse(proof) }))(siteSql(stateA, "SELECT bytes, proof FROM delegations ORDER BY expires_at DESC LIMIT 1")[0]) });
 check("Ann can't remove Cat's comment on Bob's post: Bob's site refuses it", honest.status >= 400, String(honest.status));
 const p1Before = snapshot(stateB, p1);
 const p1Now = entriesOf(stateB, p1);
@@ -234,18 +221,18 @@ const removedAt = p1Now.length + 1;
 const withRemoval = p1Now.map((e) => (e.fp === catSecond ? { n: e.n, fp: e.fp, taken: e.taken, head: e.head, by: madeRemoval.fp, by_n: removedAt } : e));
 withRemoval.push({ n: removedAt, fp: madeRemoval.fp, taken: Math.floor(Date.now() / 1000), sent: madeRemoval.sent });
 await relist(stateB, bobPerson, p1, withRemoval);
-sql(stateB, `UPDATE authored SET author = NULL WHERE fp = ${q(catSecond)}`);
+siteSql(stateB, `UPDATE authored SET author = NULL WHERE fp = ${q(catSecond)}`);
 await postPage(ann, A, bobOnA, p1);
 check("6. Bob's site takes it anyway and says Cat's comment was removed by Ann: readers' sites say it doesn't add up",
   (await alertOn(ann)).includes("doesn't add up"), await alertOn(ann));
 // Cat's background check, from her Home (8-second days: run.sh).
-sql(stateC, `UPDATE sent SET next_at = 0 WHERE fp = ${q(catSecond)}`);
+siteSql(stateC, `UPDATE sent SET next_at = 0 WHERE fp = ${q(catSecond)}`);
 const catChecked = await waitFor(async () => {
   await cat.goto(`${C}/`);
   await sleep(1500);
-  return sql(stateC, `SELECT state FROM sent WHERE fp = ${q(catSecond)}`)[0]?.state !== null;
+  return siteSql(stateC, `SELECT state FROM sent WHERE fp = ${q(catSecond)}`)[0]?.state !== null;
 }, 40_000);
-const catState = sql(stateC, `SELECT state, removed_by FROM sent WHERE fp = ${q(catSecond)}`)[0];
+const catState = siteSql(stateC, `SELECT state, removed_by FROM sent WHERE fp = ${q(catSecond)}`)[0];
 check("…and Cat's check isn't fooled: her comment is missing, not removed by Ann", catChecked && catState.state === "missing" && catState.removed_by === null,
   JSON.stringify(catState));
 await cat.goto(`${C}/activity`);
@@ -256,30 +243,30 @@ restore(stateB, p1, p1Before);
 // --- 8. someone else's conversation, passed off as Bob's ---------------------------------------------------------------------
 
 await compose(ann, A, "Ann's own news");
-const annPost = sql(stateA, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at DESC, rowid DESC LIMIT 1")[0].id;
+const annPost = siteSql(stateA, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at DESC, rowid DESC LIMIT 1")[0].id;
 check("Cat's site has Ann's post, from Ann", await waitFor(() => n(stateC, `copies WHERE id = ${q(annPost)}`) === 1));
 const annOnC = friendId(stateC, annPerson);
 const copyRows = (table, where) => {
-  for (const row of sql(stateA, `SELECT * FROM ${table} WHERE ${where}`)) {
+  for (const row of siteSql(stateA, `SELECT * FROM ${table} WHERE ${where}`)) {
     const cols = Object.keys(row);
-    sql(stateB, `INSERT OR REPLACE INTO ${table} (${cols.join(", ")}) VALUES (${cols.map((c) => (row[c] === null ? "NULL" : typeof row[c] === "number" ? row[c] : q(row[c]))).join(", ")})`);
+    siteSql(stateB, `INSERT OR REPLACE INTO ${table} (${cols.join(", ")}) VALUES (${cols.map((c) => (row[c] === null ? "NULL" : typeof row[c] === "number" ? row[c] : q(row[c]))).join(", ")})`);
   }
 };
 copyRows("items", `id = ${q(annPost)}`);
 copyRows("lists", `id = ${q(annPost)}`);
 copyRows("list_pages", `list = ${q(annPost)}`);
-sql(stateB, `UPDATE items SET changed_at = ${Math.floor(Date.now() / 1000) + 5} WHERE id = ${q(annPost)}`);
+siteSql(stateB, `UPDATE items SET changed_at = ${Math.floor(Date.now() / 1000) + 5} WHERE id = ${q(annPost)}`);
 const offered = await (await siteCall(stateC, C, `${B}/_p/items?since=0`)).json().catch(() => ({}));
 check("8. Bob's site offers Ann's post as one of its own", (offered.items ?? []).some((i) => i.id === annPost), JSON.stringify(Object.keys(offered)));
-sql(stateC, `UPDATE connections SET items_checked_at = NULL WHERE id = ${bobOnC}`);
+siteSql(stateC, `UPDATE connections SET items_checked_at = NULL WHERE id = ${bobOnC}`);
 await cat.goto(`${C}/`);
-await sleep(3000);
+await quiet(3000, "Cat's site taking a post Bob's site passes off as his");
 await cat.goto(`${C}/`);
 check("…Cat's site doesn't take it as Bob's", n(stateC, `copies WHERE id = ${q(annPost)} AND connection_id = ${bobOnC}`) === 0
   && n(stateC, `copies WHERE id = ${q(annPost)} AND connection_id = ${annOnC}`) === 1);
 await postPage(cat, C, bobOnC, annPost);
 check("…nor shows it under Bob's name", !(await text(cat)).includes("Ann's own news") || (await text(cat)).includes("Not found"), (await text(cat)).slice(0, 120));
-sql(stateB, `DELETE FROM list_pages WHERE list = ${q(annPost)}; DELETE FROM lists WHERE id = ${q(annPost)}; DELETE FROM items WHERE id = ${q(annPost)};`);
+siteSql(stateB, `DELETE FROM list_pages WHERE list = ${q(annPost)}; DELETE FROM lists WHERE id = ${q(annPost)}; DELETE FROM items WHERE id = ${q(annPost)};`);
 
 // --- 5. made-up voters ------------------------------------------------------------------------------------------------------
 
@@ -375,11 +362,11 @@ const boxes = await ann.$$("#composer .poll-options input");
 await boxes[0].type("Saturday");
 await boxes[1].type("Sunday");
 await Promise.all([ann.waitForNavigation({ timeout: 60_000 }), ann.click("#composer button.post")]);
-const poll = sql(stateG, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at DESC, rowid DESC LIMIT 1")[0].id;
+const poll = siteSql(stateG, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at DESC, rowid DESC LIMIT 1")[0].id;
 await bob.goto(`${B}/groups/${bobGroup}/posts/${poll}`);
 await Promise.all([settled(bob, { timeout: 30_000 }), bob.click(`#poll-${poll} button[value="0"]`)]);
 check("Bob answers Ann's poll", await waitFor(() => n(stateG, `authored WHERE list = ${q(poll)} AND author = ${q(bobPerson)}`) === 1));
-const pollPoint = () => { const r = sql(stateG, `SELECT n, head FROM lists WHERE id = ${q(poll)}`)[0]; return { n: r.n, h: r.head }; };
+const pollPoint = () => { const r = siteSql(stateG, `SELECT n, head FROM lists WHERE id = ${q(poll)}`)[0]; return { n: r.n, h: r.head }; };
 const vote = (f) => f.sign({ kind: "vote", host: groupPerson, item: poll, seen: pollPoint(), prev: null, version: poll }, { choices: [1] });
 // (a) The group's site alone: votes from people nobody let in.
 const refused = await fakes[0].call(`${G}/_p/records`, { sent: (await vote(fakes[0])).sent, delegation: fakes[0].delegation });
@@ -390,7 +377,7 @@ const taken = Math.floor(Date.now() / 1000);
 const fakeVotes = [];
 for (const f of fakes) { const v = await vote(f); fakeVotes.push({ fp: v.fp, taken, sent: v.sent }); }
 await relist(stateG, groupPerson, poll, [...pollNow, ...fakeVotes]);
-sql(stateG, `UPDATE items SET tally = ${q(JSON.stringify({ votes: Object.fromEntries([[bobPerson, 1], ...fakes.map((f) => [f.id, 2])]), ended_at: null }))},
+siteSql(stateG, `UPDATE items SET tally = ${q(JSON.stringify({ votes: Object.fromEntries([[bobPerson, 1], ...fakes.map((f) => [f.id, 2])]), ended_at: null }))},
   changed_at = changed_at + 5 WHERE id = ${q(poll)}`);
 await bob.goto(`${B}/groups/${bobGroup}/posts/${poll}`);
 const bobMeta = await text(bob, `#poll-${poll} .meta`);
@@ -401,7 +388,7 @@ check("(a) the group's site puts in five made-up votes from people nobody let in
   bobMeta.includes("6 people answered") && bobMeta.includes("1 you know"), bobMeta);
 check("…and shows them by the names they gave themselves, not as anyone he knows", bobWho.includes("Pat Madeup") && !/Pat Madeup[^,]*friend/.test(bobWho), bobWho.slice(0, 200));
 restore(stateG, poll, pollKept);
-sql(stateG, `UPDATE items SET tally = ${q(JSON.stringify({ votes: { [bobPerson]: 1 }, ended_at: null }))}, changed_at = changed_at + 5 WHERE id = ${q(poll)}`);
+siteSql(stateG, `UPDATE items SET tally = ${q(JSON.stringify({ votes: { [bobPerson]: 1 }, ended_at: null }))}, changed_at = changed_at + 5 WHERE id = ${q(poll)}`);
 // (b) The group's owner lets them in: she can, and then their votes count, as strangers.
 await ann.goto(`${A}/groups/${annGroup}/members`);
 for (let i = 0; i < 5; i++) {
@@ -423,12 +410,12 @@ check("…and doesn't pass them off as friends", who.includes("Bob Example") && 
 
 // Cat's site has pulled before. With every delegation it keeps gone, and Bob posting with the key the group learnt
 // long ago (so a pull since then doesn't send it), her site asks the group for it (POST /_p/people).
-const bobKey = sql(stateB, "SELECT key FROM delegations ORDER BY expires_at DESC LIMIT 1")[0].key;
-sql(stateC, "DELETE FROM known_delegations");
+const bobKey = siteSql(stateB, "SELECT key FROM delegations ORDER BY expires_at DESC LIMIT 1")[0].key;
+siteSql(stateC, "DELETE FROM known_delegations");
 await compose(bob, B, "A walk on the coast next?", `/groups/${bobGroup}`);
-const coast = sql(stateG, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at DESC, rowid DESC LIMIT 1")[0].id;
-check("Cat's site had pulled from the group before", sql(stateC, `SELECT items_since FROM groups WHERE id = ${catGroup}`)[0].items_since > 0);
-sql(stateC, `UPDATE groups SET items_checked_at = 0 WHERE id = ${catGroup}`);
+const coast = siteSql(stateG, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at DESC, rowid DESC LIMIT 1")[0].id;
+check("Cat's site had pulled from the group before", siteSql(stateC, `SELECT items_since FROM groups WHERE id = ${catGroup}`)[0].items_since > 0);
+siteSql(stateC, `UPDATE groups SET items_checked_at = 0 WHERE id = ${catGroup}`);
 await cat.goto(`${C}/groups/${catGroup}`);
 check("…a pull sends only who's new, and her site asks for the delegation it's missing: Bob's post is kept",
   await waitFor(() => n(stateC, `copies WHERE id = ${q(coast)}`) === 1), "");
@@ -438,14 +425,14 @@ check("…and her site keeps it again", n(stateC, `known_delegations WHERE key =
 
 // Pat signs a delegation naming Ann's browser key, and sends it with a join that names that key too. Nothing Pat sends can
 // be signed by Ann's key, so the group's site mustn't start saying the key is Pat's.
-const annKey = sql(stateG, `SELECT key FROM known_delegations WHERE person = ${q(person(stateA))} LIMIT 1`)[0]?.key;
+const annKey = siteSql(stateG, `SELECT key FROM known_delegations WHERE person = ${q(person(stateA))} LIMIT 1`)[0]?.key;
 check("(the group's site knows a browser key of Ann's)", Boolean(annKey));
 const patToken = (await inviteLink()).split("/_join/")[1];
 const patInfo = await (await fetch(`${G}/_join/${patToken}/info`)).json();
 const claimed = await fakes[0].forge({ kind: "join", host: groupPerson, item: groupPerson, seen: patInfo.members ?? null, prev: fakes[0].join }, { name: fakes[0].name }, annKey);
 const claim = await fakes[0].call(`${G}/_join/${patToken}/accept`, { sent: claimed.sent, delegation: await fakes[0].delegate(annKey), profile: fakes[0].profile });
 check("a join signed with someone else's browser key isn't taken", claim.status >= 400, String(claim.status));
-check("…and the group's site still says that key is Ann's", sql(stateG, `SELECT person FROM known_delegations WHERE key = ${q(annKey)}`)[0]?.person === person(stateA));
+check("…and the group's site still says that key is Ann's", siteSql(stateG, `SELECT person FROM known_delegations WHERE key = ${q(annKey)}`)[0]?.person === person(stateA));
 
 // --- how long a refused call takes says nothing ---------------------------------------------------------------------------
 
@@ -507,6 +494,4 @@ mal.close();
 for (const s of standIns) s.close();
 await browser.close();
 for (const e of errors) console.log(`NOTE  ${e}`);
-const failed = results.filter((r) => !r).length;
-console.log(`${results.length - failed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+await finish();

@@ -52,7 +52,7 @@ function awaitedFile(state) {
 }
 
 /** Rows from a suite's only test site. */
-export const sql = (query) => siteSql(null, query);
+export const ownSql = (query) => siteSql(null, query);
 
 /** How many rows `from` (a table, and perhaps WHERE …) has on the site at `state`. */
 export const count = (state, from) => siteSql(state, `SELECT COUNT(*) AS n FROM ${from}`)[0].n;

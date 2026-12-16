@@ -3,13 +3,11 @@
 // ordinary goings-on. Not a test: nothing is checked beyond each step working. Addresses are shown as workers.dev
 // ones, as they would be on real sites; everything else is the real page.
 //   node screenshots.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>   (npm run test:e2e -- screenshots)
-import puppeteer from "puppeteer-core";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { letInto, settled, setUpSigning, startSignedGroup } from "./helpers.mjs";
+import { GROUP_KEY, launch, letInto, settled, SETUP_CODE, setUpSigning, startSignedGroup } from "./helpers.mjs";
 const WORKER = fileURLToPath(new URL("../../", import.meta.url));
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const SHOTS = `${WORKER}../docs/screenshots`;
 const PAINTED = `${OUT}/painted`;
 mkdirSync(SHOTS, { recursive: true });
@@ -18,10 +16,8 @@ mkdirSync(PAINTED, { recursive: true });
 const [A, B, C, G] = [8787, 8788, 8789, 8790].map((p) => `http://localhost:${p}`);
 const HOSTS = { "localhost:8787": "afterwrd.annm.workers.dev", "localhost:8788": "afterwrd.benk.workers.dev",
   "localhost:8789": "afterwrd.cathr.workers.dev", "localhost:8790": "afterwrd-bookclub.annm.workers.dev" };
-const CODE = "local-test-setup-code";
-const GROUP_KEY = "local-test-group-key";
 const [, , , stateB, stateC] = process.argv.slice(2); // the made-up export, photos, then each site's state (run.sh)
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const step = (what) => console.log(`·  ${what}`);
 
 // --- painted photos: simple landscapes drawn on a canvas, saved as JPEGs ---------------------------------------------
@@ -112,7 +108,7 @@ async function owner(site, name) {
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
     hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
-  await page.goto(`${site}/_auth/setup?code=${CODE}`);
+  await page.goto(`${site}/_auth/setup?code=${SETUP_CODE}`);
   await page.type("#name", name);
   await Promise.all([page.waitForNavigation(), page.click("#go")]);
   await Promise.all([page.waitForNavigation(), page.click("#go")]);

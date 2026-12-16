@@ -4,27 +4,16 @@
 // what isn't for him. Ann's Home is 30 posts across hers, friends' and her groups', then older ones; her Posts page goes
 // back too. Bob posts in Ann's group: it's on Ann's Home, saying which group, until she keeps that group off Home.
 //   node older.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
-import puppeteer from "puppeteer-core";
-import { befriend, count as n, letInto, newOwner, setUpDiary, setUpSigning, signedGroupPost, siteSql as sql, startSignedGroup } from "./helpers.mjs";
+import {
+  A, B, befriend, C, checks, count, G, GROUP_KEY, launch, letInto, newOwner, setUpDiary, signedGroupPost, siteSql, startSignedGroup, waitFor,
+} from "./helpers.mjs";
 import { signCall } from "../../src/signed/signedcalls.js";
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const { check, finish } = checks();
 
 const [, , stateA, stateB, stateC] = process.argv.slice(2);
-const A = "http://localhost:8787";
-const B = "http://localhost:8788";
-const C = "http://localhost:8789";
-const G = "http://localhost:8790";
-const CODE = "local-test-setup-code";
-const GROUP_KEY = "local-test-group-key";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
-const waitFor = async (test, ms = 15_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 300))) if (await test()) return true;
-  return false;
-};
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, { ...{ confirm: false }, ...options });
 /** A post signed in `page`'s browser and sent to its own site, as the composer does: its id. `only`: for the owner alone. */
 const post = (page, text, { only = false } = {}) => page.evaluate(async (words, alone) => {
@@ -44,8 +33,8 @@ const post = (page, text, { only = false } = {}) => page.evaluate(async (words, 
 const cards = async (page) => (await page.waitForFunction(() => !document.querySelector("[data-sealed]:not([data-opened])"), { timeout: 5000 }).catch(() => null), page.$$eval("main .stream > article, main .feed > article", (a) => a.map((x) => x.querySelector(".text")?.textContent.trim() ?? "")));
 const olderHref = (page) => page.$eval('nav.older a[rel="next"]', (a) => a.getAttribute("href")).catch(() => null);
 
-const personOf = (state) => sql(state, "SELECT person FROM own_identity")[0].person;
-const hostingOf = async (state) => crypto.subtle.importKey("pkcs8", Buffer.from(sql(state, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
+const personOf = (state) => siteSql(state, "SELECT person FROM own_identity")[0].person;
+const hostingOf = async (state) => crypto.subtle.importKey("pkcs8", Buffer.from(siteSql(state, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
   { name: "Ed25519" }, false, ["sign"]);
 const asCat = async (path) => {
   const headers = await signCall({ method: "GET", url: A + path, body: null, person: personOf(stateC), from: C, privateKey: await hostingOf(stateC) });
@@ -58,7 +47,7 @@ const bob = await owner(B, "Bob Example");
 const cat = await owner(C, "Cat Example");
 await befriend(ann, A, bob, B);
 await befriend(ann, A, cat, C);
-const annOnBob = sql(stateB, "SELECT id FROM connections")[0].id;
+const annOnBob = siteSql(stateB, "SELECT id FROM connections")[0].id;
 
 // One for herself, then 33 for her friends, a second or so apart (pages are cut by time, to the second).
 await setUpDiary(ann, A);
@@ -68,7 +57,7 @@ for (let i = 1; i <= 33; i++) {
   await post(ann, `Post ${i}`);
   await new Promise((r) => setTimeout(r, 1100));
 }
-check("Ann has 34 posts, one for herself", n(stateA, "items WHERE type = 'post'") === 34 && n(stateA, "items WHERE audience = 'invited'") === 1);
+check("Ann has 34 posts, one for herself", count(stateA, "items WHERE type = 'post'") === 34 && count(stateA, "items WHERE audience = 'invited'") === 1);
 
 // --- a friend's page --------------------------------------------------------------------------------------------------
 
@@ -81,8 +70,8 @@ await bob.goto(`${B}${next}`);
 shown = await cards(bob);
 check("older ones come from Ann's site: the three left for Bob, not the one for herself", shown.join("|") === "Post 3|Post 2|Post 1", shown.join("|"));
 check("…and that's the end", (await bob.$eval("nav.older", (x) => x.textContent)).includes("That's everything") && !(await olderHref(bob)));
-check("…kept for a day, so each opens", n(stateB, "copies WHERE kept_until IS NOT NULL") === 3);
-const oldId = sql(stateB, "SELECT id FROM copies WHERE kept_until IS NOT NULL LIMIT 1")[0]?.id;
+check("…kept for a day, so each opens", count(stateB, "copies WHERE kept_until IS NOT NULL") === 3);
+const oldId = siteSql(stateB, "SELECT id FROM copies WHERE kept_until IS NOT NULL LIMIT 1")[0]?.id;
 await bob.goto(`${B}/friend/${annOnBob}/posts/${oldId}`);
 check("…and one of them opens on its own page", (await bob.$eval("main", (m) => m.innerText)).match(/Post [123]\b/) !== null);
 
@@ -111,19 +100,19 @@ check("her Posts page goes back by time too", (await cards(ann)).length === 34);
 
 const annGroup = await startSignedGroup(ann, { origin: G, setup: GROUP_KEY, name: "Walkers" });
 const bobGroup = await letInto(ann, A, annGroup, bob, B, stateB);
-const made = await signedGroupPost(bob, bobGroup, sql(stateB, `SELECT identity FROM groups WHERE id = ${bobGroup}`)[0].identity, { type: "post", text: "Walk on Sunday?" });
+const made = await signedGroupPost(bob, bobGroup, siteSql(stateB, `SELECT identity FROM groups WHERE id = ${bobGroup}`)[0].identity, { type: "post", text: "Walk on Sunday?" });
 check("Bob posts in Ann's group", made.status === 200 || Boolean(made.id), JSON.stringify(made));
 await ann.goto(`${A}/groups/${annGroup}`);
-check("Ann's site has it", await waitFor(() => n(stateA, `copies WHERE group_id = ${annGroup}`) >= 1));
+check("Ann's site has it", await waitFor(() => count(stateA, `copies WHERE group_id = ${annGroup}`) >= 1));
 // Bob is Ann's friend, so his picture (as his site gave Ann's) shows on what he writes in the group; nobody else's would.
-sql(stateA, `UPDATE connections SET avatar_url = '${B}/files/bob-face.jpg', avatar_exp = 4102444800 WHERE origin = '${B}'`);
+siteSql(stateA, `UPDATE connections SET avatar_url = '${B}/files/bob-face.jpg', avatar_exp = 4102444800 WHERE origin = '${B}'`);
 await ann.goto(`${A}/`);
 const groupCard = await ann.$eval(`#gi-${made.id}`, (a) => a.innerText).catch(() => "");
 check("it's on Ann's Home, saying which group", groupCard.includes("Walk on Sunday?") && groupCard.includes("in Walkers"), groupCard);
 check("…with Bob's picture, since he's Ann's friend", (await ann.$eval(`#gi-${made.id} header img.who`, (i) => i.getAttribute("src")).catch(() => "")) === `${B}/files/bob-face.jpg`);
 await ann.goto(`${A}/groups/${annGroup}/members`);
 await Promise.all([ann.waitForNavigation(), ann.click("#on-home button")]);
-check("Ann keeps the group off Home", sql(stateA, `SELECT off_home FROM groups WHERE id = ${annGroup}`)[0].off_home === 1);
+check("Ann keeps the group off Home", siteSql(stateA, `SELECT off_home FROM groups WHERE id = ${annGroup}`)[0].off_home === 1);
 await ann.goto(`${A}/`);
 check("…and it's gone from Home", !(await ann.$(`#gi-${made.id}`)));
 await ann.goto(`${A}/groups/${annGroup}`);
@@ -134,5 +123,4 @@ await ann.goto(`${A}/`);
 check("…and back on Home when she says", Boolean(await ann.$(`#gi-${made.id}`)));
 
 check("no script errors", errors.length === 0, errors.join("; "));
-await browser.close();
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);

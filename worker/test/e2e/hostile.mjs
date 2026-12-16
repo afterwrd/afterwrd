@@ -12,20 +12,17 @@
 // some of what they sent must have shown, as text, or this proves nothing.
 //   node hostile.mjs <fixtures dir> <A state> <B state> <G state>
 import http from "node:http";
-import puppeteer from "puppeteer-core";
-import { befriend, count as n, letInto, newOwner, settled, signedGroupPost, siteCall, siteSql as sql, startSignedGroup } from "./helpers.mjs";
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+import {
+  A, befriend, checks, count as n, GROUP_KEY, launch, letInto, newOwner, settled, signedGroupPost, siteCall, siteSql, startSignedGroup,
+} from "./helpers.mjs";
 
 const [fixtures, stateA, stateB, stateG] = process.argv.slice(2);
-const A = "http://localhost:8787";
 const B = "http://localhost:8788"; // the proxy, in front of Bob's site on 8798
 const G = "http://localhost:8790"; // …and of the group's on 8800
-const GROUP_KEY = "local-test-group-key";
 const ROUNDS = 16; // each field name's bucket (8) once with markup, once with addresses and styles
 const BUCKETS = 8;
 const PAGES = 40; // most pages read in a round
-let failed = 0;
-const check = (name, ok, extra = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
+const { check, finish } = checks();
 const errors = [];
 
 // --- the proxy ------------------------------------------------------------------------------------------------------------
@@ -106,7 +103,7 @@ const proxies = [await proxy(8788, 8798), await proxy(8790, 8800)];
 
 // --- Bob's posts, and the group's ---------------------------------------------------------------------------------------
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const ann = await newOwner(browser, errors, A, "Ann Example");
 const bob = await newOwner(browser, errors, B, "Bob Example");
 await befriend(bob, B, ann, A);
@@ -132,8 +129,8 @@ await Promise.all([settled(ann), ann.click(`${card} .say button`)]);
 // Bob's group: Ann in it, an album with a photo, Ann's post pinned.
 const bobGroup = await startSignedGroup(bob, { origin: G, setup: GROUP_KEY, name: "Walkers", about: "Walks, mostly." });
 const annGroup = await letInto(bob, B, bobGroup, ann, A, stateA);
-const bobOnA = sql(stateA, "SELECT id FROM connections")[0].id;
-const groupHost = sql(stateA, `SELECT identity FROM groups WHERE id = ${annGroup}`)[0].identity;
+const bobOnA = siteSql(stateA, "SELECT id FROM connections")[0].id;
+const groupHost = siteSql(stateA, `SELECT identity FROM groups WHERE id = ${annGroup}`)[0].identity;
 const annPost = await signedGroupPost(ann, annGroup, groupHost, { type: "post", text: "Who's up for Sunday?" });
 check("Ann posts in the group", annPost.status < 400, JSON.stringify(annPost));
 await bob.goto(`${B}/groups/${bobGroup}/photos`);
@@ -155,14 +152,14 @@ const bobPosts = (text) => bob.evaluate(async (words) => {
   const res = await fetch("/_admin/items", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sent: made.sent, photos: [] }) });
   return res.status;
 }, text);
-const bobHost = sql(stateB, `SELECT identity FROM groups WHERE id = ${bobGroup}`)[0].identity;
+const bobHost = siteSql(stateB, `SELECT identity FROM groups WHERE id = ${bobGroup}`)[0].identity;
 await bob.goto(`${B}/`);
 for (let i = 1; i <= 33; i++) {
   await bobPosts(`Bob's post ${i}`);
   await signedGroupPost(bob, bobGroup, bobHost, { type: "post", text: `Group post ${i}` });
   await new Promise((r) => setTimeout(r, 1100));
 }
-check("Bob's site and the group's have more than a page each to say", sql(stateB, "SELECT COUNT(*) AS n FROM items WHERE type = 'post'")[0].n >= 35);
+check("Bob's site and the group's have more than a page each to say", siteSql(stateB, "SELECT COUNT(*) AS n FROM items WHERE type = 'post'")[0].n >= 35);
 
 // --- Ann reads everything, with both sites hostile ------------------------------------------------------------------------
 
@@ -202,9 +199,9 @@ let pages = 0;
 const olderRead = new Set(); // pages of older posts read, of a friend's and a group's
 for (let round = 0; round < ROUNDS; round++) {
   // Everything read afresh from their sites this round: nothing kept from the last.
-  sql(stateA, "DELETE FROM copies");
-  sql(stateA, "UPDATE connections SET items_checked_at = 0, items_since = 0, links_asked_at = 0, avatar_asked_at = 0");
-  sql(stateA, "UPDATE groups SET items_checked_at = 0, items_since = 0, links_asked_at = 0");
+  siteSql(stateA, "DELETE FROM copies");
+  siteSql(stateA, "UPDATE connections SET items_checked_at = 0, items_since = 0, links_asked_at = 0, avatar_asked_at = 0");
+  siteSql(stateA, "UPDATE groups SET items_checked_at = 0, items_since = 0, links_asked_at = 0");
   Object.assign(hostile, { on: true, round });
   const seen = new Set();
   const kinds = new Map();
@@ -240,9 +237,9 @@ check("older posts were read from both, as Ann would", [...olderRead].some((p) =
 check(`what they said did reach the pages, as text (${landed} times; ${hostile.twisted} values twisted)`, landed > 20 && hostile.twisted > 200);
 
 // Once they're themselves again, Ann's pages come back.
-sql(stateA, "DELETE FROM copies");
-sql(stateA, "UPDATE connections SET items_checked_at = 0, items_since = 0, links_asked_at = 0, avatar_asked_at = 0");
-sql(stateA, "UPDATE groups SET items_checked_at = 0, items_since = 0, links_asked_at = 0");
+siteSql(stateA, "DELETE FROM copies");
+siteSql(stateA, "UPDATE connections SET items_checked_at = 0, items_since = 0, links_asked_at = 0, avatar_asked_at = 0");
+siteSql(stateA, "UPDATE groups SET items_checked_at = 0, items_since = 0, links_asked_at = 0");
 await ann.goto(`${A}/groups/${annGroup}`);
 check("…and once they're honest again, Ann's group page shows its posts", (await ann.$eval("main", (m) => m.innerText).catch(() => "")).includes("Who's up for Sunday?"));
 
@@ -264,14 +261,14 @@ hostile.earlier = null;
 // A group's site saying, unsigned, that it's closed, and that Ann (a member) is one of its admins: her site neither
 // takes it as closed (nor stops reading it, nor deletes its posts), nor tells her what's raised with its admins.
 hostile.word = { "afterwrd:closedAt": "1970-01-02T00:00:00Z", "afterwrd:close": "C".repeat(43), "afterwrd:role": "admin" };
-sql(stateA, "UPDATE groups SET items_checked_at = 0, links_asked_at = 0");
+siteSql(stateA, "UPDATE groups SET items_checked_at = 0, links_asked_at = 0");
 await ann.goto(`${A}/groups/${annGroup}/members`);
 await ann.goto(`${A}/`);
-const said = await (async () => { for (let i = 0; i < 30; i++) { const r = sql(stateA, `SELECT role, members_checked_at FROM groups WHERE id = ${annGroup}`)[0];
+const said = await (async () => { for (let i = 0; i < 30; i++) { const r = siteSql(stateA, `SELECT role, members_checked_at FROM groups WHERE id = ${annGroup}`)[0];
   if (r.role === "admin" && r.members_checked_at) return true; await new Promise((ok) => setTimeout(ok, 500)); } return false; })();
 check("a group's word that it's closed isn't taken: only its owner's signed close", said
-  && sql(stateA, `SELECT closed_at FROM groups WHERE id = ${annGroup}`)[0].closed_at === null && n(stateA, `copies WHERE group_id = ${annGroup}`) > 0,
-  JSON.stringify(sql(stateA, `SELECT role, closed_at, members_checked_at FROM groups WHERE id = ${annGroup}`)[0]));
+  && siteSql(stateA, `SELECT closed_at FROM groups WHERE id = ${annGroup}`)[0].closed_at === null && n(stateA, `copies WHERE group_id = ${annGroup}`) > 0,
+  JSON.stringify(siteSql(stateA, `SELECT role, closed_at, members_checked_at FROM groups WHERE id = ${annGroup}`)[0]));
 await ann.goto(`${A}/groups/${annGroup}`);
 const pageNow = await ann.$eval("main", (m) => m.textContent).catch(() => "");
 check("…and its page doesn't say it's closed", pageNow.includes("Who's up for Sunday?") && !/· closed|has closed/.test(pageNow), pageNow.slice(0, 200));
@@ -295,5 +292,4 @@ await browser.close();
 for (const p of proxies) p.close();
 const own = errors.filter((e) => !/pwned|evil\.example|javascript:/.test(e));
 check("no errors in the pages' own scripts", own.length === 0, own.slice(0, 5).join(" | "));
-console.log(failed ? `${failed} checks failed` : "All checks passed");
-process.exit(failed ? 1 : 0);
+await finish();

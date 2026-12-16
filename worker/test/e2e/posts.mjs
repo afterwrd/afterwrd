@@ -3,23 +3,20 @@
 //   node posts.mjs <zip> <fixtures dir>
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { settled, sql, setUpSigning } from "./helpers.mjs";
+import { checks, launch, ownSql, settled, setUpSigning } from "./helpers.mjs";
+const { check, finish } = checks();
 const WORKER = fileURLToPath(new URL("../../", import.meta.url));
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const [zipPath, fixtures] = process.argv.slice(2);
 const BASE = "http://localhost:8787";
 const cli = (...a) => execFileSync("node", ["scripts/owner.mjs", ...a, "--local"], { cwd: WORKER, encoding: "utf8" });
 // Each suite starts on a new site (run.sh), and makes its owner from the terminal: the link to add their first device.
 const newOwner = (name) => cli(name).match(/http\S+\/_auth\/device\/\S+/)[0];
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 async function person(link) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
@@ -85,7 +82,7 @@ const openComments = async (card) => {
   if (!(await owner.$(`${card} details.comments[open]`))) await owner.click(`${card} details.comments summary`);
   await owner.waitForSelector(`${card} details.comments .say textarea`, { timeout: 10_000 });
 };
-const itemIdOf = (text) => sql(`SELECT id FROM items WHERE type = 'post' AND json_extract(content, '$.text') = '${text}'`)[0]?.id;
+const itemIdOf = (text) => ownSql(`SELECT id FROM items WHERE type = 'post' AND json_extract(content, '$.text') = '${text}'`)[0]?.id;
 
 const owner = await person(newOwner(`Poster ${Date.now()}`));
 await setUpSigning(owner);
@@ -147,19 +144,19 @@ const capped = itemIdOf("Change number 1");
 const tries = [];
 for (let i = 2; i <= 21; i++) tries.push(await signedAct(owner, capped, `#edit-i-${capped} form`, `Change number ${i}`));
 check("a post can be changed 19 times, and no more", tries.slice(0, 19).every((st) => st === 303) && tries[19] === 400
-  && sql(`SELECT json_extract(content, '$.text') AS t FROM items WHERE id = '${capped}'`)[0].t === "Change number 20", tries.join(","));
+  && ownSql(`SELECT json_extract(content, '$.text') AS t FROM items WHERE id = '${capped}'`)[0].t === "Change number 20", tries.join(","));
 check("deleting it takes its list, leaving only a tombstone", (await signedAct(owner, capped, `#i-${capped} header form[data-sign="delete"]`)) === 303
-  && sql(`SELECT COUNT(*) AS n FROM items WHERE id = '${capped}'`)[0].n === 0 && sql(`SELECT COUNT(*) AS n FROM list_pages WHERE list = '${capped}'`)[0].n === 0
-  && sql(`SELECT deleted_at FROM lists WHERE id = '${capped}'`)[0].deleted_at > 0);
+  && ownSql(`SELECT COUNT(*) AS n FROM items WHERE id = '${capped}'`)[0].n === 0 && ownSql(`SELECT COUNT(*) AS n FROM list_pages WHERE list = '${capped}'`)[0].n === 0
+  && ownSql(`SELECT deleted_at FROM lists WHERE id = '${capped}'`)[0].deleted_at > 0);
 await owner.goto(`${BASE}/posts`);
 
 // Fifteen minutes on, it isn't offered. (The site refusing a late edit is tested in lists.mjs: the times it goes by
 // are in the signed list, which a test can't move without breaking.)
 const textPost = itemIdOf("First post written on the site\nwith two lines, now changed");
-sql(`UPDATE items SET created_at = created_at - 901 WHERE id = '${textPost}'`);
+ownSql(`UPDATE items SET created_at = created_at - 901 WHERE id = '${textPost}'`);
 await owner.goto(`${BASE}/posts`);
 check("after 15 minutes there's no Edit", !(await owner.$(`${firstCard} > div.edit`)) && Boolean(await owner.$(`${firstCard} > details.edited`)));
-sql(`UPDATE items SET created_at = created_at + 901 WHERE id = '${textPost}'`);
+ownSql(`UPDATE items SET created_at = created_at + 901 WHERE id = '${textPost}'`);
 await owner.goto(`${BASE}/posts`);
 
 // A photo post: one 4000×3000 photo with a hidden location, one small one.
@@ -169,7 +166,7 @@ check("picked photos preview, removable", (await owner.$$("#composer .picked li"
 await Promise.all([owner.waitForNavigation({ timeout: 60_000 }), owner.click("#composer button.post")]);
 first = (await cards(owner))[0];
 check("photo post appears first with both photos", first.text === "Two photos" && first.what === "You" && first.photos === 2, JSON.stringify(first));
-const stored = sql("SELECT id, hash, thumb_hash, width, height FROM media WHERE source = 'afterwrd' ORDER BY id");
+const stored = ownSql("SELECT id, hash, thumb_hash, width, height FROM media WHERE source = 'afterwrd' ORDER BY id");
 const cookie = await cookieOf(owner);
 const get = (hash, c = cookie) => fetch(`${BASE}/files/${hash}`, { headers: { Cookie: `__Host-session=${c}` } });
 const big = Buffer.from(await (await get(stored[0].hash)).arrayBuffer());
@@ -230,7 +227,7 @@ check("photo that was never uploaded refused", (await signedPost(owner, { type: 
   thumb_hash: "b".repeat(64), width: 10, height: 10, size: 10 }] })) === 400);
 check("made-up photo details refused", (await signedPost(owner, { type: "post", text: "x" }, { photos: [{ hash: stored[0].hash,
   thumb_hash: stored[0].thumb_hash, width: "<b>", height: 10, size: 10 }] })) === 400);
-check("only the two real posts exist", sql("SELECT COUNT(*) AS n FROM items WHERE type = 'post'")[0].n === 2);
+check("only the two real posts exist", ownSql("SELECT COUNT(*) AS n FROM items WHERE type = 'post'")[0].n === 2);
 
 // The owner deletes the photo post: post, photos, files, album and comments all go.
 await owner.goto(`${BASE}/posts`);
@@ -238,12 +235,12 @@ await owner.click("main article.card:first-of-type header details.more summary")
 await Promise.all([settled(owner), owner.click("main article.card:first-of-type header .delete")]);
 const left = await cards(owner);
 check("photo post deleted", left[0].text?.startsWith("First post"), left[0].text);
-const shared = sql(`SELECT COUNT(*) AS n FROM media WHERE thumb_hash = '${stored[1].thumb_hash}'`)[0].n;
+const shared = ownSql(`SELECT COUNT(*) AS n FROM media WHERE thumb_hash = '${stored[1].thumb_hash}'`)[0].n;
 check("its own files are gone", [stored[0].hash, stored[0].thumb_hash, stored[1].hash].every(Boolean)
   && (await Promise.all([stored[0].hash, stored[0].thumb_hash, stored[1].hash].map(async (h) => (await get(h)).status))).every((s) => s === 404));
 check("a file an imported photo shares is kept", shared === 0 || (await get(stored[1].thumb_hash)).ok, `${shared} imported photo(s) use it`);
-check("its comments are gone, with its photos' lists", sql(`SELECT COUNT(*) AS n FROM list_pages WHERE list = '${ownPost}'`)[0].n === 0
-  && sql("SELECT COUNT(*) AS n FROM items WHERE type = 'photo'")[0].n === 0);
+check("its comments are gone, with its photos' lists", ownSql(`SELECT COUNT(*) AS n FROM list_pages WHERE list = '${ownPost}'`)[0].n === 0
+  && ownSql("SELECT COUNT(*) AS n FROM items WHERE type = 'photo'")[0].n === 0);
 await owner.goto(`${BASE}/photos`);
 check("the empty album is gone", !(await owner.$$eval(".albums a.album strong", (l) => l.map((s) => s.textContent))).includes("Posted on afterwrd"));
 check("imported photos untouched", (await owner.$$eval(".albums a.album", (l) => l.length)) >= 1);
@@ -261,12 +258,12 @@ await Promise.all([settled(owner), owner.click("main article.card:first-of-type 
 // that happens to say "back=" stays exactly as written.
 check("a link in a comment keeps its address when the card is drawn again in place", await owner.$$eval("main article.card:first-of-type .comment a",
   (l) => l.map((a) => a.getAttribute("href"))).then((l) => l.includes("https://elsewhere.example/page?back=1"), () => false));
-const [lone] = sql(`SELECT m.id, m.hash FROM media m JOIN item_photos ip ON ip.photo = m.item_id WHERE ip.post = '${itemIdOf("Words and a photo")}'`);
+const [lone] = ownSql(`SELECT m.id, m.hash FROM media m JOIN item_photos ip ON ip.photo = m.item_id WHERE ip.post = '${itemIdOf("Words and a photo")}'`);
 // Only a signed change to the post takes a photo out of it: the delete for an unsigned photo leaves it be.
 const unsigned = await fetch(`${BASE}/_admin/photos/${lone.id}/delete`, { method: "POST", redirect: "manual",
   headers: { Cookie: `__Host-session=${cookie}`, Origin: BASE } });
 check("a signed post's photo can't be deleted as if it were an unsigned one", unsigned.status === 303
-  && sql(`SELECT COUNT(*) AS n FROM media WHERE id = ${lone.id}`)[0].n === 1 && (await get(lone.hash)).ok, `HTTP ${unsigned.status}`);
+  && ownSql(`SELECT COUNT(*) AS n FROM media WHERE id = ${lone.id}`)[0].n === 1 && (await get(lone.hash)).ok, `HTTP ${unsigned.status}`);
 await owner.goto(`${BASE}/photos/${lone.id}`);
 await Promise.all([owner.waitForNavigation(), owner.click(".photo-tools .danger")]);
 await owner.goto(BASE + address);
@@ -279,43 +276,43 @@ const deletedId = itemIdOf("Words and a photo");
 await owner.goto(`${BASE}/posts`);
 await owner.click("main article.card:first-of-type header details.more summary");
 await Promise.all([settled(owner), owner.click("main article.card:first-of-type header .delete")]);
-check("a deleted post's id stays a tombstone", sql(`SELECT deleted_at FROM lists WHERE id = '${deletedId}'`)[0]?.deleted_at > 0
-  && sql(`SELECT COUNT(*) AS n FROM items WHERE id = '${deletedId}'`)[0].n === 0);
+check("a deleted post's id stays a tombstone", ownSql(`SELECT deleted_at FROM lists WHERE id = '${deletedId}'`)[0]?.deleted_at > 0
+  && ownSql(`SELECT COUNT(*) AS n FROM items WHERE id = '${deletedId}'`)[0].n === 0);
 
 // From the Facebook download: a photo on its own, then a post with its photos, each for good, and importing the
 // download again doesn't bring them back (photos.js, importer.js finish).
-const fbPost = () => sql("SELECT id, key FROM posts WHERE source = 'facebook' AND text = 'A test photo'")[0] ?? null;
-const [fbPhoto] = sql(`SELECT m.id, m.hash, m.thumb_hash FROM media m JOIN posts p ON p.id = m.post_id
+const fbPost = () => ownSql("SELECT id, key FROM posts WHERE source = 'facebook' AND text = 'A test photo'")[0] ?? null;
+const [fbPhoto] = ownSql(`SELECT m.id, m.hash, m.thumb_hash FROM media m JOIN posts p ON p.id = m.post_id
   WHERE p.source = 'facebook' AND p.text = 'A test photo' AND m.hash IS NOT NULL`);
 const fbKey = fbPost()?.key;
 await owner.goto(`${BASE}/photos/${fbPhoto?.id}`);
 await Promise.all([owner.waitForNavigation(), owner.click(`form[action="/_admin/photos/${fbPhoto?.id}/delete"] button`)]);
 check("a photo from the Facebook download can be deleted, and goes back to its post", owner.url() === `${BASE}/posts/${fbKey}`, owner.url());
-check("…its row and file gone, the post kept", sql(`SELECT COUNT(*) AS n FROM media WHERE hash = '${fbPhoto?.hash}'`)[0].n === 0
+check("…its row and file gone, the post kept", ownSql(`SELECT COUNT(*) AS n FROM media WHERE hash = '${fbPhoto?.hash}'`)[0].n === 0
   && (await get(fbPhoto.hash)).status === 404 && fbPost()?.key === fbKey);
-check("…and remembered", sql(`SELECT COUNT(*) AS n FROM facebook_removed WHERE what = 'media' AND key = '${fbPhoto?.hash}'`)[0].n === 1);
+check("…and remembered", ownSql(`SELECT COUNT(*) AS n FROM facebook_removed WHERE what = 'media' AND key = '${fbPhoto?.hash}'`)[0].n === 1);
 check("importing again doesn't bring the photo back", !(await importZip(owner))
-  && sql(`SELECT COUNT(*) AS n FROM media WHERE hash = '${fbPhoto?.hash}'`)[0].n === 0 && (await get(fbPhoto.hash)).status === 404
+  && ownSql(`SELECT COUNT(*) AS n FROM media WHERE hash = '${fbPhoto?.hash}'`)[0].n === 0 && (await get(fbPhoto.hash)).status === 404
   && fbPost()?.key === fbKey);
 // The photo back again, as if it were never deleted, for the post's delete to take.
-sql("DELETE FROM facebook_removed");
-check("(it comes back once forgotten)", !(await importZip(owner)) && sql(`SELECT COUNT(*) AS n FROM media WHERE hash = '${fbPhoto?.hash}' AND source = 'facebook'`)[0].n >= 1);
+ownSql("DELETE FROM facebook_removed");
+check("(it comes back once forgotten)", !(await importZip(owner)) && ownSql(`SELECT COUNT(*) AS n FROM media WHERE hash = '${fbPhoto?.hash}' AND source = 'facebook'`)[0].n >= 1);
 await owner.goto(`${BASE}/posts/${fbKey}`);
 check("an imported post's page offers Delete, saying its photos go too", (await owner.$eval(`form[action="/_admin/facebook/posts/${fbKey}/delete"]`,
   (f) => f.dataset.confirm).catch(() => "")).includes("and its photos"));
 await Promise.all([owner.waitForNavigation(), owner.click(`form[action="/_admin/facebook/posts/${fbKey}/delete"] button`)]);
 check("deleting it goes to Posts, with the post, its photo and its file gone", owner.url() === `${BASE}/posts` && !fbPost()
-  && sql(`SELECT COUNT(*) AS n FROM media WHERE hash = '${fbPhoto?.hash}'`)[0].n === 0 && (await get(fbPhoto.hash)).status === 404);
+  && ownSql(`SELECT COUNT(*) AS n FROM media WHERE hash = '${fbPhoto?.hash}'`)[0].n === 0 && (await get(fbPhoto.hash)).status === 404);
 check("…its page with it", (await fetch(`${BASE}/posts/${fbKey}`, { headers: { Cookie: `__Host-session=${cookie}` } })).status === 404);
 check("importing again doesn't bring it back, and keeps the rest", !(await importZip(owner)) && !fbPost()
-  && sql(`SELECT COUNT(*) AS n FROM media WHERE hash = '${fbPhoto?.hash}'`)[0].n === 0
-  && sql("SELECT COUNT(*) AS n FROM posts WHERE source = 'facebook' AND text = 'Hello from the installer test'")[0].n === 1);
-const otherKey = sql("SELECT key FROM posts WHERE source = 'facebook'")[0]?.key;
+  && ownSql(`SELECT COUNT(*) AS n FROM media WHERE hash = '${fbPhoto?.hash}'`)[0].n === 0
+  && ownSql("SELECT COUNT(*) AS n FROM posts WHERE source = 'facebook' AND text = 'Hello from the installer test'")[0].n === 1);
+const otherKey = ownSql("SELECT key FROM posts WHERE source = 'facebook'")[0]?.key;
 const deleteOther = (headers) => fetch(`${BASE}/_admin/facebook/posts/${otherKey}/delete`, { method: "POST", redirect: "manual", headers });
 await deleteOther({ Origin: BASE });
-check("signed out, nobody can delete one", sql(`SELECT COUNT(*) AS n FROM posts WHERE key = '${otherKey}'`)[0].n === 1);
+check("signed out, nobody can delete one", ownSql(`SELECT COUNT(*) AS n FROM posts WHERE key = '${otherKey}'`)[0].n === 1);
 check("…nor another site, with the owner's cookie", (await deleteOther({ Cookie: `__Host-session=${cookie}`, Origin: "https://evil.example" })).status === 403
-  && sql(`SELECT COUNT(*) AS n FROM posts WHERE key = '${otherKey}'`)[0].n === 1);
+  && ownSql(`SELECT COUNT(*) AS n FROM posts WHERE key = '${otherKey}'`)[0].n === 1);
 
 // Phone: composer with photos picked.
 await owner.setViewport({ width: 375, height: 800, isMobile: true });
@@ -326,6 +323,4 @@ check("no sideways scrolling on a phone", await owner.evaluate(() => document.do
 await owner.screenshot({ path: `${OUT}/composer-phone.png` });
 
 check("no script errors", errors.length === 0, errors.join(" | "));
-await browser.close();
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);

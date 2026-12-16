@@ -1,24 +1,21 @@
 // End-to-end for Your devices: only the owner signs in. The owner adds a second device from the page, removes a
 // passkey (never the last), cancels unused links and signs out everywhere; there's no inviting anyone else.
 import { execFileSync } from "node:child_process";
-import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { settled, sql, browserKeyOf, setUpSigning } from "./helpers.mjs";
+import { browserKeyOf, checks, launch, ownSql, settled, setUpSigning } from "./helpers.mjs";
+const { check, finish } = checks();
 const WORKER = fileURLToPath(new URL("../../", import.meta.url));
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const BASE = "http://localhost:8787";
 const cli = (...a) => execFileSync("node", ["scripts/owner.mjs", ...a, "--local"], { cwd: WORKER, encoding: "utf8" });
 // Each suite starts on a new site (run.sh), and makes its owner from the terminal: the link to add their first device.
 const newOwner = (name) => cli(name).match(/http\S+\/_auth\/device\/\S+/)[0];
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
 // The main menu, then what's behind the person's picture.
 const navLabels = (page) => page.$$eval("header.site nav.main a, header.site .menu > a", (a) => a.map((x) => x.querySelector("span").textContent.trim()).join(","));
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 
 async function device() {
   const context = await browser.createBrowserContext();
@@ -51,19 +48,19 @@ await register(phone, newOwner(ownerName));
 check("a site's first passkey goes on to its recovery code", new URL(phone.url()).pathname === "/_admin/keys");
 const recoveryCode = await setUpSigning(phone);
 // afterwrd 2's keys (keys.js): the owner's identity, this browser's key, the site's hosting key; never the code.
-const identity = sql("SELECT person, chain FROM own_identity")[0];
+const identity = ownSql("SELECT person, chain FROM own_identity")[0];
 const firstDoc = identity && JSON.parse(Buffer.from(JSON.parse(identity.chain)[0].bytes, "base64url").toString());
 check("signing is set up: an identity listing the owner's passkey, this site and a recovery key",
-  firstDoc?.seq === 0 && firstDoc.passkeys.length === 1 && firstDoc.passkeys[0].id === sql("SELECT id FROM credentials")[0].id
+  firstDoc?.seq === 0 && firstDoc.passkeys.length === 1 && firstDoc.passkeys[0].id === ownSql("SELECT id FROM credentials")[0].id
   && firstDoc.origin === BASE && /^[\w-]{43}$/.test(firstDoc.recovery), JSON.stringify(firstDoc));
-check("…and the site's hosting key, kept with its other keys", sql("SELECT COUNT(*) AS n FROM settings WHERE key = 'hosting_key'")[0].n === 1
+check("…and the site's hosting key, kept with its other keys", ownSql("SELECT COUNT(*) AS n FROM settings WHERE key = 'hosting_key'")[0].n === 1
   && /^[\w-]{43}$/.test(firstDoc?.hosting ?? ""));
-const allowed = sql("SELECT key, session_hash, expires_at - strftime('%s','now') AS left FROM delegations");
+const allowed = ownSql("SELECT key, session_hash, expires_at - strftime('%s','now') AS left FROM delegations");
 const phoneBrowserKey = await browserKeyOf(phone);
 check("this browser's key may sign for the owner for 30 days, with its session", allowed.length === 1 && allowed[0].key === phoneBrowserKey?.publicKey
   && Boolean(allowed[0].session_hash) && Math.abs(allowed[0].left - 30 * 86400) < 300, JSON.stringify(allowed));
 check("…kept where not even the page can copy it out", phoneBrowserKey?.extractable === false && phoneBrowserKey.person === identity.person);
-const everything = JSON.stringify(["own_identity", "identity_seen", "delegations", "settings", "credentials", "sessions"].map((t) => sql(`SELECT * FROM ${t}`)));
+const everything = JSON.stringify(["own_identity", "identity_seen", "delegations", "settings", "credentials", "sessions"].map((t) => ownSql(`SELECT * FROM ${t}`)));
 check("the recovery code is kept nowhere on the site", /^([0-9A-Z]{5}-){4}[0-9A-Z]{5}$/.test(recoveryCode)
   && !everything.includes(recoveryCode) && !everything.includes(recoveryCode.replace(/-/g, "")));
 check("the signing code is public, so the sign-in page can use it", (await fetch(`${BASE}/static/signed.js`)).status === 200
@@ -82,12 +79,12 @@ await phone.click("[data-browser-sign] button");
 await phone.waitForFunction(() => document.querySelector("[data-browser-sign]").textContent.includes("Done"), { timeout: 15_000 }).catch(() => null);
 const letKey = await browserKeyOf(phone);
 check("…one prompt later, it has a key that signs for the owner, kept with this session",
-  letKey?.person === identity.person && /^[\w-]+$/.test(letKey.publicKey) && sql(`SELECT COUNT(*) AS n FROM delegations WHERE key = '${letKey.publicKey}' AND session_hash IS NOT NULL`)[0]?.n === 1,
-  JSON.stringify(sql("SELECT key FROM delegations")));
+  letKey?.person === identity.person && /^[\w-]+$/.test(letKey.publicKey) && ownSql(`SELECT COUNT(*) AS n FROM delegations WHERE key = '${letKey.publicKey}' AND session_hash IS NOT NULL`)[0]?.n === 1,
+  JSON.stringify(ownSql("SELECT key FROM delegations")));
 await phone.reload();
 check("…and Home stops offering", await phone.$eval("[data-browser-sign]", (b) => b.hidden));
 // The phone's browser keys allowed so far (its first, and the one just made), for counting new devices' below.
-const phoneDelegations = sql("SELECT COUNT(*) AS n FROM delegations")[0].n;
+const phoneDelegations = ownSql("SELECT COUNT(*) AS n FROM delegations")[0].n;
 await phone.goto(`${BASE}/_admin/keys`);
 check("setting up signing again just goes on", new URL(phone.url()).pathname === "/");
 const startAgain = await phone.evaluate(async () => (await fetch("/_admin/keys/start", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -131,11 +128,11 @@ check("no inviting other people", !(await phone.$("#invite")) && !(await phone.$
 const alerts = async (page) => { await page.goto(`${BASE}/`); return page.$$eval(".notice.alert", (n) => n.map((x) => x.textContent.replace(/\s+/g, " ").trim())); };
 check("the first passkey isn't a new device", (await alerts(phone)).length === 0);
 // One added in the very same second is still a new device: told apart by the order it was stored.
-const firstAt = sql("SELECT created_at FROM credentials")[0].created_at;
-sql(`INSERT INTO credentials (id, user_id, public_key, counter, transports, created_at) VALUES ('same-second', (SELECT id FROM users), 'x', 0, '[]', ${firstAt})`);
+const firstAt = ownSql("SELECT created_at FROM credentials")[0].created_at;
+ownSql(`INSERT INTO credentials (id, user_id, public_key, counter, transports, created_at) VALUES ('same-second', (SELECT id FROM users), 'x', 0, '[]', ${firstAt})`);
 check("a passkey added in the same second as the first is still a new device", (await alerts(phone)).some((t) => t.startsWith("A new device was added")),
   (await alerts(phone)).join(" | "));
-sql("DELETE FROM credentials WHERE id = 'same-second'");
+ownSql("DELETE FROM credentials WHERE id = 'same-second'");
 // Add a laptop from the page.
 await phone.goto(`${BASE}/_admin`);
 await phone.click("#new-link");
@@ -157,10 +154,10 @@ await Promise.all([phone.waitForNavigation({ timeout: 30_000 }), phone.click("#l
 await laptop.waitForSelector("#ready:not([hidden])", { timeout: 15_000 });
 await Promise.all([laptop.waitForNavigation({ timeout: 30_000 }), laptop.click("#go")]);
 check("the laptop is signed in as the owner", (await navLabels(laptop)).includes("Your devices"), await navLabels(laptop));
-const docs = () => JSON.parse(sql("SELECT chain FROM own_identity")[0].chain).map((d) => JSON.parse(Buffer.from(d.bytes, "base64url").toString()));
+const docs = () => JSON.parse(ownSql("SELECT chain FROM own_identity")[0].chain).map((d) => JSON.parse(Buffer.from(d.bytes, "base64url").toString()));
 const laptopBrowserKey = await browserKeyOf(laptop);
 check("…and signs for them: its passkey added to the identity, its browser allowed", docs().length === 2 && docs()[1].passkeys.length === 2
-  && sql("SELECT COUNT(*) AS n FROM delegations")[0].n === phoneDelegations + 1 && laptopBrowserKey?.person === identity.person && laptopBrowserKey.extractable === false,
+  && ownSql("SELECT COUNT(*) AS n FROM delegations")[0].n === phoneDelegations + 1 && laptopBrowserKey?.person === identity.person && laptopBrowserKey.extractable === false,
   JSON.stringify(docs().map((d) => d.passkeys.length)));
 const reuse = await (await device()).goto(link);
 check("the link only works once", reuse.status() === 404);
@@ -184,7 +181,7 @@ check("the phone lists both new devices", onPhone.length === 1 && onPhone[0].sta
 await Promise.all([settled(phone), phone.click(".notice.alert button")]);
 check("\"They were all me\" on the phone clears it", new URL(phone.url()).pathname === "/" && (await alerts(phone)).length === 0);
 // Put things back as they were: the spare passkey goes (the laptop's stays for the checks below).
-const spareKey = sql("SELECT id FROM credentials ORDER BY rowid DESC LIMIT 1")[0].id;
+const spareKey = ownSql("SELECT id FROM credentials ORDER BY rowid DESC LIMIT 1")[0].id;
 const phoneCookie = (await phone.cookies()).find((c) => c.name === "__Host-session").value;
 await fetch(`${BASE}/_admin/devices/delete-passkey`, { method: "POST", headers: { Cookie: `__Host-session=${phoneCookie}`, Origin: BASE,
   "Content-Type": "application/json" }, body: JSON.stringify({ credential: spareKey }) });
@@ -195,8 +192,8 @@ check("the laptop, no longer new, has nothing to hear", (await alerts(laptop)).l
 const desk = await device();
 await register(desk, (await (await fromLaptop("/_admin/devices/link")).json()).link);
 check("a device added without a signing device's say-so signs in, but can't sign", new URL(desk.url()).pathname === "/_admin/keys/join"
-  && docs().length === 2 && sql("SELECT COUNT(*) AS n FROM delegations")[0].n === phoneDelegations + 1);
-const deskKey = sql("SELECT id FROM credentials ORDER BY rowid DESC LIMIT 1")[0].id;
+  && docs().length === 2 && ownSql("SELECT COUNT(*) AS n FROM delegations")[0].n === phoneDelegations + 1);
+const deskKey = ownSql("SELECT id FROM credentials ORDER BY rowid DESC LIMIT 1")[0].id;
 const statusOf = async (page, id) => { await page.goto(`${BASE}/_admin`); return page.$eval(`li[data-credential="${id}"] .meta`, (m) => m.textContent).catch(() => ""); };
 check("Your devices says so", (await statusOf(phone, deskKey)).includes("can't sign for you yet"), await statusOf(phone, deskKey));
 const reloaded = (page) => page.waitForNavigation({ timeout: 30_000 });
@@ -208,7 +205,7 @@ await Promise.all([reloaded(phone), phone.click(`button[data-action=delete-passk
 await phone.goto(`${BASE}/_admin`);
 const waitingCard = async (page) => page.$eval("#identity-change", (c) => c.textContent.replace(/\s+/g, " ").trim()).catch(() => "");
 check("removing a passkey that signs waits 7 days, and says so", docs().length === 4 && /Waiting until .* 1 passkey will stop signing for you/.test(await waitingCard(phone))
-  && sql("SELECT COUNT(*) AS n FROM credentials WHERE id = '" + deskKey + "'")[0].n === 0, await waitingCard(phone));
+  && ownSql("SELECT COUNT(*) AS n FROM credentials WHERE id = '" + deskKey + "'")[0].n === 0, await waitingCard(phone));
 check("…and so does Home, on every device", (await alerts(laptop)).some((t) => t.startsWith("Your identity is changing: 1 passkey will stop signing for you")),
   (await alerts(laptop)).join(" | "));
 await phone.goto(`${BASE}/_admin`);
@@ -284,21 +281,21 @@ await phone.goto(`${BASE}/_admin`);
 await phone.click("#site-key summary");
 await phone.type("#site-key-code", recoveryCode);
 await Promise.all([reloaded(phone), phone.click("button[data-recovery=hosting]")]);
-const ownChain = sql("SELECT chain FROM own_identity")[0];
+const ownChain = ownSql("SELECT chain FROM own_identity")[0];
 check("the recovery code gives the site a new key at once", docs().length === 12 && docs()[11].hosting !== docs()[10].hosting
   && !(await waitingCard(phone)) && typeof JSON.parse(ownChain.chain).at(-1).sig.hosting === "string", await waitingCard(phone));
 
 // A release that fixes a security problem: Home says so, and so does the Update page. (A made-up release, saved as
 // if the owner's site had just checked GitHub.)
 const nowSeconds = Math.floor(Date.now() / 1000);
-sql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('latest_release', '${JSON.stringify({ version: "99.0.1", checked: nowSeconds,
+ownSql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('latest_release', '${JSON.stringify({ version: "99.0.1", checked: nowSeconds,
   latest: { tag: "v99.0.1", version: "99.0.1", notes: "Made up.", page: "https://example.com/", securityFix: "99.0.0" } })}')`);
 check("Home says an update fixes a security problem", (await alerts(phone)).some((t) => t.includes("99.0.0 fixes a security problem")), (await alerts(phone)).join(" | "));
 await phone.goto(`${BASE}/_admin/update`);
 check("…and so does the Update page", (await phone.$eval("main", (m) => m.textContent)).includes("It fixes a security problem"));
 // An ordinary update: no line on Home (only security fixes get one), just the red dot on the picture and
 // "Update available" behind it, on every page, even one that was already open.
-sql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('latest_release', '${JSON.stringify({ version: "99.0.2", checked: nowSeconds,
+ownSql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('latest_release', '${JSON.stringify({ version: "99.0.2", checked: nowSeconds,
   latest: { tag: "v99.0.2", version: "99.0.2", notes: "Made up.", page: "https://example.com/" } })}')`);
 const homeLines = async () => { await phone.goto(`${BASE}/`); return phone.$$eval(".stream > .notice", (n) => n.map((x) => x.textContent.replace(/\s+/g, " ").trim())); };
 check("Home doesn't mention an ordinary update", !(await homeLines()).some((t) => t.includes("99.0.2")), (await homeLines()).join(" | "));
@@ -314,8 +311,8 @@ check("an owner page gains the mark by itself, dot included", (await phone.$eval
 
 // With automatic updates on there's nothing for the owner to do: no mark for an update, and no line on Home for a
 // security fix until they've had their chance to install it (two days after it was signed: auto.js FIX_SETTLED_SECONDS).
-sql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('auto_update', '{"on":true}')`);
-const securityFixSigned = (ago) => sql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('latest_release', '${JSON.stringify({ version: "99.0.1",
+ownSql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('auto_update', '{"on":true}')`);
+const securityFixSigned = (ago) => ownSql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('latest_release', '${JSON.stringify({ version: "99.0.1",
   checked: nowSeconds, latest: { tag: "v99.0.1", version: "99.0.1", notes: "Made up.", page: "https://example.com/", securityFix: "99.0.0",
     securityFixAt: nowSeconds - ago } })}')`);
 securityFixSigned(86400 + 3600);
@@ -328,7 +325,7 @@ check("…nor from the live check", liveAuto.update === null, JSON.stringify(liv
 securityFixSigned(3 * 86400);
 check("…but once they've had two days and it still isn't installed, Home says so",
   (await alerts(phone)).some((t) => t.includes("99.0.0 fixes a security problem")), (await alerts(phone)).join(" | "));
-sql("DELETE FROM settings WHERE key IN ('latest_release', 'auto_update')");
+ownSql("DELETE FROM settings WHERE key IN ('latest_release', 'auto_update')");
 
 await phone.goto(`${BASE}/_admin`);
 let keys = await passkeys(phone);
@@ -353,7 +350,7 @@ check("a made-up passkey can't be removed", (await api("/_admin/devices/delete-p
 
 // Remove the laptop's passkey: the laptop is signed out, the phone isn't; then the phone's is the last and stays.
 // Which is which, in the order they were made.
-const [phoneKey, laptopKey] = sql(`SELECT c.id FROM credentials c JOIN users u ON u.id = c.user_id WHERE u.name = '${ownerName}' ORDER BY c.rowid`).map((k) => k.id);
+const [phoneKey, laptopKey] = ownSql(`SELECT c.id FROM credentials c JOIN users u ON u.id = c.user_id WHERE u.name = '${ownerName}' ORDER BY c.rowid`).map((k) => k.id);
 check("removing a passkey works", (await api("/_admin/devices/delete-passkey", { credential: laptopKey })).status === 200);
 await laptop.goto(`${BASE}/posts`);
 await phone.goto(`${BASE}/posts`);
@@ -372,7 +369,7 @@ await Promise.all([phone.waitForNavigation(), phone.click("button[data-action=si
 await tablet.goto(`${BASE}/posts`);
 check("sign out everywhere signs out every device", new URL(phone.url()).pathname === "/_auth/login"
   && new URL(tablet.url()).pathname === "/_auth/login");
-check("…and no browser may sign for the owner any more", sql("SELECT COUNT(*) AS n FROM delegations")[0].n === 0);
+check("…and no browser may sign for the owner any more", ownSql("SELECT COUNT(*) AS n FROM delegations")[0].n === 0);
 check("…and the sign-in page forgets this browser's key", await (async () => { await new Promise((r) => setTimeout(r, 500)); return (await browserKeyOf(phone)) === null; })());
 
 const signedOutAdmin = await fetch(`${BASE}/_admin`, { redirect: "manual" });
@@ -381,7 +378,7 @@ check("signed-out /_admin redirects to sign-in", signedOutAdmin.status === 302);
 await phone.setViewport({ width: 375, height: 800, isMobile: true });
 await phone.goto(`${BASE}/_auth/login`);
 await Promise.all([phone.waitForNavigation(), phone.click("#go")]).catch(() => {});
-const again = sql("SELECT key, session_hash FROM delegations");
+const again = ownSql("SELECT key, session_hash FROM delegations");
 const newKey = await browserKeyOf(phone);
 check("signing in again makes a new browser key, allowed in the same prompt", again.length === 1 && again[0].key === newKey?.publicKey
   && newKey.publicKey !== phoneBrowserKey.publicKey && newKey.person === identity.person && newKey.expires > Date.now() / 1000 + 29 * 86400, JSON.stringify(again));
@@ -389,6 +386,4 @@ await phone.goto(`${BASE}/_admin`);
 await phone.screenshot({ path: `${OUT}/devices-phone.png`, fullPage: true });
 
 check("no script errors", errors.length === 0, errors.join(" | "));
-await browser.close();
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);

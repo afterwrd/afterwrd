@@ -6,19 +6,14 @@
 //   node friendchecks.mjs <A state dir> <B state dir>
 import { createHash, createPrivateKey, sign } from "node:crypto";
 import { createServer } from "node:http";
-import puppeteer from "puppeteer-core";
-import { allowAsks, backThroughRelay, continueToCloudflare, isAllowPage, settled, siteCall, siteSql as sql, steady, setUpSigning } from "./helpers.mjs";
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+import {
+  A, allowAsks, B, backThroughRelay, checks, continueToCloudflare, isAllowPage, launch, settled, SETUP_CODE, setUpSigning, siteCall, siteSql, sleep, steady,
+} from "./helpers.mjs";
+const { check, finish } = checks();
 const [stateA, stateB] = process.argv.slice(2);
-const A = "http://localhost:8787";
-const B = "http://localhost:8788";
-const CODE = "local-test-setup-code";
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const TEST_KEY = createPrivateKey({ key: Buffer.from("MC4CAQAwBQYDK2VwBCIEIAwWlXoAziEK+W2opIfh92LiKpJBYhziPl8FbhGjYWvi", "base64"), format: "der", type: "pkcs8" });
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const iso = (secondsAgo) => new Date(Date.now() - secondsAgo * 1000).toISOString().replace(/\.\d+Z$/, "Z");
 
@@ -101,7 +96,7 @@ const server = createServer(async (req, res) => {
 await new Promise((r) => server.listen(8799, "127.0.0.1", r));
 
 // --- the two owners, friends -------------------------------------------------------------------------------------
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 let allow = null; // where a site last sent the browser at Cloudflare
 async function owner(site, name) {
   const context = await browser.createBrowserContext();
@@ -125,7 +120,7 @@ async function owner(site, name) {
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal",
     hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
-  await page.goto(`${site}/_auth/setup?code=${CODE}`);
+  await page.goto(`${site}/_auth/setup?code=${SETUP_CODE}`);
   await page.type("#name", name);
   await Promise.all([page.waitForNavigation(), page.click("#go")]);
   await Promise.all([page.waitForNavigation(), page.click("#go")]);
@@ -149,9 +144,9 @@ async function connect(page, selector, code) {
 function befriend() {
   const row = (origin, name, identity) => `INSERT INTO connections (origin, name, identity, created_at, connected_at, approved_at, reached_at)
     VALUES ('${origin}', '${name}', '${identity}', 1, 1, 1, 1)`;
-  const person = (state) => sql(state, "SELECT person FROM own_identity")[0].person;
-  sql(stateA, row(B, "Sam Taylor", person(stateB)));
-  sql(stateB, row(A, "Ann Example", person(stateA)));
+  const person = (state) => siteSql(state, "SELECT person FROM own_identity")[0].person;
+  siteSql(stateA, row(B, "Sam Taylor", person(stateB)));
+  siteSql(stateB, row(A, "Ann Example", person(stateA)));
 }
 const answer = async (r) => ({ status: r.status, json: await r.json().catch(() => ({})) });
 // A signed call from Sam's site to Ann's, or Ann's to Sam's; or from a site that isn't a friend (unsigned).
@@ -163,22 +158,22 @@ const stranger = (site, path, body) => fetch(site + path, { method: "POST", head
 // not how many there are: a site keeps only the last few checks of a friend, so once it has them each new one goes in
 // as the oldest goes, and the count stays the same.
 async function samsRun(ms = 40000) {
-  const newest = () => sql(stateB, "SELECT COALESCE(MAX(id), 0) AS id FROM friend_checks")[0].id;
+  const newest = () => siteSql(stateB, "SELECT COALESCE(MAX(id), 0) AS id FROM friend_checks")[0].id;
   const before = newest();
   await fetch(`${B}/__scheduled?cron=${encodeURIComponent("* * * * *")}`);
   for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) {
     if (newest() > before) { await sleep(1500); break; }
   }
-  return sql(stateB, "SELECT verdict, result FROM friend_checks ORDER BY id DESC LIMIT 1")[0];
+  return siteSql(stateB, "SELECT verdict, result FROM friend_checks ORDER BY id DESC LIMIT 1")[0];
 }
 // So the next run checks Ann's site again (not twice in a day), with tokens to spare.
 const again = () => {
-  sql(stateB, `UPDATE friend_checks SET checked_at = checked_at - 2 * 86400,
+  siteSql(stateB, `UPDATE friend_checks SET checked_at = checked_at - 2 * 86400,
     result = CASE WHEN json_extract(result, '$.startedAt') IS NULL THEN result ELSE json_set(result, '$.startedAt', json_extract(result, '$.startedAt') - 2 * 86400) END`);
-  sql(stateB, `UPDATE friend_checks SET result = json_set(result, '$.versions.upTo', json_extract(result, '$.versions.upTo') - 2 * 86400)
+  siteSql(stateB, `UPDATE friend_checks SET result = json_set(result, '$.versions.upTo', json_extract(result, '$.versions.upTo') - 2 * 86400)
     WHERE json_extract(result, '$.versions.upTo') IS NOT NULL`);
-  sql(stateA, "DELETE FROM check_tokens");
-  sql(stateA, "UPDATE checked SET checked_at = checked_at - 7200");
+  siteSql(stateA, "DELETE FROM check_tokens");
+  siteSql(stateA, "UPDATE checked SET checked_at = checked_at - 7200");
 };
 
 const ann = await owner(A, "Ann Example");
@@ -210,7 +205,7 @@ check("with Background Access to read code, it's on", allowed === null && (await
 const checksAsked = allowAsks(allow, { scope: "offline_access workers-scripts.content_read", to: `${A}/_cloudflare/checks-done` });
 check("Cloudflare is asked for lasting read-only access to Workers' code, and nothing else, coming back to the site's own checks-done",
   checksAsked === "", checksAsked);
-check("the refresh token isn't in Ann's database", !JSON.stringify(sql(stateA, "SELECT * FROM settings")).includes("ref-check-"));
+check("the refresh token isn't in Ann's database", !JSON.stringify(siteSql(stateA, "SELECT * FROM settings")).includes("ref-check-"));
 
 // --- what a friend's site can ask for --------------------------------------------------------------------------------
 check("a site that isn't a friend gets nothing", (await stranger(A, "/_p/check-token", { type: "CheckToken" })).status === 401);
@@ -221,7 +216,7 @@ const third = await fromSam("/_p/check-token", { type: "CheckToken" });
 check("a friend's site gets a one-hour read-only token", /^tok-check-\d+$/.test(first.json.token ?? "") && first.json.until > Date.now() / 1000 + 3000, JSON.stringify(first.json));
 check("…the same one again while it has long enough left (a new one would end the first)", second.json.token === first.json.token);
 check("…and two a day, no more", third.status === 429, String(third.status));
-sql(stateA, "DELETE FROM check_tokens");
+siteSql(stateA, "DELETE FROM check_tokens");
 // Two asks at once, with no token kept yet (a new grant), against a Cloudflare whose refresh tokens work once: one
 // refresh at a time, so the second doesn't send the used one, get refused, and forget the grant (2026-12 J4).
 cf.rotate = true;
@@ -236,7 +231,7 @@ check("two asks for a token at once both get one, from one refresh", again2 === 
   && cf.refreshes.length === refreshesBefore + 1, `${atOnce.map((r) => r.status)} ${cf.refreshes.slice(refreshesBefore)}`);
 check("…and friends' checks stay on", (await text(ann, "#check")).includes("Your friends' sites check yours by themselves"), await text(ann, "#check"));
 cf.rotate = false;
-sql(stateA, "DELETE FROM check_tokens");
+siteSql(stateA, "DELETE FROM check_tokens");
 
 // --- check links are gone (2.4): checks are friends' automatic ones only -----------------------------------------------
 check("a friend's site asking for a check by hand finds nothing there (404)", (await fromSam("/_p/check-request", { type: "CheckRequest" })).status === 404);
@@ -272,7 +267,7 @@ check("…its code against the signed release", result.code === "matches" && res
 check("…and every upload since, by etag", result.versions?.checked === 1 && result.versions.unknown?.length === 0, JSON.stringify(result.versions));
 check("…reading only with the token Ann's site handed over", cf.asked.filter((a) => a.includes(`/accounts/${ACCOUNT}/workers/scripts/localhost`)).every((a) => a.startsWith("tok-check-")));
 check("…and keeping neither the token nor Ann's whole account id", !found.result.includes("tok-check-") && !found.result.includes(ACCOUNT));
-check("Ann's site is told it passed", sql(stateA, "SELECT name, problems FROM checked ORDER BY id DESC LIMIT 1")[0]?.name === "Sam Taylor");
+check("Ann's site is told it passed", siteSql(stateA, "SELECT name, problems FROM checked ORDER BY id DESC LIMIT 1")[0]?.name === "Sam Taylor");
 await ann.goto(`${A}/_admin/update`);
 check("…and her Update page says who checked it last", (await text(ann, "#last-checked")).includes("Last checked by Sam Taylor's site"));
 await sam.goto(`${B}/_admin/update`);
@@ -291,12 +286,12 @@ await sam.goto(`${B}/`);
 check("Sam's Home says so, and suggests telling Ann", (await text(sam, ".friend-check")).includes("Your site checked Ann Example's site and found something that needs a look"));
 await sam.goto(`${B}/_admin/update`);
 check("…and his Update page shows what it found", (await text(sam, "#checking")).includes("wasn't a signed afterwrd release"));
-const failure = sql(stateA, "SELECT name, problems FROM checked ORDER BY id DESC LIMIT 1")[0];
+const failure = siteSql(stateA, "SELECT name, problems FROM checked ORDER BY id DESC LIMIT 1")[0];
 check("Ann's site is told what was found, in its own words", failure?.name === "Sam Taylor"
   && /something other than a signed afterwrd release was uploaded or made live/.test(failure.problems ?? ""), JSON.stringify(failure));
 // (Its version cleared: these checks are of a made-up release, which Ann's site counts as older than it, and a finding
 // about an older release may always be put away.)
-sql(stateA, "UPDATE checked SET version = NULL WHERE id = (SELECT MAX(id) FROM checked WHERE problems IS NOT NULL)");
+siteSql(stateA, "UPDATE checked SET version = NULL WHERE id = (SELECT MAX(id) FROM checked WHERE problems IS NOT NULL)");
 await ann.goto(`${A}/`);
 check("…and her Home says so", (await text(ann, "#check-failure")).includes("Sam Taylor's site checked yours"));
 check("…without a way to put it away while it's still current", !(await ann.$("#check-failure button")));
@@ -310,11 +305,11 @@ cf.versions.shift();
 // The upload's gone (put back as released): the next check passes, but Ann's Home still says what was found, however
 // many passes come after it (security review, 2 Dec 2026), until she puts it away.
 again();
-const uploadFound = sql(stateA, "SELECT id, checked_at FROM checked WHERE problems IS NOT NULL ORDER BY id DESC LIMIT 1")[0];
-for (let i = 0; i < 12; i++) sql(stateA, `INSERT INTO checked (connection_id, name, version, checked_at) VALUES (NULL, NULL, NULL, ${uploadFound.checked_at + 1})`);
+const uploadFound = siteSql(stateA, "SELECT id, checked_at FROM checked WHERE problems IS NOT NULL ORDER BY id DESC LIMIT 1")[0];
+for (let i = 0; i < 12; i++) siteSql(stateA, `INSERT INTO checked (connection_id, name, version, checked_at) VALUES (NULL, NULL, NULL, ${uploadFound.checked_at + 1})`);
 found = await samsRun();
 check("with the upload put right, the next check passes", found?.verdict === "all good", found?.verdict);
-check("…and the passes since don't push out what was found", sql(stateA, `SELECT COUNT(*) AS n FROM checked WHERE id = ${uploadFound.id}`)[0].n === 1);
+check("…and the passes since don't push out what was found", siteSql(stateA, `SELECT COUNT(*) AS n FROM checked WHERE id = ${uploadFound.id}`)[0].n === 1);
 await ann.goto(`${A}/`);
 check("…which Ann's Home still shows, saying it's been put right since",
   (await text(ann, "#check-failure")).includes("Checks since have found your site as released again"), await text(ann, "#check-failure"));
@@ -336,7 +331,7 @@ check("an upload since the last check that let files past the code is found, tho
 await sam.goto(`${B}/_admin/update`);
 check("…and said in words", (await text(sam, "#checking")).includes("without its code checking them first"), await text(sam, "#checking"));
 cf.versions.shift();
-sql(stateB, "UPDATE friend_checks SET seen_at = 1");
+siteSql(stateB, "UPDATE friend_checks SET seen_at = 1");
 
 // --- the release's own code, uploaded with its storage wired to another Worker (security review 2026-11 H4) ----------
 again();
@@ -348,7 +343,7 @@ check("an upload since the last check whose storage is wired to another Worker i
 await sam.goto(`${B}/_admin/update`);
 check("…and said in words", (await text(sam, "#checking")).includes("wired the site's storage to another Worker"), await text(sam, "#checking"));
 cf.versions.shift();
-sql(stateB, "UPDATE friend_checks SET seen_at = 1");
+siteSql(stateB, "UPDATE friend_checks SET seen_at = 1");
 
 // --- what's live isn't what Cloudflare hands over (a genuine upload sitting unused on top of something else) ----------
 again();
@@ -358,7 +353,7 @@ result = JSON.parse(found?.result ?? "{}");
 check("code serving visitors that isn't the signed release is found, even when the code handed over is genuine",
   found?.verdict === "needs a look" && result.code === "matches" && result.servingMismatch === true, JSON.stringify(result.problems));
 cf.versions[0].etag = ETAG_GOOD;
-sql(stateB, "UPDATE friend_checks SET seen_at = 1");
+siteSql(stateB, "UPDATE friend_checks SET seen_at = 1");
 
 // --- an old bad upload, put back live for a while since the last check (no new upload) -----------------------------
 again();
@@ -370,29 +365,29 @@ check("an old bad upload made live again since the last check is found", found?.
   && result.versions?.unknown?.some((u) => u.number === 2 && u.live), JSON.stringify(result.versions));
 cf.past.length = 0;
 cf.versions.pop();
-sql(stateB, "UPDATE friend_checks SET seen_at = 1");
+siteSql(stateB, "UPDATE friend_checks SET seen_at = 1");
 
 // --- more uploads since the last check than one check looks at: done in steps, and not a finding -------------------
 again();
-sql(stateA, "DELETE FROM checked WHERE problems IS NOT NULL"); // (what earlier sections found, so only this shows)
+siteSql(stateA, "DELETE FROM checked WHERE problems IS NOT NULL"); // (what earlier sections found, so only this shows)
 const many = Array.from({ length: 35 }, (_, i) => versionItem(`00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, 100 + i, 3500 - i * 50, ETAG_GOOD));
 cf.versions.push(...many);
-const toldBefore = sql(stateA, "SELECT COUNT(*) AS n FROM checked")[0].n;
+const toldBefore = siteSql(stateA, "SELECT COUNT(*) AS n FROM checked")[0].n;
 found = await samsRun();
 result = JSON.parse(found?.result ?? "{}");
 check("more uploads since the last check than one check looks at: the oldest are looked at, and how far it got kept",
   found?.verdict === "not finished" && result.versions?.checked === 30 && result.versions.more === true
   && result.versions.upTo > Date.parse(many[0].at) / 1000 && !result.complete, `${found?.verdict} ${JSON.stringify(result.versions)}`);
-check("…Ann's site isn't told anything yet", sql(stateA, "SELECT COUNT(*) AS n FROM checked")[0].n === toldBefore);
-check("…and Sam's site checks hers again soon", sql(stateB, "SELECT COUNT(*) AS n FROM check_soon")[0].n === 1);
+check("…Ann's site isn't told anything yet", siteSql(stateA, "SELECT COUNT(*) AS n FROM checked")[0].n === toldBefore);
+check("…and Sam's site checks hers again soon", siteSql(stateB, "SELECT COUNT(*) AS n FROM check_soon")[0].n === 1);
 await sam.goto(`${B}/`);
 check("…without a word on Sam's Home", !(await sam.$(".friend-check")));
 await sam.goto(`${B}/_admin/update`);
 check("…and his Update page says it's all good so far", /Ann Example, .*: all good so far/.test(await text(sam, "#checking")), await text(sam, "#checking"));
 // The next check carries on from where this one got to, and finishes.
-sql(stateB, "UPDATE friend_checks SET checked_at = checked_at - 2 * 86400"); // (not twice in a day; where it got to stays)
-sql(stateA, "DELETE FROM check_tokens");
-sql(stateA, "UPDATE checked SET checked_at = checked_at - 7200");
+siteSql(stateB, "UPDATE friend_checks SET checked_at = checked_at - 2 * 86400"); // (not twice in a day; where it got to stays)
+siteSql(stateA, "DELETE FROM check_tokens");
+siteSql(stateA, "UPDATE checked SET checked_at = checked_at - 7200");
 found = await samsRun();
 result = JSON.parse(found?.result ?? "{}");
 check("…the next check carries on from there, and finishes: all good", found?.verdict === "all good" && result.complete === true
@@ -409,31 +404,31 @@ result = JSON.parse(found?.result ?? "{}");
 check("a token for an account that isn't the one at Ann's address is found out", found?.verdict === "needs a look"
   && (result.problems ?? []).some((p) => p.includes("isn't the one at the site's address")), JSON.stringify(result.problems));
 cf.subdomain = "ann";
-sql(stateB, "UPDATE friend_checks SET seen_at = 1");
+siteSql(stateB, "UPDATE friend_checks SET seen_at = 1");
 
 // --- "please check soon", after an update ------------------------------------------------------------------------------
 check("a friend's site can ask to be checked soon", (await fromAnn("/_p/check-soon", { type: "CheckSoon" })).status === 200
-  && sql(stateB, "SELECT COUNT(*) AS n FROM check_soon")[0].n === 1);
+  && siteSql(stateB, "SELECT COUNT(*) AS n FROM check_soon")[0].n === 1);
 check("…but not a site that isn't a friend", (await stranger(B, "/_p/check-soon", { type: "CheckSoon" })).status === 401);
 check("a site can't say another site's check failed", (await fromSam("/_p/check-failed", { type: "CheckFailed", site: B, found: ["code"] })).status === 400);
-sql(stateA, "DELETE FROM check_tokens");
+siteSql(stateA, "DELETE FROM check_tokens");
 check("…nor say it found something without having been handed a token", (await fromSam("/_p/check-failed", { type: "CheckFailed", site: A, found: ["code"] })).status === 403);
-sql(stateA, `INSERT INTO check_tokens (connection_id, at) VALUES ((SELECT id FROM connections LIMIT 1), ${Math.floor(Date.now() / 1000)})`);
+siteSql(stateA, `INSERT INTO check_tokens (connection_id, at) VALUES ((SELECT id FROM connections LIMIT 1), ${Math.floor(Date.now() / 1000)})`);
 check("…and words of its own aren't taken", (await fromSam("/_p/check-failed", { type: "CheckFailed", site: A, found: ["Reinstall from evil.example"] })).status === 400);
 // Saying it checked and found the site genuine needs a token handed lately too; and other friends' passes don't push
 // a friend's finding out of what's kept before that friend has passed it (2026-12 J1).
-sql(stateA, "DELETE FROM check_tokens");
+siteSql(stateA, "DELETE FROM check_tokens");
 check("a friend's site can't say it checked this one without having been handed a token", (await fromSam("/_p/checked", { type: "Checked", site: A, version: "9.9.9" })).status === 403);
-sql(stateA, `INSERT INTO check_tokens (connection_id, at) VALUES ((SELECT id FROM connections LIMIT 1), ${Math.floor(Date.now() / 1000)})`);
+siteSql(stateA, `INSERT INTO check_tokens (connection_id, at) VALUES ((SELECT id FROM connections LIMIT 1), ${Math.floor(Date.now() / 1000)})`);
 {
   const t = Math.floor(Date.now() / 1000) - 7200;
-  sql(stateA, `INSERT INTO checked (connection_id, name, version, checked_at, problems) VALUES (999, 'Ann Example', '9.9.9', ${t}, '["Its code isn''t the released code."]')`);
-  for (let i = 1; i <= 11; i++) sql(stateA, `INSERT INTO checked (connection_id, name, version, checked_at) VALUES (998, 'Sam Taylor', '9.9.9', ${t + i})`);
+  siteSql(stateA, `INSERT INTO checked (connection_id, name, version, checked_at, problems) VALUES (999, 'Ann Example', '9.9.9', ${t}, '["Its code isn''t the released code."]')`);
+  for (let i = 1; i <= 11; i++) siteSql(stateA, `INSERT INTO checked (connection_id, name, version, checked_at) VALUES (998, 'Sam Taylor', '9.9.9', ${t + i})`);
   const passed = await fromSam("/_p/checked", { type: "Checked", site: A, version: "9.9.9" });
   check("…and ten passes from other friends don't push out a friend's finding that friend hasn't passed", passed.status === 200
-    && sql(stateA, "SELECT COUNT(*) AS n FROM checked WHERE connection_id = 999")[0].n === 1
-    && sql(stateA, "SELECT COUNT(*) AS n FROM checked WHERE connection_id = 998")[0].n <= 10, String(passed.status)); // (the oldest pass went)
-  sql(stateA, "DELETE FROM checked WHERE connection_id IN (998, 999)");
+    && siteSql(stateA, "SELECT COUNT(*) AS n FROM checked WHERE connection_id = 999")[0].n === 1
+    && siteSql(stateA, "SELECT COUNT(*) AS n FROM checked WHERE connection_id = 998")[0].n <= 10, String(passed.status)); // (the oldest pass went)
+  siteSql(stateA, "DELETE FROM checked WHERE connection_id IN (998, 999)");
 }
 
 // --- Ann's site busy (its checks for today used up, by other friends' sites say): not a refusal, until it's always so --
@@ -453,7 +448,7 @@ await sam.goto(`${B}/`);
 check("…but a site that's busy every time, five in a row, can't be checked: Home says so",
   (await text(sam, ".friend-check")).includes("hasn't let yours check it the last 5 times"), await text(sam, ".friend-check"));
 // (Gone again, so what follows counts from a clean slate.)
-sql(stateB, "DELETE FROM friend_checks WHERE json_extract(result, '$.busy') = 1");
+siteSql(stateB, "DELETE FROM friend_checks WHERE json_extract(result, '$.busy') = 1");
 
 // --- Ann stops letting them: three refusals in a row show on Sam's Home ---------------------------------------------
 await ann.goto(`${A}/_admin/update`);
@@ -475,7 +470,7 @@ await sam.goto(`${B}/`);
 check("…and still do after more than five (the last check that got through is kept)", /hasn't let yours check it the last \d+ times/.test(await text(sam, ".friend-check")));
 
 // Ann's side of it: her site notes Sam's site tried (once a day at most), and says so.
-const tried = JSON.parse(sql(stateA, "SELECT value FROM settings WHERE key = 'check_attempts'")[0]?.value ?? "{}");
+const tried = JSON.parse(siteSql(stateA, "SELECT value FROM settings WHERE key = 'check_attempts'")[0]?.value ?? "{}");
 check("Ann's site notes that Sam's site tried, once (not a write for every try)", Object.keys(tried).length === 1, JSON.stringify(tried));
 await ann.goto(`${A}/_admin/update`);
 check("…and her Update page says so, next to the offer to let them", (await text(ann, "#check-attempts")).includes("Sam Taylor's site has tried to check yours lately")
@@ -484,7 +479,7 @@ check("…and her Update page says so, next to the offer to let them", (await te
 await ann.goto(`${A}/`);
 check("Home doesn't remind a site that's only just been set up", !(await ann.$("#look-after")));
 // …but once it's a few days old, once.
-sql(stateA, `UPDATE credentials SET created_at = created_at - ${4 * 86400}`);
+siteSql(stateA, `UPDATE credentials SET created_at = created_at - ${4 * 86400}`);
 await ann.goto(`${A}/`);
 const reminder = await text(ann, "#look-after");
 check("a few days on, Home reminds her once, saying Sam's site tried, with a way to set it up",
@@ -493,10 +488,10 @@ check("a few days on, Home reminds her once, saying Sam's site tried, with a way
 await ann.click("#look-after button"); // in place (ui.js data-inplace)
 await ann.waitForFunction(() => !document.getElementById("look-after"), { timeout: 10000 }).catch(() => {});
 await ann.goto(`${A}/`);
-check("…and after Not now, never again", !(await ann.$("#look-after")) && sql(stateA, "SELECT COUNT(*) AS n FROM settings WHERE key = 'look_after_reminded'")[0].n === 1);
+check("…and after Not now, never again", !(await ann.$("#look-after")) && siteSql(stateA, "SELECT COUNT(*) AS n FROM settings WHERE key = 'look_after_reminded'")[0].n === 1);
 
 // --- a new site's setup: both Allows, one after the other, then on to the site -------------------------------------
-sql(stateB, "UPDATE settings SET value = json_set(value, '$.on', json('false')) WHERE key = 'auto_update'");
+siteSql(stateB, "UPDATE settings SET value = json_set(value, '$.on', json('false')) WHERE key = 'auto_update'");
 allow = null;
 let both = "";
 await continueToCloudflare(sam, async () => {
@@ -528,9 +523,9 @@ await sam.goto(`${B}/_admin/update`);
 await sam.$eval("#checks-more", (d) => { d.open = true; }); // folded away
 await Promise.all([sam.waitForNavigation(), sam.click("form[action='/_admin/checks/checking-off'] button")]);
 again();
-const before = sql(stateB, "SELECT COUNT(*) AS n FROM friend_checks")[0].n;
+const before = siteSql(stateB, "SELECT COUNT(*) AS n FROM friend_checks")[0].n;
 await samsRun(8000);
-check("once Sam stops it, his site checks no one", sql(stateB, "SELECT COUNT(*) AS n FROM friend_checks")[0].n === before);
+check("once Sam stops it, his site checks no one", siteSql(stateB, "SELECT COUNT(*) AS n FROM friend_checks")[0].n === before);
 
 // --- the owner's own check, by hand (afterwrd.app/check/) --------------------------------------------------------------
 await ann.goto(`${A}/_admin/update#checking`);
@@ -547,7 +542,4 @@ check("another site can't say the owner checked it", (await fetch(`${A}/_admin/c
   headers: { Cookie: `__Host-session=${annCookie}`, Origin: "https://evil.example" } })).status === 403);
 
 check("no page errors", errors.length === 0, errors.join(" | "));
-await browser.close();
-const failed = results.filter((ok) => !ok).length;
-console.log(failed ? `${failed} of ${results.length} checks failed` : `All ${results.length} checks passed`);
-process.exit(failed ? 1 : 0);
+await finish(browser);

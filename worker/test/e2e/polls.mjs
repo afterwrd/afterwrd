@@ -4,26 +4,18 @@
 // itself or when its writer closes it; forged answers are refused. Then the same in a group, where only the writer's
 // site is told who chose what, and leaving takes a member's answers with them.
 //   node polls.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
-import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { befriend, count as n, letInto, newOwner, settled, setUpSigning, siteSql as sql, startSignedGroup } from "./helpers.mjs";
+import {
+  A, B, befriend, C, checks, count as n, G, GROUP_KEY, launch, letInto, newOwner, settled, siteSql, startSignedGroup, text,
+} from "./helpers.mjs";
+const { check, finish } = checks();
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const [, , stateA, stateB, stateC, stateG] = process.argv.slice(2);
-const A = "http://localhost:8787";
-const B = "http://localhost:8788";
-const C = "http://localhost:8789";
-const G = "http://localhost:8790";
-const CODE = "local-test-setup-code";
-const GROUP_KEY = "local-test-group-key";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, options);
-const text = (page, selector = "main") => page.$eval(selector, (m) => m.innerText).catch(() => "");
 const call = (site, path, key, body) => fetch(site + path, { method: body ? "POST" : "GET", redirect: "manual",
   headers: { ...(key && { Authorization: `Bearer ${key}` }), ...(body && { "Content-Type": "application/json" }) }, body: body && JSON.stringify(body) });
 const post = (page, path, body) => page.evaluate(async (p, b) => {
@@ -96,15 +88,15 @@ check("the server says the same", (await signPoll(ann, "Q", { options: ["a"], mu
   && (await signPoll(ann, "Q", { options: [" a", "b"], multiple: 0, closes_at: null })) === 400);
 
 // Ann asks: a signed post with its poll (step 4d: src/posts/itemkinds.js).
-const personOf = (state) => sql(state, "SELECT person FROM own_identity")[0].person;
-const tallyOf = (state, id) => JSON.parse(sql(state, `SELECT tally FROM items WHERE id = '${id}'`)[0]?.tally ?? "null");
+const personOf = (state) => siteSql(state, "SELECT person FROM own_identity")[0].person;
+const tallyOf = (state, id) => JSON.parse(siteSql(state, `SELECT tally FROM items WHERE id = '${id}'`)[0]?.tally ?? "null");
 await ann.goto(`${A}/posts`);
 await ask(ann, "Which Saturday for the walk?", ["Sat 5th", "Sat 12th", "Sat 19th"]);
 let annPoll = await pollIn(ann, "article.own");
 check("Ann's post shows her poll: three options, nobody's answered", annPoll?.options.map((o) => o.name).join() === "Sat 5th,Sat 12th,Sat 19th"
   && counts(annPoll) === "0,0,0" && annPoll.facts.includes("Nobody's answered yet") && annPoll.buttons === 3 && annPoll.canClose, JSON.stringify(annPoll));
-const pollId = sql(stateA, "SELECT id FROM items WHERE content LIKE '%Which Saturday%'")[0]?.id;
-check("…signed, in the post's own record", Boolean(pollId) && JSON.parse(sql(stateA, `SELECT content FROM items WHERE id = '${pollId}'`)[0].content).poll.options.length === 3);
+const pollId = siteSql(stateA, "SELECT id FROM items WHERE content LIKE '%Which Saturday%'")[0]?.id;
+check("…signed, in the post's own record", Boolean(pollId) && JSON.parse(siteSql(stateA, `SELECT content FROM items WHERE id = '${pollId}'`)[0].content).poll.options.length === 3);
 await choose(ann, "article.own", 0);
 annPoll = await pollIn(ann, "article.own");
 check("one tap answers it, with a signed vote", counts(annPoll) === "1,0,0" && chosen(annPoll) === "Sat 5th" && annPoll.facts.includes("1 person answered")
@@ -114,7 +106,7 @@ check("…without a new page", !new URL(ann.url()).hash, ann.url());
 // Bob answers from his Home: his browser signs his vote, and his site passes it on to Ann's.
 // Home shows friends' signed posts from the copies a site keeps (friendcopies.js). Votes and closing send no note, so
 // they reach a friend's Home at its next pull: made due here, so Home asks while it waits.
-const copiesOld = (state) => sql(state, "UPDATE connections SET items_checked_at = NULL");
+const copiesOld = (state) => siteSql(state, "UPDATE connections SET items_checked_at = NULL");
 const card = "article.from-friend";
 copiesOld(stateB);
 await bob.goto(`${B}/`);
@@ -124,14 +116,14 @@ await choose(bob, card, 1);
 bobPoll = await pollIn(bob, card);
 check("Bob answers it from his own site", counts(bobPoll) === "1,1,0" && chosen(bobPoll) === "Sat 12th", JSON.stringify(bobPoll));
 check("…Ann's site takes his signed vote", tallyOf(stateA, pollId)?.votes[personOf(stateB)] === 2);
-check("…and his site keeps his own copy of it, with her site's receipt", sql(stateB, "SELECT kind, receipt FROM sent").some((r) => r.kind === "vote" && r.receipt));
+check("…and his site keeps his own copy of it, with her site's receipt", siteSql(stateB, "SELECT kind, receipt FROM sent").some((r) => r.kind === "vote" && r.receipt));
 await cat.goto(`${C}/`);
 await choose(cat, card, 1);
 copiesOld(stateB);
 await bob.goto(`${B}/`);
 bobPoll = await pollIn(bob, card);
 check("Bob sees Cat's answer counted", counts(bobPoll) === "1,2,0", JSON.stringify(bobPoll));
-await bob.goto(`${B}/friend/${sql(stateB, "SELECT id FROM connections")[0].id}/posts/${pollId}`);
+await bob.goto(`${B}/friend/${siteSql(stateB, "SELECT id FROM connections")[0].id}/posts/${pollId}`);
 bobPoll = await pollIn(bob, "article.card");
 check("polls are public: everyone who can see it sees who chose what, counted from the votes themselves", /Sat 12th\s+You, Cat Example|Sat 12th\s+Cat Example, You/.test(bobPoll.who ?? "")
   && /Sat 5th\s+Ann Example/.test(bobPoll.who ?? "") && bobPoll.who.includes("Everyone who can see this poll"), bobPoll.who);
@@ -144,7 +136,7 @@ check("Bob changes his mind", counts(bobPoll) === "1,1,1" && chosen(bobPoll) ===
 const catPerson = personOf(stateC);
 const blockCat = (path) => bob.evaluate(async (p, person) => (await fetch(p, { method: "POST", redirect: "manual", body: new URLSearchParams({ person, name: "Cat Example", back: "/" }) })).status, path, catPerson);
 await blockCat("/_admin/blocks");
-await bob.goto(`${B}/friend/${sql(stateB, "SELECT id FROM connections")[0].id}/posts/${pollId}`);
+await bob.goto(`${B}/friend/${siteSql(stateB, "SELECT id FROM connections")[0].id}/posts/${pollId}`);
 bobPoll = await pollIn(bob, "article.card");
 check("a friend's poll counts someone Bob has blocked, unnamed", counts(bobPoll) === "1,1,1" && /someone you've blocked/.test(bobPoll.who ?? "") && !bobPoll.who.includes("Cat Example"), bobPoll.who);
 await blockCat(`/_admin/blocks/${catPerson}/unblock`);
@@ -155,7 +147,7 @@ annPoll = await pollIn(ann, "article.own");
 check("Ann sees who chose what too", /Sat 5th\s+You/.test(annPoll.who ?? "") && /Sat 12th\s+Cat Example/.test(annPoll.who ?? "") && /Sat 19th\s+Bob Example/.test(annPoll.who ?? ""), annPoll.who);
 
 // Forged votes: what Bob's browser could sign, which Ann's site refuses (his site shows why).
-const annForBob = sql(stateB, "SELECT id FROM connections")[0].id;
+const annForBob = siteSql(stateB, "SELECT id FROM connections")[0].id;
 const signVote = (page, path, choices, { version = null, kind = "vote" } = {}) => page.evaluate(async (path, choices, version, kind) => {
   const [{ makeRecord }, { savedKey }] = await Promise.all([import("/static/records.js"), import("/static/browserkey.js")]);
   const doc = new DOMParser().parseFromString(await (await fetch(path)).text(), "text/html");
@@ -186,11 +178,11 @@ annPoll = await pollIn(ann, "article.own");
 check("Ann closes her poll: the totals stay, the buttons go", counts(annPoll) === "1,1,1" && annPoll.buttons === 0 && annPoll.facts.includes("Closed") && !annPoll.canClose, JSON.stringify(annPoll));
 check("…and no answer is taken after, or taken back", (await signVote(bob, bobsPage, [0])) === 400 && (await signVote(bob, bobsPage, [])) === 400
   && tallyOf(stateA, pollId)?.votes[personOf(stateB)] === 4);
-const commentsBefore = sql(stateA, `SELECT comments FROM items WHERE id = '${pollId}'`)[0].comments;
+const commentsBefore = siteSql(stateA, `SELECT comments FROM items WHERE id = '${pollId}'`)[0].comments;
 await bob.goto(`${B}${bobsPage}`);
 await bob.type("article.card .say textarea", "Shame I missed it");
 await Promise.all([settled(bob), bob.click("article.card .say button")]);
-check("…but comments carry on", sql(stateA, `SELECT comments FROM items WHERE id = '${pollId}'`)[0].comments === commentsBefore + 1);
+check("…but comments carry on", siteSql(stateA, `SELECT comments FROM items WHERE id = '${pollId}'`)[0].comments === commentsBefore + 1);
 copiesOld(stateB);
 await bob.goto(`${B}/`);
 bobPoll = await pollIn(bob, card);
@@ -200,7 +192,7 @@ check("Bob sees it closed, his answer still marked", bobPoll.facts.includes("Clo
 const tomorrow = new Date(Date.now() + 86400_000).toISOString().slice(0, 10);
 await ann.goto(`${A}/posts`);
 await ask(ann, "What shall we bring?", ["Sandwiches", "Cake", "Flask of tea"], { multiple: true, closes: tomorrow });
-const multiId = sql(stateA, "SELECT id FROM items WHERE content LIKE '%What shall we bring%'")[0]?.id;
+const multiId = siteSql(stateA, "SELECT id FROM items WHERE content LIKE '%What shall we bring%'")[0]?.id;
 copiesOld(stateB);
 await bob.goto(`${B}/`);
 const multiCard = `#fi${annForBob}-${multiId}`;
@@ -214,11 +206,11 @@ bobPoll = await pollIn(bob, multiCard);
 check("Bob picks two", counts(bobPoll) === "1,0,1" && chosen(bobPoll) === "Sandwiches,Flask of tea", JSON.stringify(bobPoll));
 // Its closing time passes: Bob's copy shows it closed without asking, and Ann's site takes no more.
 const past = Math.floor(Date.now() / 1000) - 1;
-sql(stateB, `UPDATE copies SET content = json_set(content, '$.poll.closes_at', ${past}) WHERE id = '${multiId}'`);
+siteSql(stateB, `UPDATE copies SET content = json_set(content, '$.poll.closes_at', ${past}) WHERE id = '${multiId}'`);
 await bob.goto(`${B}/`);
 bobPoll = await pollIn(bob, multiCard);
 check("a copy of a friend's poll shows it closed once its time has passed", bobPoll.facts.includes("Closed") && bobPoll.ticks === 0, JSON.stringify(bobPoll));
-sql(stateA, `UPDATE items SET content = json_set(content, '$.poll.closes_at', ${past}) WHERE id = '${multiId}'`);
+siteSql(stateA, `UPDATE items SET content = json_set(content, '$.poll.closes_at', ${past}) WHERE id = '${multiId}'`);
 check("a poll closes by itself at its time", (await signVote(bob, `/friend/${annForBob}/posts/${multiId}`, [1])) === 400);
 
 // In the download; and deleting the post takes the poll and its votes with it.
@@ -240,7 +232,7 @@ check("the group has three members", n(stateG, "group_members WHERE approved_at 
 
 await bob.goto(`${B}/groups/${bobGroup}`);
 await ask(bob, "Which route?", ["Hills", "Canal"]);
-const gId = sql(stateG, "SELECT id, content FROM items WHERE type = 'post'").find((r) => JSON.parse(r.content).poll)?.id;
+const gId = siteSql(stateG, "SELECT id, content FROM items WHERE type = 'post'").find((r) => JSON.parse(r.content).poll)?.id;
 const gCard = `#gi-${gId}`;
 check("Bob asks a poll in the group, signed into his post, hosted by the group", Boolean(gId) && n(stateB, `sent WHERE item = '${gId}' AND kind = 'item'`) === 1);
 await ann.goto(`${A}/groups/${annGroup}`);
@@ -255,11 +247,11 @@ await bob.goto(`${B}/groups/${bobGroup}/posts/${gId}`);
 const bobGPoll = await pollIn(bob, gCard);
 check("Bob, who asked, sees who too, and can close it", /Hills\s+Ann Example/.test(bobGPoll?.who ?? "") && /Canal\s+Cat Example/.test(bobGPoll?.who ?? "") && bobGPoll.canClose, bobGPoll?.who);
 // A group can't change what Bob asked.
-const gContent = sql(stateG, `SELECT content FROM items WHERE id = '${gId}'`)[0].content;
-sql(stateG, `UPDATE items SET content = '${gContent.replace("Hills", "Bob says vote for me").replace(/'/g, "''")}', changed_at = changed_at + 1 WHERE id = '${gId}'`);
+const gContent = siteSql(stateG, `SELECT content FROM items WHERE id = '${gId}'`)[0].content;
+siteSql(stateG, `UPDATE items SET content = '${gContent.replace("Hills", "Bob says vote for me").replace(/'/g, "''")}', changed_at = changed_at + 1 WHERE id = '${gId}'`);
 await bob.goto(`${B}/groups/${bobGroup}`);
 check("a group can't change the options Bob asked", (await pollIn(bob, gCard))?.options[0].name === "Hills");
-sql(stateG, `UPDATE items SET content = '${gContent.replace(/'/g, "''")}' WHERE id = '${gId}'`);
+siteSql(stateG, `UPDATE items SET content = '${gContent.replace(/'/g, "''")}' WHERE id = '${gId}'`);
 const catsPage = `/groups/${catGroup}/posts/${gId}`;
 check("only its writer can end it", (await signVote(cat, catsPage, [], { kind: "end" })) === 400);
 check("forged answers are refused", (await signVote(cat, catsPage, [0, 1])) === 400 && (await signVote(cat, catsPage, [5])) === 400);
@@ -270,7 +262,7 @@ check("…and no answer is taken after", (await signVote(cat, catsPage, [0])) ==
 await cat.goto(`${C}/groups/${catGroup}/members`);
 await Promise.all([cat.waitForNavigation(), cat.click('button[data-group-record="leave"]')]);
 check("leaving a group, Cat's signed answer stays, as everything she signed there does", n(stateC, "groups") === 0
-  && Object.keys(JSON.parse(sql(stateG, `SELECT tally FROM items WHERE id = '${gId}'`)[0].tally).votes).length === 2);
+  && Object.keys(JSON.parse(siteSql(stateG, `SELECT tally FROM items WHERE id = '${gId}'`)[0].tally).votes).length === 2);
 await bob.goto(`${B}/groups/${bobGroup}`);
 await bob.screenshot({ path: `${OUT}/poll-group.png`, fullPage: true });
 await bob.setViewport({ width: 390, height: 844 });
@@ -278,5 +270,4 @@ await bob.goto(`${B}/`);
 await bob.screenshot({ path: `${OUT}/poll-phone.png`, fullPage: true });
 
 check("no script errors", errors.length === 0, errors.join("; "));
-await browser.close();
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);

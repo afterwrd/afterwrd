@@ -7,38 +7,25 @@
 //   node events.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
 import { createECDH, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import puppeteer from "puppeteer-core";
 import { fileURLToPath } from "node:url";
-import { befriend, count as n, letInto, newOwner, settled, setUpSigning, siteSql as sql, startSignedGroup } from "./helpers.mjs";
+import {
+  A, B, befriend, C, checks, count as n, G, GROUP_KEY, launch, letInto, newOwner, settled, siteSql, startSignedGroup, text, waitFor,
+} from "./helpers.mjs";
 import { signCall } from "../../src/signed/signedcalls.js";
+const { check, finish } = checks();
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const [, , stateA, stateB, stateC, stateG] = process.argv.slice(2);
-const A = "http://localhost:8787";
-const B = "http://localhost:8788";
-const C = "http://localhost:8789";
-const G = "http://localhost:8790";
-const CODE = "local-test-setup-code";
-const GROUP_KEY = "local-test-group-key";
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
-const waitFor = async (test, ms = 15_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 300))) if (await test()) return true;
-  return false;
-};
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, { ...{ timezone: "Europe/London" }, ...options });
-const text = (page, selector = "main") => page.$eval(selector, (m) => m.innerText).catch(() => "");
 const post = (page, path, body) => page.evaluate(async (p, b) => {
   const res = await fetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
   return { status: res.status, ...(await res.json().catch(() => ({}))) };
 }, path, body);
 const call = (site, path, key, body) => fetch(site + path, { method: body ? "POST" : "GET", redirect: "manual",
   headers: { ...(key && { Authorization: `Bearer ${key}` }), ...(body && { "Content-Type": "application/json" }) }, body: body && JSON.stringify(body) });
-
 
 /** Fills in an event form (the one inside `form`): a title, a day (YYYY-MM-DD), and optionally a time, place and words. */
 async function fill(page, form, { title, day, time = "", place = "", words = "" }) {
@@ -67,10 +54,10 @@ const cat = await owner(C, "Cat Example");
 await befriend(ann, A, bob, B);
 await befriend(ann, A, cat, C);
 check("Ann is friends with Bob and Cat", n(stateA, "connections WHERE approved_at IS NOT NULL") === 2);
-const bobId = sql(stateA, `SELECT id FROM connections WHERE origin = '${B}'`)[0].id;
-const catId = sql(stateA, `SELECT id FROM connections WHERE origin = '${C}'`)[0].id;
-const annOnBob = sql(stateB, "SELECT id FROM connections")[0].id;
-const annOnCat = sql(stateC, "SELECT id FROM connections")[0].id;
+const bobId = siteSql(stateA, `SELECT id FROM connections WHERE origin = '${B}'`)[0].id;
+const catId = siteSql(stateA, `SELECT id FROM connections WHERE origin = '${C}'`)[0].id;
+const annOnBob = siteSql(stateB, "SELECT id FROM connections")[0].id;
+const annOnCat = siteSql(stateC, "SELECT id FROM connections")[0].id;
 const openThread = async (page, card) => {
   if (!(await page.$(`${card} details.comments[open]`))) await page.click(`${card} details.comments summary`);
   await page.waitForSelector(`${card} .say textarea`, { timeout: 15_000 });
@@ -97,8 +84,8 @@ await ann.type("#composer textarea", "Hello, everyone.");
 await Promise.all([ann.waitForNavigation({ timeout: 60_000 }), ann.click("#composer button.post")]);
 
 // Signed calls as a friend's own site would make them (its hosting key), to see what Ann's site gives each.
-const personOf = (state) => sql(state, "SELECT person FROM own_identity")[0].person;
-const hostingOf = async (state) => crypto.subtle.importKey("pkcs8", Buffer.from(sql(state, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
+const personOf = (state) => siteSql(state, "SELECT person FROM own_identity")[0].person;
+const hostingOf = async (state) => crypto.subtle.importKey("pkcs8", Buffer.from(siteSql(state, "SELECT value FROM settings WHERE key = 'hosting_key'")[0].value, "base64url"),
   { name: "Ed25519" }, false, ["sign"]);
 const asSite = async (state, from, to, path, body = null) => {
   const url = to + path;
@@ -109,9 +96,9 @@ const asSite = async (state, from, to, path, body = null) => {
 };
 const asCat = (path, body) => asSite(stateC, C, A, path, body);
 const asBob = (path, body) => asSite(stateB, B, A, path, body);
-const tallyOf = (id) => JSON.parse(sql(stateA, `SELECT tally FROM items WHERE id = '${id}'`)[0]?.tally ?? "null");
+const tallyOf = (id) => JSON.parse(siteSql(stateA, `SELECT tally FROM items WHERE id = '${id}'`)[0]?.tally ?? "null");
 const answerOf = (id, state) => tallyOf(id)?.answers?.[personOf(state)]?.answer ?? null;
-const copyOf = (state, id) => sql(state, `SELECT content, tally FROM copies WHERE id = '${id}'`)[0];
+const copyOf = (state, id) => siteSql(state, `SELECT content, tally FROM copies WHERE id = '${id}'`)[0];
 
 // --- making one -------------------------------------------------------------------------------------------------------
 
@@ -143,9 +130,9 @@ await tick(ann, "#make", ["Bob Example"]);
 await Promise.all([ann.waitForNavigation({ timeout: 30_000 }), ann.click("#make button.primary")]);
 const key = new URL(ann.url()).pathname.split("/").pop();
 check("making it opens its page", /^[A-Za-z0-9_-]{43}$/.test(key), ann.url());
-check("…a signed item for those invited only, with who's invited", sql(stateA, `SELECT audience FROM items WHERE id = '${key}'`)[0]?.audience === "invited"
-  && sql(stateA, `SELECT connection_id FROM item_guests WHERE item = '${key}'`).map((r) => r.connection_id).join() === String(bobId)
-  && !sql(stateA, `SELECT entries FROM list_pages WHERE list = '${key}'`)[0].entries.includes(personOf(stateB)));
+check("…a signed item for those invited only, with who's invited", siteSql(stateA, `SELECT audience FROM items WHERE id = '${key}'`)[0]?.audience === "invited"
+  && siteSql(stateA, `SELECT connection_id FROM item_guests WHERE item = '${key}'`).map((r) => r.connection_id).join() === String(bobId)
+  && !siteSql(stateA, `SELECT entries FROM list_pages WHERE list = '${key}'`)[0].entries.includes(personOf(stateB)));
 let annEvent = await eventIn(ann);
 check("Ann's page shows her event, as hers, with no answer buttons", annEvent?.title === "Picnic" && annEvent.meta.includes("The park")
   && annEvent.meta.includes("1 invited") && annEvent.meta.includes("Only the people you invite") && annEvent.answers === 0, JSON.stringify(annEvent));
@@ -158,7 +145,7 @@ check("its words change with the event, not the 15-minute edit", !(await ann.$('
 check("Bob's site is told he's invited", await waitFor(() => n(stateB, "notices WHERE kind = 'invite'") === 1));
 check("…and so is his phone (and nothing before: not Ann's post)", await phoneTold(0), String(bobPhone.length));
 check("…and Ann's site notes that the invitation got there", await waitFor(() =>
-  sql(stateA, `SELECT delivery FROM item_guests WHERE connection_id = ${bobId}`)[0]?.delivery === "delivered"));
+  siteSql(stateA, `SELECT delivery FROM item_guests WHERE connection_id = ${bobId}`)[0]?.delivery === "delivered"));
 check("…and keeps a copy for his calendar, not answered yet", JSON.parse(copyOf(stateB, key)?.content ?? "{}").event?.title === "Picnic"
   && !JSON.parse(copyOf(stateB, key).tally ?? "{}").answers?.[personOf(stateB)]);
 await bob.goto(`${B}/activity`);
@@ -176,7 +163,7 @@ check("…and asking for it by its id", (await asCat(`/_p/items/${key}`)).status
 check("…or passing on a comment on it", (await asCat("/_p/records", { sent: { record: "x" } })).status === 400
   && (await asBob(`/_p/items/${key}`)).status === 200);
 check("Cat's site was told nothing", await waitFor(() => n(stateC, "copies") === 1) && n(stateC, "notices WHERE kind != 'post'") === 0,
-  JSON.stringify(sql(stateC, "SELECT kind FROM notices")));
+  JSON.stringify(siteSql(stateC, "SELECT kind FROM notices")));
 await cat.goto(`${C}/`);
 check("…and her Home doesn't show it", !(await text(cat)).includes("Picnic") && (await text(cat)).includes("Hello, everyone."));
 await cat.goto(`${C}/friend/${annOnCat}/posts/${key}`);
@@ -203,7 +190,7 @@ check("…he can change his mind there, in place", answerOf(key, stateB) === "ma
 await openThread(bob, `#fi${annOnBob}-${key}`);
 await bob.type(`#fi${annOnBob}-${key} form.say textarea`, "Can't wait!");
 await Promise.all([settled(bob), bob.click(`#fi${annOnBob}-${key} form.say button`)]);
-check("Bob comments on it; Ann's site keeps it", sql(stateA, `SELECT comments FROM items WHERE id = '${key}'`)[0].comments === 1);
+check("Bob comments on it; Ann's site keeps it", siteSql(stateA, `SELECT comments FROM items WHERE id = '${key}'`)[0].comments === 1);
 const ics = await bob.evaluate((p) => fetch(p).then(async (r) => [r.headers.get("content-type"), await r.text()]), `/friend/${annOnBob}/posts/${key}/event.ics`);
 check("…and can add it to his own calendar", ics[0]?.startsWith("text/calendar") && ics[1].includes("SUMMARY:Picnic") && ics[1].includes("LOCATION:The park"));
 await bob.goto(`${B}/friend/${annOnBob}/posts/${key}`);
@@ -214,12 +201,12 @@ annEvent = await eventIn(ann);
 check("Ann sees Bob's going", /Going\s+Bob Example/.test(annEvent?.answered ?? ""), JSON.stringify(annEvent));
 
 // A friend whose site can't take signed invitations refuses it: Ann sees why.
-sql(stateA, "INSERT INTO connections (id, origin, name, created_at, connected_at, approved_at) VALUES (999, 'https://old.example', 'Old Friend', 1, 1, 1)");
-sql(stateA, `INSERT INTO item_guests (item, connection_id, person, added_at, delivery) VALUES ('${key}', 999, '${"o".repeat(43)}', 1, 'refused')`);
+siteSql(stateA, "INSERT INTO connections (id, origin, name, created_at, connected_at, approved_at) VALUES (999, 'https://old.example', 'Old Friend', 1, 1, 1)");
+siteSql(stateA, `INSERT INTO item_guests (item, connection_id, person, added_at, delivery) VALUES ('${key}', 999, '${"o".repeat(43)}', 1, 'refused')`);
 await ann.goto(`${A}/posts/${key}`);
 check("an invitation a site didn't take says so on Ann's guest list", (await text(ann, ".guests")).includes("Their site didn't take the invitation: it may need updating"));
-sql(stateA, "DELETE FROM item_guests WHERE connection_id = 999");
-sql(stateA, "DELETE FROM connections WHERE id = 999");
+siteSql(stateA, "DELETE FROM item_guests WHERE connection_id = 999");
+siteSql(stateA, "DELETE FROM connections WHERE id = 999");
 
 // --- inviting Cat too ------------------------------------------------------------------------------------------------------
 
@@ -259,7 +246,7 @@ check("Ann moves it an hour later, in a signed change", (await eventIn(ann))?.me
 check("Bob, going, is told", await waitFor(() => n(stateB, "notices WHERE kind = 'changed'") === 1));
 check("…on his phone too", await phoneTold(phoneBefore), String(bobPhone.length));
 check("…and his copy moves with it", JSON.parse(copyOf(stateB, key).content).event.starts_at
-  === JSON.parse(sql(stateA, `SELECT content FROM items WHERE id = '${key}'`)[0].content).event.starts_at);
+  === JSON.parse(siteSql(stateA, `SELECT content FROM items WHERE id = '${key}'`)[0].content).event.starts_at);
 check("Cat, who said no, isn't", n(stateC, "notices WHERE kind = 'changed'") === 0);
 await bob.goto(`${B}/friend/${annOnBob}/posts/${key}`);
 check("Bob's going was said before it moved, and says so", /Going\s+You \(said before it changed\)/.test((await eventIn(bob)).answered), (await eventIn(bob)).answered);
@@ -279,10 +266,10 @@ check("…while Bob's copy has the new words", await waitFor(() => JSON.parse(co
 // --- forged notes and answers ------------------------------------------------------------------------------------------------
 
 const toBob = (body) => asSite(stateA, A, B, "/_p/notes", body);
-const bobSent = sql(stateB, "SELECT record FROM sent WHERE kind = 'answer' LIMIT 1")[0];
+const bobSent = siteSql(stateB, "SELECT record FROM sent WHERE kind = 'answer' LIMIT 1")[0];
 check("a note passing off someone else's record as Ann's post is refused", (await toBob({ v: 2, kind: "item",
   item: { id: "x".repeat(43), sent: JSON.parse(bobSent.record), taken: 1, content: { type: "event" } } })).status === 400);
-const annEntry = JSON.parse(sql(stateA, `SELECT entries FROM list_pages WHERE list = '${key}' ORDER BY page DESC LIMIT 1`)[0].entries).at(-1);
+const annEntry = JSON.parse(siteSql(stateA, `SELECT entries FROM list_pages WHERE list = '${key}' ORDER BY page DESC LIMIT 1`)[0].entries).at(-1);
 check("…as is a change whose receipt doesn't check", (await toBob({ v: 2, kind: "change", item: key,
   entry: { n: annEntry.n, fp: annEntry.fp, taken: annEntry.taken, prev: "", sent: annEntry.sent }, receipt: { bytes: "e30", sig: "x" } })).status === 400);
 // What Cat's browser could sign: Ann's site refuses answers that aren't one of the three, to old versions, or past
@@ -322,8 +309,8 @@ check("…and is told, when next her site asks, that she may no longer see it", 
 // --- a group's events on the calendar too (signed: docs/signed-conversations.md, step 6) -------------------------------------------
 
 const annGroup = await startSignedGroup(ann, { origin: G, setup: GROUP_KEY, name: "Walkers" });
-const groupPerson = sql(stateG, "SELECT person FROM own_identity")[0].person;
-const groupItem = (title) => sql(stateG, "SELECT id, content, tally FROM items WHERE type = 'post'").find((r) => JSON.parse(r.content).event?.title === title);
+const groupPerson = siteSql(stateG, "SELECT person FROM own_identity")[0].person;
+const groupItem = (title) => siteSql(stateG, "SELECT id, content, tally FROM items WHERE type = 'post'").find((r) => JSON.parse(r.content).event?.title === title);
 await ann.goto(`${A}/groups/${annGroup}/calendar?month=${picnicMonth}`);
 check("a group's calendar is a month grid too", Boolean(await ann.$(".calendar .cal-grid")));
 await ann.$eval("details.add-event", (d) => { d.open = true; });
@@ -396,7 +383,7 @@ await Promise.all([settled(ann), ann.click(`#d-${clubDays[1]} .call-off-date but
 check("Ann calls off the second date", clubTally().dates?.[clubDays[1]]?.off && !clubEvent().cancelled);
 check("Bob, going that day, is told", await waitFor(() => n(stateB, `notices WHERE kind = 'cancelled' AND target LIKE '%?date=${clubDays[1]}'`) === 1));
 check("…on his phone too", await phoneTold(phoneBefore), String(bobPhone.length));
-check("…his copy of the event has that date off", JSON.parse(sql(stateB, `SELECT content FROM copies WHERE id = '${club.id}'`)[0].content).event.skipped?.includes(clubDays[1]));
+check("…his copy of the event has that date off", JSON.parse(siteSql(stateB, `SELECT content FROM copies WHERE id = '${club.id}'`)[0].content).event.skipped?.includes(clubDays[1]));
 await bob.goto(`${B}/activity`);
 check("…and Notifications say one date's off", (await text(bob)).includes("called off one date of an event you're going to"));
 await bob.goto(`${B}/groups/${bobGroup}/posts/${club.id}`);
@@ -416,17 +403,17 @@ await Promise.all([ann.waitForNavigation(), ann.click(".event-form button.primar
 check("Bob, who might go, is told it changed", await waitFor(() => n(stateB, "notices WHERE kind = 'changed' AND group_id IS NOT NULL") >= 1));
 check("…on his phone too", await phoneTold(phoneBefore), String(bobPhone.length));
 const londonTime = (t) => new Date(t * 1000).toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
-check("…and his copy moves to 19:30", londonTime(JSON.parse(sql(stateB, `SELECT content FROM copies WHERE id = '${club.id}'`)[0].content).event.starts_at) === "19:30");
+check("…and his copy moves to 19:30", londonTime(JSON.parse(siteSql(stateB, `SELECT content FROM copies WHERE id = '${club.id}'`)[0].content).event.starts_at) === "19:30");
 // Calling off one date at a time is limited to a few a day per event (each tells everyone going that day).
 const real = groupItem("Book club").tally;
 const busy = JSON.parse(real);
 const nowS = Math.floor(Date.now() / 1000);
 for (let i = 1; i <= 9; i++) busy.dates[`2000-01-0${i}`] = { answers: {}, off: { by: groupPerson, at: nowS }, list: null };
-sql(stateG, `UPDATE items SET tally = '${JSON.stringify(busy).replace(/'/g, "''")}' WHERE id = '${club.id}'`);
+siteSql(stateG, `UPDATE items SET tally = '${JSON.stringify(busy).replace(/'/g, "''")}' WHERE id = '${club.id}'`);
 await ann.goto(`${A}/groups/${annGroup}/posts/${club.id}`);
 await Promise.all([settled(ann), ann.click(`#d-${clubDays[3]} .call-off-date button`)]);
 check("calling off an eleventh date in a day is refused", !JSON.parse(groupItem("Book club").tally).dates?.[clubDays[3]]?.off);
-sql(stateG, `UPDATE items SET tally = '${real.replace(/'/g, "''")}' WHERE id = '${club.id}'`);
+siteSql(stateG, `UPDATE items SET tally = '${real.replace(/'/g, "''")}' WHERE id = '${club.id}'`);
 await bob.setViewport({ width: 390, height: 844 });
 await bob.goto(`${B}/groups/${bobGroup}/posts/${club.id}`);
 await bob.screenshot({ path: `${OUT}/events-repeating-phone.png`, fullPage: true });
@@ -450,7 +437,7 @@ await bob.setViewport({ width: 1280, height: 800 });
 await ann.goto(`${A}/posts/${key}`);
 phoneBefore = bobPhone.length;
 await Promise.all([settled(ann), ann.click('.event form[data-sign="event-cancel"] button')]);
-check("Ann calls it off, in a signed change", JSON.parse(sql(stateA, `SELECT content FROM items WHERE id = '${key}'`)[0].content).event.cancelled === true
+check("Ann calls it off, in a signed change", JSON.parse(siteSql(stateA, `SELECT content FROM items WHERE id = '${key}'`)[0].content).event.cancelled === true
   && (await eventIn(ann))?.off);
 check("Bob is told", await waitFor(() => n(stateB, "notices WHERE kind = 'cancelled' AND connection_id IS NOT NULL") === 1));
 check("…on his phone too", await phoneTold(phoneBefore), String(bobPhone.length));
@@ -487,5 +474,4 @@ check("…and his site forgets Ann's events (not the group's)", await waitFor(()
 
 check("no script errors", errors.length === 0, errors.join("; "));
 pushService.close();
-await browser.close();
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);

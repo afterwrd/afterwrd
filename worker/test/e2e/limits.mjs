@@ -8,33 +8,20 @@
 //   node limits.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
 import { createECDH, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import puppeteer from "puppeteer-core";
-import { befriend, count as n, letInto, newOwner, settled, setUpSigning, signedGroupPost, signedGroupRecord, siteCall, siteSql as sql, startSignedGroup } from "./helpers.mjs";
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+import {
+  A, B, befriend, C, checks, count as n, G, GROUP_KEY, launch, letInto, newOwner, settled, signedGroupPost, signedGroupRecord, siteCall, siteSql, sleep, startSignedGroup, text, waitFor,
+} from "./helpers.mjs";
+const { check, finish } = checks();
 
 const [, , stateA, stateB, stateC, stateG] = process.argv.slice(2);
-const A = "http://localhost:8787";
-const B = "http://localhost:8788";
-const C = "http://localhost:8789";
-const G = "http://localhost:8790";
 const PUSH = "http://localhost:8796";
-const CODE = "local-test-setup-code";
-const GROUP_KEY = "local-test-group-key";
 const B_DAY = 30; // run.sh: TEST_DAY_SECONDS on Bob's site
-const results = [];
-const check = (name, ok, extra = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`); };
 const errors = [];
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const waitFor = async (test, ms = 20_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(300)) if (await test()) return true;
-  return false;
-};
 
 // --- people, friends, a group, Cat's phone ----------------------------------------------------------------------------
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
+const browser = await launch();
 const owner = (site, name, options = {}) => newOwner(browser, errors, site, name, options);
-const text = (page, selector = "main") => page.$eval(selector, (m) => m.innerText).catch(() => "");
 const post = (page, path, body) => page.evaluate(async (p, b) => {
   const res = await fetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
   return { status: res.status, ...(await res.json().catch(() => ({}))) };
@@ -80,10 +67,10 @@ const annGroup = await startSignedGroup(ann, { origin: G, setup: GROUP_KEY, name
 const bobGroup = await letInto(ann, A, annGroup, bob, B, stateB);
 const catGroup = await letInto(ann, A, annGroup, cat, C, stateC);
 check("the group has three members", n(stateG, "group_members WHERE approved_at IS NOT NULL") === 3);
-const person = (state) => sql(state, "SELECT person FROM own_identity")[0].person;
+const person = (state) => siteSql(state, "SELECT person FROM own_identity")[0].person;
 const annPerson = person(stateA), bobPerson = person(stateB), catPerson = person(stateC), groupPerson = person(stateG);
-const point = (id) => { const r = sql(stateG, `SELECT n, head FROM lists WHERE id = '${id}'`)[0]; return { n: r.n, h: r.head }; };
-const lastSent = (state, item) => sql(state, `SELECT fp FROM sent WHERE item = '${item}' ORDER BY created_at DESC, rowid DESC LIMIT 1`)[0]?.fp ?? null;
+const point = (id) => { const r = siteSql(stateG, `SELECT n, head FROM lists WHERE id = '${id}'`)[0]; return { n: r.n, h: r.head }; };
+const lastSent = (state, item) => siteSql(state, `SELECT fp FROM sent WHERE item = '${item}' ORDER BY created_at DESC, rowid DESC LIMIT 1`)[0]?.fp ?? null;
 /** A comment on the group's post `item`, signed in `page`'s browser, mentioning `people` ([{name, person}]). */
 const groupComment = (page, groupId, state, item, words, people = []) => signedGroupRecord(page, groupId, { kind: "comment", host: groupPerson, item,
   seen: point(item), prev: lastSent(state, item), ...(people.length && { mentions: people.map((p) => p.person) }) }, { text: words, ...(people.length && { mentions: people }) });
@@ -116,7 +103,7 @@ check("…and Cat's site keeps it, as Ann's", await waitFor(() => mentionsOnC(an
 check("…and it reaches Cat's phone", await waitFor(() => toPhone("cat") === 1), String(toPhone("cat")));
 const walk = await signedGroupPost(ann, annGroup, groupPerson, { type: "post", text: "Walk on Sunday" });
 check("Ann posts in the group", walk.status === 200, JSON.stringify(walk));
-const walkId = sql(stateG, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at DESC LIMIT 1")[0].id;
+const walkId = siteSql(stateG, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at DESC LIMIT 1")[0].id;
 check("Ann mentions Cat again, in the group: a different site", (await groupComment(ann, annGroup, stateA, walkId, "@Cat Example, coming?", catAs)) !== 400);
 check("…kept: Ann's second today", await waitFor(() => mentionsOnC(annPerson) === 2));
 await sleep(2000);
@@ -155,10 +142,10 @@ await annComments(seeds, "And peas");
 await sleep(2000);
 check("…a fourth that day, on either post, isn't taken", annOnC() === 3, String(annOnC()));
 // Deleting what's hers is never held back.
-const seedsId = sql(stateC, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at DESC LIMIT 1")[0].id;
-const beans = sql(stateC, `SELECT fp FROM authored WHERE author = '${annPerson}' AND list = '${seedsId}'`)[0].fp;
-const relay = `/_admin/friend/${sql(stateA, `SELECT id FROM connections WHERE origin = '${C}'`)[0].id}/items/${seedsId}/records`;
-await ann.goto(`${A}/friend/${sql(stateA, `SELECT id FROM connections WHERE origin = '${C}'`)[0].id}/posts/${seedsId}`);
+const seedsId = siteSql(stateC, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at DESC LIMIT 1")[0].id;
+const beans = siteSql(stateC, `SELECT fp FROM authored WHERE author = '${annPerson}' AND list = '${seedsId}'`)[0].fp;
+const relay = `/_admin/friend/${siteSql(stateA, `SELECT id FROM connections WHERE origin = '${C}'`)[0].id}/items/${seedsId}/records`;
+await ann.goto(`${A}/friend/${siteSql(stateA, `SELECT id FROM connections WHERE origin = '${C}'`)[0].id}/posts/${seedsId}`);
 const deleted = await ann.evaluate(async (url, about) => {
   const [{ makeRecord }, { savedKey }] = await Promise.all([import("/static/records.js"), import("/static/browserkey.js")]);
   const d = document.querySelector("form.say").dataset;
@@ -177,7 +164,7 @@ await sleep(1500);
 check("Ann's fourth record in the group today isn't taken", n(stateG, `authored WHERE author = '${annPerson}' AND list != '${groupPerson}'`) === 3, String(fourth));
 const another = await signedGroupPost(ann, annGroup, groupPerson, { type: "post", text: "Another walk" });
 check("…nor a new post (it's a record too)", another.status !== 200 && n(stateG, `authored WHERE author = '${annPerson}' AND list != '${groupPerson}'`) === 3, JSON.stringify(another));
-const catsFp = sql(stateG, `SELECT fp FROM authored WHERE author = '${catPerson}' AND list != '${groupPerson}'`)[0].fp;
+const catsFp = siteSql(stateG, `SELECT fp FROM authored WHERE author = '${catPerson}' AND list != '${groupPerson}'`)[0].fp;
 const removed = await ann.evaluate(async (g, f) => {
   const [{ makeRecord }, { savedKey }] = await Promise.all([import("/static/records.js"), import("/static/browserkey.js")]);
   const key = await savedKey();
@@ -195,8 +182,8 @@ check("…but as the group's owner she can still remove Cat's comment", await wa
 await compose(bob, B, "Ferry times");
 const ferry = await friendCard(ann, A, "Ferry times");
 check("Bob's post reaches Ann's Home", Boolean(ferry));
-const ferryId = sql(stateB, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at DESC LIMIT 1")[0].id;
-const bobConn = sql(stateA, `SELECT id FROM connections WHERE origin = '${B}'`)[0].id;
+const ferryId = siteSql(stateB, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at DESC LIMIT 1")[0].id;
+const bobConn = siteSql(stateA, `SELECT id FROM connections WHERE origin = '${B}'`)[0].id;
 // From the start of a fresh day on Bob's site, so the day doesn't end part way.
 const seconds = () => Date.now() / 1000;
 await sleep(((Math.floor(seconds() / B_DAY) + 1) * B_DAY - seconds() + 0.5) * 1000);
@@ -213,10 +200,10 @@ check("Cat's site, also calling Bob's, isn't held back by Ann's count", (await s
 await ann.goto(`${A}/friend/${bobConn}/posts/${ferryId}`);
 check("opening Bob's post, Ann is told why it won't open", (await text(ann)).includes("Bob Example's site has had a lot of requests from you today. Try tomorrow."),
   (await text(ann)).slice(0, 200).replace(/\s+/g, " "));
-sql(stateA, `UPDATE connections SET items_checked_at = 0 WHERE origin = '${B}'`);
+siteSql(stateA, `UPDATE connections SET items_checked_at = 0 WHERE origin = '${B}'`);
 await ann.goto(`${A}/`);
-check("Ann's Home asks Bob's site again: busy, never \"not answering\"", await waitFor(() => Number(sql(stateA, `SELECT items_checked_at FROM connections WHERE origin = '${B}'`)[0].items_checked_at) > 0)
-  && sql(stateA, `SELECT missing_since FROM connections WHERE origin = '${B}'`)[0].missing_since === null);
+check("Ann's Home asks Bob's site again: busy, never \"not answering\"", await waitFor(() => Number(siteSql(stateA, `SELECT items_checked_at FROM connections WHERE origin = '${B}'`)[0].items_checked_at) > 0)
+  && siteSql(stateA, `SELECT missing_since FROM connections WHERE origin = '${B}'`)[0].missing_since === null);
 await sleep((answer.retry - seconds() + 0.5) * 1000);
 check("the next day there, Ann's site is answered again", (await siteCall(stateA, A, `${B}/_p/items?since=0`)).status === 200);
 
@@ -225,7 +212,7 @@ check("the next day there, Ann's site is answered again", (await siteCall(stateA
 await ann.goto(`${A}/`);
 check("no busy-account box on a quiet week", !(await ann.$("#busy-account")));
 const today = Math.floor(seconds() / 86400);
-const fill = (state, requests) => sql(state, `INSERT INTO usage (day, site, requests, rows_read, rows_written) VALUES
+const fill = (state, requests) => siteSql(state, `INSERT INTO usage (day, site, requests, rows_read, rows_written) VALUES
   ${[0, 1, 2].map((d) => `(${today - d}, '', ${requests}, 0, 0)`).join(", ")}
   ON CONFLICT (day, site) DO UPDATE SET requests = excluded.requests`);
 fill(stateA, 20_000);
@@ -234,14 +221,14 @@ check("Ann's own site at 20% on three days: still nothing", !(await ann.$("#busy
 fill(stateG, 40_000);
 // The group was started as a site already running elsewhere (/_groups/create/local), so its use isn't Ann's account's:
 // her site doesn't keep it. Its pull is waited for, then nothing has been kept.
-const pulledAfter = async (since) => waitFor(() => Number(sql(stateA, `SELECT items_checked_at FROM groups WHERE id = ${annGroup}`)[0].items_checked_at) >= since);
+const pulledAfter = async (since) => waitFor(() => Number(siteSql(stateA, `SELECT items_checked_at FROM groups WHERE id = ${annGroup}`)[0].items_checked_at) >= since);
 const askedAt = Math.floor(seconds());
-sql(stateA, `UPDATE groups SET items_checked_at = 0 WHERE id = ${annGroup}`);
+siteSql(stateA, `UPDATE groups SET items_checked_at = 0 WHERE id = ${annGroup}`);
 await ann.goto(`${A}/groups/${annGroup}`);
 check("a group whose site Ann's didn't make can't count towards her account", await pulledAfter(askedAt)
   && n(stateA, "usage WHERE site LIKE 'group:%'") === 0);
 // As if Ann's site had made the group's Worker in her account (groupsites.js).
-sql(stateA, `UPDATE groups SET script = 'ann-walkers', items_checked_at = 0 WHERE id = ${annGroup}`);
+siteSql(stateA, `UPDATE groups SET script = 'ann-walkers', items_checked_at = 0 WHERE id = ${annGroup}`);
 await ann.goto(`${A}/groups/${annGroup}`);
 check("the group's site reports its own week to its owner's",await waitFor(() => n(stateA, `usage WHERE site = 'group:${annGroup}' AND requests >= 40000`) === 3));
 check("…to its owner only", n(stateC, "usage WHERE site LIKE 'group:%'") === 0);
@@ -253,6 +240,4 @@ check("…and what helps", busy.includes("Closing a group you no longer need fre
 
 check("no script errors", errors.length === 0, errors.join("; "));
 pushService.close();
-await browser.close();
-console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
-process.exit(results.every(Boolean) ? 0 : 1);
+await finish(browser);
