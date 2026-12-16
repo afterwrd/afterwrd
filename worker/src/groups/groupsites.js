@@ -7,7 +7,7 @@
 //   POST /_groups/create/deploy   {account, script, jwt, name, about} -> {id}: the database, the code with a new
 //                                 GROUP_KEY secret, and its workers.dev address; and a row here, waiting to claim it
 //   POST /_groups/create/wait     {id} -> {ready}: whether it's answering yet
-//   POST /_groups/create/claim    {id} -> {id}: this site becomes the group's owner (membership.js)
+//   POST /_groups/create/claim    {id} -> {id}: this site becomes the group's owner (claimGroup)
 //   POST /_groups/create/local    {origin, setup, name, about} -> {id}: a group's site already running, instead of the
 //                                 steps before claiming: on a self-hosted server (hosting.js), one made there by a
 //                                 command, from the address and setup code it gave; or, testing, one on this computer
@@ -18,14 +18,15 @@
 import pkg from "../../package.json";
 import { tokenFor } from "../update/cloudflare.js";
 import { api, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, uploadAssets, whereAmI, workerSettings } from "../update/deploy.js";
-import { claimGroup, forgetGroup, groupGoneHere } from "./membership.js";
+import { forgetGroup, groupGoneHere } from "./membership.js";
 import { callFriend } from "../signed/calls.js";
 import { MAX_GROUP_ABOUT, MAX_GROUP_NAME } from "../base/limits.js";
 import { siteOrigin } from "../signed/sites.js";
-import { cleanText, json, now, randomToken, Refusal, readJson } from "../base/util.js";
+import { cleanName, cleanText, json, now, randomToken, readJson, Refusal } from "../base/util.js";
 import { selfHosted } from "../base/hosting.js";
 import { GROUP_RELEASE, signedManifest } from "../update/update.js";
 import { ownerName } from "../owner/owner.js";
+import { text, unexpected } from "./groupparse.js";
 
 const SCRIPT_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const ACCOUNT_RE = /^[0-9a-f]{32}$/;
@@ -76,7 +77,7 @@ async function waitForGroup(request, env, url, body) {
   return json({ ready });
 }
 
-/** POST /_groups/create/claim {id} -> {id}: this site becomes the group's owner (membership.js claimGroup). */
+/** POST /_groups/create/claim {id} -> {id}: this site becomes the group's owner (claimGroup). */
 async function claimStartedGroup(request, env, url, body) {
   try {
     return json({ id: await claimGroup(env, url, body.id) });
@@ -175,7 +176,7 @@ const STEPS = {
   "/deploy": { step: deployGroup },
 };
 
-/** A row for a group Worker that's waiting to be claimed: it holds the GROUP_KEY until then (membership.js). */
+/** A row for a group Worker that's waiting to be claimed: it holds the GROUP_KEY until then (claimGroup). */
 async function waitingRow(db, { origin, setup, name, about, script = "", account = "", database = null }) {
   if (typeof setup !== "string" || !setup || typeof name !== "string" || !name.trim()) throw new Refusal("Unexpected details.");
   const row = await db.prepare(`INSERT INTO groups (name, about, created_at, origin, remote_id, host_name, setup, role, script, account, database)
@@ -249,4 +250,24 @@ async function shown(step) {
     // update.js) are plain Errors with words for the owner, so all are shown.
     return json({ error: error.message }, error instanceof Refusal ? error.status : 400);
   }
+}
+
+/**
+ * Claims a group whose Worker this site has just made (groupsites.js): its row here holds the setup code the Worker
+ * was made with, sent in a call signed by this site. Returns the group's id here.
+ */
+export async function claimGroup(env, url, id) {
+  const db = env.DB;
+  const group = await db.prepare("SELECT * FROM groups WHERE id = ? AND joined_at IS NULL AND origin IS NOT NULL AND setup IS NOT NULL")
+    .bind(Number(id)).first();
+  if (!group) throw new Refusal("That group isn't waiting to be set up.");
+  const reply = await callFriend(env, url.origin, String(group.origin), "/_group/claim", {
+    body: { setup: group.setup, name: group.name, about: group.about, owner: await ownerName(db) }, timeout: 25_000,
+  });
+  if (Number(reply.id) !== Number(group.remote_id)) throw unexpected();
+  const row = await db.prepare(`UPDATE groups SET name = ?, about = ?, host_name = ?, setup = NULL, role = 'owner', joined_at = ?
+    WHERE id = ? AND joined_at IS NULL RETURNING id`)
+    .bind(cleanName(reply.name, "A group"), text(reply.about, 2000), cleanName(reply.owner), now(), group.id).first();
+  if (!row) throw unexpected();
+  return Number(row.id);
 }

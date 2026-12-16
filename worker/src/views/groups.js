@@ -189,7 +189,7 @@ ${domain ? html`<form class="card stack" id="start">
 
 /**
  * Starting a group on a self-hosted server (hosting.js): its site is made on the server by a command, which gives its
- * address and a setup code; this site then claims it (groupsites.js /local, then membership.js claimGroup).
+ * address and a setup code; this site then claims it (groupsites.js /local, then claimGroup).
  */
 function selfHostedGroupNewPage(ctx, { maxPhotos, command }) {
   return page(ctx, "Start a group", html`

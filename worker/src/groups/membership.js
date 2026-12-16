@@ -28,25 +28,21 @@ import { backTo } from "../owner/auth.js";
 import { ALBUM_RE, MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES, MAX_PINNED } from "../base/limits.js";
 import { deleteGroupSite, startGroup } from "./groupsites.js";
 import { handleGroupIdentity } from "../groupsite/groupidentity.js";
-import { callFriend, isBehind } from "../signed/calls.js";
+import { isBehind } from "../signed/calls.js";
 import { outbox } from "../base/objects.js";
-import { callGroup, joinPoint, joinSigned, membersPoint, relayGroupRecord, signedGroup, waitingPoint } from "./groupjoin.js";
+import { callGroup, joinPoint, joinSigned, linkInfo, membersPoint, relayGroupRecord, signedGroup, waitingPoint } from "./groupjoin.js";
 import { checkRoles, postSigned, relayToGroup } from "./groupcopies.js";
 import { lookupsWith } from "../friends/friendcopies.js";
 import { identityState, learnPeopleIn, signersIn } from "../signed/identities.js";
 import { checkRecord } from "../signed/recordcheck.js";
 import { checkHead, headOf } from "../signed/lists.js";
 import { messagePage } from "../views/pages.js";
-import { callSite, linkTarget } from "../signed/sites.js";
-import { cleanName, htmlResponse, ID_PATTERN, idOrNull, isId, isSaid, json, now, readJson, Refusal } from "../base/util.js";
-import { ownerName } from "../owner/owner.js";
+import { htmlResponse, ID_PATTERN, idOrNull, isId, isSaid, json, now, readJson, Refusal } from "../base/util.js";
 import { closingOf, groupJoinedSql, groupSignedSql, isAdmin } from "../copies/predicates.js";
-import { parseGroupMembers, text, unexpected } from "./groupparse.js";
+import { parseGroupMembers, text } from "./groupparse.js";
 
 const LIKE_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/like$`);
 const RECORDS_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/records$`);
-
-const LINK_RE = /^\/_join\/([\w-]{40,100})$/;
 
 // --- loading a group for its pages -----------------------------------------------------------------------------------------
 
@@ -100,52 +96,6 @@ export async function loadMembers(env, group) {
     group.origin, group.remote_id, env);
   await refresh(env.DB, group, data.group);
   return data;
-}
-
-// --- joining ---------------------------------------------------------------------------------------------------------
-
-function parseLink(link, url, env) {
-  const target = linkTarget(link, url, env, LINK_RE);
-  if ("problem" in target) {
-    throw new Refusal(target.problem === "own" ? "That link is to this site, not a group." : "That isn't a group invite link. It should look like https://…/_join/…");
-  }
-  return target;
-}
-
-/** What the group an invite link is for says about itself, to show before joining, and to sign a join by. */
-export async function linkInfo(env, url, link) {
-  const target = parseLink(link, url, env);
-  const info = await callSite(target.origin, `/_join/${target.token}/info`);
-  const id = Number(info.id);
-  if (!Number.isSafeInteger(id) || id <= 0) throw unexpected();
-  const joined = await env.DB.prepare(`SELECT id FROM groups WHERE origin = ? AND remote_id = ? AND ${groupJoinedSql()}`)
-    .bind(target.origin, id).first();
-  const person = idOrNull(info.person);
-  if (!person) throw unexpected();
-  const members = info.members && Number.isSafeInteger(info.members.n) && isId(info.members.h)
-    ? { n: info.members.n, h: info.members.h } : null;
-  return { ...target, id, name: cleanName(info.name, "A group"), about: text(info.about, 2000), rules: text(info.rules, 2000), owner: cleanName(info.owner), joined: joined?.id ?? null,
-    person, members };
-}
-
-/**
- * Claims a group whose Worker this site has just made (groupsites.js): its row here holds the setup code the Worker
- * was made with, sent in a call signed by this site. Returns the group's id here.
- */
-export async function claimGroup(env, url, id) {
-  const db = env.DB;
-  const group = await db.prepare("SELECT * FROM groups WHERE id = ? AND joined_at IS NULL AND origin IS NOT NULL AND setup IS NOT NULL")
-    .bind(Number(id)).first();
-  if (!group) throw new Refusal("That group isn't waiting to be set up.");
-  const reply = await callFriend(env, url.origin, String(group.origin), "/_group/claim", {
-    body: { setup: group.setup, name: group.name, about: group.about, owner: await ownerName(db) }, timeout: 25_000,
-  });
-  if (Number(reply.id) !== Number(group.remote_id)) throw unexpected();
-  const row = await db.prepare(`UPDATE groups SET name = ?, about = ?, host_name = ?, setup = NULL, role = 'owner', joined_at = ?
-    WHERE id = ? AND joined_at IS NULL RETURNING id`)
-    .bind(cleanName(reply.name, "A group"), text(reply.about, 2000), cleanName(reply.owner), now(), group.id).first();
-  if (!row) throw unexpected();
-  return Number(row.id);
 }
 
 // --- the owner's part in a group (actions: see util.js Refusal) -----------------------------------------------------------

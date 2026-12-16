@@ -22,6 +22,7 @@ import { Problem, all, first } from "./data.js";
 import { forgetGoneWords } from "./posts.js";
 import { ownHost } from "../owner/owner.js";
 import { friendSql, groupJoinedSql, groupSignedSql } from "../copies/predicates.js";
+import { linkInfo } from "../groups/groupjoin.js";
 
 /** The owner's groups, with comments waiting in each. (What's coming up in them is on Events.) */
 export async function groupsIndex(ctx) {
@@ -126,7 +127,7 @@ export async function groupJoin(ctx, params) {
   // so another site can't make this one fetch an address of its choosing just by being visited.
   if (ctx.fromElsewhere) return { confirm: true, link };
   try {
-    const info = await membership.linkInfo(ctx.env, ctx.url, link);
+    const info = await linkInfo(ctx.env, ctx.url, link);
     if (info.joined) return Response.redirect(`${ctx.url.origin}/groups/${info.joined}`, 302);
     return { info, link };
   } catch (error) {

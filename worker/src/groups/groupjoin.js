@@ -17,11 +17,13 @@ import { MemberRules } from "../groupsite/memberrules.js";
 import { ownDelegation, stampOwnRecord } from "../owner/keys.js";
 import { recordOf } from "../../public/static/records.js";
 import { decode, fromB64url } from "../../public/static/signed.js";
-import { isId, now, Refusal } from "../base/util.js";
+import { cleanName, idOrNull, isId, now, Refusal } from "../base/util.js";
 import { keepSent as keepSentAs, TAKEN_SQL, willRetry } from "../friends/sentchecks.js";
 import { admit } from "../base/allowances.js";
 import { ownerName, ownHost, ownOrigin, ownProfile } from "../owner/owner.js";
-import { groupSignedSql, isAdmin } from "../copies/predicates.js";
+import { groupJoinedSql, groupSignedSql, isAdmin } from "../copies/predicates.js";
+import { callSite, linkTarget } from "../signed/sites.js";
+import { text, unexpected } from "./groupparse.js";
 
 /** The owner's newest record on a group's members list that this site sent (what their next one follows). */
 const lastSent = async (db, list) => (await db.prepare(`SELECT fp FROM sent WHERE item = ? AND ${TAKEN_SQL} ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(list).first())?.fp ?? null;
@@ -230,4 +232,31 @@ export async function signedRole(env, group) {
   if (!isAdmin(group)) return "member";
   const checked = await membersAgain(env, group);
   return checked?.rules.roleOf(me.person) === "admin" ? "admin" : "member";
+}
+
+// --- an invite link, read before joining -----------------------------------------------------------------------------
+
+const LINK_RE = /^\/_join\/([\w-]{40,100})$/;
+function parseLink(link, url, env) {
+  const target = linkTarget(link, url, env, LINK_RE);
+  if ("problem" in target) {
+    throw new Refusal(target.problem === "own" ? "That link is to this site, not a group." : "That isn't a group invite link. It should look like https://…/_join/…");
+  }
+  return target;
+}
+
+/** What the group an invite link is for says about itself, to show before joining, and to sign a join by. */
+export async function linkInfo(env, url, link) {
+  const target = parseLink(link, url, env);
+  const info = await callSite(target.origin, `/_join/${target.token}/info`);
+  const id = Number(info.id);
+  if (!Number.isSafeInteger(id) || id <= 0) throw unexpected();
+  const joined = await env.DB.prepare(`SELECT id FROM groups WHERE origin = ? AND remote_id = ? AND ${groupJoinedSql()}`)
+    .bind(target.origin, id).first();
+  const person = idOrNull(info.person);
+  if (!person) throw unexpected();
+  const members = info.members && Number.isSafeInteger(info.members.n) && isId(info.members.h)
+    ? { n: info.members.n, h: info.members.h } : null;
+  return { ...target, id, name: cleanName(info.name, "A group"), about: text(info.about, 2000), rules: text(info.rules, 2000), owner: cleanName(info.owner), joined: joined?.id ?? null,
+    person, members };
 }
