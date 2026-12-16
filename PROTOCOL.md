@@ -1966,7 +1966,7 @@ post has to go.
 
 **Seeing a photo.** A friend may see a photo item, and read its list, exactly when they may see the post it is in.
 
-Source: `src/posts/items.js` `checkNewPost`, `takePost`, `removePhoto`; `src/posts/posts.js` `checkPhotos`; `src/base/media.js`
+Source: `src/posts/items.js` `checkNewPost`, `takePost`, `removePhoto`; `src/posts/photofiles.js` `checkPhotos`; `src/base/media.js`
 `MediaStore.receive`, `serve`; `src/posts/share.js` `signedFile`, `signedFor`; `src/friends/friendhost.js` `itemForFriend`,
 `mayCallerSee`; `src/friends/friendcopies.js` `keepCopy`, `signedNow`; `public/static/compose.js`; `public/static/upload.js`.
 
@@ -2944,7 +2944,7 @@ expires, friend or not.
 A reader of the Facebook archive (8.13) takes a link only if it is exactly `<friend's origin>/files/<sha256>?exp=<1–12
 digits>&sig=<43 characters>` for the file it describes.
 
-Source: `src/posts/share.js` `signedFile`, `signedFor`; `src/app.js` `signedFile`, `serveFile`; `src/move/friends.js`
+Source: `src/posts/share.js` `signedFile`, `signedFor`; `src/app.js` `signedFile`, `serveFile`; `src/move/facebookfriends.js`
 `signedLink`.
 
 ### 8.13 The shared Facebook archive and albums
@@ -2977,7 +2977,7 @@ The reader keeps only what it can check: every address must be on the friend's o
 8.12, and it reads at most 100 posts, 2,000 albums and 500 photos per answer, and drops any text longer than it expects.
 
 Source: `src/friends/friendcalls.js`; `src/posts/share.js` `sharePosts`, `sharePost`, `shareAlbums`, `shareAlbum`, `sharePhoto`,
-`ownerActor`, `photoShared`; `src/move/friends.js`; `public/static/activity.js`.
+`ownerActor`, `photoShared`; `src/move/facebookfriends.js`; `public/static/activity.js`.
 
 ### 8.14 Blocking
 
@@ -3400,7 +3400,7 @@ Limits that apply throughout:
 | Entries in a members list | 20,000 | `src/groupsite/memberrules.js` `MAX_MEMBER_ENTRIES` |
 | Group name / about / rules | 100 / 1,000 / 2,000 characters | `MAX_GROUP_NAME`, `MAX_GROUP_ABOUT`, `MAX_GROUP_RULES` |
 | A post's text | 5,000 characters | `MAX_GROUP_TEXT` |
-| A comment's text | 2,000 characters | `src/pages/comments.js` `MAX_COMMENT` |
+| A comment's text | 2,000 characters | `src/pages/notifications.js` `MAX_COMMENT` |
 | Photos in one post | 8 | `MAX_GROUP_PHOTOS` |
 | One photo / one thumbnail | 8,000,000 / 1,000,000 bytes | `PHOTO_BYTES`, `THUMB_BYTES` |
 | All the group's photos | 1,000,000,000 bytes | `GROUP_BYTES` |
@@ -3906,7 +3906,7 @@ These are friend-style links (section 8) keyed by the member's row number. They 
 and work only while that member is in. Anyone else's request for a file is refused.
 
 Source: `src/groupsite/groupposts.js` `newPost`; `src/groupsite/groups.js` `copyPhotos`; `src/groups/groupcopies.js` `postSigned`;
-`src/move/friends.js` `signedLink`; `src/posts/share.js` `signedFile`, `signedFor`.
+`src/move/facebookfriends.js` `signedLink`; `src/posts/share.js` `signedFile`, `signedFor`.
 
 ### 10.11 Mentions and @here
 
