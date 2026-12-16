@@ -116,7 +116,7 @@ Views live in [`src/views/`](../worker/src/views/), one file per area:
 | `reports.js` | telling someone about something, and Things to look at |
 | `devices.js`, `import.js`, `export.js`, `update.js`, `checks.js` | the owner's tools: Your devices, Import, Download everything, Update, and what a friend's check found |
 | `pages.js` | the pages for people who aren't signed in (sign-in, device links, messages) |
-| `layout.js` | the page frame (`page`, `layout`) |
+| `layout.js` | the page frame (`page`, and `pageDocument`, the whole document it goes in) |
 | `nav.js` | the header and menus |
 | `assets.js`, `icons.js` | a script's or stylesheet's fingerprinted address, integrity value and the import map; the icons |
 | `parts.js` | pieces used everywhere: cards, threads, menus, polls, faces, the friend picker, the pager, the photo viewer (`viewer`), the composer (`composer(kind, …)`) |
