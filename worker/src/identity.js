@@ -169,15 +169,10 @@ export async function readIdentity(chain, firstSeen, at, { owner = null, confirm
   const group = Boolean(genesis?.owner);
   // A group's owner is a person (not another group) whose identity this reader can read.
   if (group && (!owner || owner.id !== genesis.owner || owner.problem === "closed" || owner.current.owner)) return null;
-  // A group's documents are signed by a passkey of its owner's (as their identity had it when this reader first saw the
-  // document, or has it now), or with their recovery key.
-  const byOwnerPasskey = async (proof, fp) => {
-    const then = documentAt(owner, firstSeen(fp));
-    return Boolean((await signedByPasskeyOf(then, proof, fp)) || (then !== owner.current && (await signedByPasskeyOf(owner.current, proof, fp))));
-  };
+  const signers = signersFor(group ? owner : null, firstSeen);
   // The first document is signed by one of its own passkeys (a group's: by its owner).
   if (!genesis || genesis.seq !== 0 || genesis.cancels || genesis.closed) return null;
-  if (!(group ? await byOwnerPasskey(chain[0].sig?.passkey, genesisFp) : await signedByPasskeyOf(genesis, chain[0].sig?.passkey, genesisFp))) return null;
+  if (!(await signers.byPasskey(genesis, chain[0].sig?.passkey, genesisFp))) return null;
   // history: each document that came into effect, and from when (by this reader's clock), so something signed in the
   // past is checked against the identity as it was then (documentAt), not as it is now.
   const state = { id: genesisFp, current: genesis, currentFp: genesisFp, pending: null, pendingFp: null, pendingByRecovery: false, effectiveAt: null, problem: null,
@@ -188,10 +183,16 @@ export async function readIdentity(chain, firstSeen, at, { owner = null, confirm
   // cancel it after.
   const settle = (when) => {
     if (!state.pending) return;
-    let from = state.effectiveAt;
     const said = confirmed ? confirmed(state.pendingFp) ?? null : null;
-    if (said) from = Math.min(state.effectiveAt, said);
-    else if (!((own || !confirmed || said === 0) && when >= state.effectiveAt)) return;
+    // The identity's own site has said the change took effect there: it has, here too, from then (or its 7 days, if sooner).
+    const confirmedThere = Boolean(said);
+    // Otherwise this site decides by the 7 days alone: when it's the identity's own site, or reads the chain as that
+    // site does (no `confirmed`), or the change was first seen here before 2.8.0, when it didn't ask (`said` 0)...
+    const decidesHere = own || !confirmed || said === 0;
+    // ...and they've passed by `when`.
+    const waitedItsDays = when >= state.effectiveAt;
+    if (!confirmedThere && !(decidesHere && waitedItsDays)) return;
+    const from = confirmedThere ? Math.min(state.effectiveAt, said) : state.effectiveAt;
     state.history.push({ doc: state.pending, from });
     state.current = state.pending; state.currentFp = state.pendingFp;
     state.pending = state.pendingFp = state.effectiveAt = null; state.pendingByRecovery = false;
@@ -208,10 +209,8 @@ export async function readIdentity(chain, firstSeen, at, { owner = null, confirm
     settle(Math.min(at, firstSeen(fp)));
     if (state.current.closed) { state.problem = "closed"; break; }
     const before = state.current;
-    const recoveryKey = group ? owner.current.recovery : before.recovery;
-    const byRecovery = typeof sig?.recovery === "string" && (await checkAs("identity", recoveryKey, bytes, sig.recovery));
-    const byPasskey = !byRecovery && sig?.passkey
-      && (group ? await byOwnerPasskey(sig.passkey, fp) : await signedByPasskeyOf(before, sig.passkey, fp));
+    const byRecovery = typeof sig?.recovery === "string" && (await checkAs("identity", signers.recoveryOf(before), bytes, sig.recovery));
+    const byPasskey = !byRecovery && sig?.passkey && (await signers.byPasskey(before, sig.passkey, fp));
     if (state.pending) {
       // While a change waits, the only thing that counts is cancelling it: the document before it, again.
       const allowed = state.pendingByRecovery ? byRecovery : byRecovery || byPasskey;
@@ -241,6 +240,31 @@ export async function readIdentity(chain, firstSeen, at, { owner = null, confirm
   if (!state.problem) state.clean = chain.length;
   settle(at);
   return state;
+}
+
+/**
+ * Who may sign a chain's documents. A person's: a passkey of the document before (`before`), or its recovery key. A
+ * group's: a passkey of its `owner`'s (as their identity had it when this reader first saw the document, or has it
+ * now), or the owner's recovery key, whatever the group's own documents say.
+ * @param {any} owner the group's owner's identity, as this reader reads it; null for a person's own chain
+ * @param {(fp: string) => number} firstSeen
+ */
+function signersFor(owner, firstSeen) {
+  if (!owner) {
+    return { recoveryOf: (before) => before.recovery, byPasskey: (before, proof, fp) => signedByPasskeyOf(before, proof, fp) };
+  }
+  return { recoveryOf: () => owner.current.recovery, byPasskey: (_before, proof, fp) => signedAtOrNow(owner, firstSeen(fp), proof, fp) };
+}
+
+/**
+ * Whether `statement` is signed by a passkey of `state`'s identity as it was at `at` (by this reader's clock), or as it
+ * is now. Then: a passkey removed since still vouches for what it signed before, and one removed already vouches for
+ * nothing after. Now: after a move, the new site's passkey signs from when that site took over, which a reader that
+ * heard of the move later than others would otherwise date a little after.
+ */
+async function signedAtOrNow(state, at, proof, statement) {
+  const then = documentAt(state, at);
+  return Boolean((await signedByPasskeyOf(then, proof, statement)) || (then !== state.current && (await signedByPasskeyOf(state.current, proof, statement))));
 }
 
 /**
@@ -274,14 +298,9 @@ export async function checkDelegation(bytes, proof, state, at) {
   if (!d || d.v !== 2 || d.kind !== "delegation" || d.person !== state.id || !isId(d.key) || !isOrigin(d.origin)
     || !Number.isSafeInteger(d.expires)) return null;
   if (at > d.expires) return null;
-  // Checked against the identity as it was at `at`: a passkey removed since still vouches for what it allowed before
-  // (a comment from an old laptop stays Bob's), and one removed already vouches for nothing after. A passkey that
-  // signs for them now vouches too: after a move, the new site's passkey signs from when that site took over, which
-  // a reader that heard of the move later than others would otherwise date a little after.
+  // Checked against the identity as it was at `at`, or is now (signedAtOrNow): a comment from an old laptop stays Bob's.
   const statement = await fingerprintOf("delegation", bytes);
-  const then = documentAt(state, at);
-  const signed = (await signedByPasskeyOf(then, proof, statement)) || (then !== state.current && (await signedByPasskeyOf(state.current, proof, statement)));
-  return signed ? d.key : null;
+  return (await signedAtOrNow(state, at, proof, statement)) ? d.key : null;
 }
 
 /**
