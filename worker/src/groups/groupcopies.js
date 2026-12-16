@@ -20,7 +20,7 @@ import { mutedAmong } from "../friends/mutes.js";
 import { busyText, busyUntil, isDuplicate } from "../signed/calls.js";
 import { ANSWERS, cleanEvent, eventChanged, eventWhen, hasDate, onDate } from "../posts/calendar.js";
 import { dateTally } from "../posts/itemkinds.js";
-import { cleanLikes, copyAllowance, copyFromRow, countCopies, eventMayFall, groupCopies, keepFrom, LINKS_AGAIN, linksRunningOut, trimCopies } from "../copies/copies.js";
+import { allowedFrom, cleanLikes, copyFromRow, countFrom, eventMayFall, keepFrom, LINKS_AGAIN, linksRunningOut, trimCopies } from "../copies/copies.js";
 import { identityState, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
 import { keepKnown, namesFor } from "../posts/items.js";
 import { checkHead, checkList, dateList, headOf } from "../signed/lists.js";
@@ -112,13 +112,14 @@ async function pullFromGroup(env, from, group, { since: again = null } = {}) {
     const statements = [];
     // Within today's allowance of copies from this group, as for a friend (friendcopies.js: security review 2026-12 E2).
     const sent = Array.isArray(data.items) ? data.items : [];
-    const items = sent.slice(0, Math.min(60, await copyAllowance(db, groupCopies(group.id))));
+    const src = groupSource(group);
+    const items = sent.slice(0, await allowedFrom(db, src, 60));
     let taken = 0;
     for (const item of items) {
-      const kept = await keepFrom(env, groupSource(group), item, data.delegations, rules);
+      const kept = await keepFrom(env, src, item, data.delegations, rules);
       if (kept) { statements.push(kept.statement); taken++; }
     }
-    if (taken) statements.push(countCopies(db, groupCopies(group.id), taken));
+    if (taken) statements.push(countFrom(db, src, taken));
     // Cut short (a page past 60, or today's allowance used): asked again from where this stopped, as for a friend.
     const cut = items.length < sent.length;
     const last = Number(items.at(-1)?.changed_at);
@@ -638,11 +639,12 @@ export async function receiveGroupNote(env, url, work, group, me, note) {
   if (note.kind === "item") {
     // Within today's allowance of copies from this group (as a friend's: notes.js receiveItem): past it, the post comes
     // at the next pull instead.
-    if (!(await copyAllowance(env.DB, groupCopies(g)))) return json({ ok: true }, 202);
+    const src = groupSource(group);
+    if (!(await allowedFrom(env.DB, src, 1))) return json({ ok: true }, 202);
     await learnPeople(env, note.people, note, group);
-    const kept = await keepFrom(env, groupSource(group), note.item, note.delegations, await copyRules(env, group, {}));
+    const kept = await keepFrom(env, src, note.item, note.delegations, await copyRules(env, group, {}));
     if (!kept) return json({ error: "That isn't a post in this group." }, 400);
-    await env.DB.batch([kept.statement, countCopies(env.DB, groupCopies(g), 1)]);
+    await env.DB.batch([kept.statement, countFrom(env.DB, src, 1)]);
     await trimGroup(env, group);
     const id = String(note.item.id);
     const author = kept.record.author;

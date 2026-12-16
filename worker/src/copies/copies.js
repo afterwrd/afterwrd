@@ -1,6 +1,6 @@
 // What this site keeps of other sites' posts (copies), the same for a friend's and a group's: keeping a post as its
 // first record says, checked as it arrives (keepCopy: signed by its writer, for that host, never moved between
-// sources; keepFrom says which); the daily allowance a friend or group may use of this site (copyAllowance, counted in the same batch as the
+// sources; keepFrom says which); the daily allowance a friend or group may use of this site (allowedFrom, counted (countFrom) in the same batch as the
 // keep); the one-statement trim to their newest posts and events still to come (trimCopies); tidying what another
 // site says about a post (likes, tallies); and reading a kept copy back for a page (copyFromRow). Friends' and groups'
 // own files call these with which one it is (friendcopies.js, groupcopies.js).
@@ -33,18 +33,22 @@ export const cleanLikes = (l) => (l && Number.isSafeInteger(l.count) && l.count 
   ? { count: Math.min(l.count, 1e6), people: l.people.filter(isId).slice(0, 200) } : null);
 
 const today = () => Math.floor(now() / 86400);
-/** Where copies came from, as the daily allowance counts them: a friend's site (connections.id) or a group's (groups.id). */
-export const friendCopies = (connectionId) => `c${Number(connectionId)}`;
-export const groupCopies = (groupId) => `g${Number(groupId)}`;
-/** How many more posts this site may copy today from `source` (COPIES_A_DAY, pulls and notes together). */
-export async function copyAllowance(db, source) {
-  const row = await db.prepare("SELECT n FROM copy_allowance WHERE source = ? AND day = ?").bind(source, today()).first();
-  return Math.max(0, COPIES_A_DAY - Number(row?.n ?? 0));
+/**
+ * How many of `n` posts this site may still copy today from `src` (COPIES_A_DAY, pulls and notes together), counted
+ * under the source's key (sources.js: a friend's and a group's apart).
+ * @param {D1Database} db @param {Source} src @param {number} n
+ */
+export async function allowedFrom(db, src, n) {
+  const row = await db.prepare("SELECT n FROM copy_allowance WHERE source = ? AND day = ?").bind(src.key, today()).first();
+  return Math.min(n, Math.max(0, COPIES_A_DAY - Number(row?.n ?? 0)));
 }
-/** The statement counting `n` copies from `source` against today's allowance. */
-export function countCopies(db, source, n) {
+/**
+ * The statement counting `n` copies from `src` against today's allowance: put in the same batch as keeping them.
+ * @param {D1Database} db @param {Source} src @param {number} n
+ */
+export function countFrom(db, src, n) {
   return db.prepare(`INSERT INTO copy_allowance (source, day, n) VALUES (?1, ?2, ?3)
-    ON CONFLICT(source, day) DO UPDATE SET n = n + excluded.n`).bind(source, today(), n);
+    ON CONFLICT(source, day) DO UPDATE SET n = n + excluded.n`).bind(src.key, today(), n);
 }
 
 // When a copy's event has finished, at the latest, from its `content` (as calendar.js finishedAt works it out; for one

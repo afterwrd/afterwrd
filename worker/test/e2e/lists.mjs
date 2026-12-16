@@ -4,7 +4,7 @@
 // bad host tries its luck with readers.
 import { pathToFileURL } from "node:url";
 const { makeRules, signed, readIdentity, makeRecord, checkRecord: checkRecordAsIs, recordTrouble: recordTroubleAsIs, makeStamp, stampKeys, Rules, GroupRules, checkList, signHead, checkHead, PER_AUTHOR, EDIT_SECONDS, takeRecord: takeRecordAsIs, readList, local, MemberRules,
-  forgetPeople, learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed, trimCopies, copyAllowance, countCopies, friendCopies, groupCopies,
+  forgetPeople, learnPeopleIn, signersIn, keepSentKeys, ensureSchema, Outbox, objectNamed, trimCopies, allowedFrom, countFrom, friendSource, groupSource,
   signedMember, withWork, sharePosts, shareAlbum, sharePhoto, shareAlbums, writesCheck, ARCHIVE, chargedTo, LIMITS, testLimits, measure, measured }
   = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 import { DatabaseSync } from "node:sqlite";
@@ -892,10 +892,14 @@ let siteSchema = [];
   await trimCopies(db, "group_id", 3, 50, []);
   check("a group's far-future events go the same way, past its newest 50", raw.prepare("SELECT COUNT(*) AS n FROM copies WHERE group_id = 3").get().n === 50);
   // The daily allowance: by friend or group, apart.
-  await countCopies(db, friendCopies(7), 590).run();
-  await countCopies(db, groupCopies(7), 5).run();
+  const friend7 = friendSource({ id: 7, origin: "https://friend.example", name: "F", identity: null });
+  const group7 = groupSource({ id: 7, origin: "https://group.example", name: "G", identity: "g7" });
+  const group8 = groupSource({ id: 8, origin: "https://group.example", name: "G", identity: "g8" });
+  await countFrom(db, friend7, 590).run();
+  await countFrom(db, group7, 5).run();
   check("copies count against a day's allowance by where they came from: a friend and a group apart",
-    (await copyAllowance(db, friendCopies(7))) === 10 && (await copyAllowance(db, groupCopies(7))) === 595 && (await copyAllowance(db, groupCopies(8))) === 600);
+    (await allowedFrom(db, friend7, 600)) === 10 && (await allowedFrom(db, group7, 600)) === 595 && (await allowedFrom(db, group8, 600)) === 600);
+  check("…and no more are allowed than were asked for", (await allowedFrom(db, friend7, 4)) === 4 && (await allowedFrom(db, group8, 60)) === 60);
   let refused = false; try { await trimCopies(db, "author", 1, 1, []); } catch { refused = true; }
   check("trimming takes only the two columns copies come by", refused);
 }

@@ -17,7 +17,7 @@ import { friendSql } from "../copies/predicates.js";
 import { attempt } from "../base/errors.js";
 import { rememberPicture } from "./friends.js";
 import { friendItems, trimFriend } from "./friendcopies.js";
-import { copyAllowance, countCopies, friendCopies, keepFrom, LINKS_AGAIN, linksRunningOut } from "../copies/copies.js";
+import { allowedFrom, countFrom, keepFrom, LINKS_AGAIN, linksRunningOut } from "../copies/copies.js";
 import { friendSource } from "../copies/sources.js";
 
 export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/signed-conversations.md decision 12)
@@ -134,11 +134,12 @@ async function pullFrom(env, from, connection, { since: again = null } = {}) {
       if (birthday) await keepFriendBirthday(env.DB, Number(connection.id), birthday);
     }
     const statements = [noteAnswer(env.DB, connection)];
+    const src = friendSource(connection, person);
     const sent = Array.isArray(data.items) ? data.items : [];
-    const items = sent.slice(0, Math.min(PAGE_ITEMS, await copyAllowance(env.DB, friendCopies(connection.id))));
+    const items = sent.slice(0, await allowedFrom(env.DB, src, PAGE_ITEMS));
     let taken = 0;
     for (const item of items) {
-      const kept = await keepFrom(env, friendSource(connection, person), item, data.delegations);
+      const kept = await keepFrom(env, src, item, data.delegations);
       if (!kept) continue;
       statements.push(kept.statement);
       count++;
@@ -148,7 +149,7 @@ async function pullFrom(env, from, connection, { since: again = null } = {}) {
     // left out is skipped for good. (Oldest change first; the same second again, as kept copies are only updated.)
     const cut = items.length < sent.length;
     const last = Number(items.at(-1)?.changed_at);
-    if (taken) statements.push(countCopies(env.DB, friendCopies(connection.id), taken));
+    if (taken) statements.push(countFrom(env.DB, src, taken));
     for (const id of Array.isArray(data.gone) ? data.gone.slice(0, 500) : []) {
       if (isId(id)) {
         statements.push(env.DB.prepare("DELETE FROM copies WHERE id = ? AND connection_id = ?").bind(id, connection.id),
