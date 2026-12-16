@@ -1,4 +1,4 @@
-// Mention receipts (afterwrd 2, step 5: docs/signed-conversations.md section 6, decision 18). When the owner here
+// Mention receipts (docs/signed-conversations.md section 6, decision 18). When the owner here
 // mentions someone in a comment on a friend's post, the host's note tells them (notes.js); this site also sends them the
 // host's receipt itself, so they hear even if the host never says, and their site checks the host shows them the same
 // conversation at that point. It's where showing different people different versions of a thread would hurt most: a
@@ -6,7 +6,7 @@
 //   POST /_p/mention   {v: 2, kind: "receipt", host, item, photo?, sent, receipt, delegation, people}
 //     a signed call from the writer's own site: their comment as signed (`sent`), the host's receipt for it (its
 //     signed head where it took it), the delegation behind it, and the writer's identity and signed name (`people`).
-// Taken only about a friend's post (the host must be a friend here), or a post in a group the owner's in (step 6c), and
+// Taken only about a friend's post (the host must be a friend here), or a post in a group the owner's in, and
 // only when it mentions the owner here; anything else gets the same quiet answer, so nobody can learn from it who the
 // owner is friends with. The writer's identity is
 // fetched from their own address only once that much has checked.
@@ -96,7 +96,7 @@ export async function receiveReceipt(request, env, url, work) {
   const host = String(note.host ?? "");
   const item = String(note.item ?? "");
   if (!me || note.v !== 2 || note.kind !== "receipt" || !isId(host) || !isId(item)) return quiet();
-  // Only about a friend's post, or a post in a group the owner's in (step 6c): nothing is fetched or kept for anything else.
+  // Only about a friend's post, or a post in a group the owner's in: nothing is fetched or kept for anything else.
   const connection = await env.DB.prepare(`SELECT * FROM connections WHERE identity = ? AND ${friendSql()}`)
     .bind(host).first();
   const group = !connection && (await env.DB.prepare(`SELECT * FROM groups WHERE identity = ? AND ${groupJoinedSql()} AND origin IS NOT NULL`).bind(host).first());
@@ -146,7 +146,7 @@ export async function receiveReceipt(request, env, url, work) {
 
 // --- checking -----------------------------------------------------------------------------------------------------------
 
-/** As checkReceipts, for a group the owner's in (`group`: its row here), whose site took the comment (step 6c). */
+/** As checkReceipts, for a group the owner's in (`group`: its row here), whose site took the comment. */
 export async function checkGroupReceipts(env, from, group, only = null) {
   const db = env.DB;
   const { results } = only

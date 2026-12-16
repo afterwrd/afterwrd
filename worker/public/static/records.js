@@ -1,6 +1,6 @@
 // Kind of file: shared with the Worker (src/ imports it), behind sign-in. The one rule: it can't touch
 // window, document, localStorage, IndexedDB or fetch, or the Worker fails to load.
-// Records for afterwrd 2 (docs/signed-conversations.md, section 2), shared by the browser, which makes and signs the
+// Records (docs/signed-conversations.md, section 2), shared by the browser, which makes and signs the
 // owner's records with its browser key, and the Worker, which checks every record that arrives (src/records.js).
 //
 // A record is the exact bytes its writer signed (UTF-8 JSON, never rebuilt), with these fields:
@@ -24,16 +24,16 @@
 //                           record, so it can be thrown away for good while the signature still checks
 //   at                      when the writer says they wrote it (shown nowhere: hosts' "taken at" times are)
 //   (like and unlike: v, kind, author, key, host, item and at only: never on a list, so no seen or prev)
-//   before                  for item and comment brought over from afterwrd 1 (until 2.7): when it was first
+//   before                  for item and comment carried over from unsigned posts: when it was first
 //                           written, shown in place of the host's time. No host takes a new one now (src/hosted.js),
 //                           but lists keep those taken then, so they're still read and checked
 // A record's fingerprint (fingerprintOf("record", bytes)) is its id: the same bytes sent twice are the same record.
 import { b64url, concat, decode, encode, fingerprint, fingerprintOf, fromB64url, signAs, utf8 } from "./signed.js";
 
 // `end`: a poll's owner ending its voting (comments carry on); `close` closes a whole item.
-// A group's members list (step 6b: src/members.js): `join` (by the member; content {name}, as they call themselves),
+// A group's members list (src/members.js): `join` (by the member; content {name}, as they call themselves),
 // `approve` and `remove` (by an admin), `role` (by the owner: content {role: "admin" | "member"}), `leave` (by the member).
-// In a group's post (step 6c), an admin's `remove` and `calloff` (an event called off, about the event) carry `role_at`.
+// In a group's post, an admin's `remove` and `calloff` (an event called off, about the event) carry `role_at`.
 // `like` and `unlike` (PROTOCOL.md 7.10): a writer liking a post or photo, or taking it back. Signed like any record, but
 // never on a list: its host keeps it apart, for the item's writer alone (src/likes.js).
 export const KINDS = /** @type {const} */ (["item", "change", "comment", "edit", "delete", "vote", "answer", "close", "remove", "end",
@@ -46,7 +46,7 @@ export const WITH_CONTENT = new Set(["item", "change", "comment", "edit", "vote"
 export const ABOUT = new Set(["edit", "delete", "remove", "approve", "role", "calloff"]);
 /** Kinds that answer a version of the item. */
 const VERSIONED = new Set(["vote", "answer"]);
-/** Kinds that could be brought over from afterwrd 1, with when they were first written (`before`: until 2.7). */
+/** Kinds that could be carried over from unsigned posts, with when they were first written (`before`). */
 const BROUGHT = new Set(["item", "comment"]);
 /** Kinds that may be about one date of a repeating event. */
 const DATED = new Set(["answer", "calloff"]);
@@ -85,7 +85,7 @@ export async function makeRecord(fields, content, key) {
 
 const point = (p) => p === null || (p && Number.isSafeInteger(p.n) && p.n >= 0 && ID_RE.test(p.h ?? ""));
 
-/** When a record says its item or comment was written: when first written, if brought over from afterwrd 1, else `taken`. */
+/** When a record says its item or comment was written: when first written, if carried over from an unsigned post, else `taken`. */
 export const writtenAt = (record, taken) => (Number.isSafeInteger(record?.before) && record.before < taken ? record.before : taken);
 
 /**
@@ -111,8 +111,8 @@ export function parseRecord(bytes) {
   if (r.mentions !== undefined && (!Array.isArray(r.mentions) || r.mentions.length > MAX_MENTIONS || r.mentions.some((m) => !ID_RE.test(m)))) return null;
   if (r.audience !== undefined && (!["item", "change"].includes(r.kind) || r.audience?.kind !== "invited" || !ID_RE.test(r.audience.fp ?? ""))) return null;
   if (r.before !== undefined && (!BROUGHT.has(r.kind) || !Number.isSafeInteger(r.before) || r.before <= 0 || r.before >= r.at)) return null;
-  // A group post brought over from afterwrd 1 (until 2.7) named its number there, so comments made on it before could be
-  // sure they went back on it and nowhere else.
+  // A group post carried over from an unsigned one names its number there (`old`), so comments made on it then are
+  // sure to go back on it and nowhere else.
   if (r.old !== undefined && (r.kind !== "item" || r.before === undefined || !Number.isSafeInteger(r.old) || r.old <= 0)) return null;
   return r;
 }

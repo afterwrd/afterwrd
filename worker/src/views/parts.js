@@ -159,7 +159,7 @@ export function viewer(ctx, { title, picture, close, position = null, prev = nul
 export function pollBlock(ctx, poll, { id, action = null, hidden = {}, closeAction = null, whoNote = "Only you can see this.", whoLink = null,
   sign = /** @type {import("./html.js").Attrs} */ (""), closeSign = /** @type {import("./html.js").Attrs} */ ("") }) {
   // No `action`: read-only, shown as it is.
-  // `sign` and `closeSign` (afterwrd 2: views/items.js): a signed poll's forms' data-sign-* attributes (ui/sign.js).
+  // `sign` and `closeSign` (views/items.js): a signed poll's forms' data-sign-* attributes (ui/sign.js).
   const back = ctx.url.pathname + ctx.url.search;
   const share = (o) => (poll.voters ? Math.round((o.count / poll.voters) * 100) : 0);
   const facts = [

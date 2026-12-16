@@ -63,7 +63,7 @@ export function resultHtml(r, whose = "theirs", by = null) {
   return html`${lines.map((line, i) => html`${i > 0 && "\n"}${line}`)}`;
 }
 
-/** "Last checked by Sam Taylor's site on 9 Nov 2026 (afterwrd 0.34.0)." or "You last checked it yourself on …". */
+/** "Last checked by Sam Taylor's site on 9 Nov 2026 (afterwrd <version>)." or "You last checked it yourself on …". */
 export function checkedWords(last) {
   const day = new Date(last.checked_at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/London" });
   return last.name === null

@@ -1,4 +1,4 @@
-// The owner's keys (afterwrd 2: docs/signed-conversations.md, section 1). Three kinds live with this site:
+// The owner's keys (docs/signed-conversations.md, section 1). Three kinds live with this site:
 // - the hosting key, the site's own (settings 'hosting_key', made on first use): it signs what the site does as host,
 //   and its calls to other sites, never anything as the owner. The owner can give the site a new one (the "hosting"
 //   change below), for when someone else may have had a copy: it's kept beside the old one ('hosting_key_next') and

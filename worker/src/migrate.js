@@ -2,9 +2,9 @@
 // installer (or updated) never needs wrangler. Uses wrangler's own bookkeeping table (d1_migrations), as it always has.
 //
 // A migration is a .sql file in migrations/, run as one batch (one transaction), recorded in the same batch. A new
-// site's database starts from 0000_baseline.sql: the 87 migrations every site from 2.11.0 to 2.14 had, folded into one
-// in 3.0.0. A site that had all 87 already has what the baseline makes, so it's recognised by their names (FOLDED) and
-// goes on from there. One with some of them but not all is from before 2.11: it's too old for this version, which
+// site's database starts from 0000_baseline.sql: 87 earlier migrations, folded into one. A site that had all 87 already
+// has what the baseline makes, so it's recognised by their names (FOLDED) and goes on from there. One with some of
+// them but not all is too old for this version, which
 // changes nothing in it and says so (TooOld; health in auto.js), so an update to here is put back (auto.js
 // switchCarefully) and the site keeps running the version it had.
 //
@@ -21,7 +21,7 @@ import { statements } from "./statements.js";
 import { now } from "./util.js";
 import { isLaterVersion } from "./version.js";
 
-/** What the baseline stands for: the names of the 87 migrations before 3.0.0, as a site that ran them lists them. */
+/** What the baseline stands for: the names of the 87 migrations folded into it, as a site that ran them lists them. */
 export const FOLDED = [
   "0001_schema.sql", "0002_groups.sql", "0003_events.sql", "0004_friend_answers.sql",
   "0005_site_checks.sql", "0006_check_site_fixed.sql", "0007_friend_asks.sql", "0008_checked.sql",
@@ -64,7 +64,7 @@ let ready = null;
 let newer = false;
 let checkedAt = 0;
 
-/** A database from before 2.11 (some of the folded migrations, not all): this version can't bring it up to date. */
+/** A database too old for this version (some of the folded migrations, not all): it can't bring it up to date. */
 export class TooOld extends Error {
   constructor() {
     super("This site's database is from a version of afterwrd before 2.11, too old for this one to update, so nothing in it"
@@ -87,7 +87,7 @@ export async function checkNewer(env) {
 }
 
 /**
- * Whether `applied` (the migrations a database lists) is from before 2.11: some of the folded ones, not all, and not
+ * Whether `applied` (the migrations a database lists) is too old for this version: some of the folded ones, not all, and not
  * the baseline. A new database lists nothing yet.
  * @param {Set<string>} applied
  */
@@ -95,7 +95,7 @@ function tooOld(applied) {
   return applied.size > 0 && !applied.has(BASELINE) && !FOLDED.every((name) => applied.has(name));
 }
 
-/** Asks the database afresh whether it's from before 2.11 (health, in auto.js: an update to here then doesn't count). */
+/** Asks the database afresh whether it's too old for this version (health, in auto.js: an update to here then doesn't count). */
 export async function databaseTooOld(env) {
   const { results } = await env.DB.prepare("SELECT name FROM d1_migrations").all().catch(() => ({ results: [] }));
   return tooOld(new Set(results.map((r) => r.name)));

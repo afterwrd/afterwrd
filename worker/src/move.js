@@ -12,7 +12,7 @@
 // identity) everything signed. The download is the owner's, but could have come from anyone
 // else, so every value is checked as the Facebook import checks its own.
 //
-// afterwrd 2 (step 4f): a site with an identity moves with it. The identity comes first, by a signed change of address
+// A site with an identity moves with it. The identity comes first, by a signed change of address
 // that waits 7 days (movein.js, keys.js); then the download brings its signed posts and their lists too, every list
 // checked against that identity before anything is taken (POST /_admin/import/move/verify), and its friends, who are
 // identities now, with nothing secret about them, the diary's key locked with the recovery code, and the groups they're in
@@ -57,7 +57,7 @@ const SETTINGS = ["sections", "friends_see", "profile_hash", "cover_hash", "birt
 // A site that has anything in these isn't new: moving would mix two sites together, and its rows would be replaced.
 const IN_USE = [...MOVED.filter((t) => t !== "settings"), "connections", "groups", "items", "lists", "sent"];
 // Checked again in the same transaction as the move itself, so nothing made in the meantime (in another tab) is lost.
-// (A chain of EXISTS, not one UNION: D1 allows only a few terms in a compound SELECT.)
+// (A chain of EXISTS, not one UNION: SQLite limits the terms in a compound SELECT.)
 const STILL_NEW = `SELECT CASE WHEN ${IN_USE.map((t) => `EXISTS (SELECT 1 FROM ${t})`).join(" OR ")} THEN json('not new') END`;
 const MAX_TEXT = 1_000_000; // the Facebook archive's own text (its posts can be long)
 const MAX_NAME = 100;
@@ -231,7 +231,7 @@ const RULES = {
   // Only the Facebook import makes posts rows, and it replaces its own by this value: a row with another would never be replaced.
   "posts.source": (v) => v === "facebook",
   "media.source": (v) => v === "facebook" || v === "afterwrd",
-  // afterwrd 2's: ids are fingerprints; addresses are sites' (each list is checked in full before it's taken: movein.js).
+  // Ids are fingerprints; addresses are sites' (each list is checked in full before it's taken: movein.js).
   ...Object.fromEntries(["items.id", "items.author", "items.author_last", "item_photos.photo", "item_photos.post", "item_guests.item",
     "item_guests.person", "item_uninvited.item", "lists.id", "lists.owner", "lists.head", "list_pages.list", "sent.fp", "sent.host",
     "sent.item", "connections.identity", "known_delegations.key", "known_delegations.person", "identities.person", "media.item_id",

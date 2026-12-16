@@ -107,7 +107,7 @@ function autoOnPart(auto, version) {
       itself${auto.early ? ", as soon as it's signed, because you're getting updates first"
       : " once it's been out for three days (one, for a security fix)"}. If one doesn't work, your site goes back to how it was.
       Your groups update with it.${!auto.signed && " (No release is signed yet, so it's waiting for the first.)"}`;
-  // Only a look since they were last turned on: one from before ("Cloudflare no longer allows…") is done with.
+  // Only a look since they were last turned on: an earlier one ("Cloudflare no longer allows…") is done with.
   const lastCheck = auto.lastCheck && !auto.running && !(auto.since && auto.lastCheck.at < auto.since) && html`<p id="auto-last">Last looked ${ago(auto.lastCheck.at)}: ${auto.lastCheck.words}</p>`;
   return html`
 <section class="card" id="auto">

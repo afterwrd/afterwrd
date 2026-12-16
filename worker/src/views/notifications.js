@@ -39,13 +39,13 @@ ${(paging.page > 1 || paging.hasNext) && pager(ctx, paging)}`);
  * raised it, saying what became of it, or, if nobody's looked, where else to turn.
  */
 function reportItem(c, href, label) {
-  // (Notices from before Help said "Getting help".)
+  // (Older notices say "Getting help".)
   const late = c.kind === "reported" && /Staying safe|Getting help/.test(String(c.text ?? ""));
   return notice(c, html`<strong>${c.friend}</strong>: ${c.text} <a href="${late ? "/help#safe" : href}">${late ? "Staying safe" : label}</a>`, { text: false });
 }
 
 /**
- * A comment or mention on a signed post (afterwrd 2: notes.js notices): on a friend's post the owner's in, or on their
+ * A comment or mention on a signed post (notes.js notices): on a friend's post the owner's in, or on their
  * own ("own"). `target` is the post, or <post>/photos/<n> for one of its photos.
  */
 function noticeItem(c) {
@@ -98,13 +98,13 @@ function groupActivityItem(c) {
   if (c.kind === "reported") return reportItem(c, `/groups/${c.connection_id}/posts/${c.target}`, "The post");
   const href = c.kind === "closed" ? `/groups/${c.connection_id}` : `/groups/${c.connection_id}/posts/${c.target}${c.date ? `?date=${encodeURIComponent(c.date)}` : ""}`;
   if (c.kind === "removed" || c.kind === "missing") return sentItem(c, href);
-  // A mention receipt the group's site doesn't bear out (receipts.js, step 6c).
+  // A mention receipt the group's site doesn't bear out (receipts.js).
   if (c.kind === "hidden") {
     return notice(c, html`<strong>${c.friend}'s site</strong> isn't showing you a comment by ${c.name} that mentions you, on
         <a href="${href}">a post</a>. ${c.name}'s site says the group's took it, so you may be shown a different conversation from
         the one ${c.name} saw. It's worth asking whoever runs the group.`, { alert: true, text: false });
   }
-  // Its owner closed the group (step 6e): it goes 30 days after.
+  // Its owner closed the group: it goes 30 days after.
   if (c.kind === "closed") {
     return notice(c, html`<strong>${c.name}</strong> closed <a href="${href}">${c.friend}</a>. You can read it, and delete what you
         wrote there, for 30 days.`, { text: false });

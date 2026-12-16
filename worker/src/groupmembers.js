@@ -1,10 +1,10 @@
-// A group's signed members list, on the group's own site (afterwrd 2, step 6b; the rules are members.js). Members' sites
+// A group's signed members list, on the group's own site (the rules are members.js). Members' sites
 // call it with signed calls (calls.js), recognised by the identity each joined with; it calls them back the same way.
 // group_members is worked out from the list as each record is taken, so the rest of the group (its posts, notes and
 // limits) reads it.
 //   POST /_join/<token>/accept   (signed) {sent, delegation, profile}: the joiner's own `join`, through an invite link
 //   POST /_group/records         (signed, a member) {sent, delegation}: an approve, remove, role, leave, or (the
-//                                owner) close (step 6e: groups.js)
+//                                owner) close (groups.js)
 //   GET  /_group/members         …with `list`: the members list as signed, for members' sites to check
 import { checkCall, signCall } from "./signedcalls.js";
 import { markMemberRemoved } from "./reports.js";

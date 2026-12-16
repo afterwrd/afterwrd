@@ -1,4 +1,4 @@
-// What became of what the owner sent (afterwrd 2, step 7: docs/signed-conversations.md, "7 in detail", section 7
+// What became of what the owner sent (docs/signed-conversations.md, section 7
 // "Checking"). Every record the owner signs for somewhere else (a comment on a friend's post, a post or vote in a group,
 // a group's members list) is kept in `sent`. Their site asks each host, in the background, what became of it: daily for
 // a week, weekly for three months, then monthly, while they're friends or members. Anything removed, or gone with

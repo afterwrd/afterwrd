@@ -1,5 +1,5 @@
-// A browser here that can't sign for the owner: it signed in before afterwrd 2 (so it never made a key), or its key's
-// 30 days ran out while it stayed signed in. One passkey prompt lets it, as at sign-in (src/keys.js browser/start and
+// A browser here that can't sign for the owner: it never made a key (signed in before the owner had an identity here, or
+// before a move), or its key's 30 days ran out while it stayed signed in. One passkey prompt lets it, as at sign-in (src/keys.js browser/start and
 // browser/finish), without signing out.
 // A page with a [data-browser-sign] box (Home, Your devices) shows it only while this browser can't sign; its button
 // does the asking.

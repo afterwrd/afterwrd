@@ -95,10 +95,10 @@ export class Outbox extends DurableObject {
     this.env = { ...counted, DB: remote(counted) };
     // Secrets the site keeps for itself (auto.js), only ever in the object named "vault", never the "outbox" one: the
     // background grant's refresh token, which changes at every use (so it can't be a Worker secret: changing one makes
-    // a new version), and the key its own update steps carry. Here rather than in D1, so they're never in an export, a
+    // a new version), and the key its own update steps carry. Here rather than in the site's database, so they're never in an export, a
     // restored database or anything a page reads.
     this.sql.exec("CREATE TABLE IF NOT EXISTS vault (name TEXT PRIMARY KEY, value TEXT NOT NULL)");
-    // Fat notes about signed posts (notes.js, afterwrd 2): one row per note, not per recipient. `audience` "friends"
+    // Fat notes about signed posts (notes.js): one row per note, not per recipient. `audience` "friends"
     // goes to every friend in turn (`cursor`: the last connection id sent to); otherwise `recipients` lists them
     // (`cursor`: how many have been sent). A recipient that couldn't be reached gets a row in note_retries.
     // A mention receipt ("receipt": receipts.js) goes to people, not friends: `recipients` lists their identities, and

@@ -1,4 +1,4 @@
-// What this site tells friends' sites about the owner's signed posts (afterwrd 2, step 4b: docs/signed-conversations.md),
+// What this site tells friends' sites about the owner's signed posts (docs/signed-conversations.md),
 // only in signed calls from friends' sites (calls.js friendCalling):
 //   GET  /_p/items?since=<t>   the owner's posts changed since `t` (this site's clock), oldest change first, up to 50:
 //                              each with its first record as signed, its words now, how many comments it has, its photos

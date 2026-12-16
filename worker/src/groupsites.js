@@ -246,7 +246,7 @@ async function shown(step) {
     return await step();
   } catch (error) {
     // Not rethrown if it isn't a Refusal, as it should be: what Cloudflare and the release check say (cloudflare.js,
-    // update.js) are still plain Errors with words for the owner, so for now they are all shown (C4, left).
+    // update.js) are plain Errors with words for the owner, so all are shown.
     return json({ error: error.message }, error instanceof Refusal ? error.status : 400);
   }
 }

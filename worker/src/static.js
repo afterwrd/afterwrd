@@ -13,7 +13,7 @@ import { sha256Hex } from "./util.js";
 // list: a file made public in a later release would be reported by friends' sites that haven't updated yet.)
 export const PUBLIC_FONT = /^\/static\/fonts\/[\w-]+\.woff2$/;
 export const PUBLIC_APP = /^\/static\/app\/(manifest\.webmanifest|icon-(180|192|512)\.png|push-sw\.js)$/;
-// And afterwrd 2's signing code (docs/signed-conversations.md), which the sign-in page uses to make this browser's key:
+// And the signing code (docs/signed-conversations.md), which the sign-in page uses to make this browser's key:
 // code only, the same for every site.
 export const PUBLIC_SIGNING = /^\/static\/(signed|browserkey)\.js$/;
 export const isPublicStatic = (/** @type {string} */ pathname) => PUBLIC_FONT.test(pathname) || PUBLIC_APP.test(pathname) || PUBLIC_SIGNING.test(pathname);

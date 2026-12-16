@@ -57,7 +57,7 @@ export async function workerSettings(token, account, script) {
  * The account (of those the token can see) whose Worker serves `hostname` (<script>.<name>.workers.dev), and that
  * Worker's settings: the account whose workers.dev name is <name>, with a Worker called <script>. The name of the
  * Worker alone isn't enough: every install's is called afterwrd, so someone who allows two accounts (a test one,
- * say) can have one in each, and updating the wrong one would leave their own site as it was (0.34.1).
+ * say) can have one in each, and updating the wrong one would leave their own site as it was.
  */
 export async function findWorker(token, hostname) {
   const [script, name, ...rest] = String(hostname).split(".");
@@ -133,8 +133,8 @@ export async function uploadAssets(token, account, script, release, { most = Inf
 
 /**
  * The D1 database bound to a Worker, or null. A group's site has one, made with it (groupsites.js), and it's how this
- * site knows the Worker is still that group's (isGroupWorker). A person's site from before 3.0.0 may still have one,
- * left from before 0.57.0, which its next update or repair leaves behind (unbound, not deleted).
+ * site knows the Worker is still that group's (isGroupWorker). TRANSITION(every site on 3.0.0): a person's site may
+ * still have one, which its next update or repair leaves behind (unbound, not deleted).
  */
 export function existingDatabase(settings) {
   const binding = settings.bindings?.find((b) => b.type === "d1" && b.name === "DB");
@@ -160,7 +160,7 @@ export function databaseToKeep(settings) {
 
 /**
  * The bindings a site's Worker has, as a friend's check writes them: "type NAME", or with the class for a store. (The
- * D1 database, `D1_BINDING`, is apart: a person's site from before 3.0.0 may still have one, and none is given it now.)
+ * D1 database, `D1_BINDING`, is apart: none is given a person's site; TRANSITION(every site on 3.0.0): one may still have one.)
  */
 export const SITE_BINDINGS = ["assets ASSETS", "durable_object_namespace MEDIA MediaStore", "durable_object_namespace OUTBOX Outbox", "version_metadata VERSION"];
 export const D1_BINDING = "d1 DB";
@@ -171,7 +171,7 @@ export const GROUP_SECRETS = new Set([...SITE_SECRETS, "GROUP_KEY"]);
 
 /**
  * Whether a Worker's settings are afterwrd's: its site object (the `Outbox` class) and the key afterwrd gives every
- * Worker it makes (every one has had it since 2.10.0). "group" for a group's site (it has a GROUP_KEY), "site" for a
+ * Worker it makes (every one has it). "group" for a group's site (it has a GROUP_KEY), "site" for a
  * person's, or null.
  * @param {any} settings
  * @returns {"site" | "group" | null}

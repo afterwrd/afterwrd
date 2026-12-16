@@ -100,7 +100,7 @@ const CLIENT = `
   }
 `;
 
-// afterwrd 2's signing code (public/static/signed.js, browserkey.js), loaded when needed: public, so sign-in can use it.
+// Signing code (public/static/signed.js, browserkey.js), loaded when needed: public, so sign-in can use it.
 const SIGNING = `
   const signing = () => Promise.all([import(${JSON.stringify(asset("/static/signed.js"))}), import(${JSON.stringify(asset("/static/browserkey.js"))})]);
 `;
@@ -220,7 +220,7 @@ fingerprint or PIN. There's no password, and this link only works once.</p>
 }
 
 /**
- * Setting up signing (afterwrd 2, keys.js): the recovery code, made here in the browser and shown once, then one passkey
+ * Setting up signing (keys.js): the recovery code, made here in the browser and shown once, then one passkey
  * prompt that signs the owner's first identity document and this browser's key together. Straight after a new site's
  * first passkey ("#setup": then on to its permissions, as afterPasskey), or at an older site's next sign-in. There's no
  * "Not now": without it the site can't reach anyone (app.js sends every page here until it's done).
@@ -318,7 +318,7 @@ Your devices and choose <b>Let it sign for you</b>.</p>
 }
 
 /**
- * Agreeing to move, on the old site (afterwrd 2, step 4f: keys.js): a new site sent the owner here with a move request
+ * Agreeing to move, on the old site (keys.js): a new site sent the owner here with a move request
  * its passkey signed (?move=…). One passkey prompt here signs the change of address, which waits 7 days; then back to
  * the new site, which carries on from there (move.js).
  */

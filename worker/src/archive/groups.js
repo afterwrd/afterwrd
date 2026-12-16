@@ -213,7 +213,7 @@ export async function groupAlbum(ctx, params, id, albumId) {
 }
 
 /**
- * A signed group's post (step 6c), with its comments read from the group and checked. `photo`: one of its photos
+ * A signed group's post, with its comments read from the group and checked. `photo`: one of its photos
  * (from 1), with that photo's own comments instead.
  */
 export async function groupItemPost(ctx, params, id, itemId, photo = null) {
@@ -248,7 +248,7 @@ export async function groupItemPost(ctx, params, id, itemId, photo = null) {
       }
       await ctx.db.prepare("UPDATE copies SET tally = ? WHERE id = ? AND group_id = ?").bind(JSON.stringify(worked.tally), itemId, g.id).run();
     }
-    // A repeating event (step 6d): the date asked for (?date=), or its next, read from the group and checked too, and
+    // A repeating event: the date asked for (?date=), or its next, read from the group and checked too, and
     // its answers counted from what's signed.
     if (item.event?.rrule) {
       const asked = params.get("date");

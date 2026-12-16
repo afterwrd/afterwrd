@@ -1,4 +1,4 @@
-// Checking a record wherever it arrives (afterwrd 2: docs/signed-conversations.md, section 2): at its host, and at
+// Checking a record wherever it arrives (docs/signed-conversations.md, section 2): at its host, and at
 // every reader. The shape and making of records are in public/static/records.js, shared with the browser.
 //
 // A record checks when:

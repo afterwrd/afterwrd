@@ -368,8 +368,7 @@ const knownRelease = async (db) => {
 /**
  * The newer release that's out, if there is one (else null), for the dot on the owner's picture and "Update
  * available" behind it. Uses the copy of the latest version kept in settings, refreshed every 15 minutes or so. The
- * request that refreshes it waits a moment for GitHub's answer, so that page shows it too (before 0.35.1 only the
- * next page did); if GitHub is slow, it finishes after the page is sent. An open page gets the news within 30
+ * request that refreshes it waits a moment for GitHub's answer, so that page shows it too; if GitHub is slow, it finishes after the page is sent. An open page gets the news within 30
  * seconds from live.js asking /_live. With automatic updates on, null: they install it themselves, so there's nothing
  * for the owner to do (the copy is still kept fresh, for Home's notice if a security fix isn't installed in time).
  */

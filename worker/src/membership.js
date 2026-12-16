@@ -99,7 +99,7 @@ export function parseGroup(g, site, n, env) {
       .map((a) => ({ id: a.id, name: a.name.trim(), by: idOrNull(a["afterwrd:by"]) })),
     // How many photos a post there may have, as the group says (never more than this site allows).
     maxPhotos: Number.isSafeInteger(g["afterwrd:maxPhotos"]) && g["afterwrd:maxPhotos"] >= 1 ? Math.min(g["afterwrd:maxPhotos"], MAX_GROUP_PHOTOS) : MAX_GROUP_PHOTOS,
-    // Closed by its owner (step 6e): the fingerprint of their signed `close`, as the group says. Only the close itself, checked,
+    // Closed by its owner: the fingerprint of their signed `close`, as the group says. Only the close itself, checked,
     // closes it here (groupcopies.js groupClosed; membersAgain): never the group's word.
     closedBy: idOrNull(g["afterwrd:close"]),
   };

@@ -2,7 +2,7 @@
 // page, and only ever between friends, in signed calls (calls.js):
 //   POST /_p/version                 {type: "Version"}: a friend's site asks which release this one runs; answered {version}
 //   POST /_admin/checks/versions     the owner asks every friend's site now (the ones asked longest ago, at most ASKED)
-// A friend's site that doesn't know the call (from before it was added) answers a bare "Not found": kept as "older", which is
+// A friend's site that doesn't know the call (an older release) answers a bare "Not found": kept as "older", which is
 // all that can be said of it. What each said, and when, is kept in settings as {<connection id>: {state, version?, at}}.
 import pkg from "../package.json";
 import { callFriend, isBehind } from "./calls.js";

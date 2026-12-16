@@ -1,4 +1,4 @@
-// Other people's identities (afterwrd 2: docs/signed-conversations.md, section 1), and this site's own, as others see it.
+// Other people's identities (docs/signed-conversations.md, section 1), and this site's own, as others see it.
 //   GET /.well-known/afterwrd   this site's owner's identity: every identity document, and nothing else (keys, the
 //                               site's address, a recovery key: no name or picture). Public, so anyone can check
 //                               something the owner signed, wherever they met it.
@@ -426,8 +426,7 @@ async function readOffered(db, chain, owner, { confirmed = false } = {}) {
 }
 
 /**
- * Whether the site at `origin` answers as an afterwrd site does (its public /_version, which every release since
- * 0.17 has: {id}), for a site with no identity at /.well-known/afterwrd: one whose owner hasn't set up signing yet. A site that's gone answers nothing, or something else (Cloudflare's own 404 page).
+ * Whether the site at `origin` answers as an afterwrd site does (its public /_version, which every release has: {id}), for a site with no identity at /.well-known/afterwrd: one whose owner hasn't set up signing yet. A site that's gone answers nothing, or something else (Cloudflare's own 404 page).
  * @param {Env} env @param {string} origin
  */
 export async function answersAsAfterwrd(env, origin) {
@@ -467,8 +466,8 @@ async function stateIn(db, person) {
 // Fetching someone's identity again because a call didn't check with the key known (hostingKeyFor `again`, and a
 // group's refetchLater): at most every 10 minutes for each person, counted in this object's memory so it writes
 // nothing, and REFETCH_A_DAY a day for the whole site (table `refetches`), so naming people this site knows in calls
-// nobody signed can't make it write and fetch without end (security review 2026-12 3m-3). Before, each time wrote
-// `updated_at`, which also put that person in every friend's next answer (friendhost.js learntSince).
+// nobody signed can't make it write and fetch without end (security review 2026-12 3m-3). It doesn't write
+// `updated_at`: that would put the person in every friend's next answer (friendhost.js learntSince).
 const REFETCH_SECONDS = 600;
 const REFETCH_A_DAY = 300;
 /** @type {Map<string, number>} person -> when last fetched again */

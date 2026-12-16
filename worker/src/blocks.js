@@ -1,4 +1,4 @@
-// Blocking (afterwrd 2, step 7c: docs/signed-conversations.md, "Blocking", decision 20, threat model T22): quiet, and
+// Blocking (docs/signed-conversations.md, "Blocking", decision 20, threat model T22): quiet, and
 // by key, so it holds if they move site. A blocked person's notes, replies, mentions and @here are dropped here; their
 // friend asks and introductions of them are dropped as if declined; on the owner's own posts their records aren't
 // taken; their comments and group posts are folded away ("Hidden: someone you've blocked"); polls and events still count

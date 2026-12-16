@@ -1,4 +1,4 @@
-// Polls and events as signed items (afterwrd 2, step 4d: docs/signed-conversations.md, "4d in detail"). The rules, used
+// Polls and events as signed items (docs/signed-conversations.md). The rules, used
 // by the host before it takes a record (items.js recordOn) and when it works an item out again from its list
 // (items.js refreshItem), and by readers counting a friend's poll again from its checked list:
 //   - a poll is a post whose content has `poll: {options, multiple, closes_at}`. A `vote` ({choices: [n…]}, none takes
@@ -8,9 +8,9 @@
 //   - an event is a post whose content is {type: "event", text, event: {title, starts_at, ends_at, all_day, time_zone,
 //     place}}, for those invited (its record's `audience`). The owner's `change` ({event, text}) carries it as it now
 //     is: a change of anything but the words moves its version, which answers name; `event.cancelled` calls it off.
-//     An `answer` ({answer: going | maybe | no}) comes from a guest, while it's neither off nor over. In a group
-//     (step 6c), every member is a guest, and an admin may call it off (`calloff`).
-//   - in a group, an event may repeat (step 6d: its event's `rrule`). Each date has a list of its own (lists.js
+//     An `answer` ({answer: going | maybe | no}) comes from a guest, while it's neither off nor over. In a group,
+//     every member is a guest, and an admin may call it off (`calloff`).
+//   - in a group, an event may repeat (its event's `rrule`). Each date has a list of its own (lists.js
 //     dateList) holding its answers and its calling off (a `calloff` with `date`): dateTally works one out. A date
 //     called off is in the event's `skipped` (worked out from those calloffs, wherever they're sent).
 import { choicesMask } from "./polls.js";
@@ -139,7 +139,7 @@ export function eventShown(content, tally, { viewer = null, names = new Map(), m
         ...(known && { known: p === me || known.has(p) }) }));
     return { going: who("going"), maybe: who("maybe"), cantGo: who("no"), answer: answers.find(([p]) => p === viewer)?.[1].answer ?? null };
   };
-  // A repeating one (a group's, step 6d): each date's answers on their own (calendar.js datesOf), and where each
+  // A repeating one (a group's): each date's answers on their own (calendar.js datesOf), and where each
   // date's list is up to, to sign an answer to it; its dates called off as signed (`skipped`).
   const repeating = e.rrule ? {
     rrule: e.rrule, skipped: Array.isArray(e.skipped) ? e.skipped.filter((d) => hasDate(e, d)) : [],

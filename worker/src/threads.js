@@ -1,4 +1,4 @@
-// Conversations as this site checked them (afterwrd 2, step 9, option 3A: docs/signed-conversations.md), kept so that
+// Conversations as this site checked them (docs/signed-conversations.md), kept so that
 // opening one again asks its host only for what's after the point checked last (copies.checked_n), and checks only
 // that. Without this, every open fetched and checked the whole conversation: in the scale run, a 1,000-vote poll read
 // 3,619 rows on the group's site for each open, and each open on a member's site re-checked every entry.

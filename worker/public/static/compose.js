@@ -180,7 +180,7 @@ form.addEventListener("submit", async (event) => {
     question = readPoll(text);
     labels = readPostLabels();
     audience = readAudience();
-    // (A diary entry takes words and labels only, for now: said before anything's uploaded.)
+    // (A diary entry takes words and labels only: said before anything's uploaded.)
     if (!TO && (DIARY || choice?.value === "me") && (picked.length || question)) {
       throw new Error("Your diary takes words, and labels: photos and polls can't go in it yet.");
     }
@@ -239,7 +239,7 @@ async function postOne(text, files, say, { question, labels, audience }) {
   // In a group, @here (if the words say it) is for everyone in it: the group decides whether it's allowed.
   const here = Boolean(HOST && says(text, "here"));
   // For the owner alone: a diary entry (static/diary.js), locked here before it's signed, words and labels together,
-  // so their site never has them in the clear. Words only, for now: no photos or poll.
+  // so their site never has them in the clear. Words only: no photos or poll.
   let sealed = null;
   if (!TO && (DIARY || choice?.value === "me")) {
     const { diaryKey, seal } = await import("./diary.js");

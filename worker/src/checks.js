@@ -36,9 +36,9 @@ const OTHER_WORKERS = 8; // other Workers looked at (two calls each, within the 
 const RETRY_MS = 1000; // how long a check waits before asking Cloudflare's API again after it stumbles
 // The bindings afterwrd gives a personal site, and the secrets it may have (src/deploy.js: what a site is made with).
 const BINDINGS = [...SITE_BINDINGS, D1_BINDING];
-// The D1 database the site used before it moved into its own object (0.57.0). Allowed, but no longer needed: a site
-// without it isn't missing anything, none is given since 3.0.0, and an older site's first update from 3.0.0 on leaves
-// it behind.
+// TRANSITION(every site on 3.0.0): a person's site may still have a D1 database bound, from before its own object held
+// everything. Allowed, but not needed: a site without it isn't missing anything, none is given now, and the site's
+// next update leaves it behind.
 const NO_LONGER_NEEDED = new Set([D1_BINDING]);
 const SECRETS = SITE_SECRETS;
 

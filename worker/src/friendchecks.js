@@ -12,7 +12,7 @@
 //                                     just after automatic updates' Allow, straight there), which asks for
 //                                     `offline_access workers-scripts.content_read` only (cloudflare.js allowLink)
 //   GET  /_cloudflare/checks-done     back through the relay: posts the code to…
-//   POST /_cloudflare/checks-finish   swaps it for a refresh token, kept in the outbox's vault (never in D1)
+//   POST /_cloudflare/checks-finish   swaps it for a refresh token, kept in the outbox's vault (never in the site's database)
 //   POST /_admin/checks/let-off       forgets it (and says to Revoke in Cloudflare too)
 //   POST /_admin/checks/let-later     "Not now" on Home's offer
 // Friends' sites, in signed calls (friendcalls.js):
@@ -310,7 +310,7 @@ export async function receiveCheckFailed(env, url, peer, body) {
 
 // A check that found something other than a signed release uploaded or made live: something that happened, not how the
 // site is now, so the next check (which starts after it) passes. It stays until the owner puts it away, or a brief swap
-// of the site's code, put back before the next check, would show for only a day or so (security review, 2 Dec 2026).
+// of the site's code, put back before the next check, would show for only a day or so.
 const LASTING = (c) => `EXISTS (SELECT 1 FROM json_each(${c}problems) WHERE value = '${FOUND.upload.replaceAll("'", "''")}')`;
 const PASSED_SINCE = `EXISTS (SELECT 1 FROM checked p WHERE p.problems IS NULL AND p.checked_at > c.checked_at
   AND (p.connection_id = c.connection_id OR p.connection_id IS NULL))`;

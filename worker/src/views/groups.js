@@ -114,7 +114,7 @@ const STEP_SCRIPT = html`
     if (!res.ok) throw new Error(data.error || "Something went wrong.");
     return data;
   }
-  // afterwrd 2 (groupidentity.js): once its site is claimed, one face, fingerprint or PIN signs the group's identity
+  // Signing the group (groupidentity.js): once its site is claimed, one face, fingerprint or PIN signs the group's identity
   // as yours.
   async function signGroup(id) {
     log("Signing it as yours…");

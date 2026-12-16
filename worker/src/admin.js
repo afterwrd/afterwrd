@@ -36,7 +36,7 @@ export const DEVICE_LINK_SECONDS = 3600;
 export async function handleAdmin(request, env, url, owner) {
   if (url.pathname === "/_admin/keys" || url.pathname.startsWith("/_admin/keys/")) return handleKeys(request, env, url, owner);
   if (url.pathname === "/_admin/items" || url.pathname.startsWith("/_admin/items/")) return handleItems(request, env, url, owner);
-  // afterwrd 2: the owner's signed comments on friends' posts, passed on to their sites (friendcopies.js).
+  // the owner's signed comments on friends' posts, passed on to their sites (friendcopies.js).
   // …and their likes on friends' posts and photos (likes.js).
   const liking = FRIEND_ITEM_LIKE_RE.exec(url.pathname);
   if (liking && request.method === "POST") return relayLike(request, env, url, { connectionId: Number(liking[1]), id: liking[2] });
@@ -73,7 +73,7 @@ export async function handleAdmin(request, env, url, owner) {
     await forgetDeviceById(env, forget[1]);
     return Response.redirect(`${url.origin}/_admin`, 303);
   }
-  // "Put it away" on Home's line about friends' sites not answering or not on afterwrd 2 yet: away until that changes.
+  // "Put it away" on Home's line about friends' sites not answering or without an identity yet: away until that changes.
   if (url.pathname === "/_admin/notices/friends-away") {
     const fp = String((await request.formData().catch(() => null))?.get("fp") ?? "");
     if (/^[mu]\d{1,12}(,[mu]\d{1,12}){0,999}$/.test(fp)) {
@@ -198,7 +198,7 @@ const NEW_DEVICE_SECONDS = 14 * 86400;
 // the site was set up), and the owner hasn't since said it was them (settings 'devices_seen', 'devices_seen_row').
 // Which came first goes by the second it was added, then by the order it was stored: two passkeys added in the same
 // second are still told apart (a row's number alone isn't enough, as SQLite can give a deleted row's number again).
-// A 'devices_seen' from before 'devices_seen_row' counts everything in that second as seen, as it always did.
+// A 'devices_seen' without a 'devices_seen_row' counts everything in that second as seen.
 const IS_NEW = `created_at > ?2
   AND (created_at, rowid) > (SELECT created_at, rowid FROM credentials WHERE user_id = ?1 ORDER BY created_at, rowid LIMIT 1)
   AND (created_at, rowid) > (COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'devices_seen'), 0),

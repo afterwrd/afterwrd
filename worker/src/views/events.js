@@ -66,7 +66,7 @@ export function eventBlock(ctx, e, { href, full = false, answer = null, ics = nu
 }
 
 /**
- * A repeating event in a signed group's post (step 6d), as repeatingBlock draws one: its next date (or the one asked
+ * A repeating event in a signed group's post, as repeatingBlock draws one: its next date (or the one asked
  * for) on a card, every date still to come on its own page, each answered on its own. Each form is signed for that
  * date's own list: `sign(kind, d)` gives a form's data-sign-* attributes ("answer"; "calloff", or "" if the owner here
  * may not call that date off; "cancel-all" for calling off the whole of it, or ""). The page shows the dates' answers

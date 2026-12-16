@@ -27,7 +27,7 @@ import { SETTING, setSetting } from "./settings.js";
 // Of the Facebook download, what friends' sites can be shown (share.js), if the owner says so.
 const FRIENDS_CAN_SEE = ["posts", "photos"];
 
-// D1 limits statements to 100 KB of UTF-8; a JavaScript character is at most 3 bytes of it.
+// The site's SQLite (as D1 for a group) limits statements to 100 KB of UTF-8; a JavaScript character is at most 3 bytes of it.
 const STATEMENT_CHARS = 30_000;
 const MAX_UPLOAD_ID = 100_000_000; // far more rows than any download has
 const SHARDS = [..."0123456789abcdef"];
@@ -109,7 +109,7 @@ async function start(env) {
   return json({ ok: true });
 }
 
-// Values go into the SQL as literals: D1 allows only 100 bound parameters per statement, far fewer than a
+// Values go into the SQL as literals: Cloudflare's SQLite allows only 100 bound parameters per statement, far fewer than a
 // batch of rows needs. Only known columns and plain values are accepted, and strings are quoted.
 async function rows(env, { table, rows: list }) {
   const spec = ARCHIVE[table];
@@ -125,7 +125,7 @@ async function rows(env, { table, rows: list }) {
   return json({ ok: true });
 }
 
-/** INSERTs of these value tuples ("(1, 'a')"), as few as D1's statement size allows; also used by move.js. */
+/** INSERTs of these value tuples ("(1, 'a')"), as few as the statement size allows; also used by move.js. */
 export function insertStatements(into, columns, tuples) {
   const statements = [];
   let batch = [];

@@ -27,7 +27,7 @@ import { escape, fromBase64Url, htmlResponse, json, randomToken, readCookie, sha
 // (grantClient). So moving to a new app never ends anyone's automatic updates or friends' checks.
 export const CLIENT_ID = pkg.afterwrd.cloudflareClient;
 export const EARLIER_CLIENTS = /** @type {string[]} */ (pkg.afterwrd.cloudflareClientsBefore ?? []);
-/** The app a lasting permission must be renewed with: the one noted when it was given, or the first, from before. */
+/** The app a lasting permission must be renewed with: the one noted when it was given, or else the first. */
 export const grantClient = (noted) => (noted === CLIENT_ID || EARLIER_CLIENTS.includes(noted) ? noted : EARLIER_CLIENTS[0] ?? CLIENT_ID);
 export const RELAY = `https://${pkg.afterwrd.site}/connect/`;
 // What Connect asks Cloudflare for: making, changing and deleting Workers (afterwrd's own, and groups'; "Workers Editor" can't make a new one, so a fresh

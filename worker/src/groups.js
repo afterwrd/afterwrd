@@ -1,5 +1,5 @@
 // A group's own Worker: afterwrd in group mode (the secret GROUP_KEY is set; see index.js). It holds one group: its
-// members list and its posts, each signed by whoever wrote it (afterwrd 2: docs/signed-conversations.md, step 6). No one
+// members list and its posts, each signed by whoever wrote it (docs/signed-conversations.md). No one
 // signs in here. Everyone, the person who made it included, uses it from their own afterwrd site, in calls signed by
 // that site (calls.js); it knows its members by the identity each joined with (groupmembers.js), and holds nothing but
 // the group. Its posts are at /_p/… (groupposts.js); this is the rest.
@@ -33,7 +33,7 @@
 //   GET  /_group/admin/reports    what members have raised with the admins (reports.js)
 //   POST /_group/admin/unremove   {person}: someone removed may ask to join again
 //   POST /_group/admin/reports/leave   {about, word?}: looked at, and left
-// Closing (step 6e): the owner's signed `close` on the members list closes the group. Every member's site is told (a
+// Closing: the owner's signed `close` on the members list closes the group. Every member's site is told (a
 // signed note; anyone missed sees it at their next pull), and for CLOSE_SECONDS (30 days) it answers read-only: its
 // members list, posts and threads, and members deleting what they wrote. Then it empties itself, and its owner's site
 // deletes its Worker:
@@ -150,7 +150,7 @@ export async function groupObject(db, site, group, member) {
     // a post here may have.
     "afterwrd:albums": albums.results.map((a) => ({ id: String(a.id), name: String(a.title), "afterwrd:by": String(a.author) })),
     "afterwrd:maxPhotos": MAX_GROUP_PHOTOS,
-    // Closed by its owner (step 6e): when, and the `close` on its members list, which members' sites check.
+    // Closed by its owner: when, and the `close` on its members list, which members' sites check.
     ...(closing && { "afterwrd:closedAt": iso(closing.at), "afterwrd:goesAt": iso(closing.goes), "afterwrd:close": group.closed_by ?? undefined }),
   };
 }

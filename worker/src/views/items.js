@@ -1,4 +1,4 @@
-// afterwrd 2's items as pages show them (step 4a: docs/signed-conversations.md): the owner's own posts, drawn as
+// Items as pages show them (docs/signed-conversations.md): the owner's own posts, drawn as
 // today's own posts are (the same markup as parts.js postCard and thread, so they look the same), with their comments
 // behind a button: "Comments" when there are some, "Comment" when there are none. Every form that changes something
 // is signed in the browser before it's sent (ui/sign.js, from the form's data-sign-* attributes): the comment box, Edit
@@ -21,7 +21,7 @@ const deleteButton = (action, confirm, { back, inplace, sign }) => html`<form me
     <input type="hidden" name="back" value="${back}"><button class="delete">Delete</button></form>`;
 
 /**
- * A Remove in the V menu: in a signed group (step 6c), what an admin (or the group's owner) takes down. The browser
+ * A Remove in the V menu: in a signed group, what an admin (or the group's owner) takes down. The browser
  * asks this site where the group's members list is up to first (ui/sign.js role_at).
  */
 const removeButton = (action, confirm, { back, inplace, sign }) => html`<form method="post" action="${action}" data-confirm="${confirm}" data-confirm-ok="Remove"${raw(inplace === "remove" ? ' data-inplace="remove"' : " data-inplace")}${sign}>
@@ -338,7 +338,7 @@ export function friendItemPhotoPage(ctx, { item, index, back, thread, list, prob
 }
 
 /**
- * On the owner's own event's page (afterwrd 2): who's invited, with their answers and what became of each invitation,
+ * On the owner's own event's page: who's invited, with their answers and what became of each invitation,
  * taking one back, and inviting more. Each changes who's invited, so each is signed (ui/sign.js event-uninvite,
  * event-invite): the event as it is, with a fingerprint of everyone now invited.
  */
@@ -367,7 +367,7 @@ function guestsSigned(ctx, item, list) {
 </details>`;
 }
 
-/** Changing the owner's own event (afterwrd 2): the form, signed as a change (ui/sign.js event-change). */
+/** Changing the owner's own event: the form, signed as a change (ui/sign.js event-change). */
 export function itemEventEditPage(ctx, { item, list }) {
   return page(ctx, "Change the event", html`
 <p class="crumbs"><a href="/events">Events</a> /</p>
@@ -380,7 +380,7 @@ export function itemEventEditPage(ctx, { item, list }) {
 </section>`);
 }
 
-// --- a signed group's posts (step 6c: groupcopies.js) ----------------------------------------------------------------------
+// --- a signed group's posts (groupcopies.js) ----------------------------------------------------------------------
 
 const ROLE_RUNS = new Set(["owner", "admin"]);
 
@@ -489,7 +489,7 @@ export function signedGroupPhoto(ctx, { membership: g, group: info, item, index,
 
 /** Changing an event the owner here added to a signed group: the form, signed as a change (ui/sign.js event-change). */
 export function groupItemEventForm(g, item, list) {
-  // One that repeats can change how (step 6d), but can't stop; one that doesn't can't start.
+  // One that repeats can change how, but can't stop; one that doesn't can't start.
   return eventForm({ action: `/_groups/${g.id}/items/${item.id}/records`, back: `/groups/${g.id}/posts/${item.id}`, values: eventFormValues(item.event),
     text: item.text ?? "", submit: "Save", sign: signAttrs("event-change", list, item.id, { group: g.id }), repeats: item.event.rrule ? "only" : false });
 }

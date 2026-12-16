@@ -4,7 +4,7 @@
 // who've already commented there (all its site will tell); on your own, your friends and anyone already on it. Whoever
 // holds the post decides who's actually told: only people who can see it. Without this script,
 // @ is just a character, and nobody is told.
-// Signed posts and comments (afterwrd 2: ui/sign.js, compose.js) mention people by identity, so each person offered
+// Signed posts and comments (ui/sign.js, compose.js) mention people by identity, so each person offered
 // carries `person` where it's known (data-person, or the friends list), and a signed form offers only those.
 const BOXES = "form.say textarea[name=text], #composer textarea[name=text]";
 const SHOWN = 6;
@@ -46,7 +46,7 @@ function candidates(box) {
   const near = box.closest("[data-region], article, .info, main") ?? document.body;
   const shown = [.../** @type {NodeListOf<HTMLElement>} */ (near.querySelectorAll("[data-who], [data-person]"))].map(who);
   const list = group
-    // @here: in a signed group (step 6c), on a new post only.
+    // @here: in a signed group, on a new post only.
     ? [...(group.here && !(signed && form?.id !== "composer") ? [{ name: "here", origin: "here", person: "", note: "everyone in the group" }] : []),
       ...group.people.map((p) => ({ person: "", ...p, note: "" })), ...shown]
     : [...shown, ...friends.map((p) => ({ person: "", ...p, note: "" }))];

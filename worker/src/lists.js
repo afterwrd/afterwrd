@@ -1,4 +1,4 @@
-// Lists for afterwrd 2 (docs/signed-conversations.md, section 2): every item's list of records, numbered by its host,
+// Lists (docs/signed-conversations.md, section 2): every item's list of records, numbered by its host,
 // with a running fingerprint the host signs. The same rules decide what a host takes (admit) and what a reader accepts
 // (checkList), so a host can't take anything a reader would refuse, and a reader can tell when a host showed it
 // something no honest host would.
@@ -29,7 +29,7 @@ export const PER_AUTHOR = 20;
 const MEMBERS_ONLY = new Set(["join", "approve", "leave", "role"]);
 
 /**
- * One date of a repeating event has a list of its own (step 6d), holding its answers and its calling off: named by the
+ * One date of a repeating event has a list of its own, holding its answers and its calling off: named by the
  * event and the date (YYYY-MM-DD where it's held), so answers stay with their date if the pattern changes.
  */
 export const dateList = (item, date) => `${item}/${date}`;
@@ -259,7 +259,7 @@ export class Rules {
 }
 
 /**
- * The rules for a post in a group (afterwrd 2, step 6c): as any item's, but what's removed is removed by the group's
+ * The rules for a post in a group: as any item's, but what's removed is removed by the group's
  * admins or its owner, not by the post's writer, and an admin may call off anyone's event (`calloff`, about the
  * event). An admin can't remove what the group's owner wrote. `group`: {owner: the group's owner (a person id), admin:
  * (person, role_at) => whether they're an admin at that point in the members list}: the group's site goes by its

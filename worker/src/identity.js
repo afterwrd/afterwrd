@@ -1,4 +1,4 @@
-// Identities for afterwrd 2 (docs/signed-conversations.md, section 1): checking who signed something, without trusting
+// Identities (docs/signed-conversations.md, section 1): checking who signed something, without trusting
 // whoever passed it along. Pure checks: callers fetch, store and remember when they first saw each document.
 //
 // A person is a chain of identity documents. The first one's fingerprint is their id, for good. Each document lists:
@@ -27,7 +27,7 @@
 //                didn't hear of a cancel in time would let a change the owner cancelled take effect, for good (security
 //                review 2026-11 M1). Until then the change is pending there too, and a cancel still cancels it.
 //
-// A group (afterwrd 2, step 6) has no devices of its own: its identity documents list no passkeys and no recovery key,
+// A group has no devices of its own: its identity documents list no passkeys and no recovery key,
 // but name its `owner` (the person who made it), whose passkeys (as their identity has them) or recovery key sign it and
 // every change to it, under the same rules. The owner never changes. A reader checks a group's chain with its owner's
 // identity beside it (readIdentity's `owner`).
@@ -99,7 +99,7 @@ export async function checkPasskeyProof(proof, passkey, statement) {
     const client = decode(fromB64url(r.clientDataJSON));
     if (!client || client.crossOrigin === true || client.topOrigin !== undefined) return false;
     // The same proof of the same passkey always checks the same way, so each is checked once (a thread page by five
-    // people carries five delegations fifty times: step 9c measured the WebAuthn check as most of its CPU).
+    // people carries five delegations fifty times, and the WebAuthn check was most of its CPU when measured).
     const memo = [passkey.id, passkey.key, passkey.origin, proof.nonce, proof.statements.join(","), r.authenticatorData, r.clientDataJSON, r.signature].join("\n");
     const known = proven.get(memo);
     if (known !== undefined) return known;
@@ -155,7 +155,7 @@ export function groupOwnerOf(chain) {
  * A group's chain needs its `owner`'s identity, as this reader reads it (readIdentity's own answer for them).
  *
  * `confirmed`: when the identity's own site confirmed a slow change had taken effect there (seconds; null if it hasn't;
- * 0 for one this site first saw before it asked, before 2.8.0, which settles by its 7 days, as it did then). A reader
+ * 0 for one this site first saw before sites asked, which settles by its 7 days). A reader
  * (any site but the identity's own) waits for that. Without `confirmed`, or with `own`, the chain is read as its own
  * site reads it: a slow change takes effect 7 days after this site first saw it (or when confirmed, for a site a person
  * has moved to, which the old site decided).
@@ -187,7 +187,8 @@ export async function readIdentity(chain, firstSeen, at, { owner = null, confirm
     // The identity's own site has said the change took effect there: it has, here too, from then (or its 7 days, if sooner).
     const confirmedThere = Boolean(said);
     // Otherwise this site decides by the 7 days alone: when it's the identity's own site, or reads the chain as that
-    // site does (no `confirmed`), or the change was first seen here before 2.8.0, when it didn't ask (`said` 0)...
+    // site does (no `confirmed`), or the change was first seen here when sites didn't ask (`said` 0)...
+    // TRANSITION(every slow change seen before 2.8.0 has settled): `said` 0 then goes.
     const decidesHere = own || !confirmed || said === 0;
     // ...and they've passed by `when`.
     const waitedItsDays = when >= state.effectiveAt;

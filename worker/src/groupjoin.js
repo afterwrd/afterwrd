@@ -1,4 +1,4 @@
-// A group's signed members list (afterwrd 2, step 6b: members.js), from a member's own site. What the owner here does
+// A group's signed members list (members.js), from a member's own site. What the owner here does
 // about it is signed in their browser (ui/groupsign.js) and passed on in a signed call, as their comments on a friend's
 // post are; this site keeps its own copy (`sent`) with the group's receipt.
 //   POST /_groups/join/point     {link} -> {host, item, seen, prev}: what a `join` through that link says

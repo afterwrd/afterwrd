@@ -12,8 +12,8 @@
 // From list SIGNATURE2_FROM on, each release also carries its `etag`: Cloudflare's fingerprint of the release's code,
 // the same in every account (scripts/sign.mjs gets it by uploading the release, never live, to a Worker kept for the
 // purpose). Friends' checks use it to make sure every version uploaded to a site since the last check was a signed
-// release. It's covered by a second signature, `signature2`, over signedText2(), so sites from before it still check
-// `signature` as they always have; sites from after it insist on `signature2` from that list on, so nobody can serve
+// release. It's covered by a second signature, `signature2`, over signedText2(), so a site that knows only `signature`
+// still checks that; a site that knows `signature2` insists on it from that list on, so nobody can serve
 // the list with the etags taken out.
 import pkg from "../package.json";
 import { testingHere } from "./cloudflare.js";

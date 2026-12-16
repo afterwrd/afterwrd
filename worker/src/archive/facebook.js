@@ -100,7 +100,7 @@ export async function posts(ctx, params) {
     shown ? all(db, "SELECT kind FROM posts WHERE kind IS NOT NULL GROUP BY 1 ORDER BY COUNT(*) DESC").then((r) => r.map((k) => k.kind)) : [],
     shown ? all(db, "SELECT DISTINCT strftime('%Y', created_at, 'unixepoch') AS y FROM posts ORDER BY y DESC").then((r) => r.map((y) => y.y)) : [],
   ]);
-  // afterwrd 2: the owner's signed posts (items.js), on the page whose dates they fall between, as posts here always
+  // the owner's signed posts (items.js), on the page whose dates they fall between, as posts here always
   // were: the first page takes the newest, the last the oldest. "Written on afterwrd" lists only them.
   let items = [];
   if (kind === AFTERWRD_KIND || !kind) {
@@ -240,7 +240,7 @@ export async function photo(ctx, params, id) {
     db.prepare(`SELECT COUNT(*) AS n FROM media WHERE ${where} AND ${order} < (?, ?)`).bind(...setParams, ...position),
   ]);
   const before = index.results[0].n;
-  // afterwrd 2: a photo in a signed post (items.js) is an item of its own, with its own signed comments, shown with its
+  // a photo in a signed post (items.js) is an item of its own, with its own signed comments, shown with its
   // post; opened from the post, it pages through the post's photos, and ✕ goes back there.
   const item = m.item_id ? await photoItem(ctx.env, m.id) : null;
   // A post with one photo: its photo's page is the post's, with the post's comments (as Facebook does).

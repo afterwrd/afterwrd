@@ -1,6 +1,6 @@
-// Moving here with your identity (afterwrd 2, step 4f: docs/signed-conversations.md "4f in detail"), the new site's
-// side. The old site's side (agreeing, and signing the change of address) is in keys.js; the posts come afterwards with
-// Download everything (move.js), which uses what's here to check them.
+// Moving a site with its identity (docs/signed-conversations.md): the new site's side, and the old site's answer to it
+// (answerNewSite, POST /_p/moved). The old site's owner agreeing, and signing the change of address, is in keys.js; the
+// posts come afterwards with Download everything (move.js), which uses what's here to check them.
 //   POST /_admin/import/move/identity/start   {from} -> {nonce, request, allow}: a move request for this site's passkey
 //                                              to sign: this site's address, hosting key and that passkey
 //   POST /_admin/import/move/identity/finish  {request, response} -> {go}: kept; `go` is the old site's page to agree on

@@ -1,4 +1,4 @@
-// Signing what the owner does on a page (afterwrd 2: docs/signed-conversations.md): a form marked data-sign="<kind>"
+// Signing what the owner does on a page (docs/signed-conversations.md): a form marked data-sign="<kind>"
 // (views/items.js) is turned into a record, signed with this browser's key (browserkey.js), and sent as its `sent`
 // field. Its data-sign-* attributes say what the record says besides its words: the item, its host, the point in the
 // item's list this page saw, the owner's own newest record on it, and what an edit or delete is about.
@@ -11,7 +11,7 @@ import { audienceOf, makeRecord, pickedMentions } from "../records.js";
 import { b64url } from "../signed.js";
 import { CANT_SIGN, signingKey } from "../browserkey.js";
 
-// One date of a repeating event (data-sign-date, step 6d) has a list of its own: its first answer saw nothing there
+// One date of a repeating event (data-sign-date) has a list of its own: its first answer saw nothing there
 // (data-sign-seen-n empty).
 const fieldsOf = (d, prefix, kind, key) => ({
   kind, author: key.person, host: d[`${prefix}Host`], item: d[`${prefix}Item`],
@@ -33,7 +33,7 @@ async function signEvent(form, body, key) {
   for (const [name, value] of body) ask.append(name, value);
   ask.set("op", op);
   ask.set("item", d.signItem ?? "");
-  // A signed group's event (step 6c): for everyone in it, so nobody is picked.
+  // A signed group's event: for everyone in it, so nobody is picked.
   if (d.signGroup) ask.set("group", d.signGroup);
   const res = await fetch("/_admin/events/read", { method: "POST", body: ask });
   const got = await res.json().catch(() => ({}));
@@ -55,7 +55,7 @@ async function signEvent(form, body, key) {
 }
 
 /**
- * In a signed group (step 6c), an admin's remove or calloff says where the members list was when they acted (`role_at`),
+ * In a signed group, an admin's remove or calloff says where the members list was when they acted (`role_at`),
  * as their own site has just checked it (POST /_groups/<id>/point).
  */
 async function roleAt(d) {
@@ -109,7 +109,7 @@ document.addEventListener("submit", async (e) => {
       const button = form.querySelector("button");
       if (button) button.disabled = true;
       const { made, guests, salt } = /** @type {any} */ (await signEvent(form, new FormData(form), key));
-      // A signed group's (data-sign-to: step 6c) goes to the group, through the owner's own site.
+      // A signed group's (data-sign-to) goes to the group, through the owner's own site.
       const res = await fetch(form.dataset.signTo || "/_admin/items", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sent: made.sent, guests, salt }) });
       const answer = await res.json().catch(() => ({}));

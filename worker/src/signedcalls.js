@@ -1,4 +1,4 @@
-// Signed calls between sites (afterwrd 2: docs/signed-conversations.md, section 1). Every call one site makes to another
+// Signed calls between sites (docs/signed-conversations.md, section 1). Every call one site makes to another
 // is signed with the caller's hosting key, so the receiver knows which identity is calling without either keeping a
 // password for the other. The format is RFC 9421 (HTTP Message Signatures) with Ed25519, covering:
 //   "@method"        GET, POST…

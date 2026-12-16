@@ -73,7 +73,7 @@ export const isWaitingForThem = (c) => Boolean(c.items_checked_at && !c.reached_
 /** Whether a friend's site has gone quiet, or says this site isn't connected any more: shown on Friends, not Home. */
 export const isQuiet = (c, at = now()) => Boolean(c.said_no || (c.missing_since && c.missing_since <= at - QUIET_SECONDS));
 
-// How long a closed group goes on answering (step 6e). Shorter only on local test sites (app.js, with ALLOW_LOCAL_SITES
+// How long a closed group goes on answering. Shorter only on local test sites (app.js, with ALLOW_LOCAL_SITES
 // and TEST_CLOSE_SECONDS), so a test can see one end.
 export let CLOSE_SECONDS = 30 * DAY;
 export function testCloseSeconds(seconds) {

@@ -10,12 +10,12 @@
 // Links made with "Invite to afterwrd" on Friends (POST …/invite) are for one person in the Facebook download, last
 // 30 days, and link the new friend to that person when approved.
 //
-// Asking without a link (0.32.0): the same handshake, sent to POST /_connect/ask instead of a link's accept, and only
+// Asking without a link: the same handshake, sent to POST /_connect/ask instead of a link's accept, and only
 // accepted from someone in a group with this site's owner (checked by asking the group) or introduced to them by one
 // of their friends (an introduction this site was sent: POST /_p/introduce, below). Anyone else needs a link. A
 // declined request can't be made again this way; still nothing is shared until the owner approves.
 //
-// Asking a friend's friend (2.3.0): tapping the name of someone who commented on a friend's post (views/items.js)
+// Asking a friend's friend: tapping the name of someone who commented on a friend's post (views/items.js)
 // asks that friend's site to pass it on (POST /_p/ask-through, below). If they're its owner's friend too, it
 // introduces this site to theirs, marked `asked`; then this site asks theirs as after any introduction. So no new
 // kind of trust: the friend in common vouches, and nobody can ask a site who its owner's friends are.

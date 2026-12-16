@@ -1,4 +1,4 @@
-// A group's posts as signed items (afterwrd 2, step 6c: docs/signed-conversations.md, "6c in detail"), on the group's
+// A group's posts as signed items (docs/signed-conversations.md), on the group's
 // own site. Each post is an item this site hosts, written and signed by a member, exactly as a friend's post is hosted
 // by their own site (items.js, friendhost.js). Members' sites call these with signed calls (groupmembers.js
 // signedMember: members who joined with an identity, and are in), keep copies of the newest (groupcopies.js), and read
@@ -13,7 +13,7 @@
 //   GET  /_p/items/<id>      one post's (or photo's) whole list, with the identities, delegations and signed names of
 //                            everyone in it, and, for an admin who removed something or called it off, the owner's signed
 //                            `role` making them admin (with their `join`), so readers needn't ask for the members list
-//   GET  /_p/items/<id>/dates/<date>   one date's list of a repeating event (step 6d: its answers and calling off),
+//   GET  /_p/items/<id>/dates/<date>   one date's list of a repeating event (its answers and calling off),
 //                            with what /_p/items/<id> sends with it
 //   POST /_p/records/check   what became of the member's records here (sentchecks.js answerCheck)
 //   POST /_p/report          {item, about, reason, note?, named}: a member telling the admins about a post or comment
@@ -159,7 +159,7 @@ export async function handleGroupItems(request, env, url) {
   if (!self) return json({ error: "This group isn't ready yet." }, 409);
   const db = env.DB;
   const body = request.method === "POST" ? await readJson(request) : null;
-  // Closed (step 6e: groups.js): read-only for its last 30 days, but for members deleting what they wrote.
+  // Closed (groups.js): read-only for its last 30 days, but for members deleting what they wrote.
   const shut = Boolean(closingOf(group));
   if (request.method === "POST" && url.pathname === "/_p/items") return answered(shut ? { error: "This group has closed.", status: 409 } : await newPost(env, url, self, group, member, body));
   if (request.method === "POST" && url.pathname === "/_p/records") return answered(await memberRecord(env, url, self, member, body, { shut }));
@@ -275,7 +275,7 @@ export async function handleGroupItems(request, env, url) {
   }
   const one = ITEM_CALL_RE.exec(url.pathname);
   if (request.method === "GET" && one) {
-    // One date of a repeating event (step 6d): its own list, there once someone's answered (or called it off).
+    // One date of a repeating event: its own list, there once someone's answered (or called it off).
     if (one[2] && !DATE_RE.test(one[2])) return json({ error: "Not found." }, 404);
     if (one[2] && !(await db.prepare("SELECT 1 FROM lists WHERE id = ?").bind(dateList(one[1], one[2])).first())) {
       const event = await db.prepare("SELECT 1 FROM lists WHERE id = ? AND deleted_at IS NULL").bind(one[1]).first();
@@ -320,7 +320,7 @@ async function memberItem(env, origin, row, member, entries = null) {
     if (r?.kind === "calloff") records.push({ n: e.n, fp: e.fp, taken: e.taken, sent: e.sent });
   }
   records.sort((a, b) => a.n - b.n);
-  // A repeating event's dates called off, each from its own list (step 6d), so members see which are off by signature.
+  // A repeating event's dates called off, each from its own list, so members see which are off by signature.
   const tally = row.tally ? JSON.parse(String(row.tally)) : null;
   for (const [date, d] of Object.entries(tally?.dates ?? {})) {
     if (!d?.off) continue;
@@ -633,7 +633,7 @@ async function memberRecord(env, url, self, member, body, { shut = false } = {})
   if (plan.refused) return { error: plan.refused, status: 409 };
   await keepMemberProfile(env, String(member.identity), body.profile);
   const rules = record.kind === "remove" || record.kind === "calloff" ? await adminRules(env, self) : ownerOnlyRules(self);
-  // One date of a repeating event (step 6d): its own list, started by the first answer to it, the event's writer's.
+  // One date of a repeating event: its own list, started by the first answer to it, the event's writer's.
   const answer = await takeRecord(db, { sent: body.sent, host: self, lookups: mine.lookups, group: rules, owner: String(item.author) });
   if (answer.refused) {
     const said = { "Someone has replied since.": "Someone has replied since, so it can't be changed now.", "That's out of order.": "Something changed meanwhile. Try again." };
@@ -675,7 +675,7 @@ async function memberRecord(env, url, self, member, body, { shut = false } = {})
 }
 
 /**
- * Those going to an event, or who might (from its tally as stored). For a repeating one (step 6d), to `date`, or (with
+ * Those going to an event, or who might (from its tally as stored). For a repeating one, to `date`, or (with
  * none) to any of its dates still to come.
  */
 function answering(tally, event = null, date = null) {
@@ -768,7 +768,7 @@ export async function groupNoteFor(env, note, member, shared = new Map()) {
 /** A note's body that's the same for every member it goes to: a comment, a change, an answer, the group closing. */
 async function sameForMembers(env, note, host) {
   const db = env.DB;
-  // The owner closed the group (step 6e): their `close` on the members list, with the group's receipt for it.
+  // The owner closed the group: their `close` on the members list, with the group's receipt for it.
   if (note.kind === "closed") {
     const self = await groupSelf(env);
     const entries = self ? await listEntries(db, self.list) : [];
@@ -782,7 +782,7 @@ async function sameForMembers(env, note, host) {
       delegations: await delegationsFor(db, [record.key]), people: await peopleFor(db, [record.author]) };
   }
   const self = await groupSelf(env);
-  // The record's list: the post's (or photo's), or one date's of a repeating event (step 6d).
+  // The record's list: the post's (or photo's), or one date's of a repeating event.
   const where = parseListId(note.item);
   if (!self || !where) return null;
   const entries = await listEntries(db, note.item);

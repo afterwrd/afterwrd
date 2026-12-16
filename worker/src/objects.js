@@ -7,7 +7,7 @@
 
 /**
  * Whether `key` is the site's own key. The one place that decides. A Worker without a key takes no call at all: every
- * site and group has had one since 2.10.0 (afterwrd makes one at install, and an update gives one to a Worker without).
+ * site and group has one (afterwrd makes one at install, and an update gives one to a Worker without).
  * Compares every byte, whatever differs, so how long it takes says nothing.
  * @param {any} env @param {unknown} key
  * @returns {boolean}

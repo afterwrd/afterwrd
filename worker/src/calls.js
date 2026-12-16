@@ -1,4 +1,4 @@
-// Signed calls between sites (afterwrd 2: docs/signed-conversations.md). Every call one site makes to another about its
+// Signed calls between sites (docs/signed-conversations.md). Every call one site makes to another about its
 // owner (making friends, posts, checks, the shared Facebook archive) is signed with the calling site's hosting key
 // (signedcalls.js), and the receiver works out who's calling from the caller's identity, fetched from the caller's own
 // address (/.well-known/afterwrd): no passwords are handed over or kept. Each friend is tied to their identity when the

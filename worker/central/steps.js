@@ -174,7 +174,7 @@ export const STEPS = {
     if (planted.length > now_.length) return { ok: false, more: true, removed: now_ };
     const fresh = randomHex();
     // A group's site keeps its D1 database: it's how its owner's site knows the Worker is still the group's (deploy.js
-    // isGroupWorker). A person's site has no use for one (left from before 0.57.0, if it has one): it's left behind.
+    // isGroupWorker). A person's site has no use for one (TRANSITION(every site on 3.0.0): if it has one, it's left behind).
     const databaseId = group === true || kind === "group" ? databaseToKeep(settings) : null;
     await deployVersion(token, account, script, await release(here, version), { jwt, databaseId,
       settings: { ...settings, bindings: settings.bindings.filter((b) => !planted.includes(b.name)) }, secrets: { OUTBOX_KEY: fresh } });

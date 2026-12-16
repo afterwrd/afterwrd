@@ -7,7 +7,7 @@
 //                                     a PKCE secret in a short cookie, and the page before Cloudflare's, which asks for
 //                                     `offline_access workers-scripts.edit` only (cloudflare.js allowLink, allowPage)
 //   GET  /_cloudflare/auto-done       back through the relay: posts the code to…
-//   POST /_cloudflare/auto-finish     swaps it for a refresh token (kept in the outbox's vault, never in D1), sets the
+//   POST /_cloudflare/auto-finish     swaps it for a refresh token (kept in the outbox's vault, never in the site's database), sets the
 //                                     Worker's daily schedule, and turns automatic updates on
 //   POST /_admin/update/auto-off      clears the schedule and forgets the refresh token (Revoke in Cloudflare too)
 // The daily run (the Worker's cron trigger, at a random minute set when it was turned on): runAuto() below, which
@@ -26,8 +26,7 @@
 // is marked as not taking (never tried again by itself), and Home says so. The database isn't restored (the update
 // grant has no database access), and migrations may change anything (migrate.js), so once the new version has
 // changed the database the old one can't run on it: then the new version is kept, and Home says what happened.
-// (Versions before 0.41.0 didn't know this, and put the old version back regardless.) The time of every switch is
-// kept for a later, owner-chosen restore.
+// The time of every switch is kept for a later, owner-chosen restore.
 import { vault } from "./objects.js";
 import pkg from "../package.json";
 import { allowLink, allowPage, CLIENT_ID, exchangeCode, grantClient, oneRefresh, testingHere, CODE_RE, donePage } from "./cloudflare.js";
@@ -655,14 +654,14 @@ export async function switchCarefully(env, origin, token, account, script, versi
 /**
  * How a switch of a group's Worker finds out whether the new version is healthy (`check`), and whether it has already
  * changed the group's database (`migrated`). Healthy: the group's Worker answers as the new version (its /_version,
- * answered by the Worker itself since 0.58.1), and the group still answers its members (/_group/ping). Not the ping's
+ * answered by the Worker itself), and the group still answers its members (/_group/ping). Not the ping's
  * version: that's answered by the group's object, which may keep running the old code for minutes after a switch while
- * it's kept busy (the checks themselves keep it busy), as 0.58.1's own groups found (docs/speed-and-scale-plan.md, "Scale test").
+ * it's kept busy (the checks themselves keep it busy), as the scale tests found.
  */
 export function groupHealthCheck(group) {
   const ask = (path) => fetch(`${group.origin}${path}`, { redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(10_000) });
   // Once the new version has answered at all, it has run its migrations (every request runs them first), so the group's
-  // database may be one the old version can't run on: it's kept rather than put back (a breaking release: step 10a).
+  // database may be one the old version can't run on: it's kept rather than put back (a breaking release).
   let answered = false;
   const check = async (versionId) => {
     const v = await ask(`/_version?t=${Date.now()}`);
@@ -688,7 +687,7 @@ export function healthCheck(env, origin) {
 
 /**
  * GET /_version?health=1 (asked by index.js version, answered in app.js): the migrations have run (every request runs
- * them first) and typical reads work. Not on a database from before 2.11 (migrate.js TooOld), asked afresh each time:
+ * them first) and typical reads work. Not on a database too old for this version to update (migrate.js TooOld), asked afresh each time:
  * this version can't bring it up to date.
  */
 export async function health(env) {

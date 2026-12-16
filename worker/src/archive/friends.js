@@ -223,7 +223,7 @@ export async function friendAlbum(ctx, params, id, key) {
 export async function friendPhoto(ctx, params, id, hash) {
   return fromFriend(ctx, id, async (c) => {
     const m = await friend.friendPhoto(ctx.env, ctx.url.origin, c, hash);
-    // afterwrd 2: a photo in their signed post opens on its own page there, with its signed comments (friendcopies.js).
+    // a photo in their signed post opens on its own page there, with its signed comments (friendcopies.js).
     if (m.inItem) {
       const back = params.get("back") ? safeNext(params.get("back"), ctx.url) : m.album ? `/friend/${c.id}/photos/album/${m.album.key}` : `/friend/${c.id}/photos`;
       return Response.redirect(`${ctx.url.origin}/friend/${c.id}/posts/${m.inItem.post}/photos/${m.inItem.index}?${new URLSearchParams({ in: "post", back })}`, 302);

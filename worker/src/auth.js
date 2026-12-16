@@ -177,7 +177,7 @@ async function registerVerify(request, env, url, { token, response }) {
 
 // --- sign-in ---------------------------------------------------------------
 
-// Signing in also lets this browser's key sign for the owner for 30 days (afterwrd 2, keys.js), in the same prompt:
+// Signing in also lets this browser's key sign for the owner for 30 days (keys.js), in the same prompt:
 // the passkey signs a challenge made from the server's random nonce and the delegation's fingerprint, so a sign-in is
 // still single-use, and the delegation can be checked by anyone later. A site whose owner hasn't set up signing yet
 // (or a browser that didn't send a key) signs in as before, on the nonce alone.

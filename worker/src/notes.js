@@ -1,4 +1,4 @@
-// Notes between friends' sites about signed posts (afterwrd 2, step 4c: docs/signed-conversations.md, section 6), so a
+// Notes between friends' sites about signed posts (docs/signed-conversations.md, section 6), so a
 // friend's site hears of something new without asking every site in turn. Each is a "fat note": it carries what it's
 // about, signed, so the site it reaches checks it there and then and needn't call back.
 //   POST /_p/notes   a signed call from a friend's site (calls.js friendCalling), one of:
@@ -17,7 +17,7 @@
 // The owner's own posts: a friend's comment, or the owner's, also tells the owner here (notices, own), when it's someone
 // else's: noticeOwn.
 //
-// A group's site (step 6c) sends notes to the same address, about its members' posts: groupcopies.js receiveGroupNote.
+// A group's site sends notes to the same address, about its members' posts: groupcopies.js receiveGroupNote.
 import { isBlocked } from "./blocks.js";
 import { bodyJson, friendCalling } from "./calls.js";
 import { signedGroup } from "./groupjoin.js";
@@ -196,7 +196,7 @@ export async function tellMention(env, origin, work, { connection = null, group 
     hidden: comment ? "Mentioned you in a comment" : "Mentioned you in a post", url, tag });
 }
 
-/** POST /_p/notes: a note from a friend's site, or from a group's (step 6c: groupcopies.js). */
+/** POST /_p/notes: a note from a friend's site, or from a group's (groupcopies.js). */
 export async function receiveNotes(request, env, url, work) {
   const group = await signedGroup(request, env, url);
   const body = new Uint8Array(await request.arrayBuffer());

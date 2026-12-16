@@ -69,7 +69,7 @@ const ROUTES = [
   [/^\/posts$/, "posts", posts, views.postsPage],
   // (Always shown: Posts is always published, for posts written here. So it can start alongside the header.)
   [/^\/posts\/(post-\d+-[0-9a-f]{8})$/, null, post, views.postPage],
-  // afterwrd 2: the owner's own signed posts (items.js), by their id.
+  // the owner's own signed posts (items.js), by their id.
   [new RegExp(String.raw`^/posts/(${ID_PATTERN})$`), null, itemPost, views.itemPage],
   // …and a friend's, read and checked from their site (friendcopies.js).
   [new RegExp(String.raw`^/friend/(\d+)/posts/(${ID_PATTERN})$`), null, friendItemPost, views.friendItemPage],
@@ -231,7 +231,7 @@ function page(body) {
 async function friendFaces(db) {
   const rows = await all(db, `SELECT origin, name, identity, CASE WHEN avatar_exp > ? THEN avatar_url END AS avatar_url FROM connections
     WHERE ${friendSql()} ORDER BY name COLLATE NOCASE`, [now()]);
-  // Each with their identity (afterwrd 2), which signed posts mention them by.
+  // Each with their identity, which signed posts mention them by.
   return { faces: Object.fromEntries(rows.map((r) => [r.origin, r.avatar_url])),
     people: rows.map((r) => ({ name: r.name, origin: r.origin, ...(r.identity && { person: r.identity }) })) };
 }

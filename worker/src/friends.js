@@ -143,7 +143,7 @@ export async function friendPhoto(env, from, connection, hash) {
     prev: neighbour(data["afterwrd:prev"]),
     next: neighbour(data["afterwrd:next"]),
     post: data["afterwrd:postedWith"] ? parseNote(data["afterwrd:postedWith"], site) : null,
-    // afterwrd 2: a photo in their signed post (share.js): opened there instead.
+    // a photo in their signed post (share.js): opened there instead.
     inItem: isId(data["afterwrd:item"]?.post) && Number.isSafeInteger(data["afterwrd:item"].index)
       ? { post: data["afterwrd:item"].post, index: data["afterwrd:item"].index } : null,
   };

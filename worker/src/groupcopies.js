@@ -1,4 +1,4 @@
-// A group's signed posts, from a member's own site (afterwrd 2, step 6c: docs/signed-conversations.md, "6c in detail"),
+// A group's signed posts, from a member's own site (docs/signed-conversations.md),
 // as a friend's are (friendcopies.js), for groups with an identity:
 // - copies: the group's newest posts (KEEP, and events still to come) kept here, asked for with `since` while its page
 //   opens and hourly in the background (pullGroup, pullGroups), each post's first record checked as it arrives; older
@@ -262,7 +262,7 @@ async function groupCopiesShown(env, group, rows, people = []) {
   const muted = await mutedAmong(db, rows.map((r) => String(r.author)));
   const last = new Map(mine.results.map((r) => [String(r.item), String(r.fp)]));
   const liked = await likedHere(db, rows.map((r) => String(r.id)));
-  // The owner's newest record on each date of a repeating event (step 6d: each date's list is its own).
+  // The owner's newest record on each date of a repeating event (each date's list is its own).
   const repeating = rows.filter((r) => JSON.parse(String(r.content)).event?.rrule).map((r) => String(r.id));
   for (const id of repeating) {
     const { results } = await db.prepare(`SELECT item, fp FROM sent WHERE item > ? AND item < ? AND ${TAKEN_SQL} ORDER BY created_at, rowid`).bind(`${id}/`, `${id}0`).all();
@@ -609,7 +609,7 @@ export async function relayToGroup(request, env, url, group, id) {
         if (mask) tally.votes[record.author] = mask;
         else delete tally.votes[record.author];
       } else if (ANSWERS.includes(content.answer) && record.date) {
-        // One date of a repeating event (step 6d): that date's answers, and where its list is up to now (the receipt).
+        // One date of a repeating event: that date's answers, and where its list is up to now (the receipt).
         const took = answer.receipt?.bytes ? decode(fromB64url(answer.receipt.bytes)) : null;
         const day = tally.dates?.[record.date] ?? { answers: {}, off: null, list: null };
         day.answers = { ...day.answers, [record.author]: { answer: content.answer, version: record.version ?? null } };
@@ -733,7 +733,7 @@ export async function receiveGroupNote(env, url, work, group, me, note) {
   if (!["comment", "change", "calloff"].includes(note.kind)) return json({ error: "That didn't work." }, 400);
   const { entry, receipt } = note;
   const item = String(note.item ?? "");
-  // One date of a repeating event called off (step 6d): on that date's own list, where it may be the first entry.
+  // One date of a repeating event called off: on that date's own list, where it may be the first entry.
   const date = note.kind === "calloff" && note.date !== undefined ? note.date : null;
   if (date !== null && (typeof date !== "string" || !DATE_RE.test(date))) return json({ error: "That didn't work." }, 400);
   const list = date ? dateList(item, date) : item;
@@ -787,7 +787,7 @@ export async function receiveGroupNote(env, url, work, group, me, note) {
   }
   if (date) return dateCalledOff(env, url, work, { group, me, copy, was, item, date, entry, actor });
   if (note.kind === "change" && author !== String(copy.author)) return json({ error: "That isn't theirs to change." }, 400);
-  // A repeating one stays one (step 6d), with its dates called off as they were.
+  // A repeating one stays one, with its dates called off as they were.
   const event = note.kind === "calloff" ? { ...was.event, cancelled: true } : cleanEvent(got.content?.event, { repeats: Boolean(was.event.rrule) });
   if (!event || Boolean(event.rrule) !== Boolean(was.event.rrule)) return json({ error: "That isn't a change to an event." }, 400);
   const { cancelled_at: _, skipped: __, ...plain } = event;
@@ -811,7 +811,7 @@ export async function receiveGroupNote(env, url, work, group, me, note) {
 }
 
 /**
- * The group's owner closed it (step 6e: groups.js): their `close` on its members list, with the group's receipt for
+ * The group's owner closed it (groups.js): their `close` on its members list, with the group's receipt for
  * it, checked. The group's marked closed here (it goes 30 days after), and the owner told on Notifications.
  */
 async function groupClosed(env, url, group, me, note) {
@@ -841,7 +841,7 @@ async function groupClosed(env, url, group, me, note) {
 }
 
 /**
- * One date of a repeating event called off (step 6d; the note checked by receiveGroupNote): the copy here marks it
+ * One date of a repeating event called off (the note checked by receiveGroupNote): the copy here marks it
  * off, and the owner is told if they'd said they were going that day, or might.
  */
 async function dateCalledOff(env, url, work, { group, me, copy, was, item, date, entry, actor }) {
@@ -865,7 +865,7 @@ async function dateCalledOff(env, url, work, { group, me, copy, was, item, date,
 }
 
 /**
- * One date of a repeating event, read from the group and checked (step 6d): its list (lists.js dateList), under the
+ * One date of a repeating event, read from the group and checked: its list (lists.js dateList), under the
  * same rules as the event's (the event's writer and the group's admins may call it off). Returns {answers (as
  * itemkinds.js dateTally counts them, from what's signed), off, seen (where it's up to: null if nobody has answered),
  * mine, problem} or {error}.

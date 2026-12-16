@@ -1,4 +1,4 @@
-// The owner's profile (their name) and birthday say-so (signBirthday), signed by this browser's key in the background (afterwrd 2: src/keys.js), so
+// The owner's profile (their name) and birthday say-so (signBirthday), signed by this browser's key in the background (src/keys.js), so
 // friends' sites can show it knowing it's theirs. No prompt: the browser key already signs for the owner. A browser
 // without one (not signed in since signing was set up, or it can't make keys) leaves it for another that has.
 import { decode, signAs, fromB64url } from "./signed.js";

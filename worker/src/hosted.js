@@ -1,4 +1,4 @@
-// The host's side of lists (afterwrd 2: docs/signed-conversations.md, section 2): taking a record onto an item this
+// The host's side of lists (docs/signed-conversations.md, section 2): taking a record onto an item this
 // site hosts, and reading a list back. The rules are lists.js's, the same ones readers check by.
 //
 // Taking a record: its signatures are checked first, any number at once. Then records for the same list take turns
@@ -92,7 +92,7 @@ export async function takeRecord(db, { sent, host, lookups, taken = Math.floor(D
   const got = await checkRecord(sent, { ...lookups, at: taken });
   if (!got) return { refused: "That didn't check." };
   if (got.record.host !== host.person) return { refused: "That belongs somewhere else." };
-  // (Records saying they were written earlier came only from afterwrd 1, brought over: none is taken now.)
+  // (Only records carried over from unsigned posts said they were written earlier: lists keep those, but none is taken now.)
   if (got.record.before !== undefined) return { refused: "A record can't say it was written earlier." };
   // Comments turned off on it (docs/safety-plan.md 3.1): none from anyone but its writer, who may still have the last
   // word. Edits and deletes of what's there, and votes and answers, carry on.

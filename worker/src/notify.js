@@ -1,5 +1,5 @@
 // How many mentions may reach the owner's phones (notes.js, groupcopies.js). Notes from friends' sites and groups'
-// are notes.js and groupcopies.js; groups' old keyed notes (POST /_member/notify) went in step 6e.
+// are notes.js and groupcopies.js.
 import { daySecondsNow, LIMITS, rateWindow } from "./limits.js";
 
 // Of those kept (from one friend's site, or one group), how many may reach the owner's phones: the rest wait quietly on

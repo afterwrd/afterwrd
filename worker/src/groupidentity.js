@@ -1,4 +1,4 @@
-// A group's identity (afterwrd 2, step 6a: docs/signed-conversations.md, step 6 plan). A group has no devices of its own:
+// A group's identity (docs/signed-conversations.md). A group has no devices of its own:
 // its identity is owned by the person who made it (identity.js), whose passkey signs its first document once its site
 // is set up, and any change to it later. From then on, its site has an identity like a person's site: it publishes it
 // (/.well-known/afterwrd, with its owner's beside it), and signs what it does as host with its hosting key.
@@ -170,7 +170,7 @@ export async function setGroupIdentity(request, env, url) {
     db.prepare("INSERT INTO own_identity (id, person, chain, created_at) SELECT 1, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM own_identity)")
       .bind(state.id, JSON.stringify(stored(chain)), now()),
     db.prepare("INSERT OR IGNORE INTO identity_seen (fp, first_seen) VALUES (?, ?)").bind(state.id, now()),
-    // Its members list (step 6b: members.js): its id is the group's own, and its owner the group's.
+    // Its members list (members.js): its id is the group's own, and its owner the group's.
     db.prepare("INSERT OR IGNORE INTO lists (id, owner, n, head, created_at) VALUES (?, ?, 0, '', ?)").bind(state.id, owner.id, now()),
     // The owner is a member by the group's identity, and recognised by theirs.
     db.prepare("UPDATE group_members SET identity = ? WHERE id = ?").bind(owner.id, member.id),

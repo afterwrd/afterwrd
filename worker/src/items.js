@@ -1,4 +1,4 @@
-// The owner's own items (afterwrd 2, step 4a: docs/signed-conversations.md): posts written here, signed in the owner's
+// The owner's own items (docs/signed-conversations.md): posts written here, signed in the owner's
 // browser, hosted in lists (hosted.js), and shown from `items`, which is worked out again from the list after every
 // record (refreshItem).
 //   POST /_admin/items                 {sent}: a new post, made and signed by the composer (compose.js)
@@ -428,7 +428,7 @@ export async function kindPlan(env, item, content, { record, content: c }, { gue
   }
   if (content.type !== "event") return record.kind === "answer" ? { refused: "That isn't an event." } : {};
   const e = content.event;
-  // One date of a repeating event (a group's, step 6d): answers are always to one date, and a calloff may be.
+  // One date of a repeating event (a group's): answers are always to one date, and a calloff may be.
   const date = record.date ?? null;
   if (record.kind === "answer" || (record.kind === "calloff" && date)) {
     if (date && !e.rrule) return { refused: "That event doesn't repeat." };
@@ -605,7 +605,7 @@ export async function refreshItem(db, id) {
 }
 
 /**
- * Works one date of a repeating event out again from its own list (lists.js dateList, step 6d), into the event's
+ * Works one date of a repeating event out again from its own list (lists.js dateList), into the event's
  * `tally.dates`: that date's answers, whether it's called off and by whom, and where its list is up to (for members to
  * sign an answer to it). The event counts as changed, so members' sites ask for it again.
  */
@@ -685,7 +685,7 @@ export function thread(entries, { item }) {
     }
     const { record, content } = r;
     if (record.kind === "comment") {
-      // Its time: when first written, for one brought over from afterwrd 1 (records.js `before`), else when taken.
+      // Its time: when first written, for one carried over from an unsigned post (records.js `before`), else when taken.
       const c = { fp: e.fp, n: e.n, author: record.author, text: content?.text ?? "", taken: writtenAt(record, e.taken), state: "ok", earlier: [], edited_at: null, mentions: shownMentions(record, content) };
       byFp.set(e.fp, c);
       comments.push(c);

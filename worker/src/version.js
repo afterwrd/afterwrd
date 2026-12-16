@@ -3,7 +3,7 @@
 // wrong copy in one of them would offer or refuse the wrong release. Imports nothing, so a script
 // (scripts/release.mjs) can use it too.
 
-/** A version, as the signed list and the manifests write it: 2.12.0. */
+/** A version, as the signed list and the manifests write it: major.minor.patch. */
 export const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
 /** A release's tag on GitHub: v2.12.0. */

@@ -1,4 +1,4 @@
-// Names as the owner here knows people (afterwrd 2, step 7b: docs/signed-conversations.md, section 1 "Names and
+// Names as the owner here knows people (docs/signed-conversations.md, section 1 "Names and
 // people", decision 19, threat model T1). Anyone can sign any name, so pages show:
 // - a friend by the name the owner approved, everywhere, and "now calling themselves Robert" if their signed name has
 //   changed since;

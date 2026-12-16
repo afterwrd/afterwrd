@@ -10,7 +10,7 @@ import { friendSql, groupJoinedSql } from "../predicates.js";
 // one of the owner's own comments, posts, votes or answers there, removed or left out (sentchecks.js; `about` says which). `own_post`: whether the
 // owner wrote it (groups). `date`: which date of a repeating group event, when it's about one date. `mentions`: who a
 // comment mentions.
-// Signed posts (afterwrd 2: notes.js): comments and mentions on friends' posts the owner's in, and on their own
+// Signed posts (notes.js): comments and mentions on friends' posts the owner's in, and on their own
 // ('own' rows), friends' invitations to their events and changes to them, and posts written to the owner, from friends
 // still here. (A friend's new
 // post is a notice too, but only for the live bar.)

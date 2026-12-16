@@ -1,6 +1,6 @@
 // Kind of file: public (served before sign-in: src/static.js PUBLIC_SIGNING), for browsers only. The one rule: it may import
 // only other public files (today signed.js), or the sign-in page fails in a signed-out browser.
-// This browser's key (afterwrd 2: docs/signed-conversations.md, section 1). It's made here at sign-in, kept in
+// This browser's key (docs/signed-conversations.md, section 1). It's made here at sign-in, kept in
 // IndexedDB, and can never be copied out, not even by this page: the browser keeps the private half and only signs
 // with it. One passkey prompt at sign-in lets it sign for the owner for 30 days (src/keys.js); everything it signs
 // goes out through the owner's own site, which stops passing on what it signs as soon as the browser signs out.

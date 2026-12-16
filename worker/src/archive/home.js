@@ -53,7 +53,7 @@ async function homeStream(ctx, before = null) {
   const { db } = ctx;
   const take = HOME_PAGE + 1;
   const [own, friendOwn, groupOwn] = await Promise.all([
-    ownItems(db, { limit: take, before }), // afterwrd 2: the owner's own posts, signed (items.js)
+    ownItems(db, { limit: take, before }), // the owner's own posts, signed (items.js)
     friendItems(db, { limit: take, before }), // …and friends', kept here (friendcopies.js)
     // …and posts in the owner's groups, kept here (groupcopies.js), unless they've taken a group off Home.
     groupcopies.homeGroupPosts(ctx.env, { before, limit: take }),

@@ -4,7 +4,8 @@
 //   GET /_admin/export                         the page
 //   GET /_admin/export/rows?table=<t>&after=<n>  up to 1000 rows of one table, after rowid n
 //   GET /_admin/export/about                   which site and database version the download comes from
-// Keys and anything to do with signing in never leave: connections give only who and where, users only names.
+// No private key or anything to do with signing in leaves (public keys and proofs do, and the diary's key locked with
+// the recovery code): connections give only who and where, users only names.
 // The rows also go into the zip as they are (site/), so another afterwrd site can take them in (move.js).
 import pkg from "../package.json";
 import { DATABASE } from "./migrate.js";
@@ -33,11 +34,11 @@ export const TABLES = {
   facebook_reactions: { columns: "*" },
   facebook_tagged_photos: { columns: "*" },
   connections: { columns: "id, origin, name, created_at, connected_at, approved_at, identity", where: friendSql() },
-  // afterwrd 2: the owner's signed posts and photos, the lists that prove what happened on them, what they've signed
+  // the owner's signed posts and photos, the lists that prove what happened on them, what they've signed
   // and sent to friends' posts, and their identity (public anyway). No private keys: those never leave a device or site.
   items: { columns: "*" },
   item_photos: { columns: "*" },
-  // Who's invited to the owner's signed events, and whose invitation was taken back (step 4d).
+  // Who's invited to the owner's signed events, and whose invitation was taken back.
   item_guests: { columns: "*" },
   item_uninvited: { columns: "*" },
   // The owner's lists of friends, for who sees a post (friendlists.js): theirs alone, like the friends on them.
@@ -70,7 +71,7 @@ export async function handleExport(request, env, url, owner) {
   if (request.method !== "GET") return new Response("Not found", { status: 404 });
   if (url.pathname === "/_admin/export") return htmlResponse(exportPage(pageData(env, { me: await headerMe(env.DB, owner) })));
   if (url.pathname === "/_admin/export/about") {
-    // signed: how many signed posts and photos it has (afterwrd 2), which a move can't take yet (move.js).
+    // signed: how many signed posts and photos it has (move.js).
     const signed = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM items").first())?.n ?? 0);
     // person: whose identity this site holds. A download that has one moves only with it (move.js, movein.js).
     const person = await ownPerson(env.DB);

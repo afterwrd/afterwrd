@@ -1,6 +1,6 @@
 // Kind of file: public (served before sign-in: src/static.js PUBLIC_SIGNING) and shared with the Worker. The one rule: it
 // imports nothing, and touches no window, document, storage or network.
-// Signing for afterwrd 2 (docs/signed-conversations.md), shared by the browser and the Worker. The browser signs the
+// Signing (docs/signed-conversations.md), shared by the browser and the Worker. The browser signs the
 // owner's records with its browser key (made at sign-in, never leaving the browser); the Worker checks everything that
 // arrives, and signs as host with the site's hosting key. Nothing here touches the network or storage.
 //

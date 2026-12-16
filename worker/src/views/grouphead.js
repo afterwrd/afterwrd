@@ -13,7 +13,7 @@ export const groupBase = (g) => `/groups/${g.id}`;
 export const runs = (g) => g.role === "owner" || g.role === "admin";
 
 /**
- * Whose group it is, in a few words; and whether it's closed, or not on afterwrd 2 yet. Not its site's address: Help
+ * Whose group it is, in a few words; and whether it's closed, or has no identity yet. Not its site's address: Help
  * says each group is a site of its own, and joining one shows where it is.
  */
 export function groupWhere(g) {
@@ -43,7 +43,7 @@ ${info && dataScript("mention-group", { people: info.people ?? [], here: Boolean
 }
 
 /**
- * A group its owner has closed (step 6e: groups.js): read-only, and when it goes. Nothing new can be posted or said;
+ * A group its owner has closed (groups.js): read-only, and when it goes. Nothing new can be posted or said;
  * members can still delete what they wrote.
  */
 function closedNotice(g) {

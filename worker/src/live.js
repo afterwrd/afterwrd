@@ -18,7 +18,7 @@ export async function handleLive(request, env, url, user, work) {
   const db = env.DB;
   const since = Math.min(now(), Math.max(0, Number.parseInt(url.searchParams.get("since"), 10) || now()));
   const list = (name) => (url.searchParams.get(name) ?? "").split(",").filter(Boolean).slice(0, MAX_TARGETS);
-  const items = list("items").filter(isId); // signed posts and photos (afterwrd 2: notes.js)
+  const items = list("items").filter(isId); // signed posts and photos (notes.js)
 
   const [requests, posts, signed] = await db.batch([
     db.prepare(`SELECT COUNT(*) AS n FROM connections WHERE ${friendAskingSql()}`),

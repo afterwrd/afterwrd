@@ -1,4 +1,4 @@
-// Friends' signed posts, as this site sees them (afterwrd 2, step 4b: docs/signed-conversations.md):
+// Friends' signed posts, as this site sees them (docs/signed-conversations.md):
 // - copies: their posts kept here for Home, asked for with `since` (friendhost.js), each post's first record checked
 //   against their identity as it arrives (pullItems);
 // - a post opened: its whole list read from their site and checked (checkList), with markers for what was deleted,
@@ -312,13 +312,13 @@ export async function keepCopy(env, { connection = null, group = null, host, aut
   // Its words and details as its signed records make them, never as its host says: a friend's site isn't its writer's
   // browser either, and could be taken over or run by a bad release (section 10).
   item = { ...item, ...(await signedNow(env, got, item, delegations, { host, rules, site })) };
-  // When it was written: brought over from afterwrd 1, when it first was (records.js `before`); otherwise when taken.
+  // When it was written: for one carried over from an unsigned post, when it first was (records.js `before`); otherwise when taken.
   const written = writtenAt(got.record, Number(item.taken));
   // A poll is as its signed first record asked it; an event is as its site says it is now (its changes are signed
   // records too, checked when they're sent as notes or its thread is opened), and only if its first record said it's
   // one: for those invited, from a friend; for every member, in a group.
   const isEvent = got.content?.type === "event" && (group ? !got.record.audience : Boolean(got.record.audience));
-  // In a group, an event may repeat (step 6d), with the dates called off as their signed calloffs say (signedNow).
+  // In a group, an event may repeat, with the dates called off as their signed calloffs say (signedNow).
   const event = isEvent ? cleanEvent(stripCancelled(item.content?.event), { repeats: Boolean(group) }) : null;
   const skipped = group && event?.rrule && Array.isArray(item.content.event.skipped)
     ? item.content.event.skipped.filter((d) => typeof d === "string" && hasDate(event, d)).slice(0, 60) : [];
@@ -366,7 +366,7 @@ export async function keepCopy(env, { connection = null, group = null, host, aut
 }
 
 /**
- * A post as its signed records say it is now (afterwrd 2, step 6c; friends' since step 9a): its first record, then those
+ * A post as its signed records say it is now, a friend's or a group's: its first record, then those
  * its host sent with it (`item.records`: its writer's edits and changes, and in a group an admin calling it off), each
  * checked, worked out as its host works it out (items.js itemFromList). Returns what replaces the host's own word:
  * {content (its words, photos with the host's links to them, event), earlier, edited_at}.
@@ -378,7 +378,7 @@ async function signedNow(env, got, item, delegations, { host, rules, site }) {
     if (!Number.isSafeInteger(x?.taken)) continue;
     const r = await checkRecord(x.sent, { ...lookupsWith(env, delegations), at: x.taken });
     if (!r || r.record.item !== item.id || r.record.host !== host) continue;
-    // One date of a repeating event called off (step 6d, from that date's list): by the event's writer too.
+    // One date of a repeating event called off (from that date's list): by the event's writer too.
     if (r.record.date !== undefined && (r.record.kind !== "calloff" || x.date !== r.record.date)) continue;
     const runs = rules && (r.record.author === rules.owner || rules.admins.has(r.record.author));
     if (r.record.kind === "calloff" ? !(runs || (r.record.date && r.record.author === got.record.author)) : r.record.author !== got.record.author) continue;
@@ -425,7 +425,7 @@ function cleanTally(t) {
   if (t.answers) {
     const answers = (o) => Object.fromEntries(entries(o).filter(([, a]) => ANSWERS.includes(a?.answer))
       .map(([p, a]) => [p, { answer: a.answer, version: idOrNull(a.version) }]));
-    // A repeating event's (a group's, step 6d): each date's answers, whether it's off, and where its list is up to.
+    // A repeating event's (a group's): each date's answers, whether it's off, and where its list is up to.
     const dates = t.dates && typeof t.dates === "object" ? Object.fromEntries(Object.entries(t.dates).slice(0, 60)
       .filter(([d, x]) => DATE_RE.test(d) && x && typeof x === "object")
       .map(([d, x]) => [d, { answers: answers(x.answers), off: x.off && isId(x.off.by) && Number.isSafeInteger(x.off.at) ? { by: x.off.by, at: x.off.at } : null,

@@ -4,7 +4,7 @@
 // reader takes only the columns it needs, as the chain can be 200 documents.
 // Also: the owner's signed profile (ownProfile), the owner's name, as the users table has it (ownerName), and what a
 // browser that signs for the owner should sign next (profileToSign).
-// (ownHost needs the hosting key, kept in keys.js for now, so this file and keys.js import each other; they only call
+// (ownHost needs the hosting key, kept in keys.js, so this file and keys.js import each other; they only call
 // each other's functions, never at start-up.)
 import { b64url, decode, encode, fromB64url } from "../public/static/signed.js";
 import { readChain, seenTimes } from "./identities.js";

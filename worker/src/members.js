@@ -1,4 +1,4 @@
-// A group's members list (afterwrd 2, step 6b: docs/signed-conversations.md, section 2, "A group's members"). It's a
+// A group's members list (docs/signed-conversations.md, section 2, "A group's members"). It's a
 // list like any item's, hosted by the group, with the group's own id as its id (and as its records' `item`), and the
 // group's owner (its identity's `owner`) as its owner. Nobody is a member without their own signed `join`:
 //   join      by the person joining (through an invite link): they're waiting, until…
@@ -6,7 +6,7 @@
 //   remove    by an admin (about: their join): a request declined, or a member removed (an admin only by the owner)
 //   role      by the owner (about: a member's join; content {role: "admin" | "member"})
 //   leave     by the member
-//   close     by the owner (step 6e)
+//   close     by the owner
 // The owner is always in, as its identity says, and never needs to join. An admin's action carries `role_at`, the
 // point in this list at which they held the role, and is refused if their role has changed since (so an admin whose
 // role was taken away can't act on what they saw before). The same rules decide what the group takes and what a reader

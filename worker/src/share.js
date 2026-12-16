@@ -106,7 +106,7 @@ export async function signedFor(env, hash, params) {
   const friend = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0);
   const mac = (await friendMac(env, hash, exp, friend)).subarray(0, bytes.length - FRIEND_BYTES);
   if (!crypto.subtle.timingSafeEqual(mac, bytes.subarray(FRIEND_BYTES))) return 0;
-  // On a group's site (step 6c), the link is a member's: only while they're in.
+  // On a group's site, the link is a member's: only while they're in.
   const still = env.GROUP_KEY ? await env.DB.prepare(`SELECT 1 FROM group_members WHERE id = ? AND ${memberSql()}`).bind(friend).first()
     : await env.DB.prepare(`SELECT 1 FROM connections WHERE id = ? AND ${friendSql()}`).bind(friend).first();
   return still ? exp - now() : 0;
@@ -312,7 +312,7 @@ export async function sharePhoto(env, site, hash, peer) {
       "afterwrd:prev": prev.results[0]?.hash, "afterwrd:next": next.results[0]?.hash,
     });
   }
-  // afterwrd 2: a photo in a signed post is an item of its own, whose comments are signed (items.js): where it is, so
+  // a photo in a signed post is an item of its own, whose comments are signed (items.js): where it is, so
   // the friend's site opens it there (and it takes no comments here).
   if (m.item_id) {
     const at = await db.prepare("SELECT post, position FROM item_photos WHERE photo = ?").bind(m.item_id).first();

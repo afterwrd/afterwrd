@@ -15,7 +15,7 @@ export async function handleEvents(request, env, url) {
 }
 
 /**
- * POST /_admin/events/read (afterwrd 2: signed events, itemkinds.js): what the owner's browser is to sign for one of the
+ * POST /_admin/events/read (signed events, itemkinds.js): what the owner's browser is to sign for one of the
  * event forms, worked out here exactly as the site will check it. `op`: new (the form), change (the form, for `item`),
  * cancel, invite (`guest`… more) or uninvite (`guest`) on `item`. Answers {event, text, guests?: [{id, person}]} (guests
  * only when who's invited changes), or {error}.
@@ -25,7 +25,7 @@ async function readForSigning(env, form, zone) {
   const op = String(form.get("op") ?? "");
   const group = Number(form.get("group") ?? 0) || null;
   const fail = (error) => Response.json({ error }, { status: 400 });
-  // In a signed group, an event may repeat (step 6d): its rule goes with it.
+  // In a signed group, an event may repeat: its rule goes with it.
   const plain = ({ title, starts_at, ends_at, all_day, time_zone, place, rrule }) => ({ title, starts_at, ends_at, all_day, time_zone, place,
     ...(group && rrule ? { rrule } : {}) });
   const words = (value) => {
@@ -49,7 +49,7 @@ async function readForSigning(env, form, zone) {
       if (finishedAt(read.event) <= now()) return fail("That's already over: pick a time still to come.");
       const text = words(form.get("text"));
       if (text === null) return fail(`The words about it can be up to ${MAX_POST_TEXT} characters.`);
-      // In a signed group (step 6c), an event is for everyone in it: nobody is picked.
+      // In a signed group, an event is for everyone in it: nobody is picked.
       if (group) return Response.json({ event: plain(read.event), text });
       return Response.json({ event: plain(read.event), text, guests: await people(form.getAll("guest").map(String)) });
     }

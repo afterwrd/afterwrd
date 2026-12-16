@@ -135,12 +135,12 @@ export function eventFormValues(e) {
   };
 }
 
-/** The fields of a signed event (afterwrd 2: itemkinds.js), as its content holds them. */
+/** The fields of a signed event (itemkinds.js), as its content holds them. */
 const EVENT_FIELDS = ["title", "starts_at", "ends_at", "all_day", "time_zone", "place"];
 
 /**
  * A signed event's details (its content's `event`) if they're exactly as this site would have made them from the form
- * (readEventForm): nothing extra; a one-off event, or (`repeats`: in a group, step 6d) one with a rule as the form makes
+ * (readEventForm): nothing extra; a one-off event, or (`repeats`: in a group) one with a rule as the form makes
  * them, fitting the event (ruleFits). null if not.
  */
 export function cleanEvent(e, { repeats = false } = {}) {
