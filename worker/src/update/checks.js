@@ -268,7 +268,7 @@ export async function checkSite(token, site, env, here, { latest = {}, signed = 
       result.liveVersion = text(serving[0].version_id, 64);
       // Cloudflare hands over the newest upload's code, which needn't be what's serving (an upload can sit there unused
       // over something else that's live). So what's serving is told by its fingerprint: it must be the signed etag of
-      // the release it says it is (signing.js; releases signed before etags have none, so can't be confirmed).
+      // the release it says it is (releases.js; releases signed before etags have none, so can't be confirmed).
       const etag = detail.resources?.script?.etag;
       const signedEtag = signed && version ? signed.releases.get(version)?.etag : null;
       if (signed && version && signed.releases.has(version)) {

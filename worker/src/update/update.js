@@ -27,7 +27,7 @@ import { api, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelea
 import { recovering } from "../owner/recover.js";
 import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, groupHealthCheck, healthCheck, laterAuto, listForward, releasesBase, runningSince, setEarly, startRunNow, switchCarefully, turnOff } from "./auto.js";
 import { checkNewer, PROBLEM_KEY } from "../base/migrate.js";
-import { releaseKey, signedList } from "./signing.js";
+import { releaseKey, signedList } from "./releases.js";
 import { htmlResponse, json, now, pageData, sha256Hex, readJson } from "../base/util.js";
 import { isLaterVersion, TAG_RE } from "../base/version.js";
 import { headerMe } from "../posts/photos.js";
@@ -96,7 +96,7 @@ export async function handleUpdate(request, env, url, owner) {
     // Only ever forward: an older release could bring back problems since fixed.
     if (!isLaterVersion(body.tag.slice(1), VERSION)) throw new Error("That isn't newer than this site's version.");
     // Only a release signed with afterwrd's own key, exactly as signed, however the site is updated: GitHub alone
-    // can't put code on a site (signing.js).
+    // can't put code on a site (releases.js).
     const pinned = await signedManifest(env, url.origin, body.tag.slice(1));
     if (!url.hostname.endsWith(".workers.dev")) throw new Error("Updating works from the site's workers.dev address.");
     const script = url.hostname.split(".")[0];
@@ -152,7 +152,7 @@ async function updateToken(request, env, url) {
 }
 
 /**
- * The signed manifest hash for `version` (signing.js), or an error saying it isn't signed (yet). Every install this
+ * The signed manifest hash for `version` (releases.js), or an error saying it isn't signed (yet). Every install this
  * site makes (itself by hand, its groups, new groups) installs only that. Also for groupsites.js.
  */
 export async function signedManifest(env, origin, version) {
@@ -291,7 +291,7 @@ async function updateGroup(request, env, path, body) {
   }
 }
 
-// The newest release this site may install: GitHub's latest if it's signed with afterwrd's own key (signing.js),
+// The newest release this site may install: GitHub's latest if it's signed with afterwrd's own key (releases.js),
 // exactly as signed; otherwise the newest that is, and GitHub's newer one only named, as waiting for its signature
 // (`unsigned`). So its notes and its "fixes a security problem" are only ever a signed release's. Manifests are
 // fetched from GitHub's download links rather than its API: the API allows 60 anonymous requests an hour per address,

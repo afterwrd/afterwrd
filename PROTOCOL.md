@@ -4157,7 +4157,7 @@ check uses these fields from it:
 The code carries the SHA-256 of every site file and serves a file only if its bytes match. So checking the code
 covers the site files too, provided every request for them reaches the code (11.2, the last row).
 
-Source: `src/update/signing.js` `signedList`, `signedText`, `signedText2`; `src/base/static.js` `serveStatic`;
+Source: `src/update/releases.js` `signedList`, `signedText`, `signedText2`; `src/base/static.js` `serveStatic`;
 `scripts/release.mjs`; `scripts/sign.mjs` `etagOf`.
 
 ### 11.2 What a check compares

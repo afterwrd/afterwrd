@@ -110,7 +110,7 @@ buttons, can't be asked or given a check link, and their friend page says "self-
 **Releases.** `.github/workflows/image.yml` builds the image (`worker/selfhost/Dockerfile`) from each release tag on
 an x86 and an ARM runner, with the Docker already there (no other actions), and publishes
 `ghcr.io/afterwrd/afterwrd:<version>` and `:latest`. Not yet: the image checking its own code against the signed list
-(`worker/src/update/signing.js`) at start-up. That wouldn't stop someone with root changing it; it would stop a wrong or
+(`worker/src/update/releases.js`) at start-up. That wouldn't stop someone with root changing it; it would stop a wrong or
 tampered download.
 
 ## Tidying the do-it-yourself Cloudflare install

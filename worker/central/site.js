@@ -1,7 +1,7 @@
 // afterwrd.app itself, served by the installer's Worker (central/index.js) rather than GitHub Pages, so whoever controls
 // GitHub can't change what people read before installing, or the Connect page every site's sign-in goes through. The
 // pages are installer/*.html, as in the repository, bundled when the installer is deployed (by hand, from the project's
-// Cloudflare account). The install page names the newest release signed with afterwrd's own key (src/update/signing.js):
+// Cloudflare account). The install page names the newest release signed with afterwrd's own key (src/update/releases.js):
 // the one the installer installs.
 //
 //   /               the install page

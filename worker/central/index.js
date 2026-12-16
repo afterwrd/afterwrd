@@ -14,7 +14,7 @@
 //                      to the page it started from
 //   POST /step/<name>  one step at a time with that token (steps.js); finish drops the token
 //
-// What it installs is the newest release signed with afterwrd's own key (src/update/signing.js), its manifest exactly as
+// What it installs is the newest release signed with afterwrd's own key (src/update/releases.js), its manifest exactly as
 // signed and every file checked against that manifest (src/update/deploy.js), so GitHub alone can't choose what new sites
 // get. Revoking in Cloudflare doesn't end a token already given, so the hour is the real limit: "Check your install"
 // (afterwrd.app/check/) and a friend's check (src/update/checks.js) are the second key.

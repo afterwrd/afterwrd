@@ -1,4 +1,4 @@
-// Makes the key that signs afterwrd releases, once (src/update/signing.js, scripts/sign.mjs):
+// Makes the key that signs afterwrd releases, once (src/update/releases.js, scripts/sign.mjs):
 //
 //   node scripts/release-key.mjs
 //

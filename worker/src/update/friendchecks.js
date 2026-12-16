@@ -2,7 +2,7 @@
 // present. A site whose owner allows it keeps a lasting, read-only grant from Cloudflare (Background Access to read
 // its Workers' code, and nothing else: no database, no account settings, no audit log) and hands any friend's site
 // that asks a one-hour access token from it. That friend's site checks the code and setup against the signed list of
-// releases (signing.js), and every version uploaded since its last check against the signed releases' etags, so
+// releases (releases.js), and every version uploaded since its last check against the signed releases' etags, so
 // "upload something else, then switch back before the check" shows. Friends' sites choose when (a few checks a week
 // each, the friend checked least recently first, and soon after an update when asked), so a tampered site can't pick
 // friendly checkers or stop being checked: refusing, again and again, shows too.
@@ -33,7 +33,7 @@ import { allowLink, allowPage, CLIENT_ID, CODE_RE, donePage, exchangeCode, grant
 import { autoState, listForward, SETUP_DONE, step } from "./auto.js";
 import { checkSite, filesThroughCode, cloudflareReader, siteFiles, siteIn, storageElsewhere } from "./checks.js";
 import { callFriend } from "../signed/calls.js";
-import { signedList } from "./signing.js";
+import { signedList } from "./releases.js";
 import { onCloudflare } from "../base/hosting.js";
 import { knownLatest } from "./update.js";
 import { DAY, htmlResponse, json, now, readCookie, sha256Hex, withCookie, readJson } from "../base/util.js";

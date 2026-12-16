@@ -278,7 +278,7 @@ These parts are step-by-step flows or protocols, not pages and actions, and are 
 - The installer, `central/` (install.afterwrd.app and afterwrd.app's pages), a Worker of its own, deployed by hand:
   `index.js` its routes, `steps.js` the install and repair steps, `pages.js` its two pages (`install.html`,
   `repair.html`, filled in when served; their scripts are written as they run in the browser), `site.js`
-  afterwrd.app's pages from `installer/`. It imports from `src/` (`cloudflare.js`, `deploy.js`, `signing.js`,
+  afterwrd.app's pages from `installer/`. It imports from `src/` (`cloudflare.js`, `deploy.js`, `releases.js`,
   `util.js`, `version.js`), so a change there may mean redeploying it.
 - The handlers between sites: `/.well-known/afterwrd`, `/_p/`, `/_group/`, `/_member/`. Their rules are in
   [`PROTOCOL.md`](../PROTOCOL.md), which other sites rely on, so it changes with care.

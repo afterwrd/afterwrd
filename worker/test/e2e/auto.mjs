@@ -1,4 +1,4 @@
-// Automatic updates (src/update/auto.js, src/update/signing.js), end to end on one local site with stand-ins on 8799 for
+// Automatic updates (src/update/auto.js, src/update/releases.js), end to end on one local site with stand-ins on 8799 for
 // Cloudflare's token endpoint and API, GitHub's release downloads, the signatures in the repository and the new
 // version's health. run.sh starts the site with --test-scheduled, so the daily run is started by asking for
 // /__scheduled, and with ALLOW_LOCAL_SITES=1 and the stand-ins' addresses. Cloudflare's Allow page is stood in for

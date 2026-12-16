@@ -10,7 +10,7 @@
 //   …add --account <id> if the token can see more than one account.
 //
 // A release is compared by the manifest afterwrd's signed list names (its SHA-256), checked against the release key in
-// package.json, as sites do (src/update/signing.js): never by whatever GitHub serves as the release's manifest.
+// package.json, as sites do (src/update/releases.js): never by whatever GitHub serves as the release's manifest.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { checks } from "./sign.mjs";

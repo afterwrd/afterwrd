@@ -5,7 +5,7 @@
 import pkg from "../package.json";
 import { api, databaseToKeep, deployVersion, FILES_AT_ONCE, GROUP_SECRETS, loadRelease, SITE_SECRETS,
   uploadAssets, workerKind, workerSettings } from "../src/update/deploy.js";
-import { signedList } from "../src/update/signing.js";
+import { signedList } from "../src/update/releases.js";
 import { randomHex } from "../src/base/util.js";
 import { isLaterVersion, VERSION_RE } from "../src/base/version.js";
 

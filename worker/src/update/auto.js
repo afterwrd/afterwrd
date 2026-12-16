@@ -1,5 +1,5 @@
 // Automatic updates (docs/security-and-install-plan.md, section 6). Once the owner allows "Background Access" for
-// updating (one Allow, Workers Editor only), the site updates itself to each new release Ste has signed (signing.js),
+// updating (one Allow, Workers Editor only), the site updates itself to each new release Ste has signed (releases.js),
 // once it's been out for a few days, and its groups after it. Nobody has to do anything; the owner can turn it off.
 //
 // Turning it on and off (the owner, signed in):
@@ -32,7 +32,7 @@ import pkg from "../../package.json";
 import { allowLink, allowPage, CLIENT_ID, exchangeCode, grantClient, oneRefresh, testingHere, CODE_RE, donePage } from "./cloudflare.js";
 import { FILES_AT_ONCE, findWorker, isGroupWorker, liveVersion, loadRelease, ownSecrets, stageVersion, switchTo, uploadAssets, useApiBase, workerKind, api } from "./deploy.js";
 import { checkNewer, databaseTooOld, ensureSchema } from "../base/migrate.js";
-import { releaseKey, signedList } from "./signing.js";
+import { releaseKey, signedList } from "./releases.js";
 import { askFriendsToCheckSoon, checkGrant, friendCheckStep } from "./friendchecks.js";
 import { groupsBehind } from "./update.js";
 import { DAY, HOUR, htmlResponse, json, now, randomHex, readCookie, sameSecret, sha256Hex, withCookie, readJson } from "../base/util.js";

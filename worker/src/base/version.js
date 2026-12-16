@@ -1,5 +1,5 @@
 // What a release's version looks like, and which of two is newer. The one place: the update code (update.js, auto.js,
-// migrate.js), the signed list (signing.js) and afterwrd.app (central/) all decide "is this release newer?", and a
+// migrate.js), the signed list (releases.js) and afterwrd.app (central/) all decide "is this release newer?", and a
 // wrong copy in one of them would offer or refuse the wrong release. Imports nothing, so a script
 // (scripts/release.mjs) can use it too.
 

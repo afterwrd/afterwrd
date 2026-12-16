@@ -32,7 +32,7 @@ const MANIFEST = {
   migrations: { new_tag: "v1", new_sqlite_classes: ["MediaStore", "Outbox"] },
 };
 
-// --- the signed list of releases (src/update/signing.js), signed with the test key run.sh gives the installer --------------
+// --- the signed list of releases (src/update/releases.js), signed with the test key run.sh gives the installer --------------
 const TEST_KEY = createPrivateKey({ key: Buffer.from("MC4CAQAwBQYDK2VwBCIEIAwWlXoAziEK+W2opIfh92LiKpJBYhziPl8FbhGjYWvi", "base64"), format: "der", type: "pkcs8" });
 const signing = { releases: [{ version: "9.9.9", manifest_sha256: sha(Buffer.from(JSON.stringify(MANIFEST))), signed_at: "2026-11-01T00:00:00Z" }] };
 const signedIndex = () => {
@@ -340,7 +340,7 @@ const flaky = await install("flakyname");
 check("a hiccup reading the workers.dev name stops it, without setting one", flaky.error.includes("Couldn't read this account's workers.dev name")
   && !calls.some((c) => c.startsWith("tok-flakyname PUT")), flaky.error);
 
-// Only a release signed with afterwrd's own key, exactly as signed (src/update/signing.js): GitHub alone can't choose.
+// Only a release signed with afterwrd's own key, exactly as signed (src/update/releases.js): GitHub alone can't choose.
 const realSigning = signing.releases;
 signing.releases = [];
 const unsigned = await install("unsigned");

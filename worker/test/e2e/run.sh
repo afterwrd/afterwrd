@@ -108,7 +108,7 @@ run_update() {
   # Pretend to be an older version, so an update is waiting (package.json is put back afterwards).
   sed -i.bak 's/"version": "[^"]*"/"version": "0.0.1"/' "$WORKER/package.json" && rm -f "$WORKER/package.json.bak"
   # With a stand-in for Cloudflare's token endpoint (run by the test) for Connect Cloudflare.
-  # And the signed list of releases (signing.js), which the test makes: GitHub's latest, signed with the test key.
+  # And the signed list of releases (releases.js), which the test makes: GitHub's latest, signed with the test key.
   fresh --var ALLOW_LOCAL_SITES:1 --var OAUTH_TOKEN_URL:http://127.0.0.1:8799/token \
     --var SIGNATURES_URL:http://127.0.0.1:8799/signatures --var TEST_RELEASE_KEY:H1DwXVvwn1lXX22JrLZPLTs+Gh5c1QcWFyqbVDWXbe0=; suite update-ui.mjs behind; stop
   cp "$OUT/package.json.saved" "$WORKER/package.json"

@@ -159,7 +159,7 @@ Every call between sites is signed with the caller's hosting key, using RFC 9421
 - The key must belong to a friend, a member, or someone with a record in the list being asked about (section 7).
 - There are no per-friend passwords, and ending a friendship is forgetting a key.
 - **Everything signed starts with what kind it is** (`afterwrd record 2`, `afterwrd head 2`, `afterwrd delegation 2`
-  and so on), as `src/update/signing.js` already does for releases. A signature for one kind can never pass as another.
+  and so on), as `src/update/releases.js` already does for releases. A signature for one kind can never pass as another.
 
 ## 2. Items, records and lists
 
@@ -2492,7 +2492,7 @@ It will be a breaking migration: a holding page, and no rollback.
      7. **Bringing things over** (`before.js`, `beforegroups.js`, `beforehistory.js`, `clearout.js`): not in
         `PROTOCOL.md`, but live on every site for its first 30 days, and it signs on the owner's behalf with nothing to
         tap.
-     8. **Releases, updates and checks:** `signing.js`, `auto.js`, `update.js`, `deploy.js`, `cloudflare.js`,
+     8. **Releases, updates and checks:** `releases.js`, `auto.js`, `update.js`, `deploy.js`, `cloudflare.js`,
         `static.js`, `checks.js`, `friendchecks.js`, `scripts/sign.mjs`, the installer (`central/`, `installer/`), the
         vault.
      9. **The free plan:** allowances, caps, list sizes, anything a stranger, friend or member can make expensive.

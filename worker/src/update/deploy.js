@@ -5,7 +5,7 @@
 // A release is a folder of files published at `base` (a GitHub release): manifest.json lists every code module
 // and site file with its SHA-256, and each file is published under its hash. Every file is checked against
 // its hash before it's used, so a release can't be swapped piecemeal; the manifest itself is checked against the hash
-// signed with afterwrd's own key (signing.js), by every caller: updates, groups and install.afterwrd.app.
+// signed with afterwrd's own key (releases.js), by every caller: updates, groups and install.afterwrd.app.
 import { randomToken, sha256Hex, toBase64 } from "../base/util.js";
 
 export const API = "https://api.cloudflare.com/client/v4";

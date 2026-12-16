@@ -639,7 +639,7 @@ back) for ~3 minutes after deploying a new version of its own Worker?
   the old code, as planned.
 
 **Phase 1 built (10–11 Nov, unreleased, nothing committed):** src/update/auto.js (turning on/off, the daily run, the steps
-at /_auto/step behind a vault key, switchCarefully, health), src/update/signing.js (Ed25519 check against
+at /_auto/step behind a vault key, switchCarefully, health), src/update/releases.js (Ed25519 check against
 package.json afterwrd.releaseKey, signatures from raw.githubusercontent.com/…/main/signatures/), src/update/deploy.js
 (stageVersion, liveVersion, switchTo; deployVersion unchanged in effect), the outbox's vault table (src/base/outbox.js),
 src/index.js (scheduled(), /_auto/, /_version?health=1, /_cloudflare/auto-*), the relay's third return path and its
@@ -782,7 +782,7 @@ afterwrd-etag, read the etag and sign it into the list. Next: build that (signat
   for step "groups", which only the new version answers); "Look for an update now" and the unsigned hand update are
   gone; hand steps that use the background grant only install signed manifests (site and groups). Auto off: the hand
   update carries straight on to the groups (?go=groups on the new version's page).
-- *Etags in the signed list* (src/update/signing.js, scripts/sign.mjs): `etag` per release under `signature2`
+- *Etags in the signed list* (src/update/releases.js, scripts/sign.mjs): `etag` per release under `signature2`
   (signedText2, "afterwrd releases 2"); sites require signature2 from list seq 9 (SIGNATURE2_FROM) on, so the next
   signing MUST be done with the new sign.mjs (it will be: it's in the next release's tag). sign.mjs gets etags with
   wrangler's sign-in by uploading to afterwrd-etag (never deployed) and backfills missing ones; checked: 0.43.0 and
