@@ -138,6 +138,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 
 **`groups/`: this person's groups, from their own site.**
 - `membership.js`: groups from a person's site: reading them, joining, admin calls.
+- `groupparse.js`: what a group's site says about itself and its members, read as untrusted data.
 - `groupjoin.js`: what the owner signs about a group's members list.
 - `groupcopies.js`: a group's signed posts as this site keeps and checks them.
 - `groupsites.js`: starting a group: making its Worker in the owner's Cloudflare account.

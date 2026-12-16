@@ -27,7 +27,8 @@ import { keepKnown, namesFor } from "../posts/items.js";
 import { checkHead, checkList, dateList, headOf } from "../signed/lists.js";
 import { makeRules } from "../groupsite/memberrules.js";
 import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "../copies/threads.js";
-import { groupGoneHere, isAdmin, membersAgain, parseGroup, refresh, signedRole } from "./membership.js";
+import { groupGoneHere, isAdmin, membersAgain, refresh, signedRole } from "./membership.js";
+import { parseGroup } from "./groupparse.js";
 import { keepNotice, tellMention } from "../copies/notes.js";
 import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "../owner/buzz.js";
 import { checkPhotos, removeUnusedFiles } from "../posts/photofiles.js";
@@ -70,7 +71,7 @@ const ask = async (env, from, group, path, body = null) => callFriend(env, from,
 /**
  * Asks a group's site for the posts that changed since this site last asked, and keeps them (each post's first record
  * checked: on the group's site, signed by whoever wrote it). Returns the group as the member sees it (its name, members
- * and their role: membership.js parseGroup), or throws as callFriend does.
+ * and their role: groupparse.js parseGroup), or throws as callFriend does.
  */
 export async function pullGroup(env, from, group, options = {}) {
   // What keeping its posts writes is charged to the group (allowances.js): past its day's share, it isn't pulled from
@@ -407,7 +408,7 @@ export async function groupCopy(env, group, id, people = []) {
 }
 
 /**
- * Names for a group's members as its members list gives them (`people`: membership.js parseGroup's, with who they are),
+ * Names for a group's members as its members list gives them (`people`: groupparse.js parseGroup's, with who they are),
  * for anyone whose own signed name, or a friend's name here, this site doesn't have.
  */
 const namesListed = (people) => new Map((Array.isArray(people) ? people : []).filter((p) => p?.person && p.name).map((p) => [String(p.person), String(p.name)]));
