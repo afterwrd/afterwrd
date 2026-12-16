@@ -1,5 +1,5 @@
 // The owner's own items (docs/signed-conversations.md): posts written here, signed in the owner's
-// browser, hosted in lists (hosted.js), and shown from `items`, which is worked out again from the list after every
+// browser, hosted in lists (listhost.js), and shown from `items`, which is worked out again from the list after every
 // record (refreshItem).
 //   POST /_admin/items                 {sent}: a new post, made and signed by the composer (compose.js)
 //   POST /_admin/items/<id>/records    form: sent (JSON: a record signed in the browser, ui/sign.js), back: a comment,
@@ -7,7 +7,7 @@
 import { checkPhotos, removeUnusedFiles, roleAlbum } from "./posts.js";
 import { identityState } from "../signed/identities.js";
 import { checkDelegation } from "../signed/identitychain.js";
-import { listEntries, readList, takeRecord, tombstone } from "../signed/hosted.js";
+import { listEntries, readList, takeRecord, tombstone } from "../signed/listhost.js";
 import { audienceOf, parseRecord, says, WITH_CONTENT, writtenAt, recordOf } from "../../public/static/records.js";
 import { decode, fingerprintOf, fromB64url } from "../../public/static/signed.js";
 import { EDIT_SECONDS, MAX_COMMENT, MAX_POST_TEXT } from "../base/limits.js";
@@ -172,7 +172,7 @@ export async function handleItems(request, env, url, owner) {
     }
   }
   // Comments off, and on again (docs/safety-plan.md 3.1): on a post and its photos. It's this site's own choice as their
-  // host (hosted.js refuses comments meanwhile), so nothing's signed. Turned off again, it keeps when it first was.
+  // host (listhost.js refuses comments meanwhile), so nothing's signed. Turned off again, it keeps when it first was.
   const comments = ITEM_COMMENTS_RE.exec(url.pathname);
   if (comments) {
     const form = await request.formData().catch(() => new FormData());

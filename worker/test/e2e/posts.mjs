@@ -274,7 +274,7 @@ check("deleting a post's only photo keeps the post, at the same address, with it
   (await owner.$eval("article.card .text", (t) => t.textContent).catch(() => null)) === "Words and a photo"
   && (await owner.$$eval("article.card .comment", (l) => l.length)) === 1 && (await owner.$$eval("article.card .collage .tile", (l) => l.length)) === 0, address);
 
-// A deleted post's id can't be used again: it stays as a tombstone (hosted.js), and its record is refused if sent again.
+// A deleted post's id can't be used again: it stays as a tombstone (listhost.js), and its record is refused if sent again.
 const deletedId = itemIdOf("Words and a photo");
 await owner.goto(`${BASE}/posts`);
 await owner.click("main article.card:first-of-type header details.more summary");

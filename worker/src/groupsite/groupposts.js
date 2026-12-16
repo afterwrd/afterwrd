@@ -35,7 +35,7 @@ import { delegationsFor, itemForCaller, signingKeyOf, learntSince, peopleFor } f
 import { signedLink } from "../move/friends.js";
 import { ALBUM_RE, copyPhotos, GROUP_BYTES, groupHasGone, groupObject, HERE_LIMITS, isAdmin, MAX_GROUP_PHOTOS, MAX_GROUP_TEXT, PHOTO_BYTES, POST_RATE, theGroup, THUMB_BYTES } from "./groups.js";
 import { groupLabels, groupOwner, groupSelf, membersAmong, membersNow, signedMember, theirs, waitingAnswer } from "./groupmembers.js";
-import { DAILY_RECORDS_SAID, entryRecords, listEntries, overDailyRecords, readList, takeRecord, tombstone, tombstoneDates } from "../signed/hosted.js";
+import { DAILY_RECORDS_SAID, entryRecords, listEntries, overDailyRecords, readList, takeRecord, tombstone, tombstoneDates } from "../signed/listhost.js";
 import { checkProfile, identityState, keepNewerProfile } from "../signed/identities.js";
 import { eventTrouble } from "../posts/itemkinds.js";
 import { pollTrouble } from "../posts/polls.js";
@@ -292,7 +292,7 @@ export async function handleGroupItems(request, env, url) {
       .map((r) => r.author))];
     const roles = acting.length ? await roleProofs(env, self, acting) : {};
     const roleKeys = Object.values(roles).flatMap((p) => [p.join, p.role]).map((s) => signingKeyOf(s));
-    // Comments turned off (hosted.js; docs/safety-plan.md: admins' switch for it comes later): said, as a friend's site does.
+    // Comments turned off (listhost.js; docs/safety-plan.md: admins' switch for it comes later): said, as a friend's site does.
     const off = !one[2] && (await db.prepare("SELECT 1 FROM items WHERE id = ? AND comments_off_at IS NOT NULL").bind(one[1]).first());
     // Likes on it, to the member who wrote it alone (likes.js).
     const writer = !one[2] && (await db.prepare("SELECT author FROM items WHERE id = ?").bind(one[1]).first());
@@ -470,7 +470,7 @@ async function checkRoom(db, self, member, copies) {
   if (n(recent) >= POST_RATE.count || n(daily) >= POST_RATE.daily || n(photosToday) + copies.length > POST_RATE.photos || n(bytes) + adding > GROUP_BYTES) {
     return { error: "That's a lot of posts or photos for now, or the group is full of photos. Try again later." };
   }
-  // A post is a record too (and each photo with it): within the member's records a day (hosted.js).
+  // A post is a record too (and each photo with it): within the member's records a day (listhost.js).
   if (await overDailyRecords(db, String(member.identity), "item", self.list)) return { error: DAILY_RECORDS_SAID };
   // Posts whose photos couldn't be copied are taken back, with everything the limits above count, so those are counted
   // too: a few a day (security review 2026-11 M8).
@@ -605,7 +605,7 @@ async function memberRecord(env, url, self, member, body, { shut = false } = {})
   if (!KINDS.has(record.kind) || !isId(id) || record.host !== self.person) return { error: "That didn't work.", status: 400 };
   if (WITH_CONTENT.has(record.kind) !== (content !== undefined)) return { error: "That didn't work.", status: 400 };
   if (shut && record.kind !== "delete") return { error: "This group has closed.", status: 409 };
-  // At most so many a day from one member, across all the group's posts (hosted.js); never an admin's clear-up.
+  // At most so many a day from one member, across all the group's posts (listhost.js); never an admin's clear-up.
   if (await overDailyRecords(db, String(member.identity), String(record.kind), self.list)) return { error: DAILY_RECORDS_SAID, status: 429 };
   const item = await db.prepare("SELECT id, author, type, content, version, tally, audience FROM items WHERE id = ?").bind(id).first();
   if (!item) return { error: "That post isn't here any more.", status: 404 };

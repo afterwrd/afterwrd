@@ -326,7 +326,7 @@ Other per-call caps (friend requests waiting, asks an hour, invite link uses) ar
 > Note: `429` replies carry `retry` in the body but no `Retry-After` header.
 
 Source: `src/base/allowances.js` `admit`, `settle`, `OverAllowance`; `src/base/limits.js` `LIMITS`, `dayOf`, `nextDayAt`;
-`src/signed/hosted.js` `overDailyRecords`; `src/copies/notes.js` `keepNotice`; `src/owner/notify.js` `writerMayBuzz`.
+`src/signed/listhost.js` `overDailyRecords`; `src/copies/notes.js` `keepNotice`; `src/owner/notify.js` `writerMayBuzz`.
 
 ### 2.7 Protocol version
 
@@ -1257,7 +1257,7 @@ same way, as a `people` map from person id to `{chain, profile?}`.
 
 Source: `public/static/records.js` `makeRecord`, `bodyOf`, `contentOf`, `MAX_RECORD`, `MAX_CONTENT`;
 `public/static/signed.js` `signAs`, `fingerprintOf`; `src/signed/records.js` `makeStamp`; `src/owner/keys.js` `stampSent`;
-`src/signed/hosted.js` `takeRecord`.
+`src/signed/listhost.js` `takeRecord`.
 
 ### 5.2 The envelope
 
@@ -1289,7 +1289,7 @@ Every record is a JSON object with these fields. "Required" is what `parseRecord
 nothing reads them.
 
 Source: `public/static/records.js` `parseRecord`, `KINDS`, `WITH_CONTENT`, `ABOUT`, `VERSIONED`, `DATED`, `BROUGHT`,
-`writtenAt`; `src/signed/hosted.js` `takeRecord`.
+`writtenAt`; `src/signed/listhost.js` `takeRecord`.
 
 ### 5.3 When a record checks
 
@@ -1465,7 +1465,7 @@ deleted or removed the whole item, no receipt is given: a person's site answers 
 a group's `{ok: true, deleted: true, n}`.
 
 Source: `src/friends/friendhost.js` (`POST /_p/records`); `src/groupsite/groupposts.js` `memberRecord`; `src/groupsite/groupmembers.js`
-`takeMemberRecord`, `theirs`; `src/signed/hosted.js` `takeRecord`; `src/friends/sentchecks.js` `keepSent`.
+`takeMemberRecord`, `theirs`; `src/signed/listhost.js` `takeRecord`; `src/friends/sentchecks.js` `keepSent`.
 
 ### 5.8 What a reader checks
 
@@ -1495,7 +1495,7 @@ host would have taken.
 A date's list starts when its first record is taken; until then, reading it gives `{v: 2, empty: true}`. A members
 list exists, empty, from the group's creation.
 
-Source: `src/signed/lists.js` `dateList`, `listOf`, `parseListId`; `src/signed/hosted.js` `rulesKind`; `src/groupsite/groupidentity.js`.
+Source: `src/signed/lists.js` `dateList`, `listOf`, `parseListId`; `src/signed/listhost.js` `rulesKind`; `src/groupsite/groupidentity.js`.
 
 ### 6.2 Entries
 
@@ -1513,7 +1513,7 @@ Hosts may include their own bookkeeping fields: `by_host: 1` on an entry signed 
 fingerprint) and `by_n` (the number) of the delete or remove that emptied an entry. Readers ignore them and work these
 things out for themselves.
 
-Source: `src/signed/lists.js` (header comment), `src/signed/hosted.js` `take`.
+Source: `src/signed/lists.js` (header comment), `src/signed/listhost.js` `take`.
 
 ### 6.3 The running head
 
@@ -1580,7 +1580,7 @@ A receipt is used to catch a host that shows different people different lists:
 - **Leaving a group while waiting.** Someone still waiting to be let into a group can't read its members list; their
   `leave` uses their join's receipt as its `seen` and the join's fingerprint as its `prev`.
 
-Source: `src/signed/hosted.js` `take`; `src/copies/receipts.js`; `src/friends/sentchecks.js` `compareThread`, `answerCheck`;
+Source: `src/signed/listhost.js` `take`; `src/copies/receipts.js`; `src/friends/sentchecks.js` `compareThread`, `answerCheck`;
 `src/groups/groupjoin.js` `waitingPoint`.
 
 ### 6.6 Checkpoints
@@ -1597,7 +1597,7 @@ still match.
 A group's members list is always sent whole, from entry 1, never from a checkpoint: who is in follows from every join
 and approval since the start.
 
-Source: `src/signed/hosted.js` `readList`, `take`; `src/signed/lists.js` `CHECKPOINT`, `Rules.refuse` (`checkpointed`),
+Source: `src/signed/listhost.js` `readList`, `take`; `src/signed/lists.js` `CHECKPOINT`, `Rules.refuse` (`checkpointed`),
 `Rules.startAt`.
 
 ### 6.7 Deleted and removed records
@@ -1637,7 +1637,7 @@ the list is marked deleted for good, so the same id can't be used again. Reading
 found."}` on a person's site (the item, and so the caller's right to see it, has gone), and 410 `{error: "Deleted.",
 deleted: true}` on a group's.
 
-Source: `src/signed/hosted.js` `take`, `readList`, `tombstone`; `src/signed/lists.js` `checkList`; `src/friends/sentchecks.js`
+Source: `src/signed/listhost.js` `take`, `readList`, `tombstone`; `src/signed/lists.js` `checkList`; `src/friends/sentchecks.js`
 `answerCheck`, `checkMarker`, `removersAt`.
 
 ### 6.8 Caps
@@ -1653,7 +1653,7 @@ A writer's `delete`s count towards their 20 but are never refused by it. Readers
 list caps; the daily cap is the host's alone. A local test site may set smaller daily limits.
 
 Source: `src/signed/lists.js` `MAX_ENTRIES`, `MAX_ENDINGS`, `PER_AUTHOR`, `Rules.refuse`; `src/groupsite/members.js` `MAX_MEMBER_ENTRIES`;
-`src/signed/hosted.js` `overDailyRecords`; `src/base/limits.js` `LIMITS`.
+`src/signed/listhost.js` `overDailyRecords`; `src/base/limits.js` `LIMITS`.
 
 ### 6.9 Reading a list
 
@@ -1701,7 +1701,7 @@ An empty members list (a group with nobody but its owner) has no entries and a s
 `checkHead` would refuse; readers accept an empty members list when its `owner` is the group identity's owner, without
 checking a head.
 
-Source: `src/signed/hosted.js` `readList`; `src/friends/friendhost.js`; `src/groupsite/groupposts.js` `handleGroupItems`, `roleProofs`;
+Source: `src/signed/listhost.js` `readList`; `src/friends/friendhost.js`; `src/groupsite/groupposts.js` `handleGroupItems`, `roleProofs`;
 `src/groupsite/groupmembers.js` `signedMembers`; `src/groupsite/groups.js`; `src/groups/groupjoin.js` `checkMembers`.
 
 ### 6.10 How a reader checks a list
@@ -1880,7 +1880,7 @@ what a host checks before it takes one, who may see it, and the object a host se
 The browser signs every item. The site never makes an item record for its owner.
 
 Source: `public/static/records.js` `makeRecord`, `parseRecord`, `writtenAt`; `src/signed/lists.js` `Rules.refuse`, `listOf`;
-`src/posts/items.js` `checkNewPost`; `src/signed/hosted.js` `takeRecord`.
+`src/posts/items.js` `checkNewPost`; `src/signed/listhost.js` `takeRecord`.
 
 ### 7.2 Posts
 
@@ -2252,7 +2252,7 @@ The record shapes are in section 5, and the list rules in section 6. As they app
   hosting key, is described in sections 5 and 10.
 
 Source: `src/posts/items.js` `recordOn`, `itemFromList`, `itemGone`, `removePhoto`; `src/signed/lists.js` `Rules.refuse`;
-`src/signed/hosted.js` `take`, `tombstone`, `tombstoneDates`.
+`src/signed/listhost.js` `take`, `tombstone`, `tombstoneDates`.
 
 ### 7.9 An item as a friend's site is sent it
 
@@ -2800,7 +2800,7 @@ them, so the reader can check and name people it doesn't know.
 The reader checks the whole list against the host's hosting key (section 6). If what's new doesn't follow on from the
 point it checked before, it reads the whole list again and tells its owner if what it checked before has changed.
 
-Source: `src/friends/friendhost.js` `handleFriendItems`, `peopleFor`; `src/signed/hosted.js` `readList`; `src/friends/friendcopies.js`
+Source: `src/friends/friendhost.js` `handleFriendItems`, `peopleFor`; `src/signed/listhost.js` `readList`; `src/friends/friendcopies.js`
 `friendThread`; `src/copies/threads.js`.
 
 ### 8.9 The owner's signed name
@@ -2856,7 +2856,7 @@ delegation is one it holds and still good), and keeps each in its `sent` table w
 except a `delete`, which is kept to send again. If there was no answer or a 5xx, it is kept as "unsure" and the next
 check (8.11) finds out.
 
-Source: `src/friends/friendhost.js` `handleFriendItems`; `src/posts/items.js` `recordOn`; `src/signed/hosted.js` `takeRecord`,
+Source: `src/friends/friendhost.js` `handleFriendItems`; `src/posts/items.js` `recordOn`; `src/signed/listhost.js` `takeRecord`,
 `overDailyRecords`; `src/friends/friendcopies.js` `relayRecord`; `src/friends/sentchecks.js` `keepSent`.
 
 ### 8.11 What became of a record: `POST /_p/records/check`
@@ -3542,7 +3542,7 @@ Its content is `{"name":"Sam Taylor"}`, sent beside it with its salt. The group'
 
 (The ids here are fingerprints of placeholder bytes, not of real identity documents.)
 
-Source: `src/groupsite/members.js` `MemberRules`; `src/signed/lists.js` `Rules.order`; `src/signed/hosted.js` `rulesKind`, `readList`, `take`;
+Source: `src/groupsite/members.js` `MemberRules`; `src/signed/lists.js` `Rules.order`; `src/signed/listhost.js` `rulesKind`, `readList`, `take`;
 `public/static/ui/groupsign.js`.
 
 ### 10.4 Invite links and joining

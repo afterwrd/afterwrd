@@ -1,4 +1,4 @@
-// Daily limits (docs/signed-conversations.md, step 8): src/base/allowances.js, limits.js, hosted.js overDailyRecords,
+// Daily limits (docs/signed-conversations.md, step 8): src/base/allowances.js, limits.js, listhost.js overDailyRecords,
 // notes.js keepNotice. Three people's sites (Ann on 8787, Bob on 8788, Cat on 8789) and Ann's group's (G, 8790). Ann
 // Bob and Cat are all friends, and all three are in the group. Small limits stand in for the real ones (run.sh):
 //   Bob's site: 40 calls a caller a day, and a day of 30 seconds (TEST_LIMITS, TEST_DAY_SECONDS)

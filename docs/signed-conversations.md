@@ -643,7 +643,7 @@ It will be a breaking migration: a holding page, and no rollback.
      hosts (a record dropped, one changed, the list re-ordered, a head that doesn't match, a list that no longer
      contains what a reader saw). Plus many records arriving at once.
 
-   **Built 20 Nov** (uncommitted): `public/static/records.js`, `src/signed/records.js`, `src/signed/lists.js`, `src/signed/hosted.js`,
+   **Built 20 Nov** (uncommitted): `public/static/records.js`, `src/signed/records.js`, `src/signed/lists.js`, `src/signed/listhost.js`,
    migration 0029, and `test/e2e/lists.mjs` (47 tests, in the `forged` suite). Not yet connected to any page or route:
    that's step 4. What building it changed:
    - **Records are checked against the writer's identity as it was when the host took them** (identitychain.js gained a
@@ -1309,7 +1309,7 @@ It will be a breaking migration: a holding page, and no rollback.
      - `records.js`: the `calloff` kind (about the event, with `role_at`);
      - `lists.js`: `GroupRules` (a post in a group: `remove` and `calloff` by the group's admins at `role_at`, or its
        owner, never by the post's writer; an admin can't take down the owner's; not held to the 20-entries cap), and
-       Rules' `actTrouble`/`uncapped` hooks; `hosted.js` takes `group`, and a `remove` of a whole post tombstones it;
+       Rules' `actTrouble`/`uncapped` hooks; `listhost.js` takes `group`, and a `remove` of a whole post tombstones it;
      - `src/groupsite/groupposts.js` (the group's site): `/_p/items` new posts (photos as items, copied from the member's site by
        signed links, today's limits), `since`, `before`, `id`; `/_p/items/<id>` with the owner's signed `role` records
        for admins who removed or called off; `/_p/records`; notes (comment, mention, @here, change, calloff, gone)
@@ -1367,7 +1367,7 @@ It will be a breaking migration: a holding page, and no rollback.
    **6d progress (21 Nov, built, not committed):**
    - **Built:** `records.js` `date` (answer and calloff only); `lists.js` `dateList`, `listOf`, `parseListId`, Rules on
      a date's list (only answers and one calloff; its writer, admins or the owner call it off; an admin can't call off
-     a date of the owner's event); `hosted.js` starts a date's list with its first record (the event's writer as its
+     a date of the owner's event); `listhost.js` starts a date's list with its first record (the event's writer as its
      owner) and `tombstoneDates` when the event goes; `calendar.js cleanEvent(e, {repeats})`; `itemkinds.js`
      `dateTally`, date calloffs into `skipped`, `eventShown` with `dates`; `items.js kindPlan` (dated answers and
      calloffs, 10 dates a day, can't start or stop repeating, first date not into the past) and `refreshDate`;
@@ -1418,7 +1418,7 @@ It will be a breaking migration: a holding page, and no rollback.
      own words read-only, `/forget`); `groupsites.js` deletes a site only once gone; `groupcopies.js` takes the closed
      note and stops pulling gone groups; the Outbox's `member_notes`, `notify.js`'s old notes, group edits and answer
      limits, and old parsers removed; pages for old, closed and gone groups.
-   - **Found and fixed:** removing someone from a group emptied their `join` from the members list (hosted.js treated
+   - **Found and fixed:** removing someone from a group emptied their `join` from the members list (listhost.js treated
      it as a removed comment), so after any removal nobody could check the list again. Joins now stay; unit test in
      `lists.mjs`.
    - **Behaviour changes:** deleting is now closing, then deleting the site once gone; an old (afterwrd 1) group can't
@@ -1448,7 +1448,7 @@ It will be a breaking migration: a holding page, and no rollback.
      - **The host** (a friend's site, or a group's) answers each `{list, n, fp}` from one page row: there; deleted or
        removed, **with the signed marker**, so your site checks who did it (a host can't pin a removal on an admin who
        didn't); the post deleted; or missing. To find a marker from the same row, an emptied entry keeps the marker's
-       fingerprint (`by`: a small change in hosted.js). Only about the caller's own records.
+       fingerprint (`by`: a small change in listhost.js). Only about the caller's own records.
      - **Opening a thread** compares it with `sent` for that post too, at no cost.
      - **Notices:** "Ann removed your comment on her post"; "Cat, an admin, removed your post in Walkers"; "Your comment
        on Ann's post is missing: her site left it out"; "Ann's site hasn't accepted your delete".
@@ -1501,7 +1501,7 @@ It will be a breaking migration: a holding page, and no rollback.
    - **7a built:** migration 0041 (`sent` gains `state`, `removed_by`, `next_at`, `checked_at`; `authored`, the host's
      index of others' records by fingerprint and writer; `notices.about`, `dismissed_at`; `blocks`); `src/friends/sentchecks.js`
      (keeping what's sent, the host's `POST /_p/records/check` answer, `mine` in pulls, the round from Home, resending
-     deletes and leaves, comparing threads and pulls with `sent`, Home's box); `hosted.js` indexes each record taken
+     deletes and leaves, comparing threads and pulls with `sent`, Home's box); `listhost.js` indexes each record taken
      (not the owner's own), keeps the marker's fingerprint on an emptied entry, and forgets whose it was; moves rebuild
      the index (`movein.js`).
    - **Changed from the plan:** points are `{fp, list}`, not `{list, n, fp}`: the host finds the number from its index,
@@ -1602,7 +1602,7 @@ It will be a breaking migration: a holding page, and no rollback.
      `signedMember` (not the group's owner) and `signedGroup`; `app.js` answers `OverAllowance` with 429 and `retry`.
      `callFriend` passes `retry` on (`busyUntil`); friends' and groups' pulls wait until then and count it as there,
      not missing; opening a thread says so. Migration 0042 (`allowances`, `usage`, `notices.author`).
-   - **8b:** `hosted.js overDailyRecords` on `/_p/records` (friends' and groups') and new group posts.
+   - **8b:** `listhost.js overDailyRecords` on `/_p/records` (friends' and groups') and new group posts.
      `keepNotice` takes `author`; `notify.js writerMayBuzz` for the phone.
    - **8c:** one gate in `app.js` for every POST to `/_p/`, `/_member/` and `/_group/` (64 KB, then the bytes handed on
      so later code can read them again); `answerCheck` refuses more than 200 points with 413.
@@ -2342,7 +2342,7 @@ It will be a breaking migration: a holding page, and no rollback.
        `audience`, `key`, `role_at`, `date`…), and about twenty kinds: `item`, `comment`, `edit`, `delete`, `remove`,
        `vote`, `answer`, `close`, `calloff`, `change`, `join`, `approve`, `role`, `leave`, `end`, `here`… Each with
        who may sign it and what the host checks.
-     - **Lists** (`lists.js`, `hosted.js`, `checks.js`): entries and running heads, signed heads, checkpoints,
+     - **Lists** (`lists.js`, `listhost.js`, `checks.js`): entries and running heads, signed heads, checkpoints,
        receipts, markers for removed and deleted records, pages, and how a reader checks what it's given (`seen`
        vouching, "doesn't add up").
      - **Items** (`items.js`, `itemkinds.js`, `calendar.js`): posts, photos, polls, events, repeating events' date
@@ -2480,7 +2480,7 @@ It will be a breaking migration: a holding page, and no rollback.
    - **What's reviewed** (everything a 2.0.0 site runs or trusts):
      1. **Signing and identity:** `public/static/signed.js`, `records.js`, `browserkey.js`, `passkey.js`;
         `src/signed/identitychain.js`, `identities.js`, `keys.js`, `movein.js`, `recover.js`, `auth.js` (passkeys, sessions).
-     2. **Records and lists:** `records.js`, `lists.js`, `hosted.js`, `members.js`, `itemkinds.js`, `threads.js`.
+     2. **Records and lists:** `records.js`, `lists.js`, `listhost.js`, `members.js`, `itemkinds.js`, `threads.js`.
      3. **Between friends:** `signedcalls.js`, `calls.js`, `connect.js`, `friendhost.js`, `friendcalls.js`,
         `friendcopies.js`, `friends.js`, `share.js`, `blocks.js`, `sentchecks.js`, `names.js`.
      4. **Notes:** `notes.js`, `outbox.js`, `receipts.js`, `mentions.js`, `notify.js`, `push.js`, `webpush.js`.

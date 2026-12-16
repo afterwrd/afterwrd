@@ -1,7 +1,7 @@
 // Hosts that misbehave (docs/signed-conversations.md, step 9a), between real sites: Ann (8787), Bob (8788) and Cat
 // (8789), all friends, and Ann's group (G, 8790) with Bob and Cat in it. Each bad host is its database edited by hand
 // between reads, as whoever runs a site could, and where a bad version needs the host's signature it gets it: the site
-// signs whatever its lists table says (hosted.js readList), just as a modified site would. Made-up people are a
+// signs whatever its lists table says (listhost.js readList), just as a modified site would. Made-up people are a
 // stand-in on 8781–8785 that answers for five identities made here, as a group's owner could make them.
 //   node hosts.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
 // Cat's site checks what she sent with a "day" of 8 seconds (run.sh: TEST_SENT_SECONDS).

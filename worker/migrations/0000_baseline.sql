@@ -398,7 +398,7 @@ CREATE INDEX identities_origin ON identities(origin);
 CREATE INDEX identities_moving ON identities(moving_to);
 CREATE INDEX identities_updated ON identities(updated_at);
 
--- Lists (src/signed/lists.js, src/signed/hosted.js): every item this site hosts has a numbered list of signed records,
+-- Lists (src/signed/lists.js, src/signed/listhost.js): every item this site hosts has a numbered list of signed records,
 -- with a running fingerprint this site signs. Entries are kept 50 to a row, so reading a long list is a few rows, not
 -- one per entry (rows read and written are what the free plan counts).
 CREATE TABLE lists (

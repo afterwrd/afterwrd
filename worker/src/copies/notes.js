@@ -24,7 +24,7 @@ import { signedGroup } from "../groups/groupjoin.js";
 import { receiveGroupNote } from "../groups/groupcopies.js";
 import { delegationsFor, itemForCaller, signingKeyOf, peopleFor } from "../friends/friendhost.js";
 import { copyAllowance, countCopies, friendCopies, keepItem, trimFriend } from "../friends/friendcopies.js";
-import { listEntries } from "../signed/hosted.js";
+import { listEntries } from "../signed/listhost.js";
 import { identityState, learnPeopleIn } from "../signed/identities.js";
 import { TAKEN_SQL } from "../friends/sentchecks.js";
 import { checkHead, headOf, signHead } from "../signed/lists.js";

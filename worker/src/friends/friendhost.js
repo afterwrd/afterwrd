@@ -18,7 +18,7 @@
 // (And POST /_p/notes, a friend's site telling this one about something new: notes.js.)
 import { isBlocked } from "./blocks.js";
 import { bodyJson, friendCalling } from "../signed/calls.js";
-import { DAILY_RECORDS_SAID, entryRecords, listEntries, overDailyRecords, readList } from "../signed/hosted.js";
+import { DAILY_RECORDS_SAID, entryRecords, listEntries, overDailyRecords, readList } from "../signed/listhost.js";
 import { checkProfile, identityState, keepNewerProfile } from "../signed/identities.js";
 import { recordOn, sentDelegationOf } from "../posts/items.js";
 import { takeLike } from "../posts/likes.js";
@@ -202,7 +202,7 @@ export async function handleFriendItems(request, env, url, work) {
     if (!list) return json({ error: "Not found." }, 404);
     if (list.deleted) return json({ error: "Deleted.", deleted: true }, 410);
     const records = entryRecords(list.entries);
-    // Comments turned off by the owner (items.js, hosted.js): said, so a friend's site shows it rather than a comment box.
+    // Comments turned off by the owner (items.js, listhost.js): said, so a friend's site shows it rather than a comment box.
     const off = await db.prepare("SELECT 1 FROM items WHERE id = ? AND comments_off_at IS NOT NULL").bind(one[1]).first();
     return json({ v: 2, owner: list.owner, entries: list.entries, signedHead: list.signedHead, checkpoint: list.checkpoint ?? null,
       ...(off && { commentsOff: true }),
@@ -249,7 +249,7 @@ export async function handleFriendItems(request, env, url, work) {
     // Someone the owner's blocked (blocks.js): not taken, with no more said than any refusal.
     if (await isBlocked(db, caller.person)) return json({ error: "That wasn't taken." }, 409);
     if (!(await mayCallerSee(db, record.item, caller.connection.id))) return json({ error: "That post isn't here any more." }, 404);
-    // At most so many a day from one writer, across all the owner's posts (hosted.js).
+    // At most so many a day from one writer, across all the owner's posts (listhost.js).
     if (await overDailyRecords(db, caller.person, String(record.kind))) return json({ error: DAILY_RECORDS_SAID }, 429);
     const allowed = await sentDelegationOf(env, caller.person, delegation, record.key);
     if (!allowed) return json({ error: "That isn't signed by them." }, 400);

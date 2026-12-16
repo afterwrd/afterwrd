@@ -25,7 +25,7 @@
 //   at                      when the writer says they wrote it (shown nowhere: hosts' "taken at" times are)
 //   (like and unlike: v, kind, author, key, host, item and at only: never on a list, so no seen or prev)
 //   before                  for item and comment carried over from unsigned posts: when it was first
-//                           written, shown in place of the host's time. No host takes a new one now (src/signed/hosted.js),
+//                           written, shown in place of the host's time. No host takes a new one now (src/signed/listhost.js),
 //                           but lists keep those taken then, so they're still read and checked
 // A record's fingerprint (fingerprintOf("record", bytes)) is its id: the same bytes sent twice are the same record.
 import { b64url, concat, decode, encode, fingerprint, fingerprintOf, fromB64url, signAs, utf8 } from "./signed.js";

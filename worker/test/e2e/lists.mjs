@@ -455,7 +455,7 @@ check("a comment slipped in after closing is spotted, though the host signed it"
     !shown.problem && shown.entries[1].state === "failed" && shown.entries[0].state === "failed", `${shown.problem} ${shown.entries.map((e) => e.state)}`);
 }
 
-// --- the host's own storage (hosted.js), on real SQLite through the site's database layer --------------------------
+// --- the host's own storage (listhost.js), on real SQLite through the site's database layer --------------------------
 
 {
   // A Durable Object's storage, as far as src/base/sqlite.js uses it, over Node's SQLite.

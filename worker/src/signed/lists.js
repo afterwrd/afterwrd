@@ -352,7 +352,7 @@ async function checkEntries(rules, entries, lookups) {
 
 /**
  * What became of each record that's gone, written into `shown`: a signed delete by its writer, or a removal. A host only
- * ever empties an entry when one names it (hosted.js), and sends everything from where a reader starts to the list's
+ * ever empties an entry when one names it (listhost.js), and sends everything from where a reader starts to the list's
  * end, so the act is always in what's read. One emptied with nothing that names it is the host's doing (it could bring
  * back deleted words, or undo an edit or a removal, by leaving the act out), unless the act is there but its writer
  * can't be judged here (`claimed`): then the words are gone either way. Returns the problem to go with it: `problem`
