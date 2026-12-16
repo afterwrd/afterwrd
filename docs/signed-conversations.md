@@ -1324,7 +1324,7 @@ It will be a breaking migration: a holding page, and no rollback.
      - mention receipts (step 5) work in groups: the writer's site sends the group's receipt to whoever's mentioned.
    - **Found while building, and fixed:** a group isn't the writer, so the words, photos and event it sends with a
      post (`since`) are its say-so. Each post now comes with its writer's signed edits and changes and any `calloff`,
-     and members' sites work the post out from those (`friendcopies.js signedNow`), so a group can't reword a post on
+     and members' sites work the post out from those (`copies.js signedNow`), so a group can't reword a post on
      everyone's group page until its thread is opened.
    - **Behaviour changes:** polls in groups are public; @here is for new posts only (not comments); an event's writer
      isn't marked going when they add it; comments are behind the button, as everywhere; old unsigned routes answer 410

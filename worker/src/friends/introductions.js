@@ -19,7 +19,7 @@ import { takeLog } from "../base/counted.js";
 // A group's member list, kept to check a request's reason: it counts this long, and is asked for again (after answering,
 // never while a stranger waits: security review 2026-11 M4) no more often than this, whether or not the group answers.
 const MEMBERS = { trust: 3600, refresh: 3600 };
-export const MAX_NOTE = 300;
+export const MAX_NOTE = 300; // an introduction's note
 // Introductions: from one friend a day, and kept, at most; kept overall at most; for how long.
 const INTRODUCTIONS = { perFriendDay: 20, perFriend: 20, kept: 100, days: 60 };
 // Requests passed on for friends (ask-through): from one friend in a day, and overall in an hour, at most.
@@ -210,7 +210,7 @@ async function introduceFriend(env, origin, id, { to, note }) {
 /** Friends both ways (their sites have answered this one, so they've approved the owner here too), by name. */
 export const introducible = async (db) => (await db.prepare(`SELECT * FROM connections WHERE ${friendReachedSql()} ORDER BY name COLLATE NOCASE`).all()).results;
 
-export const TOGETHER_MAX = 10;
+export const TOGETHER_MAX = 10; // people introduced to each other at once (each site takes 20 introductions a day from one friend)
 /**
  * Several friends introduced to each other, as if each pair had been: nothing is made or kept here. Each call
  * {to, others, note} tells one of them (to) about each of the rest; the page calls it once for each person chosen, so

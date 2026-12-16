@@ -839,7 +839,7 @@ let siteSchema = [];
   check("a Worker without a key of its own answers no call", tried(undefined) === "Not allowed." && tried("") === "Not allowed." && tried("the-site-key") === "Not allowed.");
 }
 
-// --- what a friend's or group's site can make this one keep (friendcopies.js trimCopies; security review 2026-12 D3, E2) --
+// --- what a friend's or group's site can make this one keep (copies.js trimCopies; security review 2026-12 D3, E2) --
 {
   const raw = new DatabaseSync(":memory:");
   const total = () => raw.prepare("SELECT total_changes() AS t").get().t;

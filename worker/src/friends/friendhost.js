@@ -97,7 +97,7 @@ export async function peopleFor(db, people) {
  * site is sent it: its first record as signed, its words now, its photos with links to their files for that caller
  * (`callerId`: a friend's connection id, or a group member's id), and where its list is up to. Sent by `/_p/items?since` and in new-post notes (notes.js). With it,
  * `records`: its writer's signed edits and changes, each with when it was taken, so the friend's site works out its
- * words and details from what's signed, not from this site's say-so (friendcopies.js keepCopy). A group's site adds
+ * words and details from what's signed, not from this site's say-so (copies.js keepCopy). A group's site adds
  * calling off (grouphost.js memberItem), and passes the list's `entries` when it has them already.
  */
 export async function itemForCaller(env, origin, r, callerId, entries = null) {

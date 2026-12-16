@@ -20,7 +20,7 @@ import { mutedAmong } from "../friends/mutes.js";
 import { busyText, busyUntil, isDuplicate } from "../signed/calls.js";
 import { ANSWERS, cleanEvent, eventChanged, eventWhen, hasDate, onDate } from "../posts/calendar.js";
 import { dateTally } from "../posts/itemkinds.js";
-import { cleanLikes, copyAllowance, copyFromRow, countCopies, eventMayFall, groupCopies, keepCopy, LINKS_AGAIN, linksRunningOut, trimCopies } from "../friends/friendcopies.js";
+import { cleanLikes, copyAllowance, copyFromRow, countCopies, eventMayFall, groupCopies, keepCopy, LINKS_AGAIN, linksRunningOut, trimCopies } from "../copies/copies.js";
 import { identityState, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
 import { keepKnown, namesFor } from "../posts/items.js";
 import { checkHead, checkList, dateList, headOf } from "../signed/lists.js";
@@ -217,7 +217,7 @@ export async function keepSentKeys(env, sentKeys) {
 
 /**
  * Keeps a group's newest KEEP posts here, its events still to come, its pinned posts, and anything the owner here has
- * acted on in the last 30 days; older ones are read from the group when they're wanted (friendcopies.js trimCopies).
+ * acted on in the last 30 days; older ones are read from the group when they're wanted (copies.js trimCopies).
  */
 async function trimGroup(env, group) {
   const db = env.DB;
@@ -413,7 +413,7 @@ export async function groupCopy(env, group, id, people = []) {
  */
 const namesListed = (people) => new Map((Array.isArray(people) ? people : []).filter((p) => p?.person && p.name).map((p) => [String(p.person), String(p.name)]));
 
-/** Who may call off someone's event in `group`, for checking its posts (friendcopies.js keepCopy): its owner, and admins. */
+/** Who may call off someone's event in `group`, for checking its posts (copies.js keepCopy): its owner, and admins. */
 async function copyRules(env, group, data) {
   const state = await identityState(env, String(group.identity));
   const owner = state?.current.owner ? String(state.current.owner) : "";

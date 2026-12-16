@@ -16,17 +16,16 @@ import { ownMove } from "../owner/owner.js";
 import { friendSql } from "../copies/predicates.js";
 import { attempt } from "../base/errors.js";
 import { rememberPicture } from "./friends.js";
-import { copyAllowance, countCopies, friendCopies, friendItems, keepItem, LINKS_AGAIN, linksRunningOut, trimFriend } from "./friendcopies.js";
+import { friendItems, keepItem, trimFriend } from "./friendcopies.js";
+import { copyAllowance, countCopies, friendCopies, LINKS_AGAIN, linksRunningOut } from "../copies/copies.js";
 
-export const PULL_SECONDS = 3600;
+export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/signed-conversations.md decision 12)
 const PAGES = 3;
-// What one friend's site can make this one keep (security review 2026-11 H3, M6): so many items from a page, so many
-// copies a day (pulls and new-post notes together), and their newest KEEP posts (with their events still to come, and
-// anything the owner here has acted on in the last 30 days), as for a group (groupcopies.js trim). A group's copies
-// count against the same daily allowance (security review 2026-12 E2).
+// What one friend's site can make this one keep from a page (security review 2026-11 H3); so many copies a day, and
+// their newest posts only, are copies.js's (COPIES_A_DAY, KEEP).
 const PAGE_ITEMS = 60;
 
-const OLDER_KEPT = 86400;
+const OLDER_KEPT = 86400; // an older post read from a friend's site, kept this long (olderItems)
 const FOLLOW_SECONDS = 14 * 86400;
 
 /**
@@ -56,7 +55,7 @@ export function noteAnswer(db, connection, error = null, at = now()) {
  * that's away isn't asked again for an hour (Home doesn't wait for it), and whether it answered (noteAnswer). A site
  * that says it doesn't know this one any more (they removed the owner here) has its posts forgotten at once.
  */
-const AGAIN_SECONDS = 600;
+const AGAIN_SECONDS = 600; // a friend's first refusal, asked again this soon
 /**
  * @param {any} env @param {string} from @param {Row<"connections">} connection
  * @param {{ since?: number }} [options] `since`: asked again from here (refreshLinks), not from where this site is up

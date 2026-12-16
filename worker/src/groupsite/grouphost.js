@@ -127,7 +127,7 @@ export async function roleProofs(env, self, people) {
  * A post (an `items` row joined with its list's n and head) as `member` is sent it: as a friend's site sends one
  * (friendhost.js itemForCaller, with photo links for them), plus the signed records that make it what it is now (its
  * writer's edits and changes, and an admin calling it off), each with when it was taken, so a member's site works its
- * words and details out from what's signed, not from this site's say-so (friendcopies.js keepCopy).
+ * words and details out from what's signed, not from this site's say-so (copies.js keepCopy).
  */
 export async function memberItem(env, origin, row, member, entries = null) {
   entries ??= await listEntries(env.DB, String(row.id));

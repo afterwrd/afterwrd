@@ -381,7 +381,7 @@ check("Bob's open page offers the new comment", await waitFor(async () => {
   return (await text(bob, ".live-bar")).includes("1 new comment");
 }));
 
-// The group can't put words in a member's mouth (lists.js checkList, friendcopies.js keepCopy): its database edited by
+// The group can't put words in a member's mouth (lists.js checkList, copies.js keepCopy): its database edited by
 // hand, as whoever runs it could.
 const bobsComment = commentFp(bobPost, "Ah, of course");
 const pages = siteSql(stateG, `SELECT page, entries FROM list_pages WHERE list = '${bobPost}'`);

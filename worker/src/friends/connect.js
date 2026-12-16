@@ -48,7 +48,6 @@ const LINK_SECONDS = 30 * 24 * 3600;
 const LINK_RE = /^\/_connect\/([\w-]{40,100})$/;
 const ASKS_WAITING = 20; // requests waiting for the owner, at most
 const ASKS = { hour: 30, perSite: 5 }; // requests without a link (with a reason) in an hour, at most: overall, and from one site
- // an introduction's note
 const NOT_ALLOWED = "Without a friend link, you can only ask someone you're in a group with, or a friend has introduced you to.";
 
 async function openLink(db, token) {
@@ -316,6 +315,4 @@ function parseLink(link, url, env) {
   }
   return { origin: target.origin, token: target.token };
 }
-
- // people introduced to each other at once (each site takes 20 introductions a day from one friend)
 
