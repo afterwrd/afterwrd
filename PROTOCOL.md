@@ -3392,23 +3392,23 @@ Limits that apply throughout:
 
 | Limit | Value | Where |
 |---|---|---|
-| Members besides the owner | 1,000 | `src/groupsite/groups.js` `MAX_MEMBERS` |
-| Requests waiting at once | 50 | `MAX_WAITING` |
-| An unanswered request is dropped from the site's table after | 7 days | `WAITING_SECONDS` |
-| An invite link lasts | 14 days | `LINK_SECONDS` |
-| Requests one invite link can carry | 100 | `LINK_REQUESTS` |
+| Members besides the owner | 1,000 | `src/base/limits.js` `MAX_MEMBERS` |
+| Requests waiting at once | 50 | `src/groupsite/groups.js` `MAX_WAITING` |
+| An unanswered request is dropped from the site's table after | 7 days | `src/groupsite/groups.js` `WAITING_SECONDS` |
+| An invite link lasts | 14 days | `src/groupsite/groups.js` `LINK_SECONDS` |
+| Requests one invite link can carry | 100 | `src/groupsite/groups.js` `LINK_REQUESTS` |
 | Entries in a members list | 20,000 | `src/groupsite/memberrules.js` `MAX_MEMBER_ENTRIES` |
-| Group name / about / rules | 100 / 1,000 / 2,000 characters | `MAX_GROUP_NAME`, `MAX_GROUP_ABOUT`, `MAX_GROUP_RULES` |
-| A post's text | 5,000 characters | `MAX_GROUP_TEXT` |
-| A comment's text | 2,000 characters | `src/pages/notifications.js` `MAX_COMMENT` |
-| Photos in one post | 8 | `MAX_GROUP_PHOTOS` |
-| One photo / one thumbnail | 8,000,000 / 1,000,000 bytes | `PHOTO_BYTES`, `THUMB_BYTES` |
-| All the group's photos | 1,000,000,000 bytes | `GROUP_BYTES` |
-| Posts from one member | 10 per 600 s, 50 a day, 40 photos a day | `POST_RATE` |
-| @here | 3 a day per member, 10 a day for the group | `HERE_LIMITS` |
-| A closed group goes on answering for | 30 days | `CLOSE_SECONDS` |
+| Group name / about / rules | 100 / 1,000 / 2,000 characters | `src/base/limits.js` `MAX_GROUP_NAME`, `MAX_GROUP_ABOUT`, `MAX_GROUP_RULES` |
+| A post's text | 5,000 characters | `src/groupsite/groupposts.js` `MAX_GROUP_TEXT` |
+| A comment's text | 2,000 characters | `src/base/limits.js` `MAX_COMMENT` |
+| Photos in one post | 20 | `src/base/limits.js` `MAX_GROUP_PHOTOS` |
+| One photo / one thumbnail | 8,000,000 / 1,000,000 bytes | `src/groupsite/groupphotos.js` `PHOTO_BYTES`, `THUMB_BYTES` |
+| All the group's photos | 1,000,000,000 bytes | `src/groupsite/groupphotos.js` `GROUP_BYTES` |
+| Posts from one member | 10 per 600 s, 50 a day, 100 photos a day | `src/groupsite/groupposts.js` `POST_RATE` |
+| @here | 3 a day per member, 10 a day for the group | `src/groupsite/groupposts.js` `HERE_LIMITS` |
+| A closed group goes on answering for | 30 days | `src/copies/predicates.js` `CLOSE_SECONDS` |
 
-Source: `src/app.js` `route`, `routeGroup`; `src/groupsite/groups.js` (constants).
+Source: `src/app.js` `route`, `routeGroup`; the files named above.
 
 ### 10.2 Setting up: ping, claim, identity
 

@@ -34,7 +34,7 @@ import { finishedAt } from "../posts/calendar.js";
 import { delegationsFor, itemForCaller, signingKeyOf, learntSince, peopleFor } from "../friends/friendhost.js";
 import { signedLink } from "../move/facebookfriends.js";
 import { groupHasGone, groupObject, isAdmin, theGroup } from "./groupstate.js";
-import { copyPhotos, GROUP_BYTES, HERE_LIMITS, MAX_GROUP_TEXT, PHOTO_BYTES, POST_RATE, THUMB_BYTES } from "./groups.js";
+import { copyPhotos, GROUP_BYTES, PHOTO_BYTES, THUMB_BYTES } from "./groupphotos.js";
 import { groupLabels, groupOwner, groupSelf, membersAmong, membersNow, signedMember, theirs, waitingAnswer } from "./groupmembers.js";
 import { DAILY_RECORDS_SAID, entryRecords, listEntries, overDailyRecords, readList, takeRecord, tombstone, tombstoneDates } from "../signed/listhost.js";
 import { checkProfile, identityState, keepNewerProfile } from "../signed/identities.js";
@@ -58,6 +58,12 @@ import { takeLog } from "../base/counted.js";
 
 const ITEM_CALL_RE = new RegExp(String.raw`^/_p/items/(${ID_PATTERN})(?:/dates/(\d{4}-\d{2}-\d{2}))?$`);
 
+const MAX_GROUP_TEXT = 5000;
+// Posts from one member's site.
+const POST_RATE = { count: 10, seconds: 600, daily: 50, photos: 100 };
+// @here: its owner and admins may use it, or anyone if they've said so (here_anyone); either way only a few a day for
+// each member, and for the group.
+const HERE_LIMITS = { member: 3, group: 10 };
 const SINCE_PAGE = 50;
 const PEOPLE_AT_ONCE = 200; // people, and delegations, asked for in one POST /_p/people
 const BEFORE_PAGE = 20;

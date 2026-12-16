@@ -2,7 +2,8 @@
 // members list and its posts, each signed by whoever wrote it (docs/signed-conversations.md). No one
 // signs in here. Everyone, the person who made it included, uses it from their own afterwrd site, in calls signed by
 // that site (calls.js); it knows its members by the identity each joined with (groupmembers.js), and holds nothing but
-// the group. Its posts are at /_p/… (groupposts.js); this is the rest.
+// the group. Its posts are at /_p/… (groupposts.js); this is the rest, with the group's state in groupstate.js and its
+// albums in groupalbums.js.
 //
 // Setting up, once, straight after its owner's site has made this Worker (groupsites.js):
 //   GET  /_group/ping             that it's running, its version, and its hosting key
@@ -45,10 +46,8 @@ import { recordOf } from "../../public/static/records.js";
 import { delegationsFor, peopleFor } from "../friends/friendhost.js";
 import { clearUp, roleProofs } from "./groupposts.js";
 import pkg from "../../package.json";
-import { mediaStore } from "../base/objects.js";
 import { groupLinkPage, messagePage } from "../views/pages.js";
-import { answered, cleanName, cleanText, DAY, htmlResponse, json, now, randomToken, readJson, sameSecret, sha256Hex, toBase64Url } from "../base/util.js";
-import { signedFile } from "../posts/share.js";
+import { answered, cleanName, cleanText, DAY, htmlResponse, json, now, randomToken, readJson, sameSecret, sha256Hex } from "../base/util.js";
 import { hostingKey } from "../owner/keys.js";
 import { groupNewKey, setGroupIdentity } from "./groupidentity.js";
 import { callMember, groupOwner, groupSelf, identityAgain, signedMember, signedMembers, takeJoin, takeMemberRecord, waitingAnswer } from "./groupmembers.js";
@@ -58,25 +57,14 @@ import { bodyBytes, bodyJson, siteCalling } from "../signed/calls.js";
 import { hasSetting, SETTING } from "../base/settings.js";
 import { closingOf, memberSql, memberWaitingSql } from "../copies/predicates.js";
 import { logError } from "../base/errors.js";
-import { MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES, MAX_PINNED, maxMembers } from "../base/limits.js";
+import { MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES, MAX_PINNED, maxMembers } from "../base/limits.js";
 import { empty, groupHasGone, groupObject, isAdmin, pinnedQuery, theGroup } from "./groupstate.js";
+import { albumCall } from "./groupalbums.js";
 
 const MAX_WAITING = 50;
-const COPYING_AT_ONCE = 4; // files copied side by side (Workers allow 6 connections open at once)
-export const MAX_GROUP_TEXT = 5000;
 const LINK_SECONDS = 14 * DAY;
 const LINK_REQUESTS = 100; // requests to join one invite link can make
 const WAITING_SECONDS = 7 * DAY; // a request to join no one has answered is dropped after this
-const COPY_TIMEOUT_MS = 20_000;
-// Photos as members' sites make them (2560px JPEGs, upload.js) are well within these.
-export const PHOTO_BYTES = 8_000_000;
-export const THUMB_BYTES = 1_000_000;
-export const GROUP_BYTES = 1_000_000_000; // all the group's photos: free Cloudflare accounts have 5 GB for everything
-// From one member's site.
-export const POST_RATE = { count: 10, seconds: 600, daily: 50, photos: 100 };
-// @here: its owner and admins may use it, or anyone if they've said so (here_anyone); either way only a
-// few a day for each member, and for the group (groupposts.js).
-export const HERE_LIMITS = { member: 3, group: 10 };
 
 /** Clears up what a removed member wrote (groupposts.js clearUp), a go at a time; marked while there's more to go. */
 async function clearing(env, person) {
@@ -106,109 +94,8 @@ async function groupMembers(env, site, group, member, { all = false } = {}) {
   });
 }
 
-// --- albums ----------------------------------------------------------------------------------------------------------
-
-const albumTitle = (title) => (typeof title === "string" ? cleanText(title).replace(/\s+/g, " ").trim().slice(0, MAX_ALBUM_TITLE) : "");
-// The posts in an album (their signed content names it: groupposts.js newPost).
-const IN_ALBUM = "i.type = 'post' AND json_extract(i.content, '$.album') = a.id";
-
-/**
- * GET /_group/albums: every album, newest first, with how many photos it has and its newest photo's thumbnail (a link
- * for this member), and how many photos the group has; for an admin, how much room its photos take, of GROUP_BYTES.
- * POST /_group/albums {title}: a new album. POST /_group/albums/<id> {title}: renamed. POST /_group/albums/<id>/delete.
- */
-async function albumCall(request, env, url, group, member, shut) {
-  const db = env.DB;
-  const route = `${request.method} ${url.pathname}`;
-  if (route === "GET /_group/albums") {
-    const [albums, all, bytes] = await db.batch([
-      db.prepare(`SELECT a.id, a.title, a.author, a.created_at,
-        (SELECT COALESCE(SUM(json_array_length(i.content, '$.photos')), 0) FROM items i WHERE ${IN_ALBUM}) AS photos,
-        (SELECT json_extract(i.content, '$.photos[#-1].thumb_hash') FROM items i WHERE ${IN_ALBUM} ORDER BY i.created_at DESC, i.rowid DESC LIMIT 1) AS cover
-        FROM group_albums a ORDER BY a.created_at DESC LIMIT ?`).bind(MAX_ALBUMS),
-      db.prepare("SELECT COALESCE(SUM(json_array_length(content, '$.photos')), 0) AS n FROM items WHERE type = 'post'"),
-      db.prepare("SELECT COALESCE(SUM(size), 0) AS n FROM media WHERE item_id IS NOT NULL"),
-    ]);
-    const link = (hash) => (typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash) ? signedFile(env, url.origin, hash, { friend: Number(member.id) }) : null);
-    return json({ v: 2, photos: Number(all.results[0]?.n ?? 0),
-      albums: await Promise.all(albums.results.map(async (a) => ({ id: String(a.id), name: String(a.title), by: String(a.author), published: iso(a.created_at),
-        photos: Number(a.photos), cover: await link(a.cover) }))),
-      ...(isAdmin(member) && { bytes: Number(bytes.results[0]?.n ?? 0), room: GROUP_BYTES }) });
-  }
-  if (request.method !== "POST") return json({ error: "Not found." }, 404);
-  if (shut) return json({ error: "This group has closed." }, 409);
-  const body = await readJson(request);
-  if (url.pathname === "/_group/albums") {
-    const title = albumTitle(body?.title);
-    if (!title) return json({ error: "Give the album a name." }, 400);
-    const id = toBase64Url(crypto.getRandomValues(new Uint8Array(12)));
-    const made = await db.prepare(`INSERT INTO group_albums (id, title, author, created_at) SELECT ?1, ?2, ?3, ?4
-      WHERE (SELECT COUNT(*) FROM group_albums) < ?5 RETURNING id`).bind(id, title, String(member.identity), now(), MAX_ALBUMS).first();
-    if (!made) return json({ error: `A group can have ${MAX_ALBUMS} albums. Delete one first.` }, 409);
-    return json({ ok: true, id });
-  }
-  const one = /^\/_group\/albums\/([A-Za-z0-9_-]{16})(\/delete)?$/.exec(url.pathname);
-  const album = one && await db.prepare("SELECT id, author FROM group_albums WHERE id = ?").bind(one[1]).first();
-  if (!album) return json({ error: "That album isn't there any more." }, 404);
-  if (String(album.author) !== String(member.identity) && !isAdmin(member)) return json({ error: "Only whoever started the album, or the group's admins, can do that." }, 403);
-  if (one[2]) {
-    // Its photos stay in their posts (and in All photos): only the album goes.
-    await db.prepare("DELETE FROM group_albums WHERE id = ?").bind(album.id).run();
-    return json({ ok: true });
-  }
-  const title = albumTitle(body?.title);
-  if (!title) return json({ error: "Give the album a name." }, 400);
-  await db.prepare("UPDATE group_albums SET title = ? WHERE id = ?").bind(title, album.id).run();
-  return json({ ok: true });
-}
-
-// --- photos, copied from members' sites ---------------------------------------------------------------------------------
-
-/** A body that stops with an error after `limit` bytes. */
-function capped(body, limit) {
-  let seen = 0;
-  return body.pipeThrough(new TransformStream({
-    transform(chunk, controller) {
-      seen += chunk.byteLength;
-      if (seen > limit) controller.error(new Error("too big"));
-      else controller.enqueue(chunk);
-    },
-  }));
-}
-
-/**
- * Copies a member's photos here from their site, a few files at a time, each no bigger than it should be; the media
- * store checks each file matches its hash (and keeps one it already has). One call out per file: within the free
- * plan's 50 for a post's 20 photos and their thumbnails.
- */
-export async function copyPhotos(env, photos) {
-  // A photo no bigger than the size its writer signed (what the group's room for photos counts: security review
-  // 2026-11 M7), and never bigger than PHOTO_BYTES.
-  const files = [...new Map(photos.flatMap((p) => [[p.hash, [p.src, Math.min(PHOTO_BYTES, Number.isSafeInteger(p.size) && p.size > 0 ? p.size : PHOTO_BYTES)]],
-    [p.thumb_hash, [p.thumbSrc, THUMB_BYTES]]])).entries()];
-  const copyOne = async ([hash, [link, limit]]) => {
-    let response;
-    try {
-      response = await fetch(link, { redirect: "manual", signal: AbortSignal.timeout(COPY_TIMEOUT_MS) });
-    } catch {
-      throw new Error("Couldn't fetch a photo from your site.");
-    }
-    if (!response.ok || !response.body || Number(response.headers.get("Content-Length")) > limit) {
-      await response.body?.cancel();
-      throw new Error("Couldn't fetch a photo from your site.");
-    }
-    const stored = await mediaStore(env, hash).fetch(new Request(`https://media/${hash}`, {
-      method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: capped(response.body, limit),
-    })).catch(() => null);
-    if (!stored?.ok) throw new Error("A photo arrived damaged, or is too big.");
-  };
-  // A few at a time: 20 photos and their thumbnails one after another could take longer than the member's site waits.
-  for (let i = 0; i < files.length; i += COPYING_AT_ONCE) await Promise.all(files.slice(i, i + COPYING_AT_ONCE).map(copyOne));
-}
-
 // --- running the group ------------------------------------------------------------------------------------------------
 
-/** Tells a member's site it's no longer in the group, if it can be reached. */
 /**
  * Tells a member's site it was removed (or its request turned down), with the signed removal and where the group took
  * it (`proof`: {sent, entry, receipt}), and what shows its writer could: their admin role, and the delegations behind it.
