@@ -204,7 +204,7 @@ async function finish(env, { sections, friends = [] }) {
     throw new Refusal("Bad sections.");
   }
   // What friends may see (share.js friendsSee): of Posts and Photos, only what's published.
-  const friendsSee = Array.isArray(friends) ? FRIENDS_CAN_SEE.filter((s) => friends.includes(s) && sections.includes(s)) : [];
+  const chosen = Array.isArray(friends) ? FRIENDS_CAN_SEE.filter((s) => friends.includes(s) && sections.includes(s)) : [];
   const db = env.DB;
   // How far each merged table's uploaded ids move: above every id it has used, so a Facebook row never takes an
   // afterwrd row's id, or one a deleted row had.
@@ -252,7 +252,7 @@ async function finish(env, { sections, friends = [] }) {
     ...leftOut.map((s) => db.prepare(s)),
     ...unlinked.map((s) => db.prepare(s)),
     setSetting(db, SETTING.sections, JSON.stringify(sections)),
-    setSetting(db, SETTING.friendsSee, JSON.stringify(friendsSee)),
+    setSetting(db, SETTING.friendsSee, JSON.stringify(chosen)),
     ...recountShared(db),
   ]);
 

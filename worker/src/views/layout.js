@@ -38,7 +38,7 @@ function header(ctx) {
     face: { initial: initial(ctx.user.name), picture: picture && `/files/${picture.thumb_hash ?? picture.hash}` } });
 }
 
-export function layout(ctx, { title, bodyClass = "", main }) {
+export function pageDocument(ctx, { title, bodyClass = "", main }) {
   return html`<!doctype html>
 <html lang="en-GB">
 <head>
@@ -94,4 +94,4 @@ function memoriesTabs(ctx) {
 }
 
 export const page = (ctx, title, content, bodyClass = "") =>
-  layout(ctx, { title, bodyClass, main: html`<main>${memoriesTabs(ctx)}${content}</main>` });
+  pageDocument(ctx, { title, bodyClass, main: html`<main>${memoriesTabs(ctx)}${content}</main>` });

@@ -8,7 +8,7 @@ import { icon } from "./icons.js";
 import { initial } from "./nav.js";
 import { nonce } from "../nonce.js";
 import { dataScript, html, raw } from "./html.js";
-import { layout } from "./layout.js";
+import { pageDocument } from "./layout.js";
 import { signPlain } from "./sign.js";
 
 // --- pieces (_macros.html) ---------------------------------------------------
@@ -148,7 +148,7 @@ export function viewer(ctx, { title, picture, close, position = null, prev = nul
     ${aside}
   </aside>
 </main>${after}`;
-  return layout(ctx, { title, bodyClass: "viewer", main });
+  return pageDocument(ctx, { title, bodyClass: "viewer", main });
 }
 
 /**
