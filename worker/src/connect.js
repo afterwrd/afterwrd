@@ -39,7 +39,7 @@ import { rateWindow } from "./limits.js";
 import { later } from "./later.js";
 import { bodyBytes, bodyJson, callFriend, siteCalling } from "./calls.js";
 import { checkProfile, fetchIdentity, identityState } from "./identities.js";
-import { pullItems } from "./friendcopies.js";
+import { pullItems, pullNew } from "./friendcopies.js";
 import { ownerName, ownProfile } from "./owner.js";
 import { friendAskingSql, friendReachedSql, friendSql, groupJoinedSql } from "./predicates.js";
 import { attempt } from "./errors.js";
@@ -366,7 +366,7 @@ export async function handleConnections(request, env, url, owner) {
   // Introducing several friends to each other at once: the page, then one friend's site told about the rest per call.
   if (path === "/together") {
     if (request.method === "GET") {
-      const friends = await introducible(env.DB);
+      const friends = await introducible(env, url.origin);
       return html(togetherPage(pageData(env, { friends, max: TOGETHER_MAX, maxNote: MAX_NOTE, me })));
     }
     if (request.method !== "POST") return new Response("Not found", { status: 404 });
@@ -419,13 +419,13 @@ async function introducing(request, env, id, me) {
       const { friend, other, trouble } = await introduceFriend(env, new URL(request.url).origin, id, { to: Number(form.get("to")), note: String(form.get("note") ?? "") });
       return html(introducedPage(pageData(env, { friend, other, trouble, me })), trouble.length === 2 ? 400 : 200);
     } catch (error) {
-      if (error instanceof Refusal) return html(connectionsMessage({ message: error.message, me }), error.status);
+      if (error instanceof Refusal) return html(connectionsMessage({ title: NOT_YET, message: error.message, me }), error.status);
       throw error;
     }
   }
-  const friends = await introducible(env.DB);
+  const friends = await introducible(env, new URL(request.url).origin);
   const friend = friends.find((c) => c.id === id);
-  if (!friend) return html(connectionsMessage({ message: NOT_INTRODUCIBLE, me }), 404);
+  if (!friend) return html(connectionsMessage({ title: NOT_YET, message: NOT_INTRODUCIBLE, me }), 404);
   if (request.method !== "GET") return new Response("Not found", { status: 404 });
   const others = friends.filter((c) => c.id !== id);
   return html(introducePage(pageData(env, { friend, others, maxNote: MAX_NOTE, me })));
@@ -680,7 +680,9 @@ export async function askToBeFriends(env, here, { origin: asked, group: groupId,
   return {};
 }
 
-const NOT_INTRODUCIBLE = "You can introduce friends once you've seen their posts here (they've approved you too).";
+const NOT_YET = "Can't introduce them yet";
+const NOT_INTRODUCIBLE = "Their site hasn't answered yours yet, which it does once they've approved you as a friend too. If they have,"
+  + " their site may be offline for now: try again later.";
 
 /**
  * Introduces friend `id` to another friend (`to`), with a note: both their sites are told. Returns { friend, other,
@@ -688,7 +690,7 @@ const NOT_INTRODUCIBLE = "You can introduce friends once you've seen their posts
  */
 async function introduceFriend(env, origin, id, { to, note }) {
   // Friends both ways: their sites have answered this one, so they've approved the owner here too.
-  const friends = await introducible(env.DB);
+  const friends = await introducible(env, origin);
   const friend = friends.find((c) => c.id === id);
   if (!friend) throw new Refusal(NOT_INTRODUCIBLE, 404);
   const others = friends.filter((c) => c.id !== id);
@@ -702,8 +704,15 @@ async function introduceFriend(env, origin, id, { to, note }) {
   return { friend, other, trouble };
 }
 
-/** Friends both ways (their sites have answered this one, so they've approved the owner here too), by name. */
-const introducible = async (db) => (await db.prepare(`SELECT * FROM connections WHERE ${friendReachedSql()} ORDER BY name COLLATE NOCASE`).all()).results;
+/**
+ * Friends both ways (their sites have answered this one, so they've approved the owner here too), by name. A friend
+ * whose site this one hasn't heard from yet (just approved, say: it's only noted when their posts are next fetched,
+ * usually as Home loads) is asked first, as Home would, so someone approved a minute ago can be introduced straight away.
+ */
+async function introducible(env, origin) {
+  await pullNew(env, origin, 8000);
+  return (await env.DB.prepare(`SELECT * FROM connections WHERE ${friendReachedSql()} ORDER BY name COLLATE NOCASE`).all()).results;
+}
 
 const TOGETHER_MAX = 10; // people introduced to each other at once (each site takes 20 introductions a day from one friend)
 
@@ -713,7 +722,7 @@ const TOGETHER_MAX = 10; // people introduced to each other at once (each site t
  * a call never needs more than TOGETHER_MAX - 1 of the 50 calls to other sites a request gets.
  */
 async function introduceTogether(env, origin, body) {
-  const friends = await introducible(env.DB);
+  const friends = await introducible(env, origin);
   const byId = new Map(friends.map((c) => [c.id, c]));
   const friend = byId.get(Number(body.to));
   const ids = [...new Set(Array.isArray(body.others) ? body.others.map(Number) : [])].filter((id) => id !== friend?.id);
