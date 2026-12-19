@@ -225,9 +225,9 @@ ${trouble.length > 0 && html`<p>Couldn't reach ${trouble.join("; ")}.</p>`}
 <p><a class="chip" href="/friend">Back to Friends</a></p>`);
 }
 
-export function connectionsMessage({ message, me = null }) {
-  return shell(me, "Connect", html`
+export function connectionsMessage({ message, me = null, title = "Couldn't connect" }) {
+  return shell(me, title === "Couldn't connect" ? "Connect" : title, html`
 <p class="crumbs"><a href="/_admin/connections">Add a friend</a> /</p>
-<h1>Couldn't connect</h1>
+<h1>${title}</h1>
 <p>${message}</p>`);
 }

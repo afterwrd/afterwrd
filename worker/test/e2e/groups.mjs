@@ -836,7 +836,9 @@ check("…which she does, staying on the page", n(stateC, `connections WHERE ori
 // Cat, friends with both, introduces Ann and Bob.
 const catsAnn = siteSql(stateC, `SELECT id FROM connections WHERE origin = '${A}'`)[0].id;
 const catsBob = siteSql(stateC, `SELECT id FROM connections WHERE origin = '${B}'`)[0].id;
-await cat.goto(`${C}/`); // her site hears from Ann's, so she knows Ann approved her too
+// Straight from approving, without Home first: her site hasn't heard from Ann's since (it's only noted when Ann's posts are
+// next fetched), so the Introduce page asks it then.
+siteSql(stateC, `UPDATE connections SET reached_at = NULL WHERE origin = '${A}'`);
 await cat.goto(`${C}/friend`);
 check("Cat's friends each have an Introduce link", Boolean(await cat.$(`a[href="/_admin/connections/${catsAnn}/introduce"]`)));
 await cat.goto(`${C}/_admin/connections/${catsAnn}/introduce`);

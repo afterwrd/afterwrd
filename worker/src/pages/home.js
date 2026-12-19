@@ -14,7 +14,7 @@ import { recoveredHere } from "../owner/recover.js";
 import { newPushDevices, pushKey } from "../owner/push.js";
 import { securityFixWaiting } from "../update/update.js";
 import { autoState } from "../update/auto.js";
-import { checkGrant, friendCheckAlerts, lastFailure, lookAfterFacts, lookAfterReminder } from "../update/friendchecks.js";
+import { CHECK_WARNINGS_ON_HOME, checkGrant, friendCheckAlerts, lastFailure, lookAfterFacts, lookAfterReminder } from "../update/friendchecks.js";
 import { selfHosted } from "../base/hosting.js";
 import { now } from "../base/util.js";
 import { checkSentRound, sentTrouble } from "../friends/sentchecks.js";
@@ -158,8 +158,9 @@ async function homeNotices(ctx) {
     auto: onCloudflare ? autoNow : null,
     // A friend's site that checked this one and found something; this one's checks of friends' sites that did (or
     // that their sites keep refusing): friendchecks.js.
-    checkFailure: onCloudflare ? lastFailure(db) : null,
-    friendChecks: onCloudflare ? friendCheckAlerts(db) : [],
+    // What friends' checks found: on the Update page always, on Home only when CHECK_WARNINGS_ON_HOME.
+    checkFailure: onCloudflare && CHECK_WARNINGS_ON_HOME ? lastFailure(db) : null,
+    friendChecks: onCloudflare && CHECK_WARNINGS_ON_HOME ? friendCheckAlerts(db) : [],
     checkGrant: onCloudflare ? checkGrant(db) : {}, // a problem with it, if there is one
     lookAfterFacts: onCloudflare ? lookAfterFacts(db) : null,
     // The Cloudflare account busy (this site and its groups) on 3 days this week: said calmly (allowances.js).

@@ -33,7 +33,11 @@ const BINDINGS = [{ type: "assets", name: "ASSETS" }, { type: "d1", name: "DB", 
   { type: "durable_object_namespace", name: "MEDIA", class_name: "MediaStore" }, { type: "durable_object_namespace", name: "OUTBOX", class_name: "Outbox" },
   { type: "secret_text", name: "SETUP_CODE" }, { type: "version_metadata", name: "VERSION" }];
 const cf = { live: null, versions: [], refreshes: [], asked: [], schedules: 0, refuse: new Set(), subdomain: "ann", past: [],
-  rotate: false, used: new Set() }; // rotate: a refresh token works once, as Cloudflare's do
+  rotate: false, used: new Set(), // rotate: a refresh token works once, as Cloudflare's do
+  // How Cloudflare works out fingerprints today (the etag it gives 9.9.9's code), and the placeholder Worker Sam's site
+  // makes in its own account to work one out (fingerprints.js).
+  method: ETAG_GOOD, placeholder: { alive: false, uploads: 0, deleted: 0, tokens: [], etags: new Map() } };
+const ETAG_NEW = sha("the etag of 9.9.9, as Cloudflare works it out after a change");
 const versionItem = (id, number, ago, etag) => ({ id, number, at: iso(ago), etag });
 let n = 0;
 const server = createServer(async (req, res) => {
@@ -57,12 +61,35 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname === "/signatures/index.json") return send(200, LIST);
   if (url.pathname === "/releases/v9.9.9/manifest.json") return send(200, MANIFEST);
+  if (url.pathname === `/releases/v9.9.9/${sha(INDEX)}`) return send(200, INDEX, "application/javascript");
   if (url.pathname.startsWith("/releases/")) return send(404, "Not found", "text/plain");
   const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
   const api = url.pathname.replace(/^\/client\/v4/, "");
   cf.asked.push(`${token} ${req.method} ${api}`);
   // Sam's site turning on automatic updates (its schedule): nothing more of its own account is needed here.
   if (api === `/accounts/${ACCOUNT}/workers/scripts/samsite/schedules`) { cf.schedules++; return send(200, { success: true, result: {} }); }
+  // The placeholder in Sam's own account, with his site's automatic-updates grant: made, given 9.9.9's code as a version,
+  // read back, deleted. Code that isn't exactly 9.9.9's gets another fingerprint.
+  const ph = `/accounts/${ACCOUNT}/workers/scripts/afterwrd-fingerprint`;
+  if (api === ph || api.startsWith(`${ph}/`)) {
+    const p = cf.placeholder;
+    p.tokens.push(token);
+    if (!token.startsWith("tok-auto-")) return send(403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] });
+    if (api === ph && req.method === "PUT") { p.alive = true; return send(200, { success: true, result: { id: "afterwrd-fingerprint" } }); }
+    if (api === ph && url.search === "?force=true" && req.method === "DELETE") { p.alive = false; p.deleted++; return send(200, { success: true, result: null }); }
+    if (api === `${ph}/subdomain`) return send(200, { success: true, result: { enabled: false } });
+    if (!p.alive) return send(404, { success: false, errors: [{ code: 10007, message: "This Worker does not exist." }] });
+    if (api === `${ph}/versions` && req.method === "POST") {
+      const form = await new Response(body, { headers: { "content-type": req.headers["content-type"] } }).formData();
+      const code = await form.get("index.js")?.text();
+      const id = `33333333-3333-4333-8333-${String(++p.uploads).padStart(12, "0")}`;
+      p.etags.set(id, code === INDEX ? cf.method : sha("some other code"));
+      return send(200, { success: true, result: { id } });
+    }
+    const v = new RegExp(`^${ph}/versions/([0-9a-f-]+)$`).exec(api);
+    if (v && p.etags.has(v[1])) return send(200, { success: true, result: { id: v[1], resources: { script: { etag: p.etags.get(v[1]) } } } });
+    return send(404, { success: false, errors: [{ code: 7003, message: "No route" }] });
+  }
   if (!token.startsWith("tok-check-")) return send(403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] });
   const at = `/accounts/${ACCOUNT}/workers/scripts/localhost`;
   if (api === "/accounts") return send(200, { success: true, result: [{ id: ACCOUNT }] });
@@ -283,9 +310,9 @@ result = JSON.parse(found?.result ?? "{}");
 check("an upload since the last check that isn't a signed release is found", found?.verdict === "needs a look"
   && result.versions?.unknown?.length === 1 && result.versions.unknown[0].number === 8, JSON.stringify(result.versions));
 await sam.goto(`${B}/`);
-check("Sam's Home says so, and suggests telling Ann", (await text(sam, ".friend-check")).includes("Your site checked Ann Example's site and found something that needs a look"));
+check("Sam's Home doesn't say so (since 3.0.0, what checks find is on the Update page only)", !(await sam.$(".friend-check")));
 await sam.goto(`${B}/_admin/update`);
-check("…and his Update page shows what it found", (await text(sam, "#checking")).includes("wasn't a signed afterwrd release"));
+check("…his Update page shows what it found", (await text(sam, "#checking")).includes("wasn't a signed afterwrd release"));
 const failure = siteSql(stateA, "SELECT name, problems FROM checked ORDER BY id DESC LIMIT 1")[0];
 check("Ann's site is told what was found, in its own words", failure?.name === "Sam Taylor"
   && /something other than a signed afterwrd release was uploaded or made live/.test(failure.problems ?? ""), JSON.stringify(failure));
@@ -293,14 +320,13 @@ check("Ann's site is told what was found, in its own words", failure?.name === "
 // about an older release may always be put away.)
 siteSql(stateA, "UPDATE checked SET version = NULL WHERE id = (SELECT MAX(id) FROM checked WHERE problems IS NOT NULL)");
 await ann.goto(`${A}/`);
-check("…and her Home says so", (await text(ann, "#check-failure")).includes("Sam Taylor's site checked yours"));
-check("…without a way to put it away while it's still current", !(await ann.$("#check-failure button")));
+check("…her Home doesn't say so either", !(await ann.$("#check-failure")));
 await ann.goto(`${A}/_admin/update`);
-check("…and her Update page lists it, without saying it passed", (await text(ann, "#check-failure")).includes("something other than a signed afterwrd release")
+check("…but her Update page lists it, without saying it passed", (await text(ann, "#check-failure")).includes("something other than a signed afterwrd release")
   && (await text(ann, "#last-checked")).includes("Last checked by Sam Taylor's site"));
-await sam.goto(`${B}/`);
-await Promise.all([settled(sam), sam.click(".friend-check button")]);
-check("Sam can put it away", !(await sam.$(".friend-check")));
+check("…without a way to put it away while it's still current", !(await ann.$("#check-failure button")));
+await Promise.all([settled(sam), sam.click("#checking form[action*='/seen'] button")]);
+check("Sam can put it away on his Update page", !(await sam.$("#checking form[action*='/seen']")));
 cf.versions.shift();
 // The upload's gone (put back as released): the next check passes, but Ann's Home still says what was found, however
 // many passes come after it (security review, 2 Dec 2026), until she puts it away.
@@ -310,16 +336,59 @@ for (let i = 0; i < 12; i++) siteSql(stateA, `INSERT INTO checked (connection_id
 found = await samsRun();
 check("with the upload put right, the next check passes", found?.verdict === "all good", found?.verdict);
 check("…and the passes since don't push out what was found", siteSql(stateA, `SELECT COUNT(*) AS n FROM checked WHERE id = ${uploadFound.id}`)[0].n === 1);
-await ann.goto(`${A}/`);
-check("…which Ann's Home still shows, saying it's been put right since",
-  (await text(ann, "#check-failure")).includes("Checks since have found your site as released again"), await text(ann, "#check-failure"));
 await ann.goto(`${A}/_admin/update`);
-check("…as her Update page does", (await text(ann, "#check-failure-since")).includes("may have run until then"));
-await ann.goto(`${A}/`);
+check("…which Ann's Update page still shows, saying it's been put right since",
+  (await text(ann, "#check-failure-since")).includes("may have run until then"), await text(ann, "#check-failure"));
 await Promise.all([settled(ann), ann.click("#check-failure button")]);
-check("…until she puts it away", !(await ann.$("#check-failure")));
-await ann.goto(`${A}/_admin/update`);
-check("…and then it's gone from her Update page too", !(await ann.$("#check-failure")));
+check("…until she puts it away there", !(await ann.$("#check-failure")));
+await ann.goto(`${A}/`);
+check("…and Home never said anything about it", !(await ann.$("#check-failure")));
+
+// --- Cloudflare changes how it works out fingerprints (update/fingerprints.js) -------------------------------------
+// After the change, Ann's site is serving 9.9.9 with a fingerprint the signed list hasn't got, and was uploaded again
+// since. Sam's site works 9.9.9's fingerprint out again in its own account, finds Cloudflare now gives it that, and passes.
+again();
+// (A day later: the earlier unknown upload had 9.9.9 worked out already today, as Cloudflare gave it then, the signed one.)
+check("an earlier unknown upload had 9.9.9's fingerprint worked out again, finding it unchanged",
+  cf.placeholder.uploads === 1 && !cf.placeholder.alive && cf.placeholder.deleted === 1, JSON.stringify({ ...cf.placeholder, etags: [...cf.placeholder.etags.values()] }));
+siteSql(stateB, `UPDATE settings SET value = json_set(value, '$."9.9.9".tried', 0) WHERE key = 'fingerprints'`);
+const placed = { uploads: cf.placeholder.uploads, deleted: cf.placeholder.deleted, tokens: cf.placeholder.tokens.length };
+const annLive = cf.versions.find((v) => v.id === cf.live);
+annLive.etag = ETAG_NEW;
+cf.method = ETAG_NEW;
+cf.versions.unshift(versionItem("44444444-4444-4444-8444-444444444444", 9, 1200, ETAG_NEW));
+found = await samsRun();
+result = JSON.parse(found?.result ?? "{}");
+check("after Cloudflare changes how it works out fingerprints, the check works 9.9.9's out again and passes",
+  found?.verdict === "all good" && !result.servingMismatch && result.versions?.unknown?.length === 0, `${found?.verdict} ${JSON.stringify(result.problems)}`);
+check("…and says so", JSON.stringify(result.fingerprintsChanged) === '["9.9.9"]', JSON.stringify(result.fingerprintsChanged));
+check("…worked out once, in Sam's own account, with his site's own grant, the placeholder gone afterwards",
+  cf.placeholder.uploads === placed.uploads + 1 && !cf.placeholder.alive && cf.placeholder.deleted === placed.deleted + 1
+  && cf.placeholder.tokens.length > placed.tokens && cf.placeholder.tokens.every((t) => t.startsWith("tok-auto-")),
+  JSON.stringify({ ...cf.placeholder, etags: [...cf.placeholder.etags.values()] }));
+const keptPrints = JSON.parse(siteSql(stateB, "SELECT value FROM settings WHERE key = 'fingerprints'")[0]?.value ?? "{}");
+check("…and Sam's site keeps it", keptPrints["9.9.9"]?.etags?.[ETAG_NEW]?.how === "worked out", JSON.stringify(keptPrints));
+await sam.goto(`${B}/_admin/update`);
+check("…which Sam's Update page says, without a word of trouble",
+  (await text(sam, "#checking")).includes("Cloudflare now works out the fingerprint of afterwrd 9.9.9 differently") && /Ann Example, .*: all good/.test(await text(sam, "#checking")));
+// The next day: an upload that's someone else's code is still found. Nothing's worked out again the same day, and a
+// fingerprint kept for a release that isn't in the signed list (pulled, say) doesn't count.
+again();
+const OTHER = sha("someone else's code, again");
+keptPrints["9.9.8"] = { etags: { [OTHER]: { at: Math.floor(Date.now() / 1000), how: "worked out" } } };
+siteSql(stateB, `UPDATE settings SET value = '${JSON.stringify(keptPrints)}' WHERE key = 'fingerprints'`);
+cf.versions.unshift(versionItem("55555555-5555-4555-8555-555555555555", 10, 600, OTHER));
+found = await samsRun();
+result = JSON.parse(found?.result ?? "{}");
+check("an upload that isn't a signed release's code is still found, even with a fingerprint kept for a release not in the list",
+  found?.verdict === "needs a look" && result.versions?.unknown?.length === 1 && result.versions.unknown[0].number === 10, JSON.stringify(result.versions));
+check("…and 9.9.9's isn't worked out again the same day", cf.placeholder.uploads === placed.uploads + 1, String(cf.placeholder.uploads));
+// Put back as it was: the signed fingerprint, Cloudflare as it was, the uploads gone, and what Ann was told put away.
+cf.versions.splice(0, 2);
+annLive.etag = ETAG_GOOD;
+cf.method = ETAG_GOOD;
+siteSql(stateB, "UPDATE friend_checks SET seen_at = 1");
+siteSql(stateA, "DELETE FROM checked WHERE problems IS NOT NULL");
 
 // --- the release's own code, but uploaded with its files served without it checking them, then put back ----------
 again();
@@ -432,6 +501,14 @@ siteSql(stateA, `INSERT INTO check_tokens (connection_id, at) VALUES ((SELECT id
 }
 
 // --- Ann's site busy (its checks for today used up, by other friends' sites say): not a refusal, until it's always so --
+// What Home would count as Ann's site refusing (friendchecks.js friendCheckResults: checks in a row that couldn't get
+// through, after one that did; only-busy ones count from BUSY_REFUSALS), now that Home doesn't say.
+const refusing = () => {
+  const rows = siteSql(stateB, "SELECT verdict, result FROM friend_checks ORDER BY id DESC");
+  const n = rows.findIndex((r) => r.verdict !== "couldn't check");
+  const run = rows.slice(0, n < 0 ? 0 : n);
+  return run.every((r) => JSON.parse(r.result).busy === true) && run.length < 5 ? 0 : run.length;
+};
 const busyRun = async () => {
   again();
   await fromSam("/_p/check-token", { type: "CheckToken" });
@@ -440,13 +517,13 @@ const busyRun = async () => {
 };
 found = await busyRun();
 await sam.goto(`${B}/`);
-check("a friend's site that's busy (429) is kept as busy, and Home says nothing yet",
-  found?.verdict === "couldn't check" && JSON.parse(found.result).busy === true && !(await text(sam, ".friend-check")).includes("hasn't let yours check"),
-  JSON.stringify(found));
+check("a friend's site that's busy (429) is kept as busy, and isn't counted as refusing yet",
+  found?.verdict === "couldn't check" && JSON.parse(found.result).busy === true
+  && refusing() === 0, JSON.stringify(found));
 for (let i = 0; i < 4; i++) await busyRun();
 await sam.goto(`${B}/`);
-check("…but a site that's busy every time, five in a row, can't be checked: Home says so",
-  (await text(sam, ".friend-check")).includes("hasn't let yours check it the last 5 times"), await text(sam, ".friend-check"));
+check("…but a site that's busy every time, five in a row, can't be checked: counted as refusing, though Home stays quiet",
+  refusing() === 5 && !(await sam.$(".friend-check")));
 // (Gone again, so what follows counts from a clean slate.)
 siteSql(stateB, "DELETE FROM friend_checks WHERE json_extract(result, '$.busy') = 1");
 
@@ -461,13 +538,15 @@ for (let i = 0; i < 3; i++) {
 }
 check("…after which Sam's site can't check it", found?.verdict === "couldn't check", found?.verdict);
 await sam.goto(`${B}/`);
-check("three refusals in a row show on Sam's Home", (await text(sam, ".friend-check")).includes("hasn't let yours check it the last 3 times"));
+check("three refusals in a row count as refusing (Home stays quiet)", refusing() === 3
+  && !(await sam.$(".friend-check")));
+await sam.goto(`${B}/_admin/update`);
+check("…and Sam's Update page says it couldn't check", /Ann Example, .*: couldn't check it/.test(await text(sam, "#checking")), await text(sam, "#checking"));
 for (let i = 0; i < 4; i++) {
   again();
   await samsRun();
 }
-await sam.goto(`${B}/`);
-check("…and still do after more than five (the last check that got through is kept)", /hasn't let yours check it the last \d+ times/.test(await text(sam, ".friend-check")));
+check("…and still after more than five (the last check that got through is kept)", refusing() >= 5, String(refusing()));
 
 // Ann's side of it: her site notes Sam's site tried (once a day at most), and says so.
 const tried = JSON.parse(siteSql(stateA, "SELECT value FROM settings WHERE key = 'check_attempts'")[0]?.value ?? "{}");

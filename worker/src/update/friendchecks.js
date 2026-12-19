@@ -30,7 +30,8 @@
 import { vault } from "../base/objects.js";
 import pkg from "../../package.json";
 import { allowLink, allowPage, CLIENT_ID, CODE_RE, donePage, exchangeCode, grantClient, oneRefresh, testingHere } from "./cloudflare.js";
-import { autoState, listForward, SETUP_DONE, step } from "./auto.js";
+import { autoState, backgroundToken, listForward, releasesBase, SETUP_DONE, step, whichWorker } from "./auto.js";
+import { triedToday, withKept, workOut } from "./fingerprints.js";
 import { checkSite, filesThroughCode, cloudflareReader, siteFiles, siteIn, storageElsewhere } from "./checks.js";
 import { callFriend } from "../signed/calls.js";
 import { signedList } from "./releases.js";
@@ -58,6 +59,11 @@ const VERSIONS_MAX = 30; // uploads looked at in one check
 const REFUSALS = 3; // checks in a row a friend's site wouldn't allow before Home says so
 const BUSY_REFUSALS = 5; // …or said it was busy, every time (all of those KEEP keeps)
 const KEEP = 5; // results kept for each friend
+// What friends' checks found (of this site, or of a friend's) is on Home as well as the Update page only when this is
+// on. Off since 3.0.0 (Ste, 19 Dec 2026): Cloudflare changed how it fingerprints code twice in December, and every
+// site that updated afterwards looked tampered with on its friends' Home pages. Back on once fingerprints worked out
+// by each site (fingerprints.js) have proved themselves through a real change.
+export const CHECK_WARNINGS_ON_HOME = false;
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 
 const setting = async (db, key) => {
@@ -388,7 +394,7 @@ export async function runFriendChecks(env, origin, { everyone = false } = {}) {
   if (!list || !(await listForward(env.DB, list, state))) return;
   for (const friend of await whoToCheck(env, everyone)) {
     try {
-      await checkFriend(env, origin, friend);
+      await checkFriend(env, origin, friend, list);
     } catch (error) {
       logError(`Checking ${friend.origin}`, error);
     }
@@ -420,7 +426,7 @@ async function whoToCheck(env, everyone) {
   return picked;
 }
 
-async function checkFriend(env, origin, friend) {
+async function checkFriend(env, origin, friend, list) {
   // Counted from before asking, so an upload made once their site knows a check is coming is looked at next time.
   const startedAt = now();
   // Whatever happens is kept: a site that keeps refusing (or keeps failing to be checked) shows on Home after a few.
@@ -437,10 +443,24 @@ async function checkFriend(env, origin, friend) {
   if (typeof token !== "string" || !CODE_RE.test(token)) return refused("It didn't hand over a token.");
   const since = await lastComplete(env.DB, friend.id);
   let result;
+  // Releases whose fingerprint this check worked out again and found Cloudflare now gives differently.
+  const changed = [];
   try {
     ({ result } = await step(env, origin, { step: "fc-site", token, site: friend.origin }));
+    // What's serving doesn't match the release's fingerprint: Cloudflare may have changed how it works them out since
+    // it was signed. Worked out again in this site's own account, and if that's new, looked at again with it.
+    if (result.servingMismatch && result.version && (await workOutAgain(env, origin, list, [result.version], changed))) {
+      ({ result } = await step(env, origin, { step: "fc-site", token, site: friend.origin }));
+    }
     if (!result.problem && !result.tieFailed) {
-      result.versions = await step(env, origin, { step: "fc-versions", token, site: friend.origin, account: result.accountId, script: result.script, since });
+      const versions = () => step(env, origin, { step: "fc-versions", token, site: friend.origin, account: result.accountId, script: result.script, since });
+      result.versions = await versions();
+      // The same for uploads since the last check whose code isn't a signed release's as far as is known here: the
+      // release it runs now and the newest are worked out again (whichever weren't today), and the uploads looked at again.
+      if (result.versions.unknown?.some((u) => !u.files && !u.wired)
+        && (await workOutAgain(env, origin, list, [result.version, [...list.releases.keys()][0]], changed))) {
+        result.versions = await versions();
+      }
       if (result.version && result.code === "matches") {
         result.files = (await step(env, origin, { step: "fc-files", site: friend.origin, version: result.version })).problems;
         result.problems.push(...result.files);
@@ -452,6 +472,7 @@ async function checkFriend(env, origin, friend) {
   }
   delete result.accountId;
   delete result.audit; // an automatic check doesn't read the audit log
+  if (changed.length) result.fingerprintsChanged = changed;
   // Another Worker in their account that couldn't be read: looked at again soon (verdictOf), and a finding only if the
   // last check that got through couldn't read one either, so a Worker can't stay out of sight by being unreadable.
   if (result.unread?.length) {
@@ -479,6 +500,28 @@ async function checkFriend(env, origin, friend) {
     ? { path: "/_p/checked", body: { type: "Checked", site: friend.origin, version: result.version } }
     : { path: "/_p/check-failed", body: { type: "CheckFailed", site: friend.origin, version: result.version ?? null, found: findingCodes(result) } };
   await callFriend(env, origin, friend.origin, tell.path, { timeout: 5000, body: tell.body }).catch(() => {});
+}
+
+/**
+ * Works out again (the fc-fingerprint step, at most once a day a release) the fingerprints of `versions` that are in the
+ * signed list, noting in `changed` those Cloudflare now gives differently from the signed one. Whether any did: only
+ * then is there anything new to look again with. Never in the way of the check: trouble is logged, not reported.
+ */
+async function workOutAgain(env, origin, list, versions, changed) {
+  let any = false;
+  for (const version of new Set(versions.filter((v) => v && list.releases.has(v)))) {
+    if (changed.includes(version) || (await triedToday(env.DB, version))) continue;
+    try {
+      const { differs } = await step(env, origin, { step: "fc-fingerprint", version });
+      if (differs) {
+        changed.push(version);
+        any = true;
+      }
+    } catch (error) {
+      logError(`Working out afterwrd ${version}'s fingerprint`, error);
+    }
+  }
+  return any;
 }
 
 /**
@@ -578,10 +621,21 @@ const FILES_AT_MOST = 44;
 
 /** One part of checking a friend's site: "fc-site", "fc-versions" or "fc-files". */
 export async function friendCheckStep(env, origin, body) {
-  const list = await signedList(env, origin);
-  if (!list) throw new Error("The signed list of releases couldn't be read, so nothing could be compared with it.");
+  const signed = await signedList(env, origin);
+  if (!signed) throw new Error("The signed list of releases couldn't be read, so nothing could be compared with it.");
   // Never an older list than this site has seen (it could bring back a pulled release, or have no fingerprints).
-  if (!(await listForward(env.DB, list, await autoState(env.DB)))) throw new Error("The signed list of releases went backwards.");
+  if (!(await listForward(env.DB, signed, await autoState(env.DB)))) throw new Error("The signed list of releases went backwards.");
+  // Working a release's fingerprint out again, in this site's own account, with its own automatic-updates grant.
+  if (body.step === "fc-fingerprint") {
+    const release = VERSION_RE.test(body.version ?? "") ? signed.releases.get(body.version) : null;
+    if (!release) throw new Error("That isn't a signed release.");
+    const own = await backgroundToken(env, origin);
+    if (!own) throw new Error("Automatic updates are off, so there's no way to work it out.");
+    const { account } = await whichWorker(env, own, origin);
+    return workOut(env.DB, own, account, releasesBase(env, origin), body.version, release);
+  }
+  // With the fingerprints this site has seen Cloudflare give each release in its own account (fingerprints.js).
+  const list = await withKept(env.DB, signed);
   const site = siteIn(body.site, env, origin);
   if (!site) throw new Error("That isn't an afterwrd site's address.");
   if (body.step === "fc-site") {
@@ -614,9 +668,9 @@ export async function friendCheckStep(env, origin, body) {
  * deployments are looked at as well as the uploads.
  */
 async function uploadsSince(token, env, origin, list, account, script, since) {
-  const etags = [...list.releases.values()].filter((r) => r.etag);
+  const etags = [...list.releases.values()].filter((r) => r.etags?.size);
   if (!etags.length) return { checked: 0, unknown: [], none: true };
-  const known = new Set(etags.map((r) => r.etag));
+  const known = new Set(etags.flatMap((r) => [...r.etags]));
   const from = Math.max(since, Math.min(...etags.map((r) => r.signedAt)));
   const { getJSON } = cloudflareReader(token, env, origin);
   const at = `/accounts/${account}/workers/scripts/${script}`;

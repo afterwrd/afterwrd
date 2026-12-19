@@ -58,9 +58,9 @@ export async function handleCheckAdmin(request, env, url) {
     return Response.redirect(`${url.origin}/`, 303);
   }
   const away = /^\/_admin\/checks\/failure\/(\d+)\/away$/.exec(url.pathname);
-  if (away) { // "Put it away" on Home's note of a friend's check (of an older afterwrd, or of an upload since put right)
+  if (away) { // "Put it away" on the note of a friend's check (of an older afterwrd, or of an upload since put right)
     await failureAway(env.DB, Number(away[1]));
-    return Response.redirect(`${url.origin}/`, 303);
+    return Response.redirect(`${url.origin}${url.searchParams.get("back") === "update" ? "/_admin/update#check" : "/"}`, 303);
   }
   if (url.pathname === "/_admin/checks/remind-later") { // "Not now" on Home's one reminder to let the site look after itself
     await lookAfterLater(env.DB);
@@ -271,11 +271,14 @@ export async function checkSite(token, site, env, here, { latest = {}, signed = 
       // the release it says it is (releases.js; releases signed before etags have none, so can't be confirmed).
       const etag = detail.resources?.script?.etag;
       const signedEtag = signed && version ? signed.releases.get(version)?.etag : null;
+      // A friend's automatic check also takes the fingerprints its own site has seen Cloudflare give the release
+      // (fingerprints.js withKept): Cloudflare changes how it works them out now and then.
+      const known = (version && signed?.releases.get(version)?.etags) || new Set(signedEtag ? [signedEtag] : []);
       if (signed && version && signed.releases.has(version)) {
-        if (!signedEtag) {
+        if (!known.size) {
           result.servingUnconfirmed = true;
           problems.push(`The code serving visitors couldn't be confirmed: the signed list has no fingerprint for afterwrd ${version}.`);
-        } else if (etag !== signedEtag) {
+        } else if (!known.has(etag)) {
           result.servingMismatch = true;
           problems.push(`The code serving visitors isn't afterwrd ${version} as signed (its fingerprint is different), whatever the code handed over says.`);
         }

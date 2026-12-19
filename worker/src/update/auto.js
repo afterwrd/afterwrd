@@ -34,6 +34,7 @@ import { FILES_AT_ONCE, findWorker, isGroupWorker, liveVersion, loadRelease, own
 import { checkNewer, databaseTooOld, ensureSchema } from "../base/migrate.js";
 import { releaseKey, signedList } from "./releases.js";
 import { askFriendsToCheckSoon, checkGrant, friendCheckStep } from "./friendchecks.js";
+import { noteOwnUpload } from "./fingerprints.js";
 import { groupsBehind } from "./update.js";
 import { DAY, HOUR, htmlResponse, json, now, randomHex, readCookie, sameSecret, sha256Hex, withCookie, readJson } from "../base/util.js";
 import { isLaterVersion, VERSION_RE } from "../base/version.js";
@@ -584,7 +585,10 @@ export async function handleAutoStep(request, env, url) {
       const settings = await api(body.token, `/accounts/${body.account}/workers/scripts/${body.script}/settings`);
       if (!workerKind(settings)) throw new Error("This Worker doesn't look like afterwrd.");
       try {
-        return json({ versionId: await stageVersion(body.token, body.account, body.script, release, { jwt: body.jwt, settings, own: ownSecrets(env) }) });
+        const versionId = await stageVersion(body.token, body.account, body.script, release, { jwt: body.jwt, settings, own: ownSecrets(env) });
+        // The fingerprint Cloudflare gave the release's code, for friends' checks (fingerprints.js).
+        await noteOwnUpload(env.DB, body.token, body.account, body.script, versionId, body.version);
+        return json({ versionId });
       } catch (error) {
         if (error.needsHand) return json({ needsHand: true });
         throw error;
@@ -607,7 +611,9 @@ async function groupStep(env, origin, body) {
   if (!isGroupWorker(settings, group)) throw new Error("That Worker isn't the group's any more.");
   if (body.step === "group-stage") {
     try {
-      return { versionId: await stageVersion(body.token, group.account, group.script, release, { jwt: body.jwt, databaseId: group.database, settings }) };
+      const versionId = await stageVersion(body.token, group.account, group.script, release, { jwt: body.jwt, databaseId: group.database, settings });
+      await noteOwnUpload(env.DB, body.token, group.account, group.script, versionId, VERSION);
+      return { versionId };
     } catch (error) {
       if (error.needsHand) return { needsHand: true };
       throw error;
@@ -714,7 +720,7 @@ function ownAddress(env, origin, script) {
 }
 
 /** This site's Worker: its account (found the way the Update page finds it) and name. */
-async function whichWorker(env, token, origin) {
+export async function whichWorker(env, token, origin) {
   // On this computer there's no workers.dev address to go by: the test says which Worker the stand-in has.
   if (testingHere(env, origin) && env.TEST_WORKER) {
     const [account, script] = env.TEST_WORKER.split(":");

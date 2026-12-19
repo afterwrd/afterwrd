@@ -19,6 +19,11 @@
 // It always builds on the list on origin/main (fetched first), never on the checkout's copy, which may be older.
 //
 //   node scripts/sign.mjs --pull 0.40.0     takes a release back: signs the list again without it.
+//   node scripts/sign.mjs --refresh-etag 2.14.1
+//                                           works out a signed release's etag again (Cloudflare changes how it works
+//                                           them out now and then: 8–14 Dec and 15–18 Dec 2026), keeping its signed
+//                                           time, so no new wait. Only for the release sites are updating to now:
+//                                           sites still on an older one uploaded it under the old method.
 //   …--key-change                           only if this release deliberately changes the signing key or repository.
 import { createPrivateKey, createPublicKey, createHash, sign as edSign, verify as edVerify } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -148,9 +153,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = join(worker, "..");
   const args = process.argv.slice(2);
   const pulling = args.includes("--pull");
+  const refreshing = args.includes("--refresh-etag");
+  if (pulling && refreshing) { console.error("Either --pull or --refresh-etag, not both."); process.exit(1); }
   const keyChange = args.includes("--key-change");
   const version = args.find((a) => !a.startsWith("--"));
-  if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) { console.error("Usage: node scripts/sign.mjs <version>   or   node scripts/sign.mjs --pull <version>"); process.exit(1); }
+  if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) { console.error("Usage: node scripts/sign.mjs <version>   or   node scripts/sign.mjs --pull|--refresh-etag <version>"); process.exit(1); }
   const pkg = JSON.parse(readFileSync(join(worker, "package.json"), "utf8"));
   const git = (...a) => spawnSync("git", a, { cwd: root, encoding: "utf8" });
 
@@ -181,6 +188,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (pulling) {
     if (!releases.some((r) => r.version === version)) { console.error(`${version} isn't in the signed list.`); process.exit(1); }
     next = releases.filter((r) => r.version !== version);
+  } else if (refreshing) {
+    const was = releases.find((r) => r.version === version);
+    if (!was) { console.error(`${version} isn't in the signed list.`); process.exit(1); }
+    console.log(`${version}'s etag was ${was.etag ? `${was.etag.slice(0, 12)}…` : "none"}.`);
+    next = releases.map((r) => (r.version === version ? { version: r.version, manifest_sha256: r.manifest_sha256, signed_at: r.signed_at } : r));
   } else {
     if (pkg.version !== version) { console.error(`This checkout is ${pkg.version}, not ${version}: check out v${version} first.`); process.exit(1); }
     const head = git("rev-parse", "HEAD").stdout.trim();
@@ -261,9 +273,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // 4. Write it down.
   mkdirSync(dir, { recursive: true });
   writeFileSync(indexFile, `${JSON.stringify(list, null, 2)}\n`);
-  const what = pulling ? `Pulled ${version}` : `Signed ${version}`;
+  const what = pulling ? `Pulled ${version}` : refreshing ? `Worked out ${version}'s etag again` : `Signed ${version}`;
   console.log(`${what} (list ${list.seq}). Now, on main (git switch main first if this checkout is detached at the tag):`);
   console.log("(If main has moved on since, run this again rather than merging: two lists with the same number can't both go out.)");
-  console.log(`  git add signatures && git commit -m "${pulling ? "Pull" : "Signature for"} afterwrd ${version}" && git push origin main`);
-  if (!pulling) console.log("(Sites take it by themselves after three days, or one if it fixes a security problem.)");
+  console.log(`  git add signatures && git commit -m "${pulling ? "Pull" : refreshing ? "Signature: new fingerprint for" : "Signature for"} afterwrd ${version}" && git push origin main`);
+  if (!pulling && !refreshing) console.log("(Sites take it by themselves after three days, or one if it fixes a security problem.)");
 }

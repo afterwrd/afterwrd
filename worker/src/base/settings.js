@@ -19,6 +19,7 @@ export const SETTING = {
   recovering: "recovering", recovered: "recovered", peopleForgottenAt: "people_forgotten_at",
   // Friends' checks, and what Home has put away
   checkGrant: "check_grant", friendChecking: "friend_checking", checkAttempts: "check_attempts", friendVersions: "friend_versions",
+  fingerprints: "fingerprints", // fingerprints.js: releases' fingerprints this site has seen Cloudflare give in its own account
   checkUploadAway: "check_upload_away", checkFailureAway: "check_failure_away", lookAfterReminded: "look_after_reminded",
   friendsStatusAway: "friends_status_away", sentRoundAt: "sent_round_at", devicesSeen: "devices_seen", devicesSeenRow: "devices_seen_row",
   // A group's own site

@@ -216,7 +216,7 @@ export async function handleConnections(request, env, url, owner) {
   // Introducing several friends to each other at once: the page, then one friend's site told about the rest per call.
   if (path === "/together") {
     if (request.method === "GET") {
-      const friends = await introducible(env.DB);
+      const friends = await introducible(env, url.origin);
       return htmlResponse(togetherPage(pageData(env, { friends, max: TOGETHER_MAX, maxNote: MAX_NOTE, me })));
     }
     if (request.method !== "POST") return new Response("Not found", { status: 404 });

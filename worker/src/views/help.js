@@ -80,7 +80,7 @@ export const helpBody = ({ version = null, details = null } = {}) => html`<nav c
   install.afterwrd.app.</strong> afterwrd never sends you there from a link, not even a friend's. A site with an address made to look like yours could get your
   Cloudflare access that way.</p>
   <h3 id="checks">If a check finds something</h3>
-  <p>Home tells you, and <strong>Update</strong> shows what it found.</p>
+  <p>Your <strong>Update</strong> page says so, and shows what it found.</p>
   <ul>
     <li><strong>"Couldn't check"</strong> usually means your site or Cloudflare was busy. There's nothing to do unless it
       keeps happening.</li>
@@ -104,7 +104,7 @@ export const helpBody = ({ version = null, details = null } = {}) => html`<nav c
       </ol></li>
     <li>A site you've only just installed, and haven't used yet? Start again cleanly instead: see
       <a href="https://afterwrd.app/check/#wrong">what to do with a new site</a>.</li>
-    <li>If your site's check of a friend's finds something, Home says so: let them know, so they can look.</li>
+    <li>If your site's check of a friend's finds something, your Update page says so: let them know, so they can look.</li>
   </ul>
 </section>
 

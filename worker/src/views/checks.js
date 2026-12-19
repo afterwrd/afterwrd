@@ -59,6 +59,8 @@ export function resultHtml(r, whose = "theirs", by = null) {
     }
     if (r.newer) lines.push(html`<p class="meta">afterwrd ${r.newer} is out: worth updating.</p>`);
   }
+  const changed = fingerprintsChanged(r);
+  if (changed) lines.push(html`<p class="meta fingerprints-changed">${changed}</p>`);
   lines.push(html`<p class="meta">Checked by itself ${when(r.checkedAt)}, read-only, with a one-hour pass ${your} site handed over.</p>`);
   return html`${lines.map((line, i) => html`${i > 0 && "\n"}${line}`)}`;
 }
@@ -81,7 +83,11 @@ function checksPart(grant, failure, attempts = []) {
     <ul>${failure.problems.map((p) => html`<li>${p}</li>`)}</ul>
     ${failure.lasting && failure.passed && html`<p id="check-failure-since">Checks since have found your site's code as released
     again, so it was put back, but whatever was uploaded may have run until then: it may have read or changed what your site
-    keeps. This stays on Home until you put it away there.</p>`}
+    keeps. This stays until you put it away.</p>`}
+    ${failure.stale && !(failure.lasting && failure.passed) && html`<p id="check-failure-stale">That was afterwrd ${failure.version}, and your
+    site has been updated since: their site checks it again within a day or so.</p>`}
+    ${(failure.stale || (failure.lasting && failure.passed)) && html`<form method="post" action="/_admin/checks/failure/${failure.id}/away?back=update">
+    <button class="link">Put it away</button></form>`}
     <p class="meta">If you didn't change anything in Cloudflare yourself, ask ${failure.name} about it, and see
     <a href="/help#checks">what to do</a>.</p>
     <p><a class="chip" href="https://install.afterwrd.app/repair">Put your site back as released</a></p>
@@ -113,13 +119,24 @@ function letOffPart(grant) {
 }
 
 /** This site's checks of its friends' sites (friendchecks.js), folded away. */
+/**
+ * What to say when a check worked a release's fingerprint out again and found Cloudflare now gives it differently from
+ * when it was signed (friendchecks.js), or null. Not a problem: it's how a check copes with Cloudflare's changes.
+ */
+function fingerprintsChanged(r) {
+  const changed = Array.isArray(r?.fingerprintsChanged) ? r.fingerprintsChanged.filter((v) => /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(String(v))) : [];
+  return changed.length ? `Cloudflare now works out the fingerprint of afterwrd ${changed.join(" and ")} differently from when it was signed,`
+    + " so your site worked it out again, in your own Cloudflare account." : null;
+}
+
 function checkingPart(auto, checking, results) {
   const verdictWords = { "all good": "all good", "needs a look": "found something that needs a look", "couldn't check": "couldn't check it",
     "not finished": "all good so far, with more of its updates to look at next time" };
   const list = results.length > 0 && html`<ul class="friend-checks">${results.map((r) => html`<li id="friend-check-${r.id}">
     <b>${r.name}</b>, ${day(r.checked_at)}: ${r.verdict === "not finished" && r.result?.unread?.length
       ? "all good so far, but Cloudflare didn't hand over everything it looks at, so it'll look again soon" : verdictWords[r.verdict] ?? r.verdict}${r.verdict === "couldn't check" && r.result?.why
-      && html` <span class="meta">(${r.result.why})</span>`}
+      && html` <span class="meta">(${r.result.why})</span>`}${r.verdict !== "needs a look" && fingerprintsChanged(r.result)
+      && html` <span class="meta fingerprints-changed">${fingerprintsChanged(r.result)}</span>`}
     ${r.verdict === "needs a look" && html`<details${!r.seen_at && html` open`}><summary class="meta">What it found</summary>${resultHtml(r.result, "theirs")}
       ${!r.seen_at && html`<form method="post" action="/_admin/checks/found/${r.id}/seen?back=update"><button class="link">Put it away</button></form>`}</details>`}
   </li>`)}</ul>`;
