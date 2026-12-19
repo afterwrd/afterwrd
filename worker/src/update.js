@@ -23,6 +23,7 @@
 // the release's manifest; as with installing, trust rests on that repository.
 import pkg from "../package.json";
 import { connectedToken, testingHere, tokenFor } from "./cloudflare.js";
+import { noteOwnUpload } from "./fingerprints.js";
 import { api, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, ownSecrets, stageVersion, uploadAssets, workerKind } from "./deploy.js";
 import { recovering } from "./recover.js";
 import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, groupHealthCheck, healthCheck, laterAuto, listForward, releasesBase, runningSince, setEarly, startRunNow, switchCarefully, turnOff } from "./auto.js";
@@ -114,6 +115,7 @@ export async function handleUpdate(request, env, url, owner) {
       let versionId;
       try {
         versionId = await stageVersion(token, body.account, script, loaded, { jwt: body.jwt, settings, own: ownSecrets(env) });
+        await noteOwnUpload(env.DB, token, body.account, script, versionId, body.tag.slice(1)); // for friends' checks (fingerprints.js)
       } catch (error) {
         if (!error.needsHand) throw error;
         await deployVersion(token, body.account, script, loaded, { jwt: body.jwt, settings, own: ownSecrets(env) });
@@ -270,6 +272,7 @@ async function updateGroup(request, env, path, body) {
     let versionId;
     try {
       versionId = await stageVersion(token, group.account, group.script, release, { jwt: body.jwt, databaseId: group.database, settings });
+      await noteOwnUpload(env.DB, token, group.account, group.script, versionId, VERSION);
     } catch (error) {
       if (!error.needsHand) throw error;
       await deployVersion(token, group.account, group.script, release, { jwt: body.jwt, databaseId: group.database, settings });

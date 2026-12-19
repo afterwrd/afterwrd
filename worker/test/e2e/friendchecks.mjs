@@ -38,7 +38,11 @@ const BINDINGS = [{ type: "assets", name: "ASSETS" }, { type: "d1", name: "DB", 
   { type: "durable_object_namespace", name: "MEDIA", class_name: "MediaStore" }, { type: "durable_object_namespace", name: "OUTBOX", class_name: "Outbox" },
   { type: "secret_text", name: "SETUP_CODE" }, { type: "version_metadata", name: "VERSION" }];
 const cf = { live: null, versions: [], refreshes: [], asked: [], schedules: 0, refuse: new Set(), subdomain: "ann", past: [],
-  rotate: false, used: new Set() }; // rotate: a refresh token works once, as Cloudflare's do
+  rotate: false, used: new Set(), // rotate: a refresh token works once, as Cloudflare's do
+  // How Cloudflare works out fingerprints today (the etag it gives 9.9.9's code), and the placeholder Worker Sam's site
+  // makes in its own account to work one out (fingerprints.js).
+  method: ETAG_GOOD, placeholder: { alive: false, uploads: 0, deleted: 0, tokens: [], etags: new Map() } };
+const ETAG_NEW = sha("the etag of 9.9.9, as Cloudflare works it out after a change");
 const versionItem = (id, number, ago, etag) => ({ id, number, at: iso(ago), etag });
 let n = 0;
 const server = createServer(async (req, res) => {
@@ -62,12 +66,35 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname === "/signatures/index.json") return send(200, LIST);
   if (url.pathname === "/releases/v9.9.9/manifest.json") return send(200, MANIFEST);
+  if (url.pathname === `/releases/v9.9.9/${sha(INDEX)}`) return send(200, INDEX, "application/javascript");
   if (url.pathname.startsWith("/releases/")) return send(404, "Not found", "text/plain");
   const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
   const api = url.pathname.replace(/^\/client\/v4/, "");
   cf.asked.push(`${token} ${req.method} ${api}`);
   // Sam's site turning on automatic updates (its schedule): nothing more of its own account is needed here.
   if (api === `/accounts/${ACCOUNT}/workers/scripts/samsite/schedules`) { cf.schedules++; return send(200, { success: true, result: {} }); }
+  // The placeholder in Sam's own account, with his site's automatic-updates grant: made, given 9.9.9's code as a version,
+  // read back, deleted. Code that isn't exactly 9.9.9's gets another fingerprint.
+  const ph = `/accounts/${ACCOUNT}/workers/scripts/afterwrd-fingerprint`;
+  if (api === ph || api.startsWith(`${ph}/`)) {
+    const p = cf.placeholder;
+    p.tokens.push(token);
+    if (!token.startsWith("tok-auto-")) return send(403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] });
+    if (api === ph && req.method === "PUT") { p.alive = true; return send(200, { success: true, result: { id: "afterwrd-fingerprint" } }); }
+    if (api === ph && url.search === "?force=true" && req.method === "DELETE") { p.alive = false; p.deleted++; return send(200, { success: true, result: null }); }
+    if (api === `${ph}/subdomain`) return send(200, { success: true, result: { enabled: false } });
+    if (!p.alive) return send(404, { success: false, errors: [{ code: 10007, message: "This Worker does not exist." }] });
+    if (api === `${ph}/versions` && req.method === "POST") {
+      const form = await new Response(body, { headers: { "content-type": req.headers["content-type"] } }).formData();
+      const code = await form.get("index.js")?.text();
+      const id = `33333333-3333-4333-8333-${String(++p.uploads).padStart(12, "0")}`;
+      p.etags.set(id, code === INDEX ? cf.method : sha("some other code"));
+      return send(200, { success: true, result: { id } });
+    }
+    const v = new RegExp(`^${ph}/versions/([0-9a-f-]+)$`).exec(api);
+    if (v && p.etags.has(v[1])) return send(200, { success: true, result: { id: v[1], resources: { script: { etag: p.etags.get(v[1]) } } } });
+    return send(404, { success: false, errors: [{ code: 7003, message: "No route" }] });
+  }
   if (!token.startsWith("tok-check-")) return send(403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] });
   const at = `/accounts/${ACCOUNT}/workers/scripts/localhost`;
   if (api === "/accounts") return send(200, { success: true, result: [{ id: ACCOUNT }] });
@@ -321,6 +348,52 @@ await Promise.all([settled(ann), ann.click("#check-failure button")]);
 check("…until she puts it away there", !(await ann.$("#check-failure")));
 await ann.goto(`${A}/`);
 check("…and Home never said anything about it", !(await ann.$("#check-failure")));
+
+// --- Cloudflare changes how it works out fingerprints (docs/fingerprint-plan.md) ------------------------------------
+// After the change, Ann's site is serving 9.9.9 with a fingerprint the signed list hasn't got, and was uploaded again
+// since. Sam's site works 9.9.9's fingerprint out again in its own account, finds Cloudflare now gives it that, and passes.
+again();
+// (A day later: the earlier unknown upload had 9.9.9 worked out already today, as Cloudflare gave it then, the signed one.)
+check("an earlier unknown upload had 9.9.9's fingerprint worked out again, finding it unchanged",
+  cf.placeholder.uploads === 1 && !cf.placeholder.alive && cf.placeholder.deleted === 1, JSON.stringify({ ...cf.placeholder, etags: [...cf.placeholder.etags.values()] }));
+sql(stateB, `UPDATE settings SET value = json_set(value, '$."9.9.9".tried', 0) WHERE key = 'fingerprints'`);
+const placed = { uploads: cf.placeholder.uploads, deleted: cf.placeholder.deleted, tokens: cf.placeholder.tokens.length };
+const annLive = cf.versions.find((v) => v.id === cf.live);
+annLive.etag = ETAG_NEW;
+cf.method = ETAG_NEW;
+cf.versions.unshift(versionItem("44444444-4444-4444-8444-444444444444", 9, 1200, ETAG_NEW));
+found = await samsRun();
+result = JSON.parse(found?.result ?? "{}");
+check("after Cloudflare changes how it works out fingerprints, the check works 9.9.9's out again and passes",
+  found?.verdict === "all good" && !result.servingMismatch && result.versions?.unknown?.length === 0, `${found?.verdict} ${JSON.stringify(result.problems)}`);
+check("…and says so", JSON.stringify(result.fingerprintsChanged) === '["9.9.9"]', JSON.stringify(result.fingerprintsChanged));
+check("…worked out once, in Sam's own account, with his site's own grant, the placeholder gone afterwards",
+  cf.placeholder.uploads === placed.uploads + 1 && !cf.placeholder.alive && cf.placeholder.deleted === placed.deleted + 1
+  && cf.placeholder.tokens.length > placed.tokens && cf.placeholder.tokens.every((t) => t.startsWith("tok-auto-")),
+  JSON.stringify({ ...cf.placeholder, etags: [...cf.placeholder.etags.values()] }));
+const keptPrints = JSON.parse(sql(stateB, "SELECT value FROM settings WHERE key = 'fingerprints'")[0]?.value ?? "{}");
+check("…and Sam's site keeps it", keptPrints["9.9.9"]?.etags?.[ETAG_NEW]?.how === "worked out", JSON.stringify(keptPrints));
+await sam.goto(`${B}/_admin/update`);
+check("…which Sam's Update page says, without a word of trouble",
+  (await text(sam, "#checking")).includes("Cloudflare now works out the fingerprint of afterwrd 9.9.9 differently") && /Ann Example, .*: all good/.test(await text(sam, "#checking")));
+// The next day: an upload that's someone else's code is still found. Nothing's worked out again the same day, and a
+// fingerprint kept for a release that isn't in the signed list (pulled, say) doesn't count.
+again();
+const OTHER = sha("someone else's code, again");
+keptPrints["9.9.8"] = { etags: { [OTHER]: { at: Math.floor(Date.now() / 1000), how: "worked out" } } };
+sql(stateB, `UPDATE settings SET value = '${JSON.stringify(keptPrints)}' WHERE key = 'fingerprints'`);
+cf.versions.unshift(versionItem("55555555-5555-4555-8555-555555555555", 10, 600, OTHER));
+found = await samsRun();
+result = JSON.parse(found?.result ?? "{}");
+check("an upload that isn't a signed release's code is still found, even with a fingerprint kept for a release not in the list",
+  found?.verdict === "needs a look" && result.versions?.unknown?.length === 1 && result.versions.unknown[0].number === 10, JSON.stringify(result.versions));
+check("…and 9.9.9's isn't worked out again the same day", cf.placeholder.uploads === placed.uploads + 1, String(cf.placeholder.uploads));
+// Put back as it was: the signed fingerprint, Cloudflare as it was, the uploads gone, and what Ann was told put away.
+cf.versions.splice(0, 2);
+annLive.etag = ETAG_GOOD;
+cf.method = ETAG_GOOD;
+sql(stateB, "UPDATE friend_checks SET seen_at = 1");
+sql(stateA, "DELETE FROM checked WHERE problems IS NOT NULL");
 
 // --- the release's own code, but uploaded with its files served without it checking them, then put back ----------
 again();

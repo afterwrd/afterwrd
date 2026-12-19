@@ -174,6 +174,9 @@ const server = createServer(async (req, res) => {
     cf.live = to;
     return send(200, { success: true, result: {} });
   }
+  // A version's fingerprint, as Cloudflare gives it (the site keeps the one its own upload got: fingerprints.js).
+  const versionAt = new RegExp(`^${at}/versions/([0-9a-f-]+)$`).exec(api);
+  if (versionAt && req.method === "GET") return send(200, { success: true, result: { id: versionAt[1], resources: { script: { etag: sha(`etag of ${versionAt[1]}`) } } } });
   if (api === at && req.method === "PUT") return send(500, { success: false, errors: [{ code: 1, message: "Not expected in this test" }] });
   return send(404, { success: false, errors: [{ code: 7003, message: "No route" }] });
 });
@@ -287,6 +290,9 @@ check("…its own key for calls to its objects among them, as it has it (objects
 check("…then switched to exactly that version", cf.deployments.at(-1)?.to === staged?.id && cf.live === staged?.id);
 check("…using a token from refreshing the grant, never the refresh token itself", token.refreshes.length === 1 && !asked.some((a) => / ref-auto-\d/.test(a)));
 check("…and the list's sequence number is remembered", state().listSeq === list.seq);
+const fingerprints = JSON.parse(sql("SELECT value FROM settings WHERE key = 'fingerprints'")[0]?.value ?? "{}");
+check("…and the fingerprint Cloudflare gave its own upload of 99.0.1 is kept, for friends' checks (fingerprints.js)",
+  fingerprints["99.0.1"]?.etags?.[sha(`etag of ${staged?.id}`)]?.how === "own update", JSON.stringify(fingerprints));
 cf.versions.length = 0; cf.deployments.length = 0;
 
 // --- Cloudflare's API stumbling: asked again, and if it still won't answer, tried again tomorrow without a fuss -------

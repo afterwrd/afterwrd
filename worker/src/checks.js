@@ -271,11 +271,14 @@ export async function checkSite(token, site, env, here, { latest = {}, signed = 
       // the release it says it is (signing.js; releases signed before etags have none, so can't be confirmed).
       const etag = detail.resources?.script?.etag;
       const signedEtag = signed && version ? signed.releases.get(version)?.etag : null;
+      // A friend's automatic check also takes the fingerprints its own site has seen Cloudflare give the release
+      // (fingerprints.js withKept): Cloudflare changes how it works them out now and then.
+      const known = (version && signed?.releases.get(version)?.etags) || new Set(signedEtag ? [signedEtag] : []);
       if (signed && version && signed.releases.has(version)) {
-        if (!signedEtag) {
+        if (!known.size) {
           result.servingUnconfirmed = true;
           problems.push(`The code serving visitors couldn't be confirmed: the signed list has no fingerprint for afterwrd ${version}.`);
-        } else if (etag !== signedEtag) {
+        } else if (!known.has(etag)) {
           result.servingMismatch = true;
           problems.push(`The code serving visitors isn't afterwrd ${version} as signed (its fingerprint is different), whatever the code handed over says.`);
         }

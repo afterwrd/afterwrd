@@ -36,7 +36,11 @@ matches what GitHub published byte for byte. The signed list of releases is
 [`signatures/index.json`](signatures/index.json): one list, signed as a whole with a number that only goes up, so a
 release is pulled by signing the list again without it, and an older list can't be put back. Each release in it also
 carries its **etag**, Cloudflare's fingerprint of the release's code (the same in every account), which friends'
-checks use. Every update, automatic or by hand, is put in place without going live, switched to, and switched straight
+checks use. Cloudflare changes how it works fingerprints out now and then, so a checking site also accepts the
+fingerprints it has seen Cloudflare give a signed release's code in its own account: when it uploads the release
+itself, or when a check doesn't match and it works one out (the release's code, checked against the signed manifest,
+uploaded to a placeholder Worker in its own account that's never made live, and deleted straight after). Never one a
+friend's site gives it, and only for releases still in the signed list. Every update, automatic or by hand, is put in place without going live, switched to, and switched straight
 back if the new version doesn't answer healthily. *Install it now* on the Update page installs only signed releases
 too.
 
