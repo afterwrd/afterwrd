@@ -13,7 +13,7 @@ wheels/
 data/
 
 # Cloudflare Worker
-worker/node_modules/
+worker/node_modules
 worker/.wrangler/
 worker/central/.wrangler/
 worker/release/
@@ -26,7 +26,7 @@ worker/.dev.vars
 
 # End-to-end test output (local sites, screenshots, downloads)
 worker/test/e2e/out/
-worker/test/e2e/chrome/
+worker/test/e2e/chrome
 
 # Scale test output (builds, logs, reports)
 worker/test/scale/out/
