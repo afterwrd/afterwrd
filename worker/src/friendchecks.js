@@ -58,6 +58,11 @@ const VERSIONS_MAX = 30; // uploads looked at in one check
 const REFUSALS = 3; // checks in a row a friend's site wouldn't allow before Home says so
 const BUSY_REFUSALS = 5; // …or said it was busy, every time (all of those KEEP keeps)
 const KEEP = 5; // results kept for each friend
+// What friends' checks found (of this site, or of a friend's) is on Home as well as the Update page only when this is
+// on. Off since 3.0.0 (Ste, 19 Dec 2026): Cloudflare changed how it fingerprints code twice in December, and every
+// site that updated afterwards looked tampered with on its friends' Home pages. Back on once fingerprints worked out
+// by each site (docs/fingerprint-plan.md) have proved themselves through a real change.
+export const CHECK_WARNINGS_ON_HOME = false;
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 
 const setting = async (db, key) => {

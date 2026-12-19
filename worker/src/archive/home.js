@@ -13,7 +13,7 @@ import { recoveredHere } from "../recover.js";
 import { newPushDevices, pushKey } from "../push.js";
 import { securityFixWaiting } from "../update.js";
 import { autoState } from "../auto.js";
-import { checkGrant, friendCheckAlerts, lastFailure, lookAfterFacts, lookAfterReminder } from "../friendchecks.js";
+import { CHECK_WARNINGS_ON_HOME, checkGrant, friendCheckAlerts, lastFailure, lookAfterFacts, lookAfterReminder } from "../friendchecks.js";
 import { selfHosted } from "../hosting.js";
 import { now } from "../util.js";
 import { checkSentRound, sentTrouble } from "../sentchecks.js";
@@ -107,8 +107,9 @@ export async function home(ctx, params) {
     // Not while automatic updates are on and still have time to install it themselves (update.js).
     autoState(db).then((auto) => securityFixWaiting(db, auto)),
     autoState(db), // automatic updates (auto.js): anything that needs the owner
-    lastFailure(db),
-    friendCheckAlerts(db),
+    // What friends' checks found: on the Update page always, on Home only when CHECK_WARNINGS_ON_HOME.
+    CHECK_WARNINGS_ON_HOME ? lastFailure(db) : null,
+    CHECK_WARNINGS_ON_HOME ? friendCheckAlerts(db) : [],
     checkGrant(db),
     // Someone asking to be friends: approved (or not) from Home in one tap, as well as from Friends.
     all(db, `SELECT id, origin, name, identity, invited_as, via_kind, via_name FROM connections WHERE ${friendAskingSql()}

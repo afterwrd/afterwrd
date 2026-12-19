@@ -81,7 +81,11 @@ function checksPart(grant, failure, attempts = []) {
     <ul>${failure.problems.map((p) => html`<li>${p}</li>`)}</ul>
     ${failure.lasting && failure.passed && html`<p id="check-failure-since">Checks since have found your site's code as released
     again, so it was put back, but whatever was uploaded may have run until then: it may have read or changed what your site
-    keeps. This stays on Home until you put it away there.</p>`}
+    keeps. This stays until you put it away.</p>`}
+    ${failure.stale && !(failure.lasting && failure.passed) && html`<p id="check-failure-stale">That was afterwrd ${failure.version}, and your
+    site has been updated since: their site checks it again within a day or so.</p>`}
+    ${(failure.stale || (failure.lasting && failure.passed)) && html`<form method="post" action="/_admin/checks/failure/${failure.id}/away?back=update">
+    <button class="link">Put it away</button></form>`}
     <p class="meta">If you didn't change anything in Cloudflare yourself, ask ${failure.name} about it, and see
     <a href="/help#checks">what to do</a>.</p>
     <p><a class="chip" href="https://install.afterwrd.app/repair">Put your site back as released</a></p>

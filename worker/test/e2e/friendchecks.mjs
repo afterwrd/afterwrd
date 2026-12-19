@@ -288,9 +288,9 @@ result = JSON.parse(found?.result ?? "{}");
 check("an upload since the last check that isn't a signed release is found", found?.verdict === "needs a look"
   && result.versions?.unknown?.length === 1 && result.versions.unknown[0].number === 8, JSON.stringify(result.versions));
 await sam.goto(`${B}/`);
-check("Sam's Home says so, and suggests telling Ann", (await text(sam, ".friend-check")).includes("Your site checked Ann Example's site and found something that needs a look"));
+check("Sam's Home doesn't say so (since 3.0.0, what checks find is on the Update page only)", !(await sam.$(".friend-check")));
 await sam.goto(`${B}/_admin/update`);
-check("…and his Update page shows what it found", (await text(sam, "#checking")).includes("wasn't a signed afterwrd release"));
+check("…his Update page shows what it found", (await text(sam, "#checking")).includes("wasn't a signed afterwrd release"));
 const failure = sql(stateA, "SELECT name, problems FROM checked ORDER BY id DESC LIMIT 1")[0];
 check("Ann's site is told what was found, in its own words", failure?.name === "Sam Taylor"
   && /something other than a signed afterwrd release was uploaded or made live/.test(failure.problems ?? ""), JSON.stringify(failure));
@@ -298,14 +298,13 @@ check("Ann's site is told what was found, in its own words", failure?.name === "
 // about an older release may always be put away.)
 sql(stateA, "UPDATE checked SET version = NULL WHERE id = (SELECT MAX(id) FROM checked WHERE problems IS NOT NULL)");
 await ann.goto(`${A}/`);
-check("…and her Home says so", (await text(ann, "#check-failure")).includes("Sam Taylor's site checked yours"));
-check("…without a way to put it away while it's still current", !(await ann.$("#check-failure button")));
+check("…her Home doesn't say so either", !(await ann.$("#check-failure")));
 await ann.goto(`${A}/_admin/update`);
-check("…and her Update page lists it, without saying it passed", (await text(ann, "#check-failure")).includes("something other than a signed afterwrd release")
+check("…but her Update page lists it, without saying it passed", (await text(ann, "#check-failure")).includes("something other than a signed afterwrd release")
   && (await text(ann, "#last-checked")).includes("Last checked by Sam Taylor's site"));
-await sam.goto(`${B}/`);
-await Promise.all([settled(sam), sam.click(".friend-check button")]);
-check("Sam can put it away", !(await sam.$(".friend-check")));
+check("…without a way to put it away while it's still current", !(await ann.$("#check-failure button")));
+await Promise.all([settled(sam), sam.click("#checking form[action*='/seen'] button")]);
+check("Sam can put it away on his Update page", !(await sam.$("#checking form[action*='/seen']")));
 cf.versions.shift();
 // The upload's gone (put back as released): the next check passes, but Ann's Home still says what was found, however
 // many passes come after it (security review, 2 Dec 2026), until she puts it away.
@@ -315,16 +314,13 @@ for (let i = 0; i < 12; i++) sql(stateA, `INSERT INTO checked (connection_id, na
 found = await samsRun();
 check("with the upload put right, the next check passes", found?.verdict === "all good", found?.verdict);
 check("…and the passes since don't push out what was found", sql(stateA, `SELECT COUNT(*) AS n FROM checked WHERE id = ${uploadFound.id}`)[0].n === 1);
-await ann.goto(`${A}/`);
-check("…which Ann's Home still shows, saying it's been put right since",
-  (await text(ann, "#check-failure")).includes("Checks since have found your site as released again"), await text(ann, "#check-failure"));
 await ann.goto(`${A}/_admin/update`);
-check("…as her Update page does", (await text(ann, "#check-failure-since")).includes("may have run until then"));
-await ann.goto(`${A}/`);
+check("…which Ann's Update page still shows, saying it's been put right since",
+  (await text(ann, "#check-failure-since")).includes("may have run until then"), await text(ann, "#check-failure"));
 await Promise.all([settled(ann), ann.click("#check-failure button")]);
-check("…until she puts it away", !(await ann.$("#check-failure")));
-await ann.goto(`${A}/_admin/update`);
-check("…and then it's gone from her Update page too", !(await ann.$("#check-failure")));
+check("…until she puts it away there", !(await ann.$("#check-failure")));
+await ann.goto(`${A}/`);
+check("…and Home never said anything about it", !(await ann.$("#check-failure")));
 
 // --- the release's own code, but uploaded with its files served without it checking them, then put back ----------
 again();
@@ -437,6 +433,14 @@ sql(stateA, `INSERT INTO check_tokens (connection_id, at) VALUES ((SELECT id FRO
 }
 
 // --- Ann's site busy (its checks for today used up, by other friends' sites say): not a refusal, until it's always so --
+// What Home would count as Ann's site refusing (friendchecks.js friendCheckResults: checks in a row that couldn't get
+// through, after one that did; only-busy ones count from BUSY_REFUSALS), now that Home doesn't say.
+const refusing = () => {
+  const rows = sql(stateB, "SELECT verdict, result FROM friend_checks ORDER BY id DESC");
+  const n = rows.findIndex((r) => r.verdict !== "couldn't check");
+  const run = rows.slice(0, n < 0 ? 0 : n);
+  return run.every((r) => JSON.parse(r.result).busy === true) && run.length < 5 ? 0 : run.length;
+};
 const busyRun = async () => {
   again();
   await fromSam("/_p/check-token", { type: "CheckToken" });
@@ -445,13 +449,13 @@ const busyRun = async () => {
 };
 found = await busyRun();
 await sam.goto(`${B}/`);
-check("a friend's site that's busy (429) is kept as busy, and Home says nothing yet",
-  found?.verdict === "couldn't check" && JSON.parse(found.result).busy === true && !(await text(sam, ".friend-check")).includes("hasn't let yours check"),
-  JSON.stringify(found));
+check("a friend's site that's busy (429) is kept as busy, and isn't counted as refusing yet",
+  found?.verdict === "couldn't check" && JSON.parse(found.result).busy === true
+  && refusing() === 0, JSON.stringify(found));
 for (let i = 0; i < 4; i++) await busyRun();
 await sam.goto(`${B}/`);
-check("…but a site that's busy every time, five in a row, can't be checked: Home says so",
-  (await text(sam, ".friend-check")).includes("hasn't let yours check it the last 5 times"), await text(sam, ".friend-check"));
+check("…but a site that's busy every time, five in a row, can't be checked: counted as refusing, though Home stays quiet",
+  refusing() === 5 && !(await sam.$(".friend-check")));
 // (Gone again, so what follows counts from a clean slate.)
 sql(stateB, "DELETE FROM friend_checks WHERE json_extract(result, '$.busy') = 1");
 
@@ -466,13 +470,15 @@ for (let i = 0; i < 3; i++) {
 }
 check("…after which Sam's site can't check it", found?.verdict === "couldn't check", found?.verdict);
 await sam.goto(`${B}/`);
-check("three refusals in a row show on Sam's Home", (await text(sam, ".friend-check")).includes("hasn't let yours check it the last 3 times"));
+check("three refusals in a row count as refusing (Home stays quiet)", refusing() === 3
+  && !(await sam.$(".friend-check")));
+await sam.goto(`${B}/_admin/update`);
+check("…and Sam's Update page says it couldn't check", /Ann Example, .*: couldn't check it/.test(await text(sam, "#checking")), await text(sam, "#checking"));
 for (let i = 0; i < 4; i++) {
   again();
   await samsRun();
 }
-await sam.goto(`${B}/`);
-check("…and still do after more than five (the last check that got through is kept)", /hasn't let yours check it the last \d+ times/.test(await text(sam, ".friend-check")));
+check("…and still after more than five (the last check that got through is kept)", refusing() >= 5, String(refusing()));
 
 // Ann's side of it: her site notes Sam's site tried (once a day at most), and says so.
 const tried = JSON.parse(sql(stateA, "SELECT value FROM settings WHERE key = 'check_attempts'")[0]?.value ?? "{}");

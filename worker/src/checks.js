@@ -58,9 +58,9 @@ export async function handleCheckAdmin(request, env, url) {
     return Response.redirect(`${url.origin}/`, 303);
   }
   const away = /^\/_admin\/checks\/failure\/(\d+)\/away$/.exec(url.pathname);
-  if (away) { // "Put it away" on Home's note of a friend's check (of an older afterwrd, or of an upload since put right)
+  if (away) { // "Put it away" on the note of a friend's check (of an older afterwrd, or of an upload since put right)
     await failureAway(env.DB, Number(away[1]));
-    return Response.redirect(`${url.origin}/`, 303);
+    return Response.redirect(`${url.origin}${url.searchParams.get("back") === "update" ? "/_admin/update#check" : "/"}`, 303);
   }
   if (url.pathname === "/_admin/checks/remind-later") { // "Not now" on Home's one reminder to let the site look after itself
     await lookAfterLater(env.DB);
