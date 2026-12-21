@@ -21,6 +21,7 @@
 import { nonce } from "../base/nonce.js";
 import pkg from "../../package.json";
 import { escape, fromBase64Url, htmlResponse, json, randomToken, readCookie, sha256, toBase64Url, withCookie, readJson } from "../base/util.js";
+import { API } from "./deploy.js";
 
 // The sign-in app ("OAuth client") afterwrd asks Cloudflare through. Earlier ones (package.json cloudflareClientsBefore,
 // oldest first) keep working for what they were given: a lasting permission is renewed with the app that was allowed
@@ -40,6 +41,7 @@ const AUTHORIZE = "https://dash.cloudflare.com/oauth2/auth";
 const START_COOKIE = "cf_connect";
 const TOKEN_COOKIE = "cf_token";
 const START_SECONDS = 600;
+const RETRY_MS = 1000; // how long a reader waits before asking Cloudflare's API again after it stumbles
 const BACK_RE = /^\/(?![/\\])[\x21-\x7e]*$/; // a path on this site (never another site), as the browser would read it
 export const CODE_RE = /^[A-Za-z0-9._~+/=-]{8,1024}$/;
 
@@ -300,6 +302,64 @@ export async function oneRefresh(db, name, refresh) {
     await new Promise((done) => setTimeout(done, 250));
   }
   return null;
+}
+
+/**
+ * A lasting grant's refresh token swapped for a new access token: automatic updates' (auto.js) and friends' checks'
+ * (checkgrant.js), each one at a time (oneRefresh). `client` is the app noted when it was given (grantClient). Returns
+ * { access, refresh, scope, expiresIn } (`refresh`, the new refresh token, is to be kept first: the old one may not
+ * work again; null if Cloudflare gave none), or { refused } if Cloudflare didn't give one (`refused`: it said no to the
+ * grant, 400 or 401, so it's no use any more; otherwise it may only have stumbled).
+ * @param {any} env @param {string} origin @param {string} refresh @param {string | null} client
+ * @returns {Promise<{ access?: string, refresh?: string | null, scope?: unknown, expiresIn?: unknown, refused?: boolean }>}
+ */
+export async function refreshGrant(env, origin, refresh, client) {
+  const endpoint = testingHere(env, origin) && env.OAUTH_TOKEN_URL ? env.OAUTH_TOKEN_URL : TOKEN_ENDPOINT;
+  const response = await fetch(endpoint, {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: grantClient(client) }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || typeof data.access_token !== "string" || !CODE_RE.test(data.access_token)) {
+    return { refused: response.status === 400 || response.status === 401 };
+  }
+  return { access: data.access_token, refresh: typeof data.refresh_token === "string" && CODE_RE.test(data.refresh_token) ? data.refresh_token : null,
+    scope: data.scope, expiresIn: data.expires_in };
+}
+
+/**
+ * Reading Cloudflare's API with a token someone allowed (a friend's check, recover.js): { call, getJSON }. `here` is this
+ * site's own origin (on this computer, a test's stand-in API); `fetcher` is for tests. getJSON throws with Cloudflare's
+ * words if it says no.
+ * @param {string} token @param {any} env @param {string} here @param {typeof fetch} [fetcher]
+ */
+export function cloudflareReader(token, env, here, fetcher = fetch) {
+  const base = (testingHere(env, here) && env.CLOUDFLARE_API_URL) || API;
+  /** @param {string} path */
+  const call = (path) => fetcher(base + path, { headers: { Authorization: `Bearer ${token}` } });
+  // Asked once more after a moment if Cloudflare's API stumbles (a 5xx, or no answer): it does now and then, for a
+  // minute or so, and a check shouldn't report a passing hiccup as something about the site.
+  /** @param {string} path */
+  const once = async (path) => {
+    const response = await call(path);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.success === false) {
+      throw Object.assign(new Error(`Cloudflare said: ${data.errors?.map((e) => e.message).join("; ") || `HTTP ${response.status}`}.`),
+        { status: response.status });
+    }
+    return data;
+  };
+  /** @param {string} path @returns {Promise<any>} */
+  const getJSON = async (path) => {
+    try {
+      return await once(path);
+    } catch (error) {
+      if (error.status && error.status < 500) throw error;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+      return once(path);
+    }
+  };
+  return { call, getJSON };
 }
 
 /** OAuth's own error codes (RFC 6749, 4.1.2.1): the only words of Cloudflare's answer a page here shows, or the relay passes on. */

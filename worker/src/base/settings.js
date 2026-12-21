@@ -49,3 +49,16 @@ export const setSettingIfNone = (db, key, value) => db.prepare("INSERT OR IGNORE
 
 /** Remove it. @param {D1Database} db @param {string} key */
 export const removeSetting = (db, key) => db.prepare("DELETE FROM settings WHERE key = ?").bind(key);
+
+/** A setting kept as a JSON object: its fields, or {} if there's none (or it can't be read). @param {D1Database} db @param {string} key @returns {Promise<any>} */
+export async function jsonSetting(db, key) {
+  const raw = await getSetting(db, key).catch(() => null);
+  return raw ? JSON.parse(raw) : {};
+}
+
+/**
+ * Changes some fields of a setting kept as a JSON object, in one statement (a JSON merge patch: a field set to null is
+ * removed), so two changes at once don't undo each other. @param {D1Database} db @param {string} key @param {object} change
+ */
+export const patchSetting = (db, key, change) => db.prepare(`INSERT INTO settings (key, value) VALUES (?1, json_patch('{}', ?2))
+  ON CONFLICT(key) DO UPDATE SET value = json_patch(settings.value, ?2)`).bind(key, JSON.stringify(change));

@@ -17,7 +17,7 @@
 import { createDeviceLink, DEVICE_LINK_SECONDS } from "./admin.js";
 import { sign, verify } from "./auth.js";
 import { releaseLock, takeLock } from "../update/auto.js";
-import { cloudflareReader } from "../update/checks.js";
+import { cloudflareReader } from "../update/cloudflare.js";
 import { allowLink, allowPage, CODE_RE, donePage, exchangeCode, testingHere } from "../update/cloudflare.js";
 import { switchTo, useApiBase } from "../update/deploy.js";
 import { DAY, htmlResponse, json, now, readCookie, sha256Hex, withCookie } from "../base/util.js";

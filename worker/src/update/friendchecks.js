@@ -1,58 +1,34 @@
-// Friends' automatic checks (docs/security-and-install-plan.md, section 7): the network checking itself, with no one
-// present. A site whose owner allows it keeps a lasting, read-only grant from Cloudflare (Background Access to read
-// its Workers' code, and nothing else: no database, no account settings, no audit log) and hands any friend's site
-// that asks a one-hour access token from it. That friend's site checks the code and setup against the signed list of
-// releases (releases.js), and every version uploaded since its last check against the signed releases' etags, so
-// "upload something else, then switch back before the check" shows. Friends' sites choose when (a few checks a week
-// each, the friend checked least recently first, and soon after an update when asked), so a tampered site can't pick
-// friendly checkers or stop being checked: refusing, again and again, shows too.
+// Friends' automatic checks, the checking site (docs/security-and-install-plan.md, section 7; the site checked is
+// checkgrant.js): the network checking itself, with no one present. A friend's site that allows it hands this one a
+// one-hour, read-only token, and this site checks the code and setup against the signed list of releases
+// (releases.js), and every version uploaded since its last check against the signed releases' etags, so "upload
+// something else, then switch back before the check" shows. This site chooses when (a few checks a week, the friend
+// checked least recently first, and soon after an update when asked), so a tampered site can't pick friendly checkers
+// or stop being checked: refusing, again and again, shows too.
 //
-// The site checked (its owner, signed in):
-//   GET  /_cloudflare/checks-start    a PKCE secret in a short cookie, and the page before Cloudflare's (or, ?straight=1,
-//                                     just after automatic updates' Allow, straight there), which asks for
-//                                     `offline_access workers-scripts.content_read` only (cloudflare.js allowLink)
-//   GET  /_cloudflare/checks-done     back through the relay: posts the code to…
-//   POST /_cloudflare/checks-finish   swaps it for a refresh token, kept in the outbox's vault (never in the site's database)
-//   POST /_admin/checks/let-off       forgets it (and says to Revoke in Cloudflare too)
-//   POST /_admin/checks/let-later     "Not now" on Home's offer
-// Friends' sites, in signed calls (friendcalls.js):
-//   POST /_p/check-token    {type: "CheckToken"}: an access token for a check (a few a day; the same token, while it
-//                           has long enough left, so friends checking at once don't end each other's)
+// runFriendChecks(), after the daily automatic-update run, has each part of a check done by a request to its own
+// address (auto.js step(), so each gets the free plan's 50 outside calls): "fc-site" (the code and setup: checks.js
+// checkSite), "fc-versions" (every upload since the last check), "fc-files" (the site files). It needs automatic
+// updates on (their schedule and the steps' key). What it found is kept (friend_checks) and their site is told, as
+// codes (findings.js). Friends' sites, in signed calls (friendcalls.js):
 //   POST /_p/check-soon     {type: "CheckSoon"}: their site was just updated; please check it soon
-//   POST /_p/check-failed   {type: "CheckFailed", site, version, found}: their check of this site found something
-//   POST /_p/checked        {type: "Checked", site, version}: it passed
-// The checking site: runFriendChecks(), after the daily automatic-update run, has each part of a check done by a
-// request to its own address (auto.js step(), so each gets the free plan's 50 outside calls): "fc-site" (the code and
-// setup: checks.js checkSite), "fc-versions" (every upload since the last check), "fc-files" (the site files). It
-// needs automatic updates on (their schedule and the steps' key). The owner can stop it:
-//   POST /_admin/checks/checking-off, /checking-on
-//   POST /_admin/checks/found/<id>/seen   puts a finding away on Home
-import { vault } from "../base/objects.js";
+// The owner's buttons (stop checking, put a finding away) are checkadmin.js's.
 import pkg from "../../package.json";
-import { allowLink, allowPage, CLIENT_ID, CODE_RE, donePage, exchangeCode, grantClient, oneRefresh, testingHere } from "./cloudflare.js";
-import { autoState, backgroundToken, listForward, releasesBase, SETUP_DONE, step, whichWorker } from "./auto.js";
+import { CODE_RE, cloudflareReader, testingHere } from "./cloudflare.js";
+import { autoState, backgroundToken, listForward, releasesBase, step, whichWorker } from "./auto.js";
 import { triedToday, withKept, workOut } from "./fingerprints.js";
-import { findingCodes, TOLD, verdictOf } from "./findings.js";
-import { checkSite, filesThroughCode, cloudflareReader, siteFiles, siteIn, storageElsewhere } from "./checks.js";
+import { findingCodes, verdictOf } from "./findings.js";
+import { checkSite, filesThroughCode, siteFiles, siteIn, storageElsewhere } from "./checks.js";
 import { callFriend } from "../signed/calls.js";
 import { signedList } from "./releases.js";
 import { onCloudflare } from "../base/hosting.js";
 import { knownLatest } from "./update.js";
-import { DAY, htmlResponse, json, now, readCookie, sha256Hex, withCookie, readJson } from "../base/util.js";
-import { getSetting, getSettingStatement, removeSetting, SETTING, setSetting, setSettingIfNone } from "../base/settings.js";
+import { DAY, now, sha256Hex } from "../base/util.js";
+import { jsonSetting, patchSetting, SETTING } from "../base/settings.js";
 import { friendSql } from "../copies/predicates.js";
 import { logError } from "../base/errors.js";
-import { takeLog } from "../base/counted.js";
 
-export const CHECK_SCOPES = "offline_access workers-scripts.content_read";
-const TOKEN_ENDPOINT = "https://dash.cloudflare.com/oauth2/token";
-const GRANT_KEY = SETTING.checkGrant; // settings: {on, since, problem}
 const CHECKING_KEY = SETTING.friendChecking; // settings: {off}
-const START_COOKIE = "cf_checks";
-const START_SECONDS = 600;
-const TOKEN_LEFT = 2400; // a token handed out still has at least this long to run (a check takes a few minutes)
-const PER_FRIEND_DAY = 2; // tokens handed to one friend's site a day…
-const ALL_DAY = 12; // …and to all of them
 const CHECKS_PER_WEEK = 3; // regular checks this site makes of its friends' sites (so each site gets about as many)
 const SOON = 2; // friends' "please check soon" taken on one run
 const SOON_DAYS = 3;
@@ -60,327 +36,7 @@ const VERSIONS_MAX = 30; // uploads looked at in one check
 const REFUSALS = 3; // checks in a row a friend's site wouldn't allow before Home says so
 const BUSY_REFUSALS = 5; // …or said it was busy, every time (all of those KEEP keeps)
 const KEEP = 5; // results kept for each friend
-// What friends' checks found (of this site, or of a friend's) is on Home as well as the Update page only when this is
-// on. Off since 3.0.0 (Ste, 19 Dec 2026): Cloudflare changed how it fingerprints code twice in December, and every
-// site that updated afterwards looked tampered with on its friends' Home pages. Back on once fingerprints worked out
-// by each site (fingerprints.js) have proved themselves through a real change.
-export const CHECK_WARNINGS_ON_HOME = false;
-const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/; // a release's version, as a friend's site may send one
-const REPORT_WITHIN = 7200; // a friend's site's report counts only this long after this site handed it a token
-
-const setting = async (db, key) => {
-  const raw = await getSetting(db, key).catch(() => null);
-  return raw ? JSON.parse(raw) : {};
-};
-// Merged in one statement (JSON merge patch: null removes a field), as auto.js does.
-const saveSetting = (db, key, change) => db.prepare(`INSERT INTO settings (key, value) VALUES (?1, json_patch('{}', ?2))
-  ON CONFLICT(key) DO UPDATE SET value = json_patch(settings.value, ?2)`).bind(key, JSON.stringify(change)).run();
-
-// --- the site checked: allowing it, and handing out tokens ---------------------------------------------------------
-
-/** Whether friends' sites can check this one by themselves, for the Update page: {on, since, problem}. */
-export const checkGrant = (db) => setting(db, GRANT_KEY);
-
-/** The owner allowing the read-only grant: GET /_cloudflare/checks-start, /checks-done, POST /checks-finish. Null otherwise. */
-export async function handleChecksConnect(request, env, url) {
-  const path = url.pathname.slice("/_cloudflare".length);
-  if (request.method === "GET" && path === "/checks-start") {
-    const from = request.headers.get("Sec-Fetch-Site");
-    if (from && from !== "same-origin" && from !== "none") return json({ error: "Start from your own site." }, 403);
-    const { verifier, state, link } = await allowLink(`${url.origin}/_cloudflare/checks-done`, CHECK_SCOPES);
-    // Straight after automatic updates (auto.js), whose page said what both are: on to Cloudflare. During a new site's
-    // setup it ends at SETUP_DONE, allowed or not.
-    const setup = url.searchParams.get("setup") === "1";
-    const cookie = `${START_COOKIE}=${state}.${verifier}${setup ? ".setup" : ""}; Path=/_cloudflare; Max-Age=${START_SECONDS}; HttpOnly; Secure; SameSite=Lax`;
-    if (url.searchParams.get("straight") === "1") return withCookie(Response.redirect(link.toString(), 302), cookie);
-    return withCookie(htmlResponse(allowPage("checks", link, url.host)), cookie);
-  }
-  if (request.method === "GET" && path === "/checks-done") {
-    const setup = (readCookie(request, START_COOKIE) ?? "").endsWith(".setup");
-    return htmlResponse(donePage("/_cloudflare/checks-finish", { carryOn: setup ? SETUP_DONE : null }));
-  }
-  if (request.method === "POST" && path === "/checks-finish") {
-    const clear = `${START_COOKIE}=; Path=/_cloudflare; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
-    const [state, verifier, setup] = (readCookie(request, START_COOKIE) ?? "").split(".");
-    const body = await readJson(request);
-    if (!state || !verifier) return withCookie(json({ error: "This has expired. Start again from your Update page." }, 400), clear);
-    if (body.state !== state) return withCookie(json({ error: "That isn't what this site started. Start again." }, 400), clear);
-    if (typeof body.code !== "string" || !CODE_RE.test(body.code)) return withCookie(json({ error: "Cloudflare didn't send a code." }, 400), clear);
-    try {
-      await letOn(env, await exchangeCode(env, body.code, verifier, url.origin));
-    } catch (error) {
-      return withCookie(json({ error: error.message }, 400), clear);
-    }
-    return withCookie(json({ back: setup === "setup" ? SETUP_DONE : "/_admin/update#check" }), clear);
-  }
-  return null;
-}
-
-async function letOn(env, data) {
-  if (typeof data.refresh_token !== "string" || !CODE_RE.test(data.refresh_token)) {
-    throw new Error("Cloudflare didn't give background access, so friends' sites still can't check yours by themselves. Try again, and leave Background Access ticked.");
-  }
-  // Only ever the read-only grant: anything broader isn't kept, as it would be handed to friends' sites.
-  // Cloudflare always says what it gave; an answer that doesn't isn't trusted.
-  const granted = typeof data.scope === "string" ? data.scope.split(/\s+/).filter(Boolean) : null;
-  if (!granted || granted.some((scope) => !CHECK_SCOPES.split(" ").includes(scope))) {
-    throw new Error("Cloudflare gave more access than a check needs, so it wasn't kept. Nothing has changed.");
-  }
-  const box = vault(env);
-  await box.keepSecret("check_refresh", data.refresh_token);
-  await box.keepSecret("check_client", CLIENT_ID); // renewed with the app it was given to (cloudflare.js grantClient)
-  await box.keepSecret("check_access", null);
-  await saveSetting(env.DB, GRANT_KEY, { on: true, since: now(), problem: null });
-  await removeSetting(env.DB, ATTEMPTS_KEY).run();
-}
-
-// Friends' sites that asked to check this one while it didn't let them: settings check_attempts, {<connection id>: when},
-// kept so the owner can see their friends are trying (the Update page, and Home's one reminder). At most one write a
-// day for each friend, so a site asking over and over can't wear out this one's database.
-const ATTEMPTS_KEY = SETTING.checkAttempts;
-const ATTEMPTS_DAYS = 14;
-
-async function noteTurnedDown(db, connectionId) {
-  const at = now();
-  const path = `$."${Number(connectionId)}"`;
-  await db.batch([
-    setSettingIfNone(db, ATTEMPTS_KEY, "{}"),
-    db.prepare("UPDATE settings SET value = json_set(value, ?1, ?2) WHERE key = ?4 AND COALESCE(json_extract(value, ?1), 0) < ?3")
-      .bind(path, at, at - DAY, ATTEMPTS_KEY),
-  ]);
-}
-
-/** Friends whose sites tried to check this one lately, while it didn't let them: [{name, at}], newest first. */
-export async function checkAttempts(db) {
-  const tried = await setting(db, ATTEMPTS_KEY);
-  const since = now() - ATTEMPTS_DAYS * DAY;
-  const ids = Object.entries(tried).filter(([, at]) => Number(at) > since).map(([id]) => Number(id)).filter(Number.isSafeInteger);
-  if (!ids.length) return [];
-  const { results } = await db.prepare(`SELECT id, name FROM connections WHERE id IN (SELECT value FROM json_each(?))
-    AND ${friendSql()}`).bind(JSON.stringify(ids)).all();
-  return results.map((r) => ({ name: String(r.name), at: Number(tried[r.id]) })).sort((a, b) => b.at - a.at);
-}
-
-// Home's one reminder (views/home.js) that the site can look after itself, for an owner who didn't allow both lasting
-// permissions: shown once the site is a few days old, and never again after "Not now" (settings look_after_reminded).
-const REMIND_AFTER_DAYS = 3;
-
-/** What Home's reminder offers: {auto, checks, attempts} for the ones not allowed yet, or null for no reminder. */
-export async function lookAfterReminder(db, auto, grant, facts = null) {
-  if ((auto.on || auto.problem) && (grant.on || grant.problem)) return null;
-  const { seen, since } = facts ?? await lookAfterFacts(db);
-  if (seen || !since || since > now() - REMIND_AFTER_DAYS * DAY) return null;
-  return { auto: !auto.on && !auto.problem, checks: !grant.on && !grant.problem, attempts: grant.on ? [] : await checkAttempts(db) };
-}
-
-/**
- * What the reminder goes on, besides auto and grant: whether it's been put off, and when the first passkey was made.
- * Home looks it up alongside everything else rather than after.
- * @returns {Promise<{ seen: boolean, since: number | null }>}
- */
-export async function lookAfterFacts(db) {
-  const [seen, first] = await db.batch([
-    getSettingStatement(db, SETTING.lookAfterReminded),
-    db.prepare("SELECT MIN(created_at) AS at FROM credentials"),
-  ]);
-  const since = /** @type {{ at: number | null } | undefined} */ (first.results?.[0])?.at ?? null;
-  return { seen: Boolean(seen.results?.length), since };
-}
-
-/** "Not now" on Home's reminder: it isn't shown again. */
-export async function lookAfterLater(db) {
-  await setSettingIfNone(db, SETTING.lookAfterReminded, String(now())).run();
-}
-
-/** "Not now" on Home's offer (the Update page still has it). */
-export const laterChecks = (db) => saveSetting(db, GRANT_KEY, { later: now() });
-
-/** POST /_admin/checks/let-off: forgets the grant (the owner should Revoke it in Cloudflare too). */
-export async function letOff(env) {
-  await vault(env).keepSecret("check_refresh", null);
-  await vault(env).keepSecret("check_access", null);
-  await saveSetting(env.DB, GRANT_KEY, { on: false, problem: null });
-}
-
-/**
- * A friend's site asking for a token to check this one (POST /_p/check-token). Returns [body, status].
- * @returns {Promise<import("../base/util.js").Answer>}
- */
-export async function giveCheckToken(env, url, peer, body) {
-  if (body?.type !== "CheckToken") return [{ error: "That isn't a request for a check." }, 400];
-  if (!(await checkGrant(env.DB)).on) {
-    await noteTurnedDown(env.DB, peer.id);
-    return [{ error: "This site doesn't let friends' sites check it by themselves.", off: true }, 409];
-  }
-  const at = now();
-  // Counted in the same statement as the insert, so requests sent all at once can't slip past.
-  const row = await takeLog(env.DB, { table: "check_tokens", value: Number(peer.id), at, keep: 2 * DAY,
-    perKey: [PER_FRIEND_DAY, DAY], overall: [ALL_DAY, DAY] });
-  if (!row) return [{ error: "That's enough checks for today. Try again tomorrow." }, 429];
-  const access = await checkAccess(env, url.origin);
-  if (!access) return [{ error: "This site's owner needs to let friends' sites check it again.", off: true }, 409];
-  return [{ token: access.token, until: access.until }, 200];
-}
-
-/**
- * An access token from the read-only grant with long enough left to run, the one already handed out if it has (a
- * refresh ends the previous token, which would cut short a check under way), else a new one. Null if there's no grant
- * or Cloudflare refuses it (then it's forgotten, and the Update page says so).
- */
-async function checkAccess(env, origin) {
-  const box = vault(env);
-  const kept = async () => {
-    let access = null;
-    try { access = JSON.parse((await box.secret("check_access")) ?? "null"); } catch {}
-    return typeof access?.token === "string" && access.until - now() > TOKEN_LEFT ? access : null;
-  };
-  // One refresh at a time (cloudflare.js oneRefresh): a second ask meanwhile waits, then takes what the first kept.
-  return (await kept()) ?? oneRefresh(env.DB, "check", async () => (await kept()) ?? refreshCheck(env, origin, box));
-}
-
-/** A new access token from the read-only grant's refresh token (checkAccess, one at a time), kept; or null. */
-async function refreshCheck(env, origin, box) {
-  const refresh = await box.secret("check_refresh");
-  if (!refresh) return null;
-  const endpoint = testingHere(env, origin) && env.OAUTH_TOKEN_URL ? env.OAUTH_TOKEN_URL : TOKEN_ENDPOINT;
-  const response = await fetch(endpoint, {
-    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: grantClient(await box.secret("check_client")) }),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || typeof data.access_token !== "string" || !CODE_RE.test(data.access_token)) {
-    if (response.status === 400 || response.status === 401) {
-      await letOff(env);
-      await saveSetting(env.DB, GRANT_KEY, { problem: "Cloudflare no longer allows it (it may have been removed under Connected Applications)." });
-    }
-    return null;
-  }
-  // The new refresh token first: the old one may not work again.
-  if (typeof data.refresh_token === "string" && CODE_RE.test(data.refresh_token)) await box.keepSecret("check_refresh", data.refresh_token);
-  // Only read access is ever handed to a friend's site: a refreshed token whose stated scope is any wider isn't
-  // (security review 2026-11 L19), as when the grant was first kept.
-  const granted = typeof data.scope === "string" ? data.scope.split(/\s+/).filter(Boolean) : null;
-  if (granted && granted.some((scope) => !CHECK_SCOPES.split(" ").includes(scope))) return null;
-  const access = { token: data.access_token, until: now() + (Number(data.expires_in) > 0 ? Math.min(Number(data.expires_in), 3600) : 3600) };
-  await box.keepSecret("check_access", JSON.stringify(access));
-  return access;
-}
-
-/** After an update: two friends, picked at random, are asked to check soon. Best effort. */
-export async function askFriendsToCheckSoon(env, origin) {
-  if (!(await checkGrant(env.DB)).on) return;
-  const { results } = await env.DB.prepare(`SELECT origin FROM connections WHERE ${friendSql()} ORDER BY RANDOM() LIMIT 20`).all();
-  for (const friend of results.filter((f) => onCloudflare(f.origin, env)).slice(0, 2)) { // self-hosted ones can't check
-    await callFriend(env, origin, friend.origin, "/_p/check-soon", { timeout: 5000, body: { type: "CheckSoon" } }).catch(() => {});
-  }
-}
-
-/**
- * A friend's site saying it checked this one and found it genuine (POST /_p/checked). Returns [body, status].
- * It's their word, as a friend: it only changes what this site suggests to its owner, and says who it came from.
- * @returns {Promise<import("../base/util.js").Answer>}
- */
-export async function receiveChecked(env, url, peer, body) {
-  if (body?.type !== "Checked" || body.site !== url.origin) return [{ error: "That isn't a check of this site." }, 400];
-  return takeCheckReport(env, peer, body, null);
-}
-
-/**
- * A friend's check of this site that found something (POST /_p/check-failed). Returns [body, status].
- * @returns {Promise<import("../base/util.js").Answer>}
- */
-export async function receiveCheckFailed(env, url, peer, body) {
-  if (body?.type !== "CheckFailed" || body.site !== url.origin) return [{ error: "That isn't a check of this site." }, 400];
-  const problems = [...new Set((Array.isArray(body.found) ? body.found : []).filter((code) => Object.hasOwn(TOLD, code)))]
-    .slice(0, 6).map((code) => TOLD[code]);
-  if (!problems.length) return [{ error: "It doesn't say what was found." }, 400];
-  return takeCheckReport(env, peer, body, problems);
-}
-
-/**
- * What a friend's site said its check of this one found, kept (`problems`: null for a pass). Only from a friend's site
- * this one handed a token to lately: one that hasn't checked can't say it found the site genuine, or found anything
- * (security review 2026-12 J1).
- * @returns {Promise<import("../base/util.js").Answer>}
- */
-async function takeCheckReport(env, peer, body, problems) {
-  const handed = await env.DB.prepare("SELECT 1 FROM check_tokens WHERE connection_id = ? AND at > ?").bind(peer.id, now() - REPORT_WITHIN).first();
-  if (!handed) return [{ error: "This site didn't hand your site a token to check it with." }, 403];
-  const version = typeof body.version === "string" && VERSION_RE.test(body.version) ? body.version : null;
-  await keepChecked(env.DB, peer.id, peer.name, version, problems);
-  return [{ ok: true }, 200];
-}
-
-/**
- * A check of this site, kept: a friend's (`connectionId`, `name`), or the owner's own (both null). At most once an hour
- * from one friend (a real check takes a while, and each is told once), so a site saying it over and over can't wear
- * out this one's database; the newest ten kept (pruneChecked).
- * @param {D1Database} db @param {number | null} connectionId @param {string | null} name @param {string | null} version
- * @param {string[] | null} [problems] what it found, or null for a pass
- */
-export async function keepChecked(db, connectionId, name, version, problems = null) {
-  const at = now();
-  await db.batch([
-    db.prepare(`INSERT INTO checked (connection_id, name, version, checked_at, problems) SELECT ?1, ?2, ?3, ?4, ?5
-      WHERE ?1 IS NULL OR NOT EXISTS (SELECT 1 FROM checked WHERE connection_id = ?1 AND checked_at > ?4 - 3600)`)
-      .bind(connectionId, name, version, at, problems && JSON.stringify(problems)),
-    pruneChecked(db),
-  ]);
-}
-
-/** This site's newest check that passed, as { name (null: the owner's own), version, checked_at }, or null if there's none. */
-export const lastChecked = (db) => db.prepare("SELECT name, version, checked_at FROM checked WHERE problems IS NULL ORDER BY id DESC LIMIT 1").first();
-
-// A check that found something other than a signed release uploaded or made live: something that happened, not how the
-// site is now, so the next check (which starts after it) passes. It stays until the owner puts it away, or a brief swap
-// of the site's code, put back before the next check, would show for only a day or so.
-const LASTING = (c) => `EXISTS (SELECT 1 FROM json_each(${c}problems) WHERE value = '${TOLD.upload.replaceAll("'", "''")}')`;
-const PASSED_SINCE = `EXISTS (SELECT 1 FROM checked p WHERE p.problems IS NULL AND p.checked_at > c.checked_at
-  AND (p.connection_id = c.connection_id OR p.connection_id IS NULL))`;
-const AWAY = (key) => `COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = '${key}'), 0)`;
-
-/**
- * Keeps the newest ten checks of this site (passes and findings); always the newest that found an upload; and each
- * friend's newest finding that no check of theirs (or the owner's) has passed since: so other friends' passes can't
- * push a finding out before the owner's seen it, or its own friend has found the site well again (2026-12 J1).
- */
-export const pruneChecked = (db) => db.prepare(`DELETE FROM checked WHERE id NOT IN (SELECT id FROM checked ORDER BY id DESC LIMIT 10)
-  AND id != COALESCE((SELECT MAX(id) FROM checked c WHERE problems IS NOT NULL AND ${LASTING("c.")}), 0)
-  AND NOT (problems IS NOT NULL AND connection_id IS NOT NULL
-    AND id = (SELECT MAX(x.id) FROM checked x WHERE x.problems IS NOT NULL AND x.connection_id = checked.connection_id)
-    AND NOT EXISTS (SELECT 1 FROM checked p WHERE p.problems IS NULL AND p.checked_at > checked.checked_at
-      AND (p.connection_id = checked.connection_id OR p.connection_id IS NULL)))`);
-
-/**
- * The newest friend's check of this site that found something, if no friend's check since has passed (or, for an
- * upload, whether or not one has), and the owner hasn't put it away: {id, name, version, checked_at, problems: [words],
- * stale, lasting, passed}, or null. For Home and the Update page. It may be put away when `stale` (it checked an older
- * afterwrd than this site runs now: it'll be checked again), or when `lasting` (it found an upload) and `passed` (a
- * check since has found the site as released).
- */
-export async function lastFailure(db) {
-  const row = await db.prepare(`SELECT id, name, version, checked_at, problems, ${LASTING("c.")} AS lasting, ${PASSED_SINCE} AS passed
-    FROM checked c WHERE problems IS NOT NULL
-    AND (CASE WHEN ${LASTING("c.")} THEN c.id > ${AWAY("check_upload_away")}
-      ELSE NOT ${PASSED_SINCE} AND c.id > ${AWAY("check_failure_away")} END)
-    ORDER BY id DESC LIMIT 1`).first();
-  return row ? { ...row, problems: JSON.parse(row.problems), stale: Boolean(row.version) && row.version !== pkg.version,
-    lasting: Boolean(row.lasting), passed: Boolean(row.passed) } : null;
-}
-
-/**
- * "Put it away" on Home's note of a friend's check: of an older afterwrd, or one that found an upload, once a check since
- * has passed. A current finding stays until a check passes. An upload's note has its own setting, so putting away
- * another note never hides one.
- */
-export async function failureAway(db, id) {
-  const last = await lastFailure(db);
-  if (!last || last.id !== id || !(last.stale || (last.lasting && last.passed))) return false;
-  await setSetting(db, last.lasting ? SETTING.checkUploadAway : SETTING.checkFailureAway, String(id)).run();
-  return true;
-}
-
-// --- the checking site --------------------------------------------------------------------------------------------
+const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/; // a release's version, as the steps are given one
 
 /**
  * A friend's site saying it was just updated (POST /_p/check-soon). Returns [body, status].
@@ -388,15 +44,15 @@ export async function failureAway(db, id) {
  */
 export async function receiveCheckSoon(env, peer, body) {
   if (body?.type !== "CheckSoon") return [{ error: "That isn't a request for a check." }, 400];
-  if ((await setting(env.DB, CHECKING_KEY)).off) return [{ ok: true }, 200];
+  if ((await jsonSetting(env.DB, CHECKING_KEY)).off) return [{ ok: true }, 200];
   await env.DB.prepare(`INSERT INTO check_soon (connection_id, at) VALUES (?1, ?2)
     ON CONFLICT (connection_id) DO UPDATE SET at = excluded.at`).bind(peer.id, now()).run();
   return [{ ok: true }, 200];
 }
 
 /** Whether this site checks its friends' sites by itself (it does, with automatic updates on, unless turned off). */
-export const checkingFriends = async (db) => !(await setting(db, CHECKING_KEY)).off;
-export const setCheckingFriends = (db, on) => saveSetting(db, CHECKING_KEY, { off: !on });
+export const checkingFriends = async (db) => !(await jsonSetting(db, CHECKING_KEY)).off;
+export const setCheckingFriends = (db, on) => patchSetting(db, CHECKING_KEY, { off: !on }).run();
 
 /**
  * After the daily automatic-update run: checks the friends' sites that are due. `everyone` (tests only): every
@@ -697,4 +353,3 @@ async function uploadsSince(token, env, origin, list, account, script, since) {
   }
   return { checked: Math.min(look.size, VERSIONS_MAX), unknown, more, from, ...(upTo && { upTo }) };
 }
-

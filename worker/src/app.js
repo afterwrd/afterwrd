@@ -35,7 +35,8 @@ import { chargeRequest, OverAllowance } from "./base/allowances.js";
 import { handleLive } from "./base/live.js";
 import { handlePush } from "./owner/push.js";
 import { autoState, handleAutoConnect, handleAutoStep, health, runAuto } from "./update/auto.js";
-import { handleChecksConnect, runFriendChecks } from "./update/friendchecks.js";
+import { handleChecksConnect } from "./update/checkgrant.js";
+import { runFriendChecks } from "./update/friendchecks.js";
 import { noteAddress, selfHosted } from "./base/hosting.js";
 import { measure, measured, showTiming, timingHeader } from "./base/timing.js";
 

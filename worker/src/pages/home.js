@@ -14,18 +14,52 @@ import { recoveredHere } from "../owner/recover.js";
 import { newPushDevices, pushKey } from "../owner/push.js";
 import { securityFixWaiting } from "../update/update.js";
 import { autoState } from "../update/auto.js";
-import { CHECK_WARNINGS_ON_HOME, checkGrant, friendCheckAlerts, lastFailure, lookAfterFacts, lookAfterReminder } from "../update/friendchecks.js";
+import { checkAttempts, checkGrant, lastFailure } from "../update/checkgrant.js";
+import { friendCheckAlerts } from "../update/friendchecks.js";
 import { selfHosted } from "../base/hosting.js";
-import { now } from "../base/util.js";
+import { DAY, now } from "../base/util.js";
 import { checkSentRound, sentTrouble } from "../friends/sentchecks.js";
 import { forgetPeople } from "../signed/identities.js";
 import { busyAccount } from "../base/allowances.js";
 import { HOME_PAGE, PAGE_SIZE, all, pageNumber, together } from "./data.js";
 import { onThisDay } from "./facebook.js";
-import { getSetting, SETTING } from "../base/settings.js";
+import { getSetting, getSettingStatement, SETTING } from "../base/settings.js";
 import { ownMove } from "../owner/owner.js";
 import { friendAskingSql, friendSql, isQuiet, isWaitingForThem } from "../copies/predicates.js";
 import { introductionsToShow } from "../friends/introductions.js";
+
+// What friends' checks found (of this site, or of a friend's) is on Home as well as the Update page only when this is
+// on. Off since 3.0.0 (Ste, 19 Dec 2026): Cloudflare changed how it fingerprints code twice in December, and every
+// site that updated afterwards looked tampered with on its friends' Home pages. Back on once fingerprints worked out
+// by each site (update/fingerprints.js) have proved themselves through a real change.
+const CHECK_WARNINGS_ON_HOME = false;
+
+// Home's one reminder (views/notices.js) that the site can look after itself, for an owner who didn't allow both lasting
+// permissions: shown once the site is a few days old, and never again after "Not now" (settings look_after_reminded,
+// checkadmin.js lookAfterLater).
+const REMIND_AFTER_DAYS = 3;
+
+/** What Home's reminder offers: {auto, checks, attempts} for the ones not allowed yet, or null for no reminder. */
+async function lookAfterReminder(db, auto, grant, facts = null) {
+  if ((auto.on || auto.problem) && (grant.on || grant.problem)) return null;
+  const { seen, since } = facts ?? await lookAfterFacts(db);
+  if (seen || !since || since > now() - REMIND_AFTER_DAYS * DAY) return null;
+  return { auto: !auto.on && !auto.problem, checks: !grant.on && !grant.problem, attempts: grant.on ? [] : await checkAttempts(db) };
+}
+
+/**
+ * What the reminder goes on, besides auto and grant: whether it's been put off, and when the first passkey was made.
+ * Home looks it up alongside everything else rather than after.
+ * @returns {Promise<{ seen: boolean, since: number | null }>}
+ */
+async function lookAfterFacts(db) {
+  const [seen, first] = await db.batch([
+    getSettingStatement(db, SETTING.lookAfterReminded),
+    db.prepare("SELECT MIN(created_at) AS at FROM credentials"),
+  ]);
+  const since = /** @type {{ at: number | null } | undefined} */ (first.results?.[0])?.at ?? null;
+  return { seen: Boolean(seen.results?.length), since };
+}
 
 /** Help's details to copy (errors.js): what went wrong lately, where the site runs, and which upload of it this is. */
 export async function helpData(ctx) {

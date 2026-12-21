@@ -42,6 +42,8 @@ export function fmtDate(ts) {
 }
 
 /** '9 Nov': a day without its year, for things that happened lately (the Update page). */
+/** A moment, to the minute, in UTC, for what a check of a site found (views/checks.js): "9 Nov 2026, 14:05 UTC". */
+export const when = (seconds) => new Date(seconds * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";
 export const shortDay = (seconds) => new Date(seconds * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" });
 
 export function fmtMonth(ts) {

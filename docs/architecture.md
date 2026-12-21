@@ -169,7 +169,9 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `cloudflare.js`: Cloudflare's sign-in (OAuth with PKCE) and the tokens it gives.
 - `releases.js`: the signed list of releases, and checking it.
 - `checks.js`: checking a friend's site: the code and setup it runs.
-- `friendchecks.js`: friends' automatic checks of each other.
+- `checkgrant.js`: friends' checks, the site checked: the grant, tokens handed out, what friends' sites said they found.
+- `friendchecks.js`: friends' checks, the checking site: who's checked when, each check's steps, what it found.
+- `checkadmin.js`: the owner's buttons for checks.
 - `findings.js`: what a check can find, one row a kind: its code, the words the site checked is told, the verdict.
 - `fingerprints.js`: the fingerprints this site has seen Cloudflare give signed releases in its own account, which friends'
   checks accept besides the signed one (Cloudflare changes how it works them out now and then).

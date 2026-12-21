@@ -29,11 +29,12 @@
 // The time of every switch is kept for a later, owner-chosen restore.
 import { vault } from "../base/objects.js";
 import pkg from "../../package.json";
-import { allowLink, allowPage, CLIENT_ID, exchangeCode, grantClient, oneRefresh, testingHere, CODE_RE, donePage } from "./cloudflare.js";
+import { allowLink, allowPage, CLIENT_ID, exchangeCode, oneRefresh, refreshGrant, testingHere, CODE_RE, donePage } from "./cloudflare.js";
 import { FILES_AT_ONCE, findWorker, isGroupWorker, liveVersion, loadRelease, ownSecrets, stageVersion, switchTo, uploadAssets, useApiBase, workerKind, api } from "./deploy.js";
 import { checkNewer, databaseTooOld, ensureSchema } from "../base/migrate.js";
 import { releaseKey, signedList } from "./releases.js";
-import { askFriendsToCheckSoon, checkGrant, friendCheckStep } from "./friendchecks.js";
+import { askFriendsToCheckSoon, checkGrant } from "./checkgrant.js";
+import { friendCheckStep } from "./friendchecks.js";
 import { noteOwnUpload } from "./fingerprints.js";
 import { groupsBehind } from "./update.js";
 import { DAY, HOUR, htmlResponse, json, now, randomHex, readCookie, sameSecret, sha256Hex, withCookie, readJson } from "../base/util.js";
@@ -44,7 +45,6 @@ import { logError } from "../base/errors.js";
 const VERSION = pkg.version;
 const REPO = pkg.afterwrd.releases;
 export const AUTO_SCOPES = "offline_access workers-scripts.edit";
-const TOKEN_ENDPOINT = "https://dash.cloudflare.com/oauth2/token";
 const WAIT_SECONDS = 3 * DAY; // a release has been out this long before sites take it by themselves…
 const SECURITY_WAIT_SECONDS = DAY; // …or this long, if it fixes a security problem
 // A security fix signed this long ago has had its chance: its wait, then a day for each site's daily run (at its own
@@ -497,16 +497,11 @@ async function refreshAuto(env, origin) {
   const box = vault(env);
   const refresh = await box.secret("auto_refresh");
   if (!refresh) return null;
-  const endpoint = testingHere(env, origin) && env.OAUTH_TOKEN_URL ? env.OAUTH_TOKEN_URL : TOKEN_ENDPOINT;
-  const response = await fetch(endpoint, {
-    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: grantClient(await box.secret("auto_client")) }),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || typeof data.access_token !== "string" || !CODE_RE.test(data.access_token)) {
+  const got = await refreshGrant(env, origin, refresh, await box.secret("auto_client"));
+  if (!got.access) {
     // Refused (revoked in Cloudflare, say): the grant is no use any more, so automatic updates are off until it's
     // allowed again (the run says why).
-    if (response.status === 400 || response.status === 401) {
+    if (got.refused) {
       await box.keepSecret("auto_refresh", null);
       // Noted, and kept after they're turned on again, so it can be seen that it happened (and when). Home says so.
       await saveState(env.DB, { on: false, refusedAt: now(),
@@ -514,9 +509,9 @@ async function refreshAuto(env, origin) {
     }
     return null;
   }
-  if (typeof data.refresh_token === "string" && CODE_RE.test(data.refresh_token)) await box.keepSecret("auto_refresh", data.refresh_token);
+  if (got.refresh) await box.keepSecret("auto_refresh", got.refresh);
   await saveState(env.DB, { refreshedAt: now() });
-  return data.access_token;
+  return got.access;
 }
 
 /** Has the site's own address do one step (handleAutoStep), with the vault's key; throws with its message if it fails. */

@@ -15,17 +15,14 @@
 // (Check links, a friend's check by hand that read that log too, were removed in 2.4: being sent a link to Cloudflare's
 // Allow page was something to be wary of, never something to do; security review 2026-11 M10.)
 //
-// The owner's side, signed in:
-//   POST /_admin/checks/myself?back=       the owner checked their own site (afterwrd.app/check/): a form on Update
-// What a friend's site says its check found (POST /_p/checked, /_p/check-failed) is friendchecks.js's.
+// Imports neither side of friends' checks: the site checked (checkgrant.js: tokens handed out, what it's told) and the
+// checking site (friendchecks.js) both use it. The owner's buttons are checkadmin.js's.
 import pkg from "../../package.json";
 import { FIX_SETTLED_SECONDS } from "./auto.js";
-import { testingHere } from "./cloudflare.js";
-import { API, D1_BINDING, SITE_BINDINGS, SITE_SECRETS } from "./deploy.js";
+import { cloudflareReader, testingHere } from "./cloudflare.js";
+import { D1_BINDING, SITE_BINDINGS, SITE_SECRETS } from "./deploy.js";
 import { siteOrigin } from "../signed/sites.js";
 import { isLaterVersion } from "../base/version.js";
-import { askFriendVersions } from "./friendversions.js";
-import { failureAway, keepChecked, laterChecks, letOff, lookAfterLater, putAway, setCheckingFriends } from "./friendchecks.js";
 import { isPublicStatic } from "../base/static.js";
 import { now, sha256Hex } from "../base/util.js";
 
@@ -34,7 +31,6 @@ const WORKERS_DEV = /^[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/;
 // The release the bundled code says it is (its package.json, as esbuild writes it in). Not version.js's VERSION_RE.
 const BUNDLED_VERSION_RE = /name: "afterwrd-worker",\s*version: "(\d+\.\d+\.\d+)"/;
 const OTHER_WORKERS = 8; // other Workers looked at (two calls each, within the free plan's 50 a request)
-const RETRY_MS = 1000; // how long a check waits before asking Cloudflare's API again after it stumbles
 // The bindings afterwrd gives a personal site, and the secrets it may have (src/update/deploy.js: what a site is made with).
 const BINDINGS = [...SITE_BINDINGS, D1_BINDING];
 // TRANSITION(every site on 3.0.0): a person's site may still have a D1 database bound, from before its own object held
@@ -42,57 +38,6 @@ const BINDINGS = [...SITE_BINDINGS, D1_BINDING];
 // next update leaves it behind.
 const NO_LONGER_NEEDED = new Set([D1_BINDING]);
 const SECRETS = SITE_SECRETS;
-
-// --- the owner's side -------------------------------------------------------------------------------------------
-
-export async function handleCheckAdmin(request, env, url) {
-  if (request.method !== "POST") return new Response("Not found", { status: 404 });
-  // The owner checked their own site (afterwrd.app/check/): a form on Update. Their word for it.
-  if (url.pathname === "/_admin/checks/myself") {
-    await checkedMyself(env);
-    const back = url.searchParams.get("back") === "update" ? "/_admin/update#check" : "/";
-    return Response.redirect(`${url.origin}${back}`, 303);
-  }
-  // Friends' automatic checks (friendchecks.js): letting friends' sites check this one, this one checking theirs.
-  if (url.pathname === "/_admin/checks/let-later") {
-    await laterChecks(env.DB);
-    return Response.redirect(`${url.origin}/`, 303);
-  }
-  const away = /^\/_admin\/checks\/failure\/(\d+)\/away$/.exec(url.pathname);
-  if (away) { // "Put it away" on the note of a friend's check (of an older afterwrd, or of an upload since put right)
-    await failureAway(env.DB, Number(away[1]));
-    return Response.redirect(`${url.origin}${url.searchParams.get("back") === "update" ? "/_admin/update#check" : "/"}`, 303);
-  }
-  if (url.pathname === "/_admin/checks/remind-later") { // "Not now" on Home's one reminder to let the site look after itself
-    await lookAfterLater(env.DB);
-    return Response.redirect(`${url.origin}/`, 303);
-  }
-  if (url.pathname === "/_admin/checks/let-off") {
-    await letOff(env);
-    return Response.redirect(`${url.origin}/_admin/update#check`, 303);
-  }
-  if (url.pathname === "/_admin/checks/versions") { // "Ask now" on Update: which release each friend's site runs
-    await askFriendVersions(env, url.origin);
-    return Response.redirect(`${url.origin}/_admin/update#versions`, 303);
-  }
-  if (url.pathname === "/_admin/checks/checking-off" || url.pathname === "/_admin/checks/checking-on") {
-    await setCheckingFriends(env.DB, url.pathname.endsWith("-on"));
-    return Response.redirect(`${url.origin}/_admin/update#checking`, 303);
-  }
-  const seen = /^\/_admin\/checks\/found\/(\d+)\/seen$/.exec(url.pathname);
-  if (seen) {
-    await putAway(env.DB, Number(seen[1]));
-    return Response.redirect(`${url.origin}/${url.searchParams.get("back") === "update" ? "_admin/update#checking" : ""}`, 303);
-  }
-  return new Response("Not found", { status: 404 });
-}
-
-// --- the owner's actions ---------------------------------------------------------------------------------------
-
-/** The owner says they've checked their own site themselves (afterwrd.app/check/). */
-export async function checkedMyself(env) {
-  await keepChecked(env.DB, null, null, null);
-}
 
 /**
  * The afterwrd site an address, link or whole message names: the first something.their-name.workers.dev in it (or,
@@ -112,37 +57,6 @@ export function siteIn(text, env, here) {
 // --- the check ---------------------------------------------------------------------------------------------------
 
 const text = (value, max = 120) => (typeof value === "string" ? value.slice(0, max) : "");
-const apiBase = (env, here) => (testingHere(env, here) && env.CLOUDFLARE_API_URL) || API;
-
-/** Reading Cloudflare's API with a token someone allowed: {call, getJSON}. */
-export const cloudflareReader = (token, env, here, fetcher = fetch) => client(token, env, here, fetcher);
-
-function client(token, env, here, fetcher) {
-  const base = apiBase(env, here);
-  const call = (path) => fetcher(base + path, { headers: { Authorization: `Bearer ${token}` } });
-  // Asked once more after a moment if Cloudflare's API stumbles (a 5xx, or no answer): it does now and then, for a
-  // minute or so, and a check shouldn't report a passing hiccup as something about the site.
-  const once = async (path) => {
-    const response = await call(path);
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || data.success === false) {
-      throw Object.assign(new Error(`Cloudflare said: ${data.errors?.map((e) => e.message).join("; ") || `HTTP ${response.status}`}.`),
-        { status: response.status });
-    }
-    return data;
-  };
-  const getJSON = async (path) => {
-    try {
-      return await once(path);
-    } catch (error) {
-      if (error.status && error.status < 500) throw error;
-      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
-      return once(path);
-    }
-  };
-  return { call, getJSON };
-}
-
 /**
  * What a token allowed for someone's account shows about their site. `here` is this site's own origin; `fetcher` is for
  * tests. Friends' automatic checks (friendchecks.js) give `signed` (the signed list: the release must be in it, its manifest exactly as signed), `tie` (the
@@ -167,7 +81,7 @@ export async function checkSite(token, site, env, here, { latest = {}, signed = 
   /** @type {CheckResult} */
   const result = { site, script, checkedAt: now() };
   /** @type {Look} */
-  const look = { ...client(token, env, here, fetcher), env, here, fetcher, site, script, signed, result, problems: [] };
+  const look = { ...cloudflareReader(token, env, here, fetcher), env, here, fetcher, site, script, signed, result, problems: [] };
 
   const found = await findWorker(look);
   if (typeof found === "string") return { ...result, problem: found };
@@ -465,7 +379,3 @@ export async function siteFiles(site, manifest, fetcher = fetch, most = 25) {
     ...(unread ? [`Couldn't look at ${unread === 1 ? "one of its files" : `${unread} of its files`}, to see they only come through its code.`] : []),
   ];
 }
-
-// --- showing it --------------------------------------------------------------------------------------------------
-
-export const when = (seconds) => new Date(seconds * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";

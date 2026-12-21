@@ -11,7 +11,7 @@ import { handleItems } from "../posts/items.js";
 import { relayToFriend } from "../friends/friendcopies.js";
 import { relayLike } from "../posts/likes.js";
 import { forgetDeviceById, listDevices, pushDevicesSeen, pushKey } from "./push.js";
-import { handleCheckAdmin } from "../update/checks.js";
+import { handleCheckAdmin } from "../update/checkadmin.js";
 import { handleConnections } from "../friends/connect.js";
 import { handleExport } from "../move/export.js";
 import { handleImport } from "../move/importer.js";
