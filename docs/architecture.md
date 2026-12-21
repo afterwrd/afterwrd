@@ -134,7 +134,9 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `notesin.js`: what notes from friends and groups do alike once checked: a post gone, an event changed or called off.
 - `receipts.js`: mention receipts: the host's receipt for a comment that mentions someone, sent on to them to check.
 - `relay.js`: what the owner signs for a friend's or a group's site, checked and passed on: only what they signed leaves.
-- `copies.js`: other sites' posts as this site keeps them, the same for friends and groups: keep, allowance, trim.
+- `copies.js`: other sites' posts as this site keeps them, the same for friends and groups: keep (a page at a time,
+  `keepPage`), allowance, trim.
+- `shown.js`: those copies read back for a page, a friend's and a group's alike: names, blocked, muted, liked, lists.
 - `sources.js`: where a copy came from, a friend's site or a group's, as one plain object (a Source).
 - `predicates.js`: the SQL conditions on friends' and groups' rows that many files ask, named once.
 
@@ -270,16 +272,17 @@ Why: three security findings in a row (security review 2026-12, D1 to D3) were a
 other. Nothing fails when the two drift apart, so what's alike is shared, and what isn't is listed below.
 
 **Written once:** keeping copies (`copies/copies.js`: `keepFrom`, `allowedFrom`/`countFrom`, `trimSource`,
-`forgetCopy`); opening a post (`copies/readthread.js` `readThread`: the copy, and what's kept of its conversation, are
-only ever read or written through `src.column`); mention receipts (`copies/receipts.js`); and notes in: the receipt
+`forgetCopy`, a pull's page `keepPage` and where it asks from next `nextSince`); showing them (`copies/shown.js`
+`copiesShown`: the other site's data first, this site's own fields after); opening a post (`copies/readthread.js`
+`readThread`: the copy, and what's kept of its conversation, are only ever read or written through `src.column`); mention receipts (`copies/receipts.js`); and notes in: the receipt
 check (`signed/listentry.js` `entryOnList`), a post gone and an event changed or called off (`copies/notesin.js`), and
 what the owner is told (`copies/notices.js`); sending the owner's records on (`copies/relay.js`: `signedToPass` is the
 one check that a record is the owner's, for that host, before this site sends it; `passOn` sends and keeps it;
 `relayRecord` is a comment, vote or answer on either side's post; likes and a group's members list use the first two).
 
-**Still written twice, so a change to one needs a look at the other:** a pull's page (`friends/friendpull.js`
-`pullFrom`, `groups/groupcopies.js` `pullFromGroup`); the copies shown on pages (`friendcopies.js` `copiesShown`, `groupcopies.js`
-`groupCopiesShown`); and the page loaders (`pages/posts.js`, `pages/groups.js`).
+**Still written twice, so a change to one needs a look at the other:** the pull's loop around each page, and what it
+does when the other site doesn't answer (`friends/friendpull.js` `pullFrom` and `noteFailure`, `groups/groupcopies.js`
+`pullFromGroup`); and the page loaders (`pages/posts.js`, `pages/groups.js`).
 
 **The host side**, answering other sites, is two route tables (`friends/friendhost.js` `FRIEND_ROUTES`,
 `groupsite/groupposts.js` `GROUP_ROUTES`) over named route functions, each given a `caller` (`signed/hostroutes.js`

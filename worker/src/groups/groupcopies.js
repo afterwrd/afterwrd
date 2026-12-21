@@ -11,15 +11,13 @@
 //     POST /_groups/<id>/items/<item>/records   form: sent (JSON), back: a comment, edit, delete, vote, answer, end,
 //                                               change, or (an admin) remove or calloff
 // - notes from the group (POST /_p/notes): groupnotesin.js receiveGroupNote.
-import { likedHere } from "../posts/likes.js";
 import { EDIT_SECONDS, MAX_GROUP_PHOTOS, rateWindow } from "../base/limits.js";
-import { blockedAmong } from "../friends/blocks.js";
-import { mutedAmong } from "../friends/mutes.js";
 import { busyText, busyUntil } from "../signed/calls.js";
 import { dateTally } from "../posts/itemkinds.js";
-import { copyFromRow, eventMayFall, keepFrom, keepPage, LINKS_AGAIN, linksRunningOut, nextSince, PAGE_ITEMS, trimSource } from "../copies/copies.js";
+import { eventMayFall, keepFrom, keepPage, LINKS_AGAIN, linksRunningOut, nextSince, PAGE_ITEMS, trimSource } from "../copies/copies.js";
 import { identityState, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
-import { keepKnown, namesFor } from "../posts/items.js";
+import { keepKnown } from "../posts/items.js";
+import { copiesShown } from "../copies/shown.js";
 import { checkHead, checkList, dateList } from "../signed/lists.js";
 import { checkRoles, makeRules } from "../groupsite/memberrules.js";
 import { groupGoneHere, refresh } from "./membership.js";
@@ -27,8 +25,7 @@ import { membersAgain } from "./groupjoin.js";
 import { namesListed, parseGroup } from "./groupparse.js";
 import { checkPhotos, removeUnusedFiles } from "../posts/photofiles.js";
 import { checkReceiptsFrom } from "../copies/receipts.js";
-import { friendsAmong } from "../signed/names.js";
-import { compareMine, keepSent, lastSent, TAKEN_SQL } from "../friends/sentchecks.js";
+import { compareMine, keepSent, lastSent } from "../friends/sentchecks.js";
 import { passBody, relayForm, signedToPass } from "../copies/relay.js";
 import { checkRecord } from "../signed/recordcheck.js";
 import { signedFile } from "../posts/share.js";
@@ -36,7 +33,6 @@ import { recordOf } from "../../public/static/records.js";
 import { decode, fromB64url } from "../../public/static/signed.js";
 import { now, Refusal, withoutKeys } from "../base/util.js";
 import { chargedTo, keepGroupUsage } from "../base/allowances.js";
-import { ownHost } from "../owner/owner.js";
 import { CLOSE_SECONDS, groupSignedSql } from "../copies/predicates.js";
 import { attempt } from "../base/errors.js";
 import { callSource, groupSource } from "../copies/sources.js";
@@ -196,58 +192,35 @@ export async function pullGroups(env, from) {
 }
 
 /**
- * Copies as a group's pages show them: each with its writer named (as the owner here knows them, or as they sign
- * themselves), whether it's the owner's own, and where its list is up to for the signed forms on it.
+ * Copies as a group's pages show them (shown.js copiesShown): each with its writer named (as the owner here knows them,
+ * or as they sign themselves: `named`, the people the group sent), whether it's the owner's own, and where its lists
+ * (the post's, and each date's of a repeating event) are up to for the signed forms on it.
+ * @param {any} env @param {any} group @param {any[]} rows @param {any[]} [named]
  */
-async function groupCopiesShown(env, group, rows, people = []) {
-  const db = env.DB;
-  const me = await ownHost(env);
-  const names = namesListed(people);
-  people = rows.flatMap((r) => {
-    const t = r.tally ? JSON.parse(String(r.tally)) : null;
-    return [String(r.author), ...Object.keys(t?.votes ?? t?.answers ?? {}), ...Object.values(t?.dates ?? {}).flatMap((d) => Object.keys(d?.answers ?? {})),
-      ...(JSON.parse(String(r.content)).likes?.people ?? [])];
-  });
-  const [known, mine, friends] = await Promise.all([namesFor(db, people),
-    rows.length ? db.prepare(`SELECT item, fp FROM sent WHERE item IN (SELECT value FROM json_each(?)) AND ${TAKEN_SQL} ORDER BY created_at, rowid`)
-      .bind(JSON.stringify(rows.map((r) => String(r.id)))).all() : { results: [] }, friendsAmong(db, people)]);
-  for (const [p, name] of known) names.set(p, name);
-  // Someone the owner's blocked (blocks.js): their posts folded away, and they're counted in polls and events unnamed.
-  const blocked = await blockedAmong(db, people);
-  for (const p of blocked) names.set(p, "someone you've blocked");
-  // Someone the owner's muted (mutes.js): their posts fold to one line, with a way to see each.
-  const muted = await mutedAmong(db, rows.map((r) => String(r.author)));
-  const last = new Map(mine.results.map((r) => [String(r.item), String(r.fp)]));
-  const liked = await likedHere(db, rows.map((r) => String(r.id)));
-  // The owner's newest record on each date of a repeating event (each date's list is its own).
-  const repeating = rows.filter((r) => JSON.parse(String(r.content)).event?.rrule).map((r) => String(r.id));
-  for (const id of repeating) {
-    const { results } = await db.prepare(`SELECT item, fp FROM sent WHERE item > ? AND item < ? AND ${TAKEN_SQL} ORDER BY created_at, rowid`).bind(`${id}/`, `${id}0`).all();
-    for (const x of results) last.set(String(x.item), String(x.fp));
-  }
+function groupCopiesShown(env, group, rows, named = []) {
+  const host = String(group.identity);
   const albums = albumsHere(group);
   const pins = pinnedHere(group);
-  return rows.map((r) => {
-    const name = names.get(String(r.author)) ?? "Someone";
-    const shown = Object.assign(copyFromRow({ ...r, name, origin: "", connection_id: 0 }, { names, me: me?.person ?? null, known: friends }),
-      { blocked: blocked.has(String(r.author)), muted: muted.has(String(r.author)) });
-    const event = /** @type {any} */ (shown.event);
-    if (event?.rrule && me) event.listBase = { host: String(group.identity), me: me.person };
-    if (event?.dates && me) {
-      event.dates = event.dates.map((d) => ({ ...d, list: { host: String(group.identity), me: me.person,
-        seen: d.list ? { n: d.list.n, h: d.list.head } : null, mine: last.get(dateList(String(r.id), d.date)) ?? null } }));
-    }
-    // Likes on the owner's own posts here, as the group told them alone (likes.js), named.
-    const kept = JSON.parse(String(r.content)).likes;
-    const likes = String(r.author) === me?.person && kept ? { count: kept.count, names: kept.people.map((p) => names.get(p) ?? "Someone") } : null;
-    const own = String(r.author) === me?.person;
-    // Whether the owner may still change its words (lists.js: 15 minutes, and not once anyone has answered), and which album it
-    // went into and whether the group has pinned it, as the group last said (kept in its row here).
-    const editable = own && !shown.event && now() - shown.created_at < EDIT_SECONDS && !shown.comments && !(shown.poll?.voters > 0);
-    return { ...shown, likes, liked: liked.has(String(r.id)), connection: null, name, mine: own, editable,
-      inAlbum: shown.album ? albums.find((a) => a?.id === shown.album) ?? null : null, pinned: pins.includes(shown.id),
-      list: r.list_n && me ? { host: String(group.identity), me: me.person, seen: { n: Number(r.list_n), h: String(r.list_head) },
-        mine: last.get(String(r.id)) ?? null } : null };
+  return copiesShown(env.DB, rows, {
+    host: () => host, named: namesListed(named), dates: true,
+    row: (r, { names }) => ({ ...r, name: names.get(String(r.author)) ?? "Someone", origin: "", connection_id: 0 }),
+    more: (shown, r, { names, me, last }) => {
+      const event = /** @type {any} */ (shown.event);
+      if (event?.rrule && me) event.listBase = { host, me };
+      if (event?.dates && me) {
+        event.dates = event.dates.map((d) => ({ ...d, list: { host, me,
+          seen: d.list ? { n: d.list.n, h: d.list.head } : null, mine: last.get(dateList(String(r.id), d.date)) ?? null } }));
+      }
+      // Likes on the owner's own posts here, as the group told them alone (likes.js), named.
+      const kept = JSON.parse(String(r.content)).likes;
+      const own = String(r.author) === me;
+      const likes = own && kept ? { count: kept.count, names: kept.people.map((p) => names.get(p) ?? "Someone") } : null;
+      // Whether the owner may still change its words (lists.js: 15 minutes, and not once anyone has answered), and which
+      // album it went into and whether the group has pinned it, as the group last said (kept in its row here).
+      const editable = own && !shown.event && now() - shown.created_at < EDIT_SECONDS && !shown.comments && !(shown.poll?.voters > 0);
+      return { ...shown, likes, connection: null, name: names.get(String(r.author)) ?? "Someone", mine: own, editable,
+        inAlbum: shown.album ? albums.find((a) => a?.id === shown.album) ?? null : null, pinned: pins.includes(shown.id) };
+    },
   });
 }
 

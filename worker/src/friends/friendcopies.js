@@ -7,18 +7,15 @@
 // - commenting on it: signed in the browser, passed on by this site in a signed call, and kept in `sent` with the host's
 //   receipt (copies/relay.js):
 //     POST /_admin/friend/<connection>/items/<id>/records   form: sent (JSON), back
-import { likedHere } from "../posts/likes.js";
-import { TAKEN_SQL } from "./sentchecks.js";
-import { namesFor } from "../posts/items.js";
-import { blockedAmong } from "./blocks.js";
-import { mutedAmong } from "./mutes.js";
-import { friendsAmong } from "../signed/names.js";
 import { now } from "../base/util.js";
-import { ownPerson } from "../owner/owner.js";
 import { friendSql } from "../copies/predicates.js";
-import { copyFromRow, eventMayFall } from "../copies/copies.js";
+import { eventMayFall } from "../copies/copies.js";
+import { copiesShown } from "../copies/shown.js";
 import { friendSource } from "../copies/sources.js";
 import { relayForm } from "../copies/relay.js";
+
+/** How a friend's copies are shown (shown.js copiesShown): each on its writer's own list. */
+const FRIENDS = { host: (r) => String(r.author) };
 
 /** Friends' posts kept here, newest first, with who they're from. */
 export async function friendItems(db, { limit = 100, connection = null, before = null, ids = null, label = "" } = {}) {
@@ -31,7 +28,7 @@ export async function friendItems(db, { limit = 100, connection = null, before =
     ORDER BY c.created_at DESC LIMIT ?`)
     .bind(now(), ...(connection ? [connection] : []), ...(before !== null ? [before] : []), ...(ids ? [JSON.stringify(ids)] : []),
       ...(label ? [label] : []), limit).all();
-  return copiesShown(db, results);
+  return copiesShown(db, results, FRIENDS);
 }
 
 // Events from one friend Events reads at most, soonest first (as many as trimming keeps: trimCopies).
@@ -48,33 +45,13 @@ export async function friendEvents(db, from, to) {
     FROM copies c JOIN connections k ON k.id = c.connection_id
     WHERE ${friendSql("k")} AND json_extract(c.content, '$.type') = 'event' AND ${eventMayFall("c")})
     WHERE nth <= ?4 ORDER BY json_extract(content, '$.event.starts_at') LIMIT 2000`).bind(from, to, now(), EVENTS_A_FRIEND).all();
-  return copiesShown(db, results);
+  return copiesShown(db, results, FRIENDS);
 }
 
 export async function friendItem(db, connection, id) {
   const row = await db.prepare(`SELECT c.*, k.name, k.origin, CASE WHEN k.avatar_exp > ? THEN k.avatar_url END AS avatar_url FROM copies c JOIN connections k ON k.id = c.connection_id
     WHERE c.id = ? AND c.connection_id = ?`).bind(now(), id, connection).first();
-  return row ? (await copiesShown(db, [row]))[0] : null;
-}
-
-/** Copies as pages show them, with their polls and events, voters and guests named as the owner here knows them. */
-async function copiesShown(db, rows) {
-  const people = rows.flatMap((r) => {
-    const t = r.tally ? JSON.parse(String(r.tally)) : null;
-    return Object.keys(t?.votes ?? t?.answers ?? {});
-  });
-  const liked = await likedHere(db, rows.map((r) => String(r.id)));
-  const [names, me, mine, known, muted] = await Promise.all([namesFor(db, people), ownPerson(db),
-    // The owner's newest record on each (what their next one follows: lists.js prev).
-    rows.length ? db.prepare(`SELECT item, fp FROM sent WHERE item IN (SELECT value FROM json_each(?)) AND ${TAKEN_SQL} ORDER BY created_at, rowid`)
-      .bind(JSON.stringify(rows.map((r) => String(r.id)))).all() : { results: [] }, friendsAmong(db, people),
-    mutedAmong(db, rows.map((r) => String(r.author)))]);
-  // Someone the owner's blocked (blocks.js) is counted in a poll or event unnamed, as in a group's (groupcopies.js).
-  for (const p of await blockedAmong(db, people)) names.set(p, "someone you've blocked");
-  const last = new Map(mine.results.map((r) => [String(r.item), String(r.fp)]));
-  return rows.map((r) => ({ ...copyFromRow(r, { names, me, known }), muted: muted.has(String(r.author)), liked: liked.has(String(r.id)),
-    list: r.list_n && me ? { host: String(r.author), me, seen: { n: Number(r.list_n), h: String(r.list_head) },
-      mine: last.get(String(r.id)) ?? null } : null }));
+  return row ? (await copiesShown(db, [row], FRIENDS))[0] : null;
 }
 
 /** POST /_admin/friend/<connection>/items/<id>/records: the owner's signed record, passed on to their friend's site (relay.js). */
