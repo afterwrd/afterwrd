@@ -215,8 +215,8 @@ export async function receiveChecked(env, url, peer, body) {
  */
 export async function receiveCheckFailed(env, url, peer, body) {
   if (body?.type !== "CheckFailed" || body.site !== url.origin) return [{ error: "That isn't a check of this site." }, 400];
-  const problems = [...new Set((Array.isArray(body.found) ? body.found : []).filter((code) => Object.hasOwn(TOLD, code)))]
-    .slice(0, 6).map((code) => TOLD[code]);
+  // Kept as codes (only ones this site has words for), and worded when shown: the rules below go by code.
+  const problems = [...new Set((Array.isArray(body.found) ? body.found : []).filter((code) => Object.hasOwn(TOLD, code)))].slice(0, 6);
   if (!problems.length) return [{ error: "It doesn't say what was found." }, 400];
   return takeCheckReport(env, peer, body, problems);
 }
@@ -240,7 +240,7 @@ async function takeCheckReport(env, peer, body, problems) {
  * from one friend (a real check takes a while, and each is told once), so a site saying it over and over can't wear
  * out this one's database; the newest ten kept (pruneChecked).
  * @param {D1Database} db @param {number | null} connectionId @param {string | null} name @param {string | null} version
- * @param {string[] | null} [problems] what it found, or null for a pass
+ * @param {string[] | null} [problems] what it found, as codes (findings.js), or null for a pass
  */
 export async function keepChecked(db, connectionId, name, version, problems = null) {
   const at = now();
@@ -258,7 +258,7 @@ export const lastChecked = (db) => db.prepare("SELECT name, version, checked_at 
 // A check that found something other than a signed release uploaded or made live: something that happened, not how the
 // site is now, so the next check (which starts after it) passes. It stays until the owner puts it away, or a brief swap
 // of the site's code, put back before the next check, would show for only a day or so.
-const LASTING = (c) => `EXISTS (SELECT 1 FROM json_each(${c}problems) WHERE value = '${TOLD.upload.replaceAll("'", "''")}')`;
+const LASTING = (c) => `EXISTS (SELECT 1 FROM json_each(${c}problems) WHERE value = 'upload')`;
 const PASSED_SINCE = `EXISTS (SELECT 1 FROM checked p WHERE p.problems IS NULL AND p.checked_at > c.checked_at
   AND (p.connection_id = c.connection_id OR p.connection_id IS NULL))`;
 const AWAY = (key) => `COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = '${key}'), 0)`;
@@ -288,7 +288,7 @@ export async function lastFailure(db) {
     AND (CASE WHEN ${LASTING("c.")} THEN c.id > ${AWAY("check_upload_away")}
       ELSE NOT ${PASSED_SINCE} AND c.id > ${AWAY("check_failure_away")} END)
     ORDER BY id DESC LIMIT 1`).first();
-  return row ? { ...row, problems: JSON.parse(row.problems), stale: Boolean(row.version) && row.version !== pkg.version,
+  return row ? { ...row, problems: JSON.parse(String(row.problems)).map((code) => TOLD[code]).filter(Boolean), stale: Boolean(row.version) && row.version !== pkg.version,
     lasting: Boolean(row.lasting), passed: Boolean(row.passed) } : null;
 }
 

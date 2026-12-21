@@ -63,11 +63,22 @@ check("the folded migrations are the 87 from 0001 to 0087, in order, each once",
 // Listing all 87: as every site from 2.11.0 to 2.14 is.
 {
   const { raw, env } = siteDatabase(FOLDED);
+  // What friends' checks of the site found, kept as words by releases before 0089.
+  const upload = "Since the last check, something other than a signed afterwrd release was uploaded or made live as your site's code.";
+  const setup = "Your site isn't set up the way afterwrd sets it up (what it's connected to, or where its requests and logs go).";
+  const keptAs = raw.prepare("INSERT INTO checked (connection_id, name, version, checked_at, problems) VALUES (?, ?, ?, ?, ?)");
+  keptAs.run(1, "Sam Taylor", "2.11.1", 100, JSON.stringify([upload, setup]));
+  keptAs.run(1, "Sam Taylor", "2.11.1", 200, null);
+  keptAs.run(1, "Sam Taylor", "2.11.1", 300, JSON.stringify(["Words no release had."]));
   const error = await ensureSchema(env).then(() => null, (e) => e);
   check("a database listing all 87 folded migrations starts normally", error === null, String(error?.message ?? error));
+  check("…what friends' checks found is kept as codes now, in order; a pass stays a pass; words it can't place go",
+    JSON.stringify(raw.prepare("SELECT checked_at, problems FROM checked ORDER BY id").all())
+    === JSON.stringify([{ checked_at: 100, problems: '["upload","setup"]' }, { checked_at: 200, problems: null }]),
+    JSON.stringify(raw.prepare("SELECT checked_at, problems FROM checked ORDER BY id").all()));
   const names = listed(raw);
-  check("…taken on from where it is: the baseline isn't run on it, only what came after", names.length === 88 && !names.includes("0000_baseline.sql")
-    && names.at(-1) === "0088_pinned_albums.sql", names.slice(-2).join());
+  check("…taken on from where it is: the baseline isn't run on it, only what came after", names.length === 89 && !names.includes("0000_baseline.sql")
+    && names.at(-1) === "0089_check_codes.sql", names.slice(-2).join());
   check("…and brought up to date: its group's pinned posts and albums are lists now", JSON.stringify(raw.prepare("SELECT pinned, albums FROM groups").get())
     === JSON.stringify({ pinned: "[]", albums: "[]" }));
   check("…its version noted, as every start notes it", raw.prepare("SELECT COUNT(*) AS n FROM updates").get().n === 1);

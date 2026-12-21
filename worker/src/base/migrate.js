@@ -15,6 +15,7 @@
 // that has got that far is never undone (auto.js switchCarefully).
 import baseline from "../../migrations/0000_baseline.sql";
 import m0088 from "../../migrations/0088_pinned_albums.sql";
+import m0089 from "../../migrations/0089_check_codes.sql";
 import pkg from "../../package.json";
 import { getSetting, removeSetting, SETTING, setSetting } from "./settings.js";
 import { statements } from "./statements.js";
@@ -51,6 +52,7 @@ const BASELINE = "0000_baseline.sql";
 // Every migration after the baseline, in order. A new migration needs adding here too.
 const MIGRATIONS = [
   ["0088_pinned_albums.sql", m0088],
+  ["0089_check_codes.sql", m0089],
 ];
 const VERSION = pkg.version;
 /** The database this code makes: its newest migration. Two sites have the same tables exactly when this matches. */

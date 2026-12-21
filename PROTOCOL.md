@@ -4217,7 +4217,7 @@ What each return path asks for:
 | `/_cloudflare/checks-done` | `offline_access workers-scripts.content_read` | as above (11.4) |
 | `/_auth/recover/done` | `workers-scripts.edit` | nothing: used once, to prove the owner can change the site's Worker |
 
-Source: `src/update/cloudflare.js` `allowLink`, `allowPage`, `exchangeCode`, `donePage`; `src/update/auto.js`, `src/update/friendchecks.js`
+Source: `src/update/cloudflare.js` `allowLink`, `allowPage`, `exchangeCode`, `donePage`, `refreshGrant`; `src/update/auto.js`, `src/update/checkgrant.js`
 `handleChecksConnect`, `src/owner/recover.js`; `installer/connect.html`.
 
 ### 11.4 Automatic checks
@@ -4256,8 +4256,8 @@ For each friend picked:
 Each part runs in a request of its own to the checking site's own address, so each has its own allowance of
 outgoing calls. These are internal and not part of the protocol.
 
-Source: `src/update/friendchecks.js` `handleChecksConnect`, `letOn`, `giveCheckToken`, `checkAccess`, `runFriendChecks`,
-`whoToCheck`, `checkFriend`, `uploadsSince`, `friendCheckStep`.
+Source: `src/update/checkgrant.js` `handleChecksConnect`, `letOn`, `giveCheckToken`, `checkAccess`; `src/update/friendchecks.js`
+`runFriendChecks`, `whoToCheck`, `checkFriend`, `uploadsSince`, `friendCheckStep`; `src/update/checks.js` `checkSite`.
 
 ### 11.5 The calls
 
@@ -4290,8 +4290,9 @@ All are signed calls from a friend's site (section 2), answered only to approved
 
 Free text from the checker never reaches the receiver's pages: only codes, which the receiver turns into its own words.
 
-Source: `src/friends/friendcalls.js` `handleFriendCalls`; `src/update/checks.js` `receiveChecked`; `src/update/friendchecks.js` `giveCheckToken`, `askFriendsToCheckSoon`, `receiveCheckSoon`,
-`receiveCheckFailed`, `findingCodes`, `FOUND`.
+Source: `src/friends/friendcalls.js` `handleFriendCalls`; `src/update/checkgrant.js` `giveCheckToken`, `askFriendsToCheckSoon`,
+`receiveChecked`, `receiveCheckFailed`, `takeCheckReport`; `src/update/friendchecks.js` `receiveCheckSoon`; `src/update/findings.js`
+`FINDINGS`, `findingCodes`, `TOLD`.
 
 ## 12. Security considerations
 

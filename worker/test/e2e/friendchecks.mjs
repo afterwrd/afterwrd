@@ -314,8 +314,10 @@ check("Sam's Home doesn't say so (since 3.0.0, what checks find is on the Update
 await sam.goto(`${B}/_admin/update`);
 check("…his Update page shows what it found", (await text(sam, "#checking")).includes("wasn't a signed afterwrd release"));
 const failure = siteSql(stateA, "SELECT name, problems FROM checked ORDER BY id DESC LIMIT 1")[0];
-check("Ann's site is told what was found, in its own words", failure?.name === "Sam Taylor"
-  && /something other than a signed afterwrd release was uploaded or made live/.test(failure.problems ?? ""), JSON.stringify(failure));
+// Kept as its code, not as the words shown for it, so the rule that an upload's finding stays till it's put away
+// (below) never goes by wording (3h2-7): the words are this site's own, shown on its Update page.
+check("Ann's site is told what was found, and keeps it as a code", failure?.name === "Sam Taylor"
+  && failure.problems === '["upload"]', JSON.stringify(failure));
 // (Its version cleared: these checks are of a made-up release, which Ann's site counts as older than it, and a finding
 // about an older release may always be put away.)
 siteSql(stateA, "UPDATE checked SET version = NULL WHERE id = (SELECT MAX(id) FROM checked WHERE problems IS NOT NULL)");

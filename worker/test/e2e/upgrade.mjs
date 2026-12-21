@@ -69,11 +69,11 @@ if (stage === "before") {
 } else {
   const was = JSON.parse(readFileSync(SAVED, "utf8"));
   const names = (state) => siteSql(state, "SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name);
-  const migrated = (state) => names(state).includes("0088_pinned_albums.sql");
+  const migrated = (state) => names(state).includes("0089_check_codes.sql");
   // The sites run their migrations on the first request each gets.
   for (const site of [A, B, G]) await fetch(`${site}/_version`).catch(() => null);
   check("the update's migrations ran on both people's sites and the group's", await waitFor(() => migrated(stateA) && migrated(stateB) && migrated(stateG)));
-  check("…on from the 87 they had, without the baseline", [stateA, stateB, stateG].every((s) => names(s).length === 88 && !names(s).includes("0000_baseline.sql")),
+  check("…on from the 87 they had, without the baseline", [stateA, stateB, stateG].every((s) => names(s).length === 89 && !names(s).includes("0000_baseline.sql")),
     [stateA, stateB, stateG].map((s) => names(s).length).join());
   check("every group's pinned posts and albums are lists", [stateA, stateB, stateG].every((s) => siteSql(s, "SELECT COUNT(*) AS n FROM groups WHERE pinned IS NULL OR albums IS NULL")[0].n === 0)
     && siteSql(stateB, "SELECT COUNT(*) AS n FROM groups")[0].n === 1);
