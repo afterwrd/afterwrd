@@ -187,6 +187,8 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `home.js`: Home, and what it starts in the background.
 - `facebook.js`: the Facebook download's pages, Posts and Photos.
 - `posts.js`: a post's own page, the owner's or a friend's.
+- `thread.js`: what a friend's post page and a group's share: its comments, a poll counted again, a photo's page, an
+  event's calendar file.
 - `friends.js`: Friends, the owner's lists, and a friend's page.
 - `groups.js`: Groups and Events: the list, a group's pages, joining and making one.
 - `notifications.js`: the Notifications page's list.
@@ -282,7 +284,8 @@ one check that a record is the owner's, for that host, before this site sends it
 
 **Still written twice, so a change to one needs a look at the other:** the pull's loop around each page, and what it
 does when the other site doesn't answer (`friends/friendpull.js` `pullFrom` and `noteFailure`, `groups/groupcopies.js`
-`pullFromGroup`); and the page loaders (`pages/posts.js`, `pages/groups.js`).
+`pullFromGroup`); and how a post's page finds its copy and asks for it again (`pages/posts.js` `friendItemPost`,
+`pages/groups.js` `groupItem`; what they show of it is `pages/thread.js`'s, given the source).
 
 **The host side**, answering other sites, is two route tables (`friends/friendhost.js` `FRIEND_ROUTES`,
 `groupsite/groupposts.js` `GROUP_ROUTES`) over named route functions, each given a `caller` (`signed/hostroutes.js`

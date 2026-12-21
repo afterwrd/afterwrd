@@ -23,7 +23,7 @@ import * as notificationViews from "../views/notifications.js";
 import * as reportViews from "../views/reports.js";
 import { album, comments, friends, likes, memories, overview, person, photo, photoByHash, photos, post, posts, tagged, timeline } from "./facebook.js";
 import { friendAlbum, friendHome, friendListEdit, friendPhoto, friendPhotos, friendPost, friendPosts, friendReportForm, friendsIndex, groupReportForm, groupReports, ownReports } from "./friends.js";
-import { eventsIndex, groupAlbum, groupCalendar, groupHome, groupItemEventEdit, groupItemEventFile, groupItemPost, groupJoin, groupMembers, groupNew, groupPhotos, groupsIndex } from "./groups.js";
+import { eventsIndex, groupAlbum, groupCalendar, groupHome, groupItemEventEdit, groupItemEventFile, groupItemPhoto, groupItemPost, groupJoin, groupMembers, groupNew, groupPhotos, groupsIndex } from "./groups.js";
 import { activity, helpData, home } from "./home.js";
 import { diary, friendItemEventFile, friendItemPhoto, friendItemPost, itemEventEdit, itemEventFile, itemPost } from "./posts.js";
 import { getSettingStatement, SETTING } from "../base/settings.js";
@@ -107,9 +107,9 @@ const ROUTES = [
   [/^\/groups\/join$/, null, groupJoin, views.groupJoinPage],
   [/^\/groups\/(\d{1,15})$/, null, groupHome, views.groupPage],
   // A group's posts (groupcopies.js), by their id.
-  [new RegExp(String.raw`^/groups/(\d{1,15})/posts/(${ID_PATTERN})$`), null, (ctx, params, id, item) => groupItemPost(ctx, params, id, item), views.groupItemPage],
+  [new RegExp(String.raw`^/groups/(\d{1,15})/posts/(${ID_PATTERN})$`), null, groupItemPost, views.groupItemPage],
   // …and one of its photos.
-  [new RegExp(String.raw`^/groups/(\d{1,15})/posts/(${ID_PATTERN})/photos/(\d{1,2})$`), null, groupItemPost, views.groupItemPhotoPage],
+  [new RegExp(String.raw`^/groups/(\d{1,15})/posts/(${ID_PATTERN})/photos/(\d{1,2})$`), null, groupItemPhoto, views.groupItemPhotoPage],
   [new RegExp(String.raw`^/groups/(\d{1,15})/posts/(${ID_PATTERN})/edit$`), null, groupItemEventEdit, views.groupItemEventEditPage],
   [new RegExp(String.raw`^/groups/(\d{1,15})/posts/(${ID_PATTERN})/event\.ics$`), null, groupItemEventFile, null],
   [/^\/groups\/(\d{1,15})\/members$/, null, groupMembers, views.groupMembersPage],

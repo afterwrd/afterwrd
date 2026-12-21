@@ -2,27 +2,21 @@
 // (each read from the group's own site), and the Events calendar.
 import { tidyLabel } from "../../public/static/labels.js";
 import { groupProblem } from "../views/groups.js";
-import { likedHere } from "../posts/likes.js";
-import { blockedAmong } from "../friends/blocks.js";
-import { friendshipsOf } from "../friends/friendship.js";
 import { friendEvents } from "../friends/friendcopies.js";
 import { dateOver } from "../posts/items.js";
-import { workOut } from "../posts/itemkinds.js";
-import { thread as itemComments } from "../posts/items.js";
-import { dateKey, datesOf, eventDays, finishedAt, hasDate, icsFile, monthAround, monthSpan, readDay, readMonth, readWeek, ruleDates, weekSpan } from "../posts/calendar.js";
+import { dateKey, datesOf, eventDays, finishedAt, hasDate, monthAround, monthSpan, readDay, readMonth, readWeek, ruleDates, weekSpan } from "../posts/calendar.js";
 import { MAX_GROUP_PHOTOS, maxMembers } from "../base/limits.js";
 import { whereAmI } from "../update/deploy.js";
 import * as membership from "../groups/membership.js";
 import * as groupcopies from "../groups/groupcopies.js";
-import { readThread } from "../copies/readthread.js";
 import { groupSource } from "../copies/sources.js";
 import { selfHosted, serverCommand } from "../base/hosting.js";
 import { now, withoutKeys } from "../base/util.js";
 import { safeNext } from "../owner/auth.js";
 import { peopleShown } from "../signed/names.js";
 import { Problem, all, first } from "./data.js";
-import { forgetGoneWords } from "./posts.js";
 import { ownHost } from "../owner/owner.js";
+import { comments, eventFile, photoComments, recountPoll } from "./thread.js";
 import { friendSql, groupJoinedSql, groupSignedSql } from "../copies/predicates.js";
 import { linkInfo } from "../groups/groupjoin.js";
 
@@ -216,99 +210,68 @@ export async function groupAlbum(ctx, params, id, albumId) {
 }
 
 /**
- * A signed group's post, with its comments read from the group and checked. `photo`: one of its photos
- * (from 1), with that photo's own comments instead.
+ * A signed group's post (`g`'s, `itemId`) as kept here, asked for from the group if it isn't, with its photo links
+ * renewed if they run out soon; and the group as its site says it is now (`info`). Throws (for fromGroup) for a group
+ * that isn't set up yet or a post that isn't there any more.
  */
-export async function groupItemPost(ctx, params, id, itemId, photo = null) {
+async function groupItem(ctx, g, itemId) {
+  if (!g.identity) throw new Error("That post isn't there any more.");
+  const info = await groupcopies.pullGroup(ctx.env, ctx.url.origin, g);
+  let item = (await groupcopies.groupCopy(ctx.env, g, itemId, info?.people)) ?? (await groupcopies.fetchGroupItem(ctx.env, ctx.url.origin, g, itemId, info?.people));
+  if (!item) throw new Error("That post isn't there any more.");
+  // Its photo links run out or soon will (groupcopies.js refreshGroupLinks): asked for again, with new ones.
+  if (await groupcopies.refreshGroupLinks(ctx.env, ctx.url.origin, g, [item])) item = (await groupcopies.groupCopy(ctx.env, g, itemId, info?.people)) ?? item;
+  return { info, item };
+}
+
+/** A signed group's post, with its comments read from the group and checked (thread.js comments). */
+export async function groupItemPost(ctx, params, id, itemId) {
   return fromGroup(ctx, id, async (g) => {
-    if (!g.identity) throw new Error("That post isn't there any more.");
-    const info = await groupcopies.pullGroup(ctx.env, ctx.url.origin, g);
-    let item = (await groupcopies.groupCopy(ctx.env, g, itemId, info?.people)) ?? (await groupcopies.fetchGroupItem(ctx.env, ctx.url.origin, g, itemId, info?.people));
-    if (!item) throw new Error("That post isn't there any more.");
-    // Its photo links run out or soon will (groupcopies.js refreshGroupLinks): asked for again, with new ones.
-    if (await groupcopies.refreshGroupLinks(ctx.env, ctx.url.origin, g, [item])) item = (await groupcopies.groupCopy(ctx.env, g, itemId, info?.people)) ?? item;
-    if (photo !== null) {
-      const at = Number(photo);
-      if (!(at >= 1 && at <= item.photos.length) || !item.photos[at - 1]?.item) throw new Error("That photo isn't there any more.");
-      const back = params.get("back") ? safeNext(params.get("back"), ctx.url) : `/groups/${g.id}#gi-${itemId}`;
-      const { admins: _, ...photoComments } = await groupComments(ctx, g, item.photos[at - 1].item, info?.people);
-      void _;
-      // A post with one photo: its photo's page is the post's, with the post's comments (as Facebook does).
-      const onPost = item.photos.length === 1 ? await groupComments(ctx, g, itemId, info?.people) : null;
-      const photoId = item.photos[at - 1].item;
-      // Its heart (likes.js): filled if the owner here likes it; on the owner's own, who likes it, as the group told them alone.
-      const photoLiked = (await likedHere(ctx.db, [photoId])).has(photoId);
-      return { group: info, item, index: at, back, ...photoComments, photoLiked,
-        ...(onPost && { postThread: onPost.thread && { thread: onPost.thread, list: onPost.list }, postProblem: onPost.problem }) };
-    }
-    const shown = await groupComments(ctx, g, itemId, info?.people);
-    // A poll counted again from its checked list, as a friend's is (friendItemPost).
-    if (item.poll && shown.counted) {
-      const worked = workOut(shown.counted, { id: itemId, author: item.author });
-      const ordered = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).sort()));
-      if (item.tally && ordered(item.tally.votes ?? {}) !== ordered(worked.tally.votes)) {
-        shown.problem ??= `${g.name}'s site's totals were wrong; these are counted from the votes themselves.`;
-      }
-      await ctx.db.prepare("UPDATE copies SET tally = ? WHERE id = ? AND group_id = ?").bind(JSON.stringify(worked.tally), itemId, g.id).run();
-    }
-    // A repeating event: the date asked for (?date=), or its next, read from the group and checked too, and
-    // its answers counted from what's signed.
-    if (item.event?.rrule) {
-      const asked = params.get("date");
-      const at = now();
-      const date = asked && hasDate(item.event, asked) ? asked
-        : ruleDates(item.event).find((d) => !item.event.skipped.includes(d) && dateOver(item.event, d) > at) ?? null;
-      const t = date ? await groupcopies.groupDate(ctx.env, ctx.url.origin, g, itemId, date, shown.admins ?? new Set()) : null;
-      if (t && !t.error) {
-        if (t.problem) shown.problem ??= `${g.name}'s site sent answers for ${date} that don't add up, so what's after that isn't shown.`;
-        const copy = await ctx.db.prepare("SELECT tally FROM copies WHERE id = ? AND group_id = ?").bind(itemId, g.id).first();
-        const tally = JSON.parse(String(copy?.tally ?? "null")) ?? { answers: {} };
-        const said = tally.dates?.[date]?.answers ?? {};
-        const plain = (o) => JSON.stringify(Object.entries(o).map(([p, a]) => [p, a.answer]).sort());
-        if (plain(said) !== plain(t.answers)) shown.problem ??= `${g.name}'s site's answers for that date were wrong; these are counted from the answers themselves.`;
-        tally.dates = { ...tally.dates, [date]: { answers: Object.fromEntries(Object.entries(t.answers).map(([p, a]) => [p, { answer: a.answer, version: a.version }])),
-          off: t.off, list: t.seen ? { n: t.seen.n, head: t.seen.h } : null } };
-        await ctx.db.prepare("UPDATE copies SET tally = ? WHERE id = ? AND group_id = ?").bind(JSON.stringify(tally), itemId, g.id).run();
-        shown.checkedDate = date;
-      }
-    }
-    item = (await groupcopies.groupCopy(ctx.env, g, itemId, info?.people)) ?? item;
-    const { admins: _, ...rest } = shown;
-    void _;
-    return { group: info, item, ...rest };
+    const got = await groupItem(ctx, g, itemId);
+    const { info } = got;
+    const src = groupSource(g);
+    const { admins, ...shown } = await comments(ctx, src, itemId, info?.people);
+    await recountPoll(ctx, src, itemId, got.item, shown);
+    if (got.item.event?.rrule) await groupItemDate(ctx, params, g, itemId, got.item, shown, admins);
+    // Read again: names learnt from the thread, and any count just kept.
+    const item = (await groupcopies.groupCopy(ctx.env, g, itemId, info?.people)) ?? got.item;
+    return { group: info, item, ...shown };
   });
 }
 
-/** The comments on a signed group's post or photo (its own list, `id`), read from the group and checked. */
-async function groupComments(ctx, g, id, people = []) {
-  const t = await readThread(ctx.env, ctx.url.origin, groupSource(g), id, { people });
-  if (t.error) return { thread: null, list: null, problem: t.error };
-  const read = t.entries.map((e) => ({ n: e.n, fp: e.fp, taken: e.taken, failed: e.state === "failed",
-    r: e.record ? { record: e.record, content: e.content } : null }));
-  const comments = itemComments(read, { item: id });
-  const name = (p) => t.names.get(p) ?? "Someone";
-  const photoLikes = t.likes ? { count: t.likes.count, names: t.likes.people.map(name) } : null;
-  const blocked = await blockedAmong(ctx.db, comments.map((c) => c.author));
-  for (const c of comments) {
-    c.blocked = blocked.has(c.author); // folded away (blocks.js)
-    if (c.author) c.name = name(c.author);
-    // How each is known here (names.js): "your friend", "not your friend Bob", a friend's new name.
-    if (c.author) Object.assign(c, t.tags.get(c.author));
-    // Removed by the group's owner, or one of its admins (lists.js GroupRules).
-    // …or by the group itself, clearing up after someone removed (grouphost.js clearUp).
-    if (c.removedBy) c.removedByName = c.removedBy === t.host ? "the group" : c.removedBy === t.owner ? `the group's owner, ${name(c.removedBy)}`
-      : t.admins.has(c.removedBy) ? `${name(c.removedBy)}, an admin` : name(c.removedBy);
-  }
-  await forgetGoneWords(ctx.db, comments);
-  // As on a friend's post: a friend's name leads to their page, and any other member can be asked to be friends.
-  const ties = await friendshipsOf(ctx.db, comments.map((c) => c.author));
-  for (const c of comments) c.tie = c.author ? ties.get(c.author) ?? null : null;
-  const me = await ownHost(ctx.env);
-  const problem = t.problem ? `${g.name}'s site sent a conversation that doesn't add up, so what's after that isn't shown.`
-    : t.changed ? `${g.name}'s site has changed this conversation since you last saw it.` : null;
-  const counted = read[0]?.n === 1 ? read.map((e) => ({ e, r: e.failed ? null : e.r })) : null; // as friendComments
-  return { thread: comments, list: { host: t.host, me: me?.person, seen: t.seen, mine: t.mine, commentsOff: t.commentsOff === true,
-    askVia: { group: g.id } }, problem, counted, admins: t.admins, photoLikes };
+/**
+ * A repeating event's date on its page: the date asked for (?date=), or its next, read from the group and checked
+ * too, and its answers counted from what's signed and kept on the copy. Says so on the page (`shown.problem`) if the
+ * group's site had them wrong, and which date it checked (`shown.checkedDate`).
+ */
+async function groupItemDate(ctx, params, g, itemId, item, shown, admins = new Set()) {
+  const asked = params.get("date");
+  const at = now();
+  const date = asked && hasDate(item.event, asked) ? asked
+    : ruleDates(item.event).find((d) => !item.event.skipped.includes(d) && dateOver(item.event, d) > at) ?? null;
+  const t = date ? await groupcopies.groupDate(ctx.env, ctx.url.origin, g, itemId, date, admins) : null;
+  if (!t || t.error) return;
+  if (t.problem) shown.problem ??= `${g.name}'s site sent answers for ${date} that don't add up, so what's after that isn't shown.`;
+  const copy = await ctx.db.prepare("SELECT tally FROM copies WHERE id = ? AND group_id = ?").bind(itemId, g.id).first();
+  const tally = JSON.parse(String(copy?.tally ?? "null")) ?? { answers: {} };
+  const said = tally.dates?.[date]?.answers ?? {};
+  const plain = (o) => JSON.stringify(Object.entries(o).map(([p, a]) => [p, a.answer]).sort());
+  if (plain(said) !== plain(t.answers)) shown.problem ??= `${g.name}'s site's answers for that date were wrong; these are counted from the answers themselves.`;
+  tally.dates = { ...tally.dates, [date]: { answers: Object.fromEntries(Object.entries(t.answers).map(([p, a]) => [p, { answer: a.answer, version: a.version }])),
+    off: t.off, list: t.seen ? { n: t.seen.n, head: t.seen.h } : null } };
+  await ctx.db.prepare("UPDATE copies SET tally = ? WHERE id = ? AND group_id = ?").bind(JSON.stringify(tally), itemId, g.id).run();
+  shown.checkedDate = date;
+}
+
+/** A photo in a signed group's post, among that post's photos (thread.js photoComments), with ✕ going back to where the post was (?back=, on this site). */
+export async function groupItemPhoto(ctx, params, id, itemId, index) {
+  return fromGroup(ctx, id, async (g) => {
+    const { info, item } = await groupItem(ctx, g, itemId);
+    const photo = await photoComments(ctx, groupSource(g), itemId, item, Number(index), info?.people);
+    if (!photo) throw new Error("That photo isn't there any more.");
+    const back = params.get("back") ? safeNext(params.get("back"), ctx.url) : `/groups/${g.id}#gi-${itemId}`;
+    return { group: info, item, index: Number(index), back, ...photo };
+  });
 }
 
 /** Changing an event the owner here added to a signed group. */
@@ -328,14 +291,10 @@ export async function groupItemEventFile(ctx, params, id, itemId) {
     const item = g.identity && (await groupcopies.groupCopy(ctx.env, g, itemId));
     if (!item?.event) throw new Error("That isn't an event.");
     const page = `${ctx.url.origin}/groups/${g.id}/posts/${item.id}`;
-    const body = icsFile(item.event, { uid: `${item.id}@${new URL(g.origin).host}`, url: page, about: [item.text, `${g.name}: ${page}`].filter(Boolean).join("\n\n") });
-    return new Response(body, { headers: { "Content-Type": "text/calendar; charset=utf-8",
-      "Content-Disposition": 'attachment; filename="event.ics"', "Cache-Control": "private, no-store" } });
+    return eventFile(item.event, { uid: `${item.id}@${new URL(g.origin).host}`, url: page, about: [item.text, `${g.name}: ${page}`].filter(Boolean).join("\n\n") });
   });
 }
 
-
-/** A photo in a group's post, among that post's photos, with ✕ going back to where the post was (?back=, on this site). */
 
 /** A group's calendar: events to come, and adding one. */
 export async function groupCalendar(ctx, params, id) {

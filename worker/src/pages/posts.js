@@ -1,20 +1,14 @@
 // Posts' own pages (routes.js): the owner's signed posts and events, and friends' signed posts and photos, each read
 // and checked from where it's kept.
 import { diaryData } from "../posts/diary.js";
-import { likedHere } from "../posts/likes.js";
-import { blockedAmong } from "../friends/blocks.js";
-import { friendshipsOf } from "../friends/friendship.js";
 import { friendItem } from "../friends/friendcopies.js";
-import { readThread } from "../copies/readthread.js";
 import { friendSource } from "../copies/sources.js";
 import { pullItems, refreshLinks } from "../friends/friendpull.js";
-import { workOut } from "../posts/itemkinds.js";
 import { loadThread, ownItem, ownItemsWhere, thread as itemComments } from "../posts/items.js";
-import { icsFile } from "../posts/calendar.js";
 import { safeNext } from "../owner/auth.js";
 import { peopleShown } from "../signed/names.js";
 import { all, first } from "./data.js";
-import { ownHost } from "../owner/owner.js";
+import { comments, eventFile, photoComments, recountPoll } from "./thread.js";
 import { friendSql } from "../copies/predicates.js";
 
 /** A friend's signed post (friendcopies.js), its comments read from their site and checked. */
@@ -32,70 +26,22 @@ export async function friendItemPost(ctx, params, connectionId, id) {
     item = await friendItem(ctx.db, connection.id, id);
     if (!item) return null;
   }
-  const shown = await friendComments(ctx, connection, id);
-  // A poll counted again from its checked list (polls are public: anyone who can see one can count it), and kept, so
-  // Home shows what was counted here; if the host's totals were different, the page says so.
-  if (item.poll && shown.counted) {
-    const worked = workOut(shown.counted, { id, author: item.author });
-    const ordered = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).sort()));
-    if (item.tally && ordered(item.tally.votes ?? {}) !== ordered(worked.tally.votes)) {
-      shown.problem ??= `${connection.name}'s site's totals were wrong; these are counted from the votes themselves.`;
-    }
-    await ctx.db.prepare("UPDATE copies SET tally = ? WHERE id = ? AND connection_id = ?").bind(JSON.stringify(worked.tally), id, connection.id).run();
-  }
+  const src = friendSource(connection);
+  const shown = await comments(ctx, src, id);
+  await recountPoll(ctx, src, id, item, shown);
   // Read again: names learnt from the thread (readthread.js readThread), and any count just kept.
   item = (await friendItem(ctx.db, connection.id, id)) ?? item;
   return { item, ...shown };
 }
 
-/**
- * Comments in a conversation just read that were deleted or removed: their words go from Notifications too, as they
- * have from the conversation (security review 2026-11 L16).
- */
-export async function forgetGoneWords(db, comments) {
-  const gone = comments.filter((c) => c.state === "deleted" || c.state === "removed" || c.state === "gone").map((c) => c.fp).filter(Boolean);
-  if (gone.length) await db.prepare("UPDATE notices SET text = NULL WHERE fp IN (SELECT value FROM json_each(?)) AND text IS NOT NULL").bind(JSON.stringify(gone)).run();
-}
-
-/** The comments on a friend's signed post or photo (its own list, `id`), read from their site and checked. */
-export async function friendComments(ctx, connection, id) {
-  const t = await readThread(ctx.env, ctx.url.origin, friendSource(connection), id);
-  if (t.error) return { thread: null, list: null, problem: t.error };
-  const read = t.entries.map((e) => ({ n: e.n, fp: e.fp, taken: e.taken, failed: e.state === "failed",
-    r: e.record ? { record: e.record, content: e.content } : null }));
-  const comments = itemComments(read, { item: id });
-  const names = new Map(t.entries.filter((e) => e.by).map((e) => [e.by, e.name]));
-  // How each is known here (names.js): "friend of Ann", "not your friend Bob", a friend's new name.
-  const tags = new Map(t.entries.filter((e) => e.by).map((e) => [e.by, { label: e.label, warn: e.warn, renamed: e.renamed }]));
-  const blocked = await blockedAmong(ctx.db, comments.map((c) => c.author));
-  // How the owner here stands with each commenter: a friend's name leads to their page; anyone else can be asked to be
-  // friends through this friend (introductions.js passOnAsk; views/items.js commenterName).
-  await forgetGoneWords(ctx.db, comments);
-  const ties = await friendshipsOf(ctx.db, comments.map((c) => c.author));
-  for (const c of comments) { c.name = names.get(c.author) ?? "Someone"; Object.assign(c, tags.get(c.author)); c.blocked = blocked.has(c.author); if (c.removedBy) c.removedByName = names.get(c.removedBy) ?? null; c.tie = ties.get(c.author) ?? null; }
-  const me = await ownHost(ctx.env);
-  const problem = t.problem ? `${connection.name}'s site sent a conversation that doesn't add up, so what's after that isn't shown.`
-    : t.changed ? `${connection.name}'s site has changed this conversation since you last saw it.` : null;
-  // What was checked, for counting a poll again (only from the start: a thread read from a checkpoint can't be). In one
-  // that doesn't add up, only what's before the break: never the host's own totals, which may count what's after it.
-  const counted = read[0]?.n === 1 ? read.map((e) => ({ e, r: e.failed ? null : e.r })) : null;
-  return { thread: comments, list: { host: t.host, me: me?.person, seen: t.seen, mine: t.mine, commentsOff: t.commentsOff === true,
-    askVia: connection.reached_at ? { through: connection.id } : null }, problem, counted };
-}
-
-/** A photo in a friend's signed post, from the post: its own comments, read from their site. */
+/** A photo in a friend's signed post, from the post: its own comments, read from their site (thread.js photoComments). */
 export async function friendItemPhoto(ctx, params, connectionId, id, index) {
   const connection = await first(ctx.db, `SELECT * FROM connections WHERE id = ? AND ${friendSql()}`, [Number(connectionId)]);
   const item = connection && (await friendItem(ctx.db, connection.id, id));
-  const at = Number(index);
-  if (!item || !(at >= 1 && at <= item.photos.length) || !item.photos[at - 1]?.item) return null;
+  const photo = item && (await photoComments(ctx, friendSource(connection), id, item, Number(index)));
+  if (!photo) return null;
   const back = params.get("back") ? safeNext(params.get("back"), ctx.url) : `/#fi${connection.id}-${id}`;
-  // A post with one photo: its photo's page is the post's, with the post's comments (as Facebook does).
-  const onPost = item.photos.length === 1 ? await friendComments(ctx, connection, id) : null;
-  const photo = item.photos[at - 1].item;
-  return { item, index: at, back, ...(await friendComments(ctx, connection, photo)),
-    photoLiked: (await likedHere(ctx.db, [photo])).has(photo), // the heart on it, filled if the owner here likes it (likes.js)
-    ...(onPost && { postThread: onPost.thread && { thread: onPost.thread, list: onPost.list }, postProblem: onPost.problem }) };
+  return { item, index: Number(index), back, ...photo };
 }
 
 /** One of the owner's own signed posts (items.js), with its comments. */
@@ -104,10 +50,10 @@ export async function itemPost(ctx, params, id) {
   if (!item) return null;
   const list = await loadThread(ctx.env, id);
   if (!list) return null;
-  const comments = itemComments(list.entries, { item: id });
+  const thread = itemComments(list.entries, { item: id });
   // Friends by the name the owner approved, and a friend's new name (names.js).
-  const { names, tags } = await peopleShown(ctx.db, comments.flatMap((c) => [c.author, c.removedBy]), { me: item.author });
-  for (const c of comments) { if (c.author) { c.name = names.get(c.author) ?? "Someone"; Object.assign(c, tags.get(c.author)); } if (c.removedBy) c.removedByName = names.get(c.removedBy) ?? null; }
+  const { names, tags } = await peopleShown(ctx.db, thread.flatMap((c) => [c.author, c.removedBy]), { me: item.author });
+  for (const c of thread) { if (c.author) { c.name = names.get(c.author) ?? "Someone"; Object.assign(c, tags.get(c.author)); } if (c.removedBy) c.removedByName = names.get(c.removedBy) ?? null; }
   // An event's page: friends who could still be invited (those with an identity: a signed invitation names them).
   if (item.event) {
     const asked = new Set(item.event.guests.map((g) => g.id));
@@ -125,7 +71,7 @@ export async function itemPost(ctx, params, id) {
       item.audience.changed = now_.length !== then.size || now_.some((m) => !then.has(m));
     }
   }
-  return { item, thread: comments, list: { ...item.list, seen: list.seen } };
+  return { item, thread, list: { ...item.list, seen: list.seen } };
 }
 
 /** Changing the owner's own signed event. */
@@ -135,10 +81,6 @@ export async function itemEventEdit(ctx, params, id) {
   const list = await loadThread(ctx.env, id);
   return list ? { item, list: { ...item.list, seen: list.seen } } : null;
 }
-
-/** A calendar file for an event: `e` as pages show it, its page here, and who it's from. */
-export const eventFile = (e, { uid, url, about }) => new Response(icsFile({ ...e, all_day: e.all_day ? 1 : 0 }, { uid, url, about }), {
-  headers: { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": 'attachment; filename="event.ics"', "Cache-Control": "private, no-store" } });
 
 /** The owner's own signed event as a calendar file. */
 export async function itemEventFile(ctx, params, id) {
