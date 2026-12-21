@@ -3,7 +3,7 @@
 // shape of like records, an audience's fingerprint, and birthday posts a site signs.
 import { pathToFileURL } from "node:url";
 const { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment, messageOf, placeOf, parseRecord,
-  ownerMain, TABS, attempt, background, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, recordOf, readJson, handleBlocks, handleMutes, signed, pollTrouble, answered, isSaid, Refusal, ownAnswerInTally } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+  ownerMain, TABS, attempt, background, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, recordOf, readJson, handleBlocks, handleMutes, signed, pollTrouble, answered, isSaid, Refusal, ownAnswerInTally, gonePage, pageEnd } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 let failed = 0;
 const check = (name, ok, extra = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && extra ? `  (${extra})` : ""}`); };
 const at = (zone, year, month, day, hour = 0, minute = 0) => zonedMoment({ year, month, day, hour, minute }, zone);
@@ -189,6 +189,23 @@ check("pollTrouble: a poll as the site keeps one is fine, anything else says why
   const fresh = ownAnswerInTally(null, { kind: "answer", author: me, date: "2027-01-11" }, { answer: "going" }, { bytes: "not a receipt" });
   check("…a date nobody had answered starts empty; a receipt that doesn't read leaves its list unknown",
     fresh.dates["2027-01-11"].answers.ME.answer === "going" && fresh.dates["2027-01-11"].list === null && fresh.dates["2027-01-11"].off === null);
+}
+
+// --- where a reader's next ask starts, after a page of posts since (signed/listhost.js) --------------------------------
+{
+  const rows = (...times) => times.map((t) => ({ changed_at: t }));
+  const end = (since, r, more, goneCut, at = 1000) => pageEnd({ since, rows: r, more, goneCut, at });
+  check("pageEnd: nothing new stays where it was", end(100, [], false, null) === 100);
+  check("…a first ask with nothing stays at 0", end(0, [], false, null) === 0);
+  check("…up to the last change sent", end(100, rows(300, 500), false, null) === 500);
+  check("…but never this second, which may change again", end(100, rows(300, 1000), false, null) === 999);
+  check("…with more to come, the last change sent, even this second", end(100, rows(300, 1000), true, null) === 1000);
+  check("…deletions cut short: just before the last second of them sent", end(100, rows(300), false, 700) === 699);
+  check("…and never past the posts still to come", end(100, rows(300, 500), true, 700) === 500 && end(100, rows(300, 800), true, 700) === 699);
+  check("…a second with more deletions than a page is moved past, not asked for again", end(100, [], false, 101) === 101);
+  const page = gonePage([{ id: "a", at: 5 }, { id: "b", at: 6 }, { id: "c", at: 7 }], 2);
+  check("gonePage: a page of deletions, and the time of the last one sent when there were more", page.gone.join() === "a,b" && page.goneCut === 6);
+  check("…with no more, no cut", gonePage([{ id: "a", at: 5 }], 2).goneCut === null && gonePage([], 2).gone.length === 0);
 }
 
 console.log(failed ? `\n${failed} failed` : "\nAll logic checks passed");

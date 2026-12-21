@@ -258,6 +258,35 @@ export async function tombstoneDates(db, item, at = Math.floor(Date.now() / 1000
   ]);
 }
 
+// ---- A page of posts changed since a reader last asked (GET /_p/items?since), by a person's site or a group's ------
+
+/**
+ * Deletions since, as read (oldest first, one more than a page, each {id, at}), cut to a page: the ids sent, and, if
+ * there were more than a page, the time of the last one sent (`goneCut`), else null.
+ * @param {{ id: any, at: any }[]} deleted @param {number} page
+ */
+export function gonePage(deleted, page) {
+  return { gone: deleted.slice(0, page).map((g) => String(g.id)), goneCut: deleted.length > page ? Number(deleted[page - 1].at) : null };
+}
+
+/**
+ * `until`: where the reader's next ask starts (its next `since`), after a page of posts changed since `since` (`rows`,
+ * oldest change first, each with `changed_at`; `more`: there were more than a page) and deletions (`goneCut`: gonePage's).
+ * Up to the last change sent, but never this second (`at`, now): something changing later this second would otherwise
+ * be missed, as times are to the second, so the next ask covers this second again (taking a copy twice is harmless).
+ * Cut short by deletions: up to just before the last second of them sent, with every post changed by then sent too. A
+ * second with more deletions than a page, if there ever were one, is moved past, not asked for again. Pure.
+ * @param {{ since: number, rows: { changed_at: any }[], more: boolean, goneCut: number | null, at: number }} page
+ */
+export function pageEnd({ since, rows, more, goneCut, at }) {
+  let until = more ? Number(rows.at(-1)?.changed_at) : Math.min(Number(rows.at(-1)?.changed_at ?? since), Math.max(since, at - 1));
+  if (goneCut !== null) {
+    const goneDone = goneCut - 1 > since ? goneCut - 1 : goneCut;
+    until = more ? Math.min(until, goneDone) : goneDone;
+  }
+  return until;
+}
+
 // ---- What a reader needs to check what's sent: the identities and delegations behind it --------------------------
 // Sent with posts, lists and notes, by a person's site and a group's alike: read from this site's own tables (the
 // owner's, and those it has learnt from others).

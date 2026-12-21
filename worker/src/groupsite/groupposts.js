@@ -35,7 +35,7 @@ import { signedLink } from "../move/facebookfriends.js";
 import { groupHasGone, groupObject, isAdmin, theGroup } from "./groupstate.js";
 import { copyPhotos, GROUP_BYTES, PHOTO_BYTES, THUMB_BYTES } from "./groupphotos.js";
 import { groupLabels, membersAmong, signedMember, theirs, waitingAnswer } from "./groupmembers.js";
-import { DAILY_RECORDS_SAID, delegationsFor, entryRecords, learntSince, overDailyRecords, peopleFor, readList, signingKeyOf, takeRecord, tombstone, tombstoneDates } from "../signed/listhost.js";
+import { DAILY_RECORDS_SAID, delegationsFor, entryRecords, gonePage, learntSince, overDailyRecords, pageEnd, peopleFor, readList, signingKeyOf, takeRecord, tombstone, tombstoneDates } from "../signed/listhost.js";
 import { eventTrouble } from "../posts/itemkinds.js";
 import { pollTrouble } from "../posts/polls.js";
 import { itemGone, keepKnown, kindPlan, lookupsFor, photosOf, refreshDate, refreshItem, sentRecord, withDelegation } from "../posts/items.js";
@@ -165,20 +165,13 @@ export async function handleGroupItems(request, env, url) {
     const acting = [...new Set(items.flatMap((i) => i.records.map((x) => recordOf(x.sent)))
       .filter((r) => r?.kind === "calloff" && r.author !== self.owner).map((r) => r.author))];
     const roles = acting.length ? await roleProofs(env, self, acting) : {};
-    // Deleted since, oldest first, GONE_PAGE at a time (the rest at the next ask: `until` stops before the last second
-    // sent, so none of that second is missed). None on a member's first ask, which has nothing to take away.
-    const deleted = before || only || !since ? [] : (await db.prepare(`SELECT id, deleted_at FROM lists WHERE deleted_at > ? AND instr(id, '/') = 0
+    // Deleted since, oldest first, GONE_PAGE at a time (the rest at the next ask: listhost.js pageEnd). None on a
+    // member's first ask, which has nothing to take away.
+    const deleted = before || only || !since ? [] : (await db.prepare(`SELECT id, deleted_at AS at FROM lists WHERE deleted_at > ? AND instr(id, '/') = 0
       ORDER BY deleted_at, id LIMIT ?`).bind(since, GONE_PAGE + 1).all()).results;
-    const gone = deleted.slice(0, GONE_PAGE).map((g) => String(g.id));
-    const goneCut = deleted.length > GONE_PAGE ? Number(deleted[GONE_PAGE - 1].deleted_at) : null;
-    // As friendhost.js: never up to this very second, so a change later this second isn't missed.
-    let until = before || only ? null : more ? Number(rows.at(-1).changed_at) : Math.min(Number(rows.at(-1)?.changed_at ?? since), Math.max(since, now() - 1));
-    // Cut short: up to just before the last second of them sent (with every post changed by then sent too: when they all
-    // were, that far). A second with more deletions than a page, if there ever were one, is moved past, not asked for again.
-    if (goneCut !== null && until !== null) {
-      const goneDone = goneCut - 1 > since ? goneCut - 1 : goneCut;
-      until = more ? Math.min(until, goneDone) : goneDone;
-    }
+    const { gone, goneCut } = gonePage(deleted, GONE_PAGE);
+    // Where the member's next ask starts: none for an older page or one post, which aren't a pull.
+    const until = before || only ? null : pageEnd({ since, rows, more, goneCut, at: now() });
     const andMore = more || goneCut !== null;
     const keys = [...items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]), ...Object.values(roles).flatMap((p) => [p.join, p.role])].map(signingKeyOf);
     const authors = items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map((x) => recordOf(x)?.author).filter(Boolean);
