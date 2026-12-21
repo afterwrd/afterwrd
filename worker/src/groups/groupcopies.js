@@ -11,13 +11,11 @@
 //     POST /_groups/<id>/items/<item>/records   form: sent (JSON), back: a comment, edit, delete, vote, answer, end,
 //                                               change, or (an admin) remove or calloff
 // - notes from the group (POST /_p/notes): groupnotesin.js receiveGroupNote.
-import { ownDelegation, stampOwnRecord } from "../owner/keys.js";
 import { likedHere } from "../posts/likes.js";
 import { EDIT_SECONDS, MAX_GROUP_PHOTOS, rateWindow } from "../base/limits.js";
 import { blockedAmong } from "../friends/blocks.js";
 import { mutedAmong } from "../friends/mutes.js";
-import { busyText, busyUntil, isDuplicate } from "../signed/calls.js";
-import { ANSWERS } from "../posts/calendar.js";
+import { busyText, busyUntil } from "../signed/calls.js";
 import { dateTally } from "../posts/itemkinds.js";
 import { allowedFrom, copyFromRow, countFrom, eventMayFall, forgetCopy, keepFrom, LINKS_AGAIN, linksRunningOut, trimSource } from "../copies/copies.js";
 import { identityState, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
@@ -28,18 +26,17 @@ import { groupGoneHere, refresh } from "./membership.js";
 import { membersAgain } from "./groupjoin.js";
 import { namesListed, parseGroup } from "./groupparse.js";
 import { checkPhotos, removeUnusedFiles } from "../posts/photofiles.js";
-import { checkReceiptsFrom, queueReceipts } from "../copies/receipts.js";
+import { checkReceiptsFrom } from "../copies/receipts.js";
 import { friendsAmong } from "../signed/names.js";
-import { compareMine, keepSent as keepSentAs, TAKEN_SQL, willRetry } from "../friends/sentchecks.js";
+import { compareMine, keepSent, TAKEN_SQL } from "../friends/sentchecks.js";
+import { passBody, relayForm, signedToPass } from "../copies/relay.js";
 import { checkRecord } from "../signed/recordcheck.js";
 import { signedFile } from "../posts/share.js";
-import { backTo } from "../owner/auth.js";
-import { messagePage } from "../views/pages.js";
 import { recordOf } from "../../public/static/records.js";
 import { decode, fromB64url } from "../../public/static/signed.js";
-import { htmlResponse, isId, now, Refusal, withoutKeys } from "../base/util.js";
+import { isId, now, Refusal, withoutKeys } from "../base/util.js";
 import { chargedTo, keepGroupUsage } from "../base/allowances.js";
-import { ownHost, ownProfile } from "../owner/owner.js";
+import { ownHost } from "../owner/owner.js";
 import { CLOSE_SECONDS, groupSignedSql } from "../copies/predicates.js";
 import { attempt } from "../base/errors.js";
 import { callSource, groupSource } from "../copies/sources.js";
@@ -390,24 +387,6 @@ export async function copyRules(env, group, data) {
   return { owner, admins: owner ? await checkRoles(env, group, owner, data.roles, data.delegations) : new Set() };
 }
 
-/** The owner's signed record, with the delegation behind it and their signed name, ready to pass on to `group`. */
-async function ready(env, group, sent, check) {
-  const me = await ownHost(env);
-  const record = recordOf(sent);
-  if (!me || !record || record.author !== me.person || record.host !== group.identity || !check(record)) throw new Refusal("That didn't work. Try again.");
-  const delegation = await ownDelegation(env.DB, record.key);
-  if (!delegation) throw new Refusal("This browser can't sign for you any more. Sign out and sign in again.");
-  const profile = await ownProfile(env.DB);
-  // `sent` as it goes: stamped by this site (keys.js stampOwnRecord).
-  return { record, sent: await stampOwnRecord(env, sent), delegation, ...(profile && { profile }) };
-}
-
-/**
- * Keeps the owner's own copy of what they sent a group, with the group's receipt. `item` is the list it's on (lists.js
- * listOf): for one date of a repeating event, that date's, so the owner's next answer to it follows this one (prev).
- */
-const keepSent = (env, record, sent, receipt, error = null) => keepSentAs(env, { record, sent, receipt, error });
-
 /**
  * POST /_groups/<id>/items: the owner's new post (or event) in `group`, signed by the composer, its photos (uploaded
  * here first: `files`) sent as signed links for the group to copy, then let go here. Returns {id}.
@@ -421,20 +400,21 @@ export async function postSigned(env, url, group, body) {
       const trouble = await checkPhotos(env, files, MAX_GROUP_PHOTOS);
       if (trouble) throw new Refusal(trouble);
     }
-    const post = await ready(env, group, body?.sent, (r) => r.kind === "item");
+    const pass = (sent) => signedToPass(env, sent, { host: String(group.identity), accepts: (r) => r.kind === "item" });
+    const post = await pass(body?.sent);
     const photosSent = [];
-    for (const p of photos) photosSent.push((await ready(env, group, p, (r) => r.kind === "item")).sent);
+    for (const p of photos) photosSent.push((await pass(p)).sent);
     const links = await Promise.all(files.map(async (f) => ({ src: await signedFile(env, url.origin, f.hash), thumbSrc: await signedFile(env, url.origin, f.thumb_hash) })));
     let reply;
     try {
-      reply = await callSource(env, url.origin, groupSource(group), "/_p/items", { sent: post.sent, photos: photosSent, files: links, delegation: post.delegation, ...(post.profile && { profile: post.profile }) });
+      reply = await callSource(env, url.origin, groupSource(group), "/_p/items", { ...passBody(post), photos: photosSent, files: links });
     } catch (error) {
       // Kept if the group may have taken it (sentchecks.js).
-      await keepSent(env, post.record, post.sent, null, error);
+      await keepSent(env, { record: post.record, sent: post.sent, error });
       throw new Refusal(`Couldn't post in ${group.name}: ${error.message}`);
     }
-    const id = await keepSent(env, post.record, post.sent, reply.receipt ?? null);
-    for (const p of photosSent) await keepSent(env, recordOf(p), p, null);
+    const id = await keepSent(env, { record: post.record, sent: post.sent, receipt: reply.receipt ?? null });
+    for (const p of photosSent) await keepSent(env, { record: recordOf(p), sent: p });
     // Asked again when the group's page opens, which shows it.
     await env.DB.prepare("UPDATE groups SET items_checked_at = 0 WHERE id = ?").bind(group.id).run();
     return { id };
@@ -444,67 +424,12 @@ export async function postSigned(env, url, group, body) {
   }
 }
 
-/** POST /_groups/<id>/items/<item>/records: the owner's signed record on a group's post, passed on. */
-export async function relayToGroup(request, env, url, group, id) {
-  const form = await request.formData().catch(() => new FormData());
-  const back = backTo(form, url, `/groups/${group.id}`);
-  const refused = (message, status = 400) => htmlResponse(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), status);
-  let sent = null;
-  try { sent = JSON.parse(String(form.get("sent") ?? "")); } catch {}
-  if (!sent) return refused("This browser can't sign for you yet. Choose Let this browser sign, on Home or in Your devices.");
-  let ready_;
-  try { ready_ = await ready(env, group, sent, (r) => r.item === id && r.kind !== "item"); } catch (error) {
-    if (!(error instanceof Refusal)) throw error; // a fault is logged (errors.js), not shown as words
-    return refused(error.message);
-  }
-  const { record } = ready_;
-  sent = ready_.sent;
-  let answer;
-  try {
-    answer = await callSource(env, url.origin, groupSource(group), "/_p/records", { sent, delegation: ready_.delegation, ...(ready_.profile && { profile: ready_.profile }) });
-  } catch (error) {
-    // Kept if it may have been taken, or is a delete to send again (sentchecks.js).
-    await keepSent(env, record, sent, null, error);
-    if (isDuplicate(error)) answer = {};
-    else return refused(`Couldn't send it: ${String(error.message).replace(/\.$/, "")}.${willRetry(record)}`);
-  }
-  const fp = await keepSent(env, record, sent, answer.receipt ?? null);
-  // Those it mentions are sent the group's receipt too, from here (receipts.js).
-  if (answer.receipt) await queueReceipts(env, url.origin, record, fp);
-  const db = env.DB;
-  if (answer.deleted) {
-    await db.prepare("DELETE FROM copies WHERE id = ? AND group_id = ?").bind(id, group.id).run();
-    return Response.redirect(`${url.origin}/groups/${group.id}`, 303);
-  }
-  // The owner's own vote or answer, in their copy's totals at once (the group's are asked for again when it opens).
-  if (record.kind === "vote" || record.kind === "answer") {
-    const copy = await db.prepare("SELECT tally FROM copies WHERE id = ? AND group_id = ?").bind(id, group.id).first();
-    const content = sent.content ? decode(fromB64url(sent.content)) : null;
-    if (copy && content) {
-      const tally = JSON.parse(String(copy.tally ?? "null")) ?? (record.kind === "vote" ? { votes: {}, ended_at: null } : { answers: {} });
-      if (record.kind === "vote") {
-        const mask = (Array.isArray(content.choices) ? content.choices : []).reduce((m, i) => (Number.isInteger(i) && i >= 0 && i < 10 ? m | (1 << i) : m), 0);
-        tally.votes ??= {};
-        if (mask) tally.votes[record.author] = mask;
-        else delete tally.votes[record.author];
-      } else if (ANSWERS.includes(content.answer) && record.date) {
-        // One date of a repeating event: that date's answers, and where its list is up to now (the receipt).
-        const took = answer.receipt?.bytes ? decode(fromB64url(answer.receipt.bytes)) : null;
-        const day = tally.dates?.[record.date] ?? { answers: {}, off: null, list: null };
-        day.answers = { ...day.answers, [record.author]: { answer: content.answer, version: record.version ?? null } };
-        if (Number.isSafeInteger(took?.n) && typeof took.head === "string") day.list = { n: took.n, head: took.head };
-        tally.dates = { ...tally.dates, [record.date]: day };
-      } else if (ANSWERS.includes(content.answer)) {
-        tally.answers ??= {};
-        tally.answers[record.author] = { answer: content.answer, version: record.version ?? null };
-      }
-      await db.prepare("UPDATE copies SET tally = ? WHERE id = ? AND group_id = ?").bind(JSON.stringify(tally), id, group.id).run();
-    }
-  }
-  await db.prepare("UPDATE groups SET items_checked_at = 0 WHERE id = ?").bind(group.id).run();
-  back.hash = record.date && back.pathname.endsWith(`/posts/${id}`) ? `d-${record.date}` : `gi-${id}`;
-  return Response.redirect(back.href, 303);
-}
+/** POST /_groups/<id>/items/<item>/records: the owner's signed record on a group's post, passed on (relay.js). */
+export const relayToGroup = (request, env, url, group, id) => relayForm(request, env, url, groupSource(group), id, {
+  fallback: `/groups/${group.id}`,
+  // One date of a repeating event, on its post's page: back at that date.
+  hash: (record, back) => (record.date && back.pathname.endsWith(`/posts/${id}`) ? `d-${record.date}` : `gi-${id}`),
+});
 
 /**
  * One date of a repeating event, read from the group and checked: its list (lists.js dateList), under the

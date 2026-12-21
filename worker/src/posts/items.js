@@ -17,6 +17,7 @@ import { cleanText, htmlResponse, ID_PATTERN, json, now, Refusal, readJson } fro
 import { queueChangeNotes, queueCommentNote, queueItemNote } from "../copies/notes.js";
 import { CHANGE_SECONDS, dateTally, eventShown, eventTrouble, pollShown, workOut } from "./itemkinds.js";
 import { dateList } from "../signed/lists.js";
+import { CANT_SIGN_YET, signedForm } from "../copies/relay.js";
 import { ANSWERS, cleanEvent, eventChanged, finishedAt, hasDate, onDate, ruleDates } from "./calendar.js";
 import { choicesMask, pollTrouble } from "./polls.js";
 import { markRemoved } from "../groupsite/reports.js";
@@ -189,13 +190,9 @@ export async function handleItems(request, env, url, owner) {
   }
   const on = ITEM_RECORDS_RE.exec(url.pathname);
   if (on) {
-    const form = await request.formData().catch(() => new FormData());
-    const back = backTo(form, url);
-    const parse = (name) => { try { return JSON.parse(String(form.get(name) ?? "")); } catch { return null; } };
-    const sent = parse("sent");
-    const refused = (message) => htmlResponse(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), 400);
+    const { form, back, sent, field: parse, refused } = await signedForm(request, url);
     if (!host) return refused("Set up signing first, in Your devices.");
-    if (!sent) return refused("This browser can't sign for you yet. Choose Let this browser sign, on Home or in Your devices.");
+    if (!sent) return refused(CANT_SIGN_YET);
     if (on[2] === "remove-photo") {
       const answer = await removePhoto(env, host, on[1], sent, parse("change"));
       if (answer.refused) return refused(answer.refused);

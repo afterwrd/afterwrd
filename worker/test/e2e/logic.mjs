@@ -3,7 +3,7 @@
 // shape of like records, an audience's fingerprint, and birthday posts a site signs.
 import { pathToFileURL } from "node:url";
 const { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment, messageOf, placeOf, parseRecord,
-  ownerMain, TABS, attempt, background, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, recordOf, readJson, handleBlocks, handleMutes, signed, pollTrouble, answered, isSaid, Refusal } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+  ownerMain, TABS, attempt, background, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, recordOf, readJson, handleBlocks, handleMutes, signed, pollTrouble, answered, isSaid, Refusal, ownAnswerInTally } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 let failed = 0;
 const check = (name, ok, extra = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && extra ? `  (${extra})` : ""}`); };
 const at = (zone, year, month, day, hour = 0, minute = 0) => zonedMoment({ year, month, day, hour, minute }, zone);
@@ -161,6 +161,35 @@ check("pollTrouble: a poll as the site keeps one is fine, anything else says why
   && pollTrouble({ options: ["a"], multiple: 0, closes_at: null }) === "A poll needs at least two options."
   && pollTrouble({ options: ["a", "A"], multiple: 0, closes_at: null }) === "Each option needs to be different."
   && pollTrouble({ options: [" a ", "b"], multiple: 0, closes_at: null }) === "That poll isn't as written.");
+
+// --- the owner's own vote or answer, in their copy's totals at once (copies/relay.js) ---------------------------------
+{
+  const me = "ME", other = "OTHER";
+  const vote = (choices) => ownAnswerInTally(null, { kind: "vote", author: me }, { choices });
+  check("ownAnswerInTally: a vote on a poll with no totals yet is the chosen options as a mask",
+    JSON.stringify(vote([0, 2])) === JSON.stringify({ votes: { ME: 5 }, ended_at: null }), JSON.stringify(vote([0, 2])));
+  check("…options outside 0 to 9, or not whole numbers, are left out", vote([2, 10, -1, 1.5, "3", null]).votes.ME === 4);
+  const before = { votes: { ME: 1, OTHER: 2 }, ended_at: null };
+  const none = ownAnswerInTally(before, { kind: "vote", author: me }, { choices: [] });
+  check("…choosing nothing takes the owner's vote back, and leaves others'", !("ME" in none.votes) && none.votes.OTHER === 2);
+  check("…and the totals it was given are left as they were", before.votes.ME === 1);
+  const going = ownAnswerInTally({ answers: { [other]: { answer: "no", version: 1 } } }, { kind: "answer", author: me, version: 3 }, { answer: "going" });
+  check("ownAnswerInTally: an answer to an event, with the version it answered", going.answers.ME.answer === "going" && going.answers.ME.version === 3
+    && going.answers.OTHER.answer === "no");
+  check("…an answer that isn't going, maybe or no changes nothing", ownAnswerInTally(null, { kind: "answer", author: me }, { answer: "yes" }) === null);
+  check("…nor does a record that isn't a vote or an answer, or one with no content",
+    ownAnswerInTally(null, { kind: "comment", author: me }, { answer: "going" }) === null && ownAnswerInTally(null, { kind: "vote", author: me }, null) === null);
+  const receipt = { bytes: signed.b64url(encode({ n: 7, head: "h7" })) };
+  const dated = ownAnswerInTally({ answers: {}, dates: { "2027-01-04": { answers: { [other]: { answer: "maybe", version: null } }, off: null, list: { n: 2, head: "h2" } } } },
+    { kind: "answer", author: me, date: "2027-01-04" }, { answer: "no" }, receipt);
+  const day = dated.dates["2027-01-04"];
+  check("ownAnswerInTally: one date of a repeating event: that date's answers, the event's left alone", day.answers.ME.answer === "no"
+    && day.answers.OTHER.answer === "maybe" && Object.keys(dated.answers).length === 0);
+  check("…and where the date's list is up to, from the host's receipt", day.list.n === 7 && day.list.head === "h7");
+  const fresh = ownAnswerInTally(null, { kind: "answer", author: me, date: "2027-01-11" }, { answer: "going" }, { bytes: "not a receipt" });
+  check("…a date nobody had answered starts empty; a receipt that doesn't read leaves its list unknown",
+    fresh.dates["2027-01-11"].answers.ME.answer === "going" && fresh.dates["2027-01-11"].list === null && fresh.dates["2027-01-11"].off === null);
+}
 
 console.log(failed ? `\n${failed} failed` : "\nAll logic checks passed");
 process.exit(failed ? 1 : 0);

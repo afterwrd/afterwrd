@@ -8,19 +8,18 @@
 //   POST /_groups/<id>/records   {sent}: an approve, remove, role, leave or (its owner) close, passed on
 // And a group calls this site's /_member/… with signed calls (signedGroup). Every call to a group goes through
 // callGroup, and the owner here's role in one is worked out from what's signed (signedRole).
-import { callFriend, isDuplicate } from "../signed/calls.js";
+import { callFriend } from "../signed/calls.js";
 import { checkCall } from "../signed/signedcalls.js";
 import { fetchIdentity, hostingKeyFor, identityState, learnPeopleIn, signersIn } from "../signed/identities.js";
 import { checkList } from "../signed/lists.js";
 import { fitToKeep, keepThread, keptList } from "../copies/threads.js";
 import { MemberRules } from "../groupsite/memberrules.js";
-import { ownDelegation, stampOwnRecord } from "../owner/keys.js";
-import { recordOf } from "../../public/static/records.js";
 import { decode, fromB64url } from "../../public/static/signed.js";
 import { cleanName, idOrNull, isId, now, Refusal } from "../base/util.js";
-import { keepSent as keepSentAs, TAKEN_SQL, willRetry } from "../friends/sentchecks.js";
+import { keepSent, TAKEN_SQL } from "../friends/sentchecks.js";
+import { passBody, passOn, signedToPass } from "../copies/relay.js";
 import { admit } from "../base/allowances.js";
-import { ownerName, ownHost, ownOrigin, ownProfile } from "../owner/owner.js";
+import { ownerName, ownHost, ownOrigin } from "../owner/owner.js";
 import { groupJoinedSql, groupSignedSql, isAdmin } from "../copies/predicates.js";
 import { callSite, linkTarget } from "../signed/sites.js";
 import { text, unexpected } from "./groupparse.js";
@@ -36,35 +35,20 @@ export async function joinPoint(env, info) {
   return { host: info.person, item: info.person, seen: info.members ?? null, prev: await lastSent(env.DB, info.person), name: await ownerName(env.DB) };
 }
 
-/** The owner's signed record, with the delegation behind it, ready to pass on; throws a Refusal if it can't be. */
-async function ready(env, sent, kinds, list) {
-  const me = await ownHost(env);
-  const record = recordOf(sent);
-  if (!me || !record || record.author !== me.person || !kinds.includes(record.kind) || record.item !== list || record.host !== list) {
-    throw new Refusal("That didn't work. Try again.");
-  }
-  const delegation = await ownDelegation(env.DB, record.key);
-  if (!delegation) throw new Refusal("This browser can't sign for you any more. Sign out and sign in again.");
-  const profile = await ownProfile(env.DB);
-  // `sent` as it goes: stamped by this site (keys.js stampOwnRecord).
-  const stamped = await stampOwnRecord(env, sent);
-  return { record, sent: stamped, body: { sent: stamped, delegation, ...(profile && { profile }) } };
-}
-
-/** Keeps the owner's own copy of what they sent a group, with its receipt; returns its fingerprint. */
-const keepSent = (env, record, sent, receipt, error = null) => keepSentAs(env, { record, sent, list: record.item, receipt, error });
+/** The owner's signed record about the members of the group whose identity is `list`, ready to pass on (relay.js). */
+const ready = (env, sent, kinds, list) => signedToPass(env, sent, { host: list, accepts: (r) => kinds.includes(r.kind) && r.item === list });
 
 /** Asks to join a group with an identity (`info`: linkInfo's answer), with the owner's signed `join`. Returns its id here. */
 export async function joinSigned(env, info, sent) {
-  const { record, body, sent: stamped } = await ready(env, sent, ["join"], String(info.person));
+  const join = await ready(env, sent, ["join"], String(info.person));
   // The group's identity, from its own address, must be the one the link's group says.
   const group = await fetchIdentity(env, info.origin);
   if (!group || group.id !== info.person) throw new Refusal("That group's identity doesn't check.");
   let reply;
   try {
-    reply = await callFriend(env, await ownOrigin(env.DB), info.origin, `/_join/${info.token}/accept`, { body, timeout: GROUP_TIMEOUT });
+    reply = await callFriend(env, await ownOrigin(env.DB), info.origin, `/_join/${info.token}/accept`, { body: passBody(join), timeout: GROUP_TIMEOUT });
   } catch (error) { throw new Refusal(error.message); }
-  await keepSent(env, record, stamped, reply.receipt ?? null);
+  await keepSent(env, { record: join.record, sent: join.sent, list: join.record.item, receipt: reply.receipt ?? null });
   const db = env.DB;
   await db.prepare("DELETE FROM groups WHERE origin = ? AND remote_id = ? AND joined_at IS NULL").bind(info.origin, info.id).run();
   const row = await db.prepare(`INSERT INTO groups (name, about, created_at, origin, remote_id, host_name, role, identity, joined_at)
@@ -152,15 +136,12 @@ export async function waitingPoint(env, group) {
 
 /** POST /_groups/<id>/records: the owner's signed record about the group's members, passed on. Returns {record, fp}. */
 export async function relayGroupRecord(env, group, sent, send, { clear = false } = {}) {
-  const { record, body, sent: stamped } = await ready(env, sent, ["approve", "remove", "role", "leave", "close"], String(group.identity));
-  let reply;
-  try { reply = await send("/_group/records", { ...body, ...(clear && record.kind === "remove" && { clear: true }) }); } catch (error) {
-    // A leave is kept to send again (sentchecks.js).
-    await keepSent(env, record, stamped, null, error);
-    if (!isDuplicate(error)) throw new Refusal(`${String(error.message).replace(/\.$/, "")}.${willRetry(record)}`);
-    reply = {};
-  }
-  return { record, fp: await keepSent(env, record, stamped, reply.receipt ?? null) };
+  const ready_ = await ready(env, sent, ["approve", "remove", "role", "leave", "close"], String(group.identity));
+  const { record } = ready_;
+  // A leave is kept to send again (sentchecks.js).
+  const { fp } = await passOn(env, ready_, (body) => send("/_group/records", { ...body, ...(clear && record.kind === "remove" && { clear: true }) }),
+    { list: record.item, saying: "" });
+  return { record, fp };
 }
 
 /**

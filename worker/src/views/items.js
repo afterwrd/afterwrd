@@ -276,7 +276,7 @@ export function photoDelete(photoItem, post) {
 export function friendItemCard(ctx, item, { thread = null, list = null, open = false, problem = null, back = null } = {}) {
   const c = item.connection;
   const page = `/friend/${c.id}/posts/${item.id}`;
-  // Votes and answers are signed here and passed on by this site (friendcopies.js relayRecord), from where its list is
+  // Votes and answers are signed here and passed on by this site (copies/relay.js relayRecord), from where its list is
   // up to: as its thread was just read, or as its site last sent it.
   const relay = `/_admin/friend/${c.id}/items/${item.id}/records`;
   const signing_ = list ?? item.list ?? null;

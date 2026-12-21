@@ -131,6 +131,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `notices.js`: what the owner is told on Notifications and their phones; `keepNotice` holds every notice's limits.
 - `notesin.js`: what notes from friends and groups do alike once checked: a post gone, an event changed or called off.
 - `receipts.js`: mention receipts: the host's receipt for a comment that mentions someone, sent on to them to check.
+- `relay.js`: what the owner signs for a friend's or a group's site, checked and passed on: only what they signed leaves.
 - `copies.js`: other sites' posts as this site keeps them, the same for friends and groups: keep, allowance, trim.
 - `sources.js`: where a copy came from, a friend's site or a group's, as one plain object (a Source).
 - `predicates.js`: the SQL conditions on friends' and groups' rows that many files ask, named once.
@@ -270,11 +271,12 @@ other. Nothing fails when the two drift apart, so what's alike is shared, and wh
 `forgetCopy`); opening a post (`copies/readthread.js` `readThread`: the copy, and what's kept of its conversation, are
 only ever read or written through `src.column`); mention receipts (`copies/receipts.js`); and notes in: the receipt
 check (`signed/listentry.js` `entryOnList`), a post gone and an event changed or called off (`copies/notesin.js`), and
-what the owner is told (`copies/notices.js`).
+what the owner is told (`copies/notices.js`); sending the owner's records on (`copies/relay.js`: `signedToPass` is the
+one check that a record is the owner's, for that host, before this site sends it; `passOn` sends and keeps it;
+`relayRecord` is a comment, vote or answer on either side's post; likes and a group's members list use the first two).
 
 **Still written twice, so a change to one needs a look at the other:** a pull's page (`friends/friendpull.js`
-`pullFrom`, `groups/groupcopies.js` `pullFromGroup`); sending the owner's records on (`friendcopies.js` `relayRecord`,
-`groupcopies.js` `relayToGroup`); the copies shown on pages (`friendcopies.js` `copiesShown`, `groupcopies.js`
+`pullFrom`, `groups/groupcopies.js` `pullFromGroup`); the copies shown on pages (`friendcopies.js` `copiesShown`, `groupcopies.js`
 `groupCopiesShown`); the page loaders (`pages/posts.js`, `pages/groups.js`); and the host side, answering other sites
 (`friends/friendhost.js` `handleFriendItems`, `groupsite/groupposts.js` `handleGroupItems`).
 

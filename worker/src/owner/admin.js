@@ -8,7 +8,7 @@ import { handleReportsAdmin } from "../groupsite/reports.js";
 import { handleSentAdmin } from "../friends/sentchecks.js";
 import { handleKeys, identitySummary } from "./keys.js";
 import { handleItems } from "../posts/items.js";
-import { relayRecord } from "../friends/friendcopies.js";
+import { relayToFriend } from "../friends/friendcopies.js";
 import { relayLike } from "../posts/likes.js";
 import { forgetDeviceById, listDevices, pushDevicesSeen, pushKey } from "./push.js";
 import { handleCheckAdmin } from "../update/checks.js";
@@ -41,7 +41,7 @@ export async function handleAdmin(request, env, url, owner) {
   const liking = FRIEND_ITEM_LIKE_RE.exec(url.pathname);
   if (liking && request.method === "POST") return relayLike(request, env, url, { connectionId: Number(liking[1]), id: liking[2] });
   const relayed = FRIEND_ITEM_RECORDS_RE.exec(url.pathname);
-  if (relayed && request.method === "POST") return relayRecord(request, env, url, Number(relayed[1]), relayed[2]);
+  if (relayed && request.method === "POST") return relayToFriend(request, env, url, Number(relayed[1]), relayed[2]);
   if (url.pathname === "/_admin/import" || url.pathname.startsWith("/_admin/import/")) {
     return handleImport(request, env, url, owner);
   }

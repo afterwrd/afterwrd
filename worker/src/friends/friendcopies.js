@@ -5,29 +5,20 @@
 // - a post opened: its whole list read from their site and checked (checkList), with markers for what was deleted,
 //   removed, or left out, and a notice if their site has changed what this site checked before (copies/readthread.js);
 // - commenting on it: signed in the browser, passed on by this site in a signed call, and kept in `sent` with the host's
-//   receipt (relayRecord):
+//   receipt (copies/relay.js):
 //     POST /_admin/friend/<connection>/items/<id>/records   form: sent (JSON), back
 import { likedHere } from "../posts/likes.js";
-import { callFriend, isDuplicate } from "../signed/calls.js";
-import { ownDelegation, stampOwnRecord } from "../owner/keys.js";
-import { queueReceipts } from "../copies/receipts.js";
-import { keepSent, TAKEN_SQL, willRetry } from "./sentchecks.js";
-import { recordOf } from "../../public/static/records.js";
-import { fromB64url } from "../../public/static/signed.js";
+import { TAKEN_SQL } from "./sentchecks.js";
 import { namesFor } from "../posts/items.js";
 import { blockedAmong } from "./blocks.js";
 import { mutedAmong } from "./mutes.js";
 import { friendsAmong } from "../signed/names.js";
-import { ANSWERS } from "../posts/calendar.js";
-import { backTo } from "../owner/auth.js";
-import { messagePage } from "../views/pages.js";
-import { htmlResponse, now } from "../base/util.js";
-import { ownHost, ownPerson, ownProfile } from "../owner/owner.js";
+import { now } from "../base/util.js";
+import { ownPerson } from "../owner/owner.js";
 import { friendSql } from "../copies/predicates.js";
 import { copyFromRow, eventMayFall } from "../copies/copies.js";
-
-/** JSON from base64url (a signed record's content), or null. */
-const fromB64json = (text) => { try { return JSON.parse(new TextDecoder().decode(fromB64url(text))); } catch { return null; } };
+import { friendSource } from "../copies/sources.js";
+import { relayForm } from "../copies/relay.js";
 
 /** Friends' posts kept here, newest first, with who they're from. */
 export async function friendItems(db, { limit = 100, connection = null, before = null, ids = null, label = "" } = {}) {
@@ -86,58 +77,10 @@ async function copiesShown(db, rows) {
       mine: last.get(String(r.id)) ?? null } : null }));
 }
 
-/** POST /_admin/friend/<connection>/items/<id>/records: the owner's signed record, passed on to their friend's site. */
-export async function relayRecord(request, env, url, connectionId, id) {
-  const form = await request.formData().catch(() => new FormData());
-  const back = backTo(form, url);
-  const refused = (message) => htmlResponse(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), 400);
-  let sent = null;
-  try { sent = JSON.parse(String(form.get("sent") ?? "")); } catch {}
-  if (!sent) return refused("This browser can't sign for you yet. Choose Let this browser sign, on Home or in Your devices.");
+/** POST /_admin/friend/<connection>/items/<id>/records: the owner's signed record, passed on to their friend's site (relay.js). */
+export async function relayToFriend(request, env, url, connectionId, id) {
   const connection = await env.DB.prepare(`SELECT * FROM connections WHERE id = ? AND ${friendSql()}`).bind(connectionId).first();
-  const me = await ownHost(env);
-  const record = recordOf(sent);
-  if (!connection || !me || !record || record.author !== me.person || record.item !== id) return refused("That didn't work. Try again.");
-  // This site passes on only what its owner's browsers signed: the delegation behind it, kept here.
-  const delegation = await ownDelegation(env.DB, record.key);
-  if (!delegation) return refused("This browser can't sign for you any more. Sign out and sign in again.");
-  sent = await stampOwnRecord(env, sent);
-  // With the owner's signed name, so the host can name them to everyone else in the thread, friends of theirs or not.
-  const profile = await ownProfile(env.DB);
-  let answer;
-  try {
-    answer = await callFriend(env, url.origin, String(connection.origin), "/_p/records",
-      { body: { sent, delegation, ...(profile && { profile }) } });
-  } catch (error) {
-    // Kept if it may have been taken, or is a delete to send again (sentchecks.js).
-    await keepSent(env, { record, sent, list: id, error });
-    if (isDuplicate(error)) answer = {};
-    else return refused(`Couldn't send it: ${String(error.message).replace(/\.$/, "")}.${willRetry(record)}`);
-  }
-  const fp = await keepSent(env, { record, sent, list: id, receipt: answer.receipt ?? null });
-  // Those it mentions are sent the host's receipt too, from here (receipts.js).
-  if (answer.receipt) await queueReceipts(env, url.origin, record, fp);
-  // The owner's own vote or answer, in their copy's totals at once (their site's are fetched again soon anyway).
-  if (record.kind === "vote" || record.kind === "answer") {
-    const copy = await env.DB.prepare("SELECT content, tally FROM copies WHERE id = ? AND connection_id = ?").bind(id, connection.id).first();
-    const content = sent.content ? fromB64json(sent.content) : null;
-    if (copy && content) {
-      const tally = JSON.parse(String(copy.tally ?? "null")) ?? (record.kind === "vote" ? { votes: {}, ended_at: null } : { answers: {} });
-      if (record.kind === "vote") {
-        const mask = (Array.isArray(content.choices) ? content.choices : []).reduce((m, i) => (Number.isInteger(i) && i >= 0 && i < 10 ? m | (1 << i) : m), 0);
-        tally.votes ??= {};
-        if (mask) tally.votes[me.person] = mask;
-        else delete tally.votes[me.person];
-      } else if (ANSWERS.includes(content.answer)) {
-        tally.answers ??= {};
-        tally.answers[me.person] = { answer: content.answer, version: record.version ?? null };
-      }
-      await env.DB.prepare("UPDATE copies SET tally = ? WHERE id = ? AND connection_id = ?").bind(JSON.stringify(tally), id, connection.id).run();
-    }
-  }
-  // Its copy here no longer knows how many comments it has: ask again soon.
-  await env.DB.prepare("UPDATE connections SET items_checked_at = 0 WHERE id = ?").bind(connection.id).run();
-  back.hash = `fi${connection.id}-${id}`;
-  return Response.redirect(back.href, 303);
+  return relayForm(request, env, url, connection && friendSource(/** @type {Row<"connections">} */ (connection)), id,
+    { hash: () => `fi${connectionId}-${id}` });
 }
 

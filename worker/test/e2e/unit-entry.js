@@ -78,3 +78,4 @@ export { measure, measured } from "../../src/base/timing.js";
 export { ID_PATTERN, idOrNull, isId, readJson } from "../../src/base/util.js";
 export { pollTrouble } from "../../src/posts/polls.js";
 export { answered, isSaid, Refusal } from "../../src/base/util.js";
+export { ownAnswerInTally } from "../../src/copies/relay.js";

@@ -292,6 +292,21 @@ check("…a late edit is refused by Bob's site", (await signAndSend(ann, relay, 
 await ann.goto(bobsPostPage);
 check("…and so is changing Bob's comment", (await signAndSend(ann, relay, { about: bobsFp }, "words Bob never wrote")) === 400
   && (await threadOn(bob, `${B}/posts/${bobPostId}`)).comments[1].text === "Thanks Ann");
+// A record for another host is refused by Ann's own site before it goes anywhere (copies/relay.js signedToPass), as a
+// group's always were: her site says so, rather than passing on Bob's site's answer.
+await ann.goto(bobsPostPage);
+const otherHost = await ann.evaluate(async (url) => {
+  const [{ makeRecord }, { savedKey }] = await Promise.all([import("/static/records.js"), import("/static/browserkey.js")]);
+  const d = new DOMParser().parseFromString(await (await fetch(location.pathname)).text(), "text/html").querySelector("form.say").dataset;
+  const key = await savedKey();
+  const made = await makeRecord({ kind: "comment", author: key.person, host: key.person, item: d.signItem, seen: { n: Number(d.signSeenN), h: d.signSeenH },
+    prev: d.signPrev || null }, { text: "meant for somewhere else" }, key);
+  const res = await fetch(url, { method: "POST", redirect: "manual", body: new URLSearchParams({ sent: JSON.stringify(made.sent), back: "/" }) });
+  return `${res.status} ${new DOMParser().parseFromString(await res.text(), "text/html").body.textContent.replace(/\s+/g, " ")}`;
+}, relay);
+check("…a comment signed for another host is refused by Ann's site, not sent", otherHost.startsWith("400") && otherHost.includes("That didn't work.")
+  && !otherHost.includes("Couldn't send it") && (await threadOn(bob, `${B}/posts/${bobPostId}`)).comments.every((c) => c.text !== "meant for somewhere else"),
+  otherHost);
 // (Bob's site telling Ann's about his reply, and her Notifications, come with step 4c.)
 
 // A host that changes what someone wrote, or drops it, is caught (lists.js checkList): Bob's site's database edited by

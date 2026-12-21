@@ -5,18 +5,13 @@
 // that's its owner, who reads them here; in a group, the group tells the writer's site alone (memberItem, `likes`).
 // Nobody else sees a count, or who. The liker's own site remembers what they've liked (`liked`), to fill in the heart.
 // A like is never news: no notification, no notice, no note.
-import { ownDelegation, stampOwnRecord } from "../owner/keys.js";
 import { checkRecord } from "../signed/recordcheck.js";
 import { lookupsFor, namesFor, sentDelegationOf, withDelegation } from "./items.js";
-import { callFriend } from "../signed/calls.js";
-import { backTo } from "../owner/auth.js";
-import { messagePage } from "../views/pages.js";
 import { recordOf } from "../../public/static/records.js";
-
-import { htmlResponse, isId, now } from "../base/util.js";
-import { ownHost } from "../owner/owner.js";
+import { isId, now, Refusal } from "../base/util.js";
 import { friendSql } from "../copies/predicates.js";
-import { GROUP_TIMEOUT } from "../copies/sources.js";
+import { callSource, friendSource, groupSource } from "../copies/sources.js";
+import { CANT_SIGN_YET, signedForm, signedToPass } from "../copies/relay.js";
 
 // How far from now a like's own time may be when it arrives: it's sent as it's made, so an older one is being sent
 // again by someone, and a newer one's clock is wrong.
@@ -120,29 +115,22 @@ const rememberLiked = (db, item, liked) => (liked
  */
 export async function relayLike(request, env, url, { id, connectionId = null, group = null }) {
   const db = env.DB;
-  const form = await request.formData().catch(() => new FormData());
-  const back = backTo(form, url);
-  const refused = (message) => htmlResponse(messagePage(message, { href: back.pathname + back.search, label: "Go back" }), 400);
-  let sent = null;
-  try { sent = JSON.parse(String(form.get("sent") ?? "")); } catch {}
-  if (!sent) return refused("This browser can't sign for you yet. Choose Let this browser sign, on Home or in Your devices.");
-  const me = await ownHost(env);
-  const record = recordOf(sent);
-  if (!me || !record || record.author !== me.person || record.item !== id || (record.kind !== "like" && record.kind !== "unlike")) {
-    return refused("That didn't work. Try again.");
-  }
-  const delegation = await ownDelegation(db, record.key);
-  if (!delegation) return refused("This browser can't sign for you any more. Sign out and sign in again.");
-  const body = { sent: await stampOwnRecord(env, sent), delegation };
-  const there = connectionId !== null
-    ? await db.prepare(`SELECT origin, name FROM connections WHERE id = ? AND ${friendSql()}`).bind(connectionId).first()
-    : group && { origin: group.origin, name: group.name };
-  if (!there) return refused("That post isn't here any more.");
+  const { back, sent, refused } = await signedForm(request, url);
+  if (!sent) return refused(CANT_SIGN_YET);
+  const connection = connectionId !== null
+    ? await db.prepare(`SELECT * FROM connections WHERE id = ? AND ${friendSql()}`).bind(connectionId).first() : null;
+  const src = connection ? friendSource(/** @type {Row<"connections">} */ (connection)) : group ? groupSource(group) : null;
+  if (!src) return refused("That post isn't here any more.");
   let answer;
   try {
-    answer = await callFriend(env, url.origin, String(there.origin), "/_p/like", { body, ...(group && { timeout: GROUP_TIMEOUT }) });
+    // A like isn't kept in `sent` (it's on no list), and goes without the owner's name.
+    const ready = await signedToPass(env, sent, { host: src.host, accepts: (r) => r.item === id && (r.kind === "like" || r.kind === "unlike") });
+    answer = await callSource(env, url.origin, src, "/_p/like", { sent: ready.sent, delegation: ready.delegation }).catch((error) => {
+      throw new Refusal(`Couldn't send it: ${String(error.message).replace(/\.$/, "")}.`);
+    });
   } catch (error) {
-    return refused(`Couldn't send it: ${String(error.message).replace(/\.$/, "")}.`);
+    if (!(error instanceof Refusal)) throw error; // a fault is logged (errors.js), not shown as words
+    return refused(error.message);
   }
   await rememberLiked(db, id, answer.liked === true);
   return Response.redirect(back.href, 303);

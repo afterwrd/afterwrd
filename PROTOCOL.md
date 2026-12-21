@@ -2857,7 +2857,7 @@ except a `delete`, which is kept to send again. If there was no answer or a 5xx,
 check (8.11) finds out.
 
 Source: `src/friends/friendhost.js` `handleFriendItems`; `src/posts/items.js` `recordOn`; `src/signed/listhost.js` `takeRecord`,
-`overDailyRecords`; `src/friends/friendcopies.js` `relayRecord`; `src/friends/sentchecks.js` `keepSent`.
+`overDailyRecords`; `src/copies/relay.js` `relayRecord`; `src/friends/sentchecks.js` `keepSent`.
 
 ### 8.11 What became of a record: `POST /_p/records/check`
 
@@ -3929,7 +3929,7 @@ A post with @here goes as an `item` note with `here: true` to every member (10.1
 note only to those it mentions. Mention receipts (section 9) are sent by the writer's own site, with the group's
 receipt, not by the group.
 
-Source: `src/groupsite/groupposts.js` `wrongMentions`, `takeHere`, `newPost`; `src/groups/groupcopies.js` `relayToGroup`.
+Source: `src/groupsite/groupposts.js` `wrongMentions`, `takeHere`, `newPost`; `src/copies/relay.js` `relayRecord`.
 
 ### 10.12 Notes a group sends
 
@@ -4031,7 +4031,7 @@ The site forgets the group, its copies and notices, when the group takes its `le
 removed. Once the group has gone, it's forgotten when the owner here takes it off their list. The site's own copies of
 what it sent stay.
 
-Source: `src/groups/groupjoin.js` `keepSent`, `relayGroupRecord`; `src/groups/groupcopies.js` `pullGroup`, `trim`, `pullGroups`,
+Source: `src/groups/groupjoin.js` `relayGroupRecord`; `src/copies/relay.js` `passOn`; `src/groups/groupcopies.js` `pullGroup`, `trim`, `pullGroups`,
 `postSigned`, `relayToGroup`; `src/groups/membership.js` `refresh`, `forgetGroup`; `src/friends/sentchecks.js` `keepSent`.
 
 ### 10.15 Rules, removed members, and clearing up
