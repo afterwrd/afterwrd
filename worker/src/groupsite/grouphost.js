@@ -4,9 +4,9 @@
 // clearing up what a removed member wrote. groups.js, groupposts.js and groupnotes.js all need these, and none of them
 // needs the rest of each other.
 import { groupSelf, membersNow } from "./groupmembers.js";
-import { listEntries, takeRecord, tombstone } from "../signed/listhost.js";
+import { listEntries, takeRecord } from "../signed/listhost.js";
 import { checkProfile, identityState, keepNewerProfile } from "../signed/identities.js";
-import { itemGone, lookupsFor, photosOf } from "../posts/items.js";
+import { deleteWithPhotos, lookupsFor } from "../posts/items.js";
 import { hostingKey } from "../owner/keys.js";
 import { makeRecord, recordOf } from "../../public/static/records.js";
 import { decode, fromB64url } from "../../public/static/signed.js";
@@ -80,13 +80,7 @@ export async function clearUp(env, author, { limit = 300 } = {}) {
       if (answer.refused) continue;
       removed += 1;
       await markRemoved(db, about, self.person);
-      if (answer.deleted) {
-        for (const photo of await photosOf(db, String(list))) {
-          await tombstone(db, photo);
-          await itemGone(env, photo);
-        }
-        await itemGone(env, String(list));
-      }
+      if (answer.deleted) await deleteWithPhotos(env, String(list));
     }
   }
   return { removed, more: false };

@@ -5,7 +5,7 @@ import { itemForCaller } from "../friends/friendhost.js";
 import { groupOwner, groupSelf, membersAmong } from "./groupmembers.js";
 import { delegationsFor, listEntries, peopleFor, signingKeyOf } from "../signed/listhost.js";
 import { entryNote } from "../signed/listentry.js";
-import { dateOver } from "../posts/itemlist.js";
+import { dateOver } from "../posts/calendar.js";
 import { parseListId } from "../signed/lists.js";
 import { outbox } from "../base/objects.js";
 import { recordOf } from "../../public/static/records.js";

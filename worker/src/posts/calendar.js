@@ -608,3 +608,6 @@ export function datesOf(e, window = {}) {
   return occurrences(e, window).map((o) => ({ ...e, starts_at: o.starts_at, ends_at: o.ends_at, cancelled_at: o.cancelled ? (e.cancelled_at ?? 1) : null,
     date: o.date, rrule: null, going: [], maybe: [], cantGo: [], answer: null, ...(lists.get(o.date) ?? {}) }));
 }
+
+/** When one date of a repeating event (YYYY-MM-DD) is over. */
+export const dateOver = (e, date) => finishedAt({ ...onDate(e, date), rrule: null });

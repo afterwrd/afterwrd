@@ -38,9 +38,10 @@ import { groupLabels, membersAmong, signedMember, theirs, waitingAnswer } from "
 import { DAILY_RECORDS_SAID, delegationsFor, entryRecords, gonePage, learntSince, overDailyRecords, pageEnd, peopleFor, readList, signingKeyOf, takeRecord, tombstone, tombstoneDates } from "../signed/listhost.js";
 import { eventTrouble } from "../posts/itemkinds.js";
 import { pollTrouble } from "../posts/polls.js";
-import { itemGone, keepKnown, kindPlan, lookupsFor, photosOf, withDelegation } from "../posts/items.js";
+import { deleteWithPhotos, guestsFor, itemGone, keepKnown, lookupsFor, withDelegation } from "../posts/items.js";
+import { kindPlan, takeRefusalSaid, wordsRefused } from "../posts/itemkinds.js";
 import { refreshDate, refreshItem, sentRecord } from "../posts/itemlist.js";
-import { ALBUM_RE, MAX_COMMENT, MAX_GROUP_PHOTOS, rateWindow } from "../base/limits.js";
+import { ALBUM_RE, MAX_GROUP_PHOTOS, rateWindow } from "../base/limits.js";
 import { dateList } from "../signed/lists.js";
 import { mineSince } from "../friends/sentchecks.js";
 import { outbox } from "../base/objects.js";
@@ -504,11 +505,8 @@ async function memberRecord(env, url, self, member, body, { shut = false } = {})
   const now_ = JSON.parse(String(item.content));
   if (content !== undefined) {
     const text = typeof content?.text === "string" ? content.text : "";
-    if (record.kind === "comment" && (!text.trim() || text.length > MAX_COMMENT)) return { error: `Comments need 1 to ${MAX_COMMENT} characters.`, status: 400 };
-    if (record.kind === "edit" && text.length > (record.about === id ? MAX_GROUP_TEXT : MAX_COMMENT)) return { error: "That's too long.", status: 400 };
-    if (record.kind === "edit" && record.about === id && !text.trim() && now_.type !== "event" && (now_.poll || !now_.photos?.length)) {
-      return { error: now_.poll ? "A poll needs its question." : "A post with no photos needs words.", status: 400 };
-    }
+    const refused = wordsRefused(now_, record, id, text, { maxPost: MAX_GROUP_TEXT });
+    if (refused) return { error: refused, status: 400 };
     if (record.kind === "comment" || record.kind === "edit") {
       const wrong = await groupMentionsWrong(env, got, text, self);
       if (wrong) return { error: wrong, status: 400 };
@@ -521,16 +519,15 @@ async function memberRecord(env, url, self, member, body, { shut = false } = {})
     return { error: "A photo goes with its post: delete or remove the whole post instead.", status: 400 };
   }
   if (record.date && item.type !== "post") return { error: "That isn't an event.", status: 400 };
-  const plan = await kindPlan(env, item, now_, got, { guestIds: null, salt: null, isGuest: async () => true });
+  // Any member may answer; a change names no guests (no invitation list comes with one, so one that says it has guests
+  // is refused).
+  const plan = await kindPlan(item, now_, got, { isGuest: async () => true, invited: (fp) => guestsFor(env, null, null, fp) });
   if (plan.refused) return { error: plan.refused, status: 409 };
   await keepMemberProfile(env, String(member.identity), body.profile);
   const rules = record.kind === "remove" || record.kind === "calloff" ? await adminRules(env, self) : ownerOnlyRules(self);
   // One date of a repeating event: its own list, started by the first answer to it, the event's writer's.
   const answer = await takeRecord(db, { sent: body.sent, host: self, lookups: mine.lookups, group: rules, owner: String(item.author) });
-  if (answer.refused) {
-    const said = { "Someone has replied since.": "Someone has replied since, so it can't be changed now.", "That's out of order.": "Something changed meanwhile. Try again." };
-    return { error: said[answer.refused] ?? answer.refused, status: 409 };
-  }
+  if (answer.refused) return { error: takeRefusalSaid(answer.refused), status: 409 };
   await keepKnown(db, mine.delegation);
   // Removed by an admin: anything reported about it is dealt with (reports.js).
   if (record.kind === "remove") await markRemoved(db, record.about, record.author);
@@ -542,11 +539,7 @@ async function memberRecord(env, url, self, member, body, { shut = false } = {})
     // A repeating one's dates go with it.
     if (now_.event?.rrule) await tombstoneDates(db, id);
     // A post's photos go with it.
-    for (const photo of await photosOf(db, id)) {
-      await tombstone(db, photo);
-      await itemGone(env, photo);
-    }
-    await itemGone(env, id);
+    await deleteWithPhotos(env, id);
     return { ok: true, deleted: true, n: answer.entry?.n ?? null };
   }
   if (record.date) {

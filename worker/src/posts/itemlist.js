@@ -9,7 +9,6 @@ import { EDIT_SECONDS } from "../base/limits.js";
 import { now } from "../base/util.js";
 import { dateTally, workOut } from "./itemkinds.js";
 import { dateList } from "../signed/lists.js";
-import { finishedAt, onDate } from "./calendar.js";
 
 /** A record as stored in an entry ({sent}), read: {record, content} (content undefined once it's gone). */
 export function readEntry(e) {
@@ -29,9 +28,6 @@ export const sentRecord = (sent) => {
 export const shownMentions = (record, content) => (Array.isArray(content?.mentions) ? content.mentions : [])
   .filter((m) => typeof m?.name === "string" && (record?.mentions ?? []).includes(m.person)).slice(0, 10)
   .map((m) => ({ name: m.name.slice(0, 100), person: m.person }));
-
-/** When one date of a repeating event (YYYY-MM-DD) is over. */
-export const dateOver = (e, date) => finishedAt({ ...onDate(e, date), rrule: null });
 
 /** Works an item's row out again from its list: its words now, what they were, its comments, and who else has written. */
 export async function refreshItem(db, id) {

@@ -99,7 +99,8 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 **`posts/`: the owner's posts, photos and events**, and what friends see of them.
 - `items.js`: the owner's own signed posts: taking a new one, and records on them (the route that calls both).
 - `itemlist.js`: an item as its list says it is: a record read, a row worked out again, comments as pages show them.
-- `itemkinds.js`: polls and events as signed items: the rules a host checks.
+- `itemkinds.js`: polls and events as signed items: the rules a host checks, and the checks a record on any item gets
+  before it's taken (`wordsRefused`, `kindPlan`), the same for the owner's items and a group's.
 - `polls.js`: polls: checking one, and counting choices.
 - `events.js`: the owner's events: reading a form for the browser to sign.
 - `calendar.js`: the event model for every kind of site: fields, dates, repeats, calendars.
