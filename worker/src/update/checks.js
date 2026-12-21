@@ -409,7 +409,7 @@ async function neighbours({ getJSON, script, result, problems }, account, others
     || (b?.type === "durable_object_namespace" && (b.script_name === script || namespaces.has(b.namespace_id)));
   // One that couldn't be read (Cloudflare didn't answer, even when asked again) isn't said to be connected: it's
   // noted as not looked at (`unread`), which the page says plainly, and a friend's automatic check looks again
-  // soon, counting it as a finding only if the next check can't read it either (friendchecks.js verdictOf).
+  // soon, counting it as a finding only if the next check can't read it either (findings.js verdictOf).
   const sharing = [];
   const unread = [];
   for (const other of others.slice(0, OTHER_WORKERS)) {

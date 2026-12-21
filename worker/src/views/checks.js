@@ -29,7 +29,7 @@ export function resultHtml(r, whose = "theirs", by = null) {
     else say(false, "This Worker doesn't look like afterwrd: its version couldn't be read.");
     for (const p of r.problems ?? []) say(false, p);
     // Another Worker in the account that Cloudflare didn't hand over: not a finding the first time (it looks again
-    // soon), only when the check before couldn't read one either (friendchecks.js verdictOf).
+    // soon), only when the check before couldn't read one either (findings.js verdictOf).
     if (r.unread?.length) {
       say(false, r.unreadAgain ? `Twice running, Cloudflare didn't hand over another Worker in ${your} account (${r.unread.join(", ")}), so it couldn't make sure that Worker isn't connected to ${your} site's database.`
         : `Cloudflare didn't hand over another Worker in ${your} account (${r.unread.join(", ")}), so it couldn't make sure that Worker isn't connected to ${your} site's database. It'll look again soon.`);

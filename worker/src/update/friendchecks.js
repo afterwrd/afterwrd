@@ -32,6 +32,7 @@ import pkg from "../../package.json";
 import { allowLink, allowPage, CLIENT_ID, CODE_RE, donePage, exchangeCode, grantClient, oneRefresh, testingHere } from "./cloudflare.js";
 import { autoState, backgroundToken, listForward, releasesBase, SETUP_DONE, step, whichWorker } from "./auto.js";
 import { triedToday, withKept, workOut } from "./fingerprints.js";
+import { findingCodes, TOLD, verdictOf } from "./findings.js";
 import { checkSite, filesThroughCode, cloudflareReader, siteFiles, siteIn, storageElsewhere } from "./checks.js";
 import { callFriend } from "../signed/calls.js";
 import { signedList } from "./releases.js";
@@ -274,23 +275,6 @@ export async function askFriendsToCheckSoon(env, origin) {
   }
 }
 
-// What a friend's check can say it found, as codes: the words are this site's own (a friend's site can't put text
-// of its choosing on Home).
-const FOUND = {
-  missing: "The Cloudflare account it was given has no Worker for your site.",
-  several: "More than one Cloudflare account it was given has a Worker for your site.",
-  unreadable: "Cloudflare wouldn't hand over your site's code.",
-  code: "Your site's code isn't the published afterwrd release it says it is.",
-  serving: "The code serving your site's visitors isn't the signed afterwrd release.",
-  unsigned: "Your site says it's a release that isn't signed with afterwrd's own key.",
-  upload: "Since the last check, something other than a signed afterwrd release was uploaded or made live as your site's code.",
-  "too-many": "There were too many uploads to your site's code since the last check to look at them all.",
-  account: "The Cloudflare account it was given isn't the one at your site's address.",
-  setup: "Your site isn't set up the way afterwrd sets it up (what it's connected to, or where its requests and logs go).",
-  files: "Cloudflare hands out some of your site's files without its code checking them first.",
-  unread: "Twice running, Cloudflare didn't hand over another Worker in your Cloudflare account, so it couldn't make sure that Worker isn't connected to your site's database.",
-};
-
 /**
  * A friend's site saying it checked this one and found it genuine (POST /_p/checked). Returns [body, status].
  * It's their word, as a friend: it only changes what this site suggests to its owner, and says who it came from.
@@ -307,8 +291,8 @@ export async function receiveChecked(env, url, peer, body) {
  */
 export async function receiveCheckFailed(env, url, peer, body) {
   if (body?.type !== "CheckFailed" || body.site !== url.origin) return [{ error: "That isn't a check of this site." }, 400];
-  const problems = [...new Set((Array.isArray(body.found) ? body.found : []).filter((code) => Object.hasOwn(FOUND, code)))]
-    .slice(0, 6).map((code) => FOUND[code]);
+  const problems = [...new Set((Array.isArray(body.found) ? body.found : []).filter((code) => Object.hasOwn(TOLD, code)))]
+    .slice(0, 6).map((code) => TOLD[code]);
   if (!problems.length) return [{ error: "It doesn't say what was found." }, 400];
   return takeCheckReport(env, peer, body, problems);
 }
@@ -350,7 +334,7 @@ export const lastChecked = (db) => db.prepare("SELECT name, version, checked_at 
 // A check that found something other than a signed release uploaded or made live: something that happened, not how the
 // site is now, so the next check (which starts after it) passes. It stays until the owner puts it away, or a brief swap
 // of the site's code, put back before the next check, would show for only a day or so.
-const LASTING = (c) => `EXISTS (SELECT 1 FROM json_each(${c}problems) WHERE value = '${FOUND.upload.replaceAll("'", "''")}')`;
+const LASTING = (c) => `EXISTS (SELECT 1 FROM json_each(${c}problems) WHERE value = '${TOLD.upload.replaceAll("'", "''")}')`;
 const PASSED_SINCE = `EXISTS (SELECT 1 FROM checked p WHERE p.problems IS NULL AND p.checked_at > c.checked_at
   AND (p.connection_id = c.connection_id OR p.connection_id IS NULL))`;
 const AWAY = (key) => `COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = '${key}'), 0)`;
@@ -506,7 +490,7 @@ async function checkFriend(env, origin, friend, list) {
   delete result.accountId;
   delete result.audit; // an automatic check doesn't read the audit log
   if (changed.length) result.fingerprintsChanged = changed;
-  // Another Worker in their account that couldn't be read: looked at again soon (verdictOf), and a finding only if the
+  // Another Worker in their account that couldn't be read: looked at again soon (findings.js verdictOf), and a finding only if the
   // last check that got through couldn't read one either, so a Worker can't stay out of sight by being unreadable.
   if (result.unread?.length) {
     const before = await env.DB.prepare(`SELECT json_extract(result, '$.unread') IS NOT NULL AS unread FROM friend_checks
@@ -567,38 +551,6 @@ async function lastComplete(db, connectionId) {
     WHERE connection_id = ? AND (json_extract(result, '$.complete') = 1 OR json_extract(result, '$.versions.upTo') IS NOT NULL)`)
     .bind(connectionId).first();
   return Number(row?.at) || 0;
-}
-
-/** What a check found, as FOUND codes, for the site checked. @param {CheckResult} r @returns {string[]} */
-function findingCodes(r) {
-  const codes = new Set();
-  if (["missing", "several", "unreadable"].includes(r.problem)) codes.add(r.problem);
-  if (r.code === "different") codes.add("code");
-  if (r.servingMismatch || r.servingUnconfirmed) codes.add("serving");
-  if (r.unsigned) codes.add("unsigned");
-  if (r.tieFailed) codes.add("account");
-  if ((r.versions?.unknown ?? []).length) codes.add("upload");
-  if (r.versions?.more) codes.add("too-many");
-  if (r.unreadAgain) codes.add("unread");
-  if ((r.files ?? []).length) codes.add("files");
-  const accounted = (r.files ?? []).length + [r.servingMismatch || r.servingUnconfirmed, r.unsigned, r.tieFailed].filter(Boolean).length;
-  if ((r.problems ?? []).length > accounted) codes.add("setup");
-  if (!codes.size) codes.add("code");
-  return [...codes];
-}
-
-/**
- * "all good", "needs a look" (a token for an account without the site's Worker counts: it's not what was asked), or
- * "not finished": nothing wrong, but more uploads since the last check than one looks at, and the next carries on; or
- * another Worker in the account couldn't be read, and the next looks again (twice running is a finding: unreadAgain).
- * @param {CheckResult} r
- */
-export function verdictOf(r) {
-  const versions = r.versions ?? {};
-  const fine = !r.problem && r.code === "matches" && !(r.problems ?? []).length && r.versions && !(versions.unknown ?? []).length
-    && !r.unreadAgain;
-  return !fine ? "needs a look" : versions.more && !versions.upTo ? "needs a look"
-    : versions.more || r.unread?.length ? "not finished" : "all good";
 }
 
 /** @param {D1Database} db @param {{ id: number }} friend @param {string} verdict @param {CheckResult | CheckRefusal} result */

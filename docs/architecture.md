@@ -170,6 +170,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `releases.js`: the signed list of releases, and checking it.
 - `checks.js`: checking a friend's site: the code and setup it runs.
 - `friendchecks.js`: friends' automatic checks of each other.
+- `findings.js`: what a check can find, one row a kind: its code, the words the site checked is told, the verdict.
 - `fingerprints.js`: the fingerprints this site has seen Cloudflare give signed releases in its own account, which friends'
   checks accept besides the signed one (Cloudflare changes how it works them out now and then).
 - `friendversions.js`: which release each friend's site runs.

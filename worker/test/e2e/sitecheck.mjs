@@ -4,7 +4,7 @@
 // calls them with). Each kind of account below is one way a site can be set up wrong, or tampered with.
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
-const { checkSite, siteIn, verdictOf } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+const { checkSite, siteIn, verdictOf, findingCodes, TOLD } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 
 let failed = 0;
 let total = 0;
@@ -233,6 +233,17 @@ check("…while the rest of the verdicts are as they were", verdictOf(fineCheck)
   && verdictOf({ ...fineCheck, versions: { unknown: [], more: true, upTo: 5 } }) === "not finished"
   && verdictOf({ ...fineCheck, versions: { unknown: [], more: true } }) === "needs a look"
   && verdictOf({ ...fineCheck, problems: ["x"] }) === "needs a look" && verdictOf({ ...fineCheck, versions: { unknown: [{}] } }) === "needs a look");
+// What the site checked is told (findings.js): codes, in the table's order, each with words of the site's own.
+const codes = (r) => findingCodes(r).join();
+check("the codes: a problem that stopped the check is its own code", codes({ site: "x", script: "x", checkedAt: 0, problem: "several" }) === "several");
+check("…flags each have theirs, and a problem in words they don't account for is setup", codes({ ...fineCheck, servingMismatch: true, tieFailed: true,
+  problems: ["serving", "tie", "a tail Worker"] }) === "serving,account,setup");
+check("…all accounted for, no setup", codes({ ...fineCheck, unsigned: true, problems: ["unsigned"] }) === "unsigned");
+check("…uploads, too many of them, and a Worker unread twice", codes({ ...fineCheck, versions: { unknown: [{}], more: true }, unreadAgain: true })
+  === "upload,too-many,unread");
+check("…nothing found (a release that couldn't be compared) is told as code", codes({ code: "no-release", problems: [] }) === "code");
+check("…and every code has words", findingCodes({ code: "different", files: [{ name: "a", why: "extra" }], problems: ["x", "y"] })
+  .every((c) => typeof TOLD[c] === "string" && TOLD[c].length > 20));
 const crowded = await checked("crowded");
 check("an account with more Workers than a check looks at says it couldn't make sure", has(crowded, "more Workers than this check looks at (10)"), crowded.problems);
 

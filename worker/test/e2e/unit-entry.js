@@ -60,7 +60,7 @@ export { objectNamed } from "../../src/base/objects.js";
 export { TABLES } from "../../src/move/export.js";
 // What sitecheck.mjs tests: a check of a site's code and setup, read from Cloudflare (friends' checks).
 export { checkSite, siteIn } from "../../src/update/checks.js";
-export { verdictOf } from "../../src/update/friendchecks.js";
+export { findingCodes, TOLD, verdictOf } from "../../src/update/findings.js";
 // What logic.mjs tests: the calendar's repeating dates and time zones, what the error log keeps, and like records.
 export { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment } from "../../src/posts/calendar.js";
 export { messageOf, placeOf } from "../../src/base/errors.js";
