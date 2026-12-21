@@ -18,7 +18,8 @@
 // (And POST /_p/notes, a friend's site telling this one about something new: notes.js.)
 import { isBlocked } from "./blocks.js";
 import { bodyJson, friendCalling } from "../signed/calls.js";
-import { DAILY_RECORDS_SAID, delegationsFor, entryRecords, gonePage, listEntries, overDailyRecords, pageEnd, peopleFor, readList, signingKeyOf } from "../signed/listhost.js";
+import { answerFrom, checkRecords, listAnswer } from "../signed/hostroutes.js";
+import { DAILY_RECORDS_SAID, delegationsFor, gonePage, listEntries, overDailyRecords, pageEnd, readList, signingKeyOf } from "../signed/listhost.js";
 import { checkProfile, identityState, keepNewerProfile } from "../signed/identities.js";
 import { recordOn, sentDelegationOf } from "../posts/items.js";
 import { takeLike } from "../posts/likes.js";
@@ -28,7 +29,7 @@ import { recordOf } from "../../public/static/records.js";
 
 import { ID_PATTERN, isId, json, now } from "../base/util.js";
 import { noticeOwn } from "../copies/notices.js";
-import { answerCheck, mineSince } from "./sentchecks.js";
+import { mineSince } from "./sentchecks.js";
 import { illegalMayBuzz, takeReport } from "../groupsite/reports.js";
 import { notifyLater } from "../owner/push.js";
 import { ownHost } from "../owner/owner.js";
@@ -82,123 +83,165 @@ export async function mayCallerSee(db, id, connectionId) {
   return Boolean(row);
 }
 
+/**
+ * A friend's call to /_p/…, once their site's signature has checked (calls.js friendCalling): who they are, and that
+ * they see only what's for them.
+ * @typedef {{ env: Env, url: URL, db: D1Database, caller: import("../signed/hostroutes.js").Caller & { connection: any }, body: any, work: any }} FriendCall
+ */
+
+/** @type {import("../signed/hostroutes.js").Routes<FriendCall>} */
+const FRIEND_ROUTES = [
+  ["GET", "/_p/items", (c) => (c.url.searchParams.has("before") ? postsBefore(c) : postsSince(c))],
+  ["GET", ITEM_CALL_RE, readOne],
+  ["POST", "/_p/records/check", checkMine],
+  ["POST", "/_p/report", report],
+  ["POST", "/_p/like", like],
+  ["POST", "/_p/records", takeFromFriend],
+];
+
 export async function handleFriendItems(request, env, url, work) {
-  const body = request.method === "POST" ? new Uint8Array(await request.arrayBuffer()) : null;
-  const caller = await friendCalling(request, env, url, body);
-  if (caller instanceof Response) return caller;
+  const bytes = request.method === "POST" ? new Uint8Array(await request.arrayBuffer()) : null;
+  const called = await friendCalling(request, env, url, bytes);
+  if (called instanceof Response) return called;
   const db = env.DB;
-  // ?before=<time>: the posts made before then that this friend may see, newest first, OLDER at a time (a friend's
-  // page, further back than their site keeps: friendpull.js olderItems). `before` is said back, so the asking site
-  // knows this site understood.
-  if (request.method === "GET" && url.pathname === "/_p/items" && url.searchParams.has("before")) {
-    const before = Math.max(0, Number(url.searchParams.get("before")) || 0);
-    const { results } = await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
-      WHERE i.type = 'post' AND i.created_at < ?2 AND ${SEES()} ORDER BY i.created_at DESC LIMIT ?3`).bind(caller.connection.id, before, OLDER + 1).all();
-    const rows = results.slice(0, OLDER);
-    const items = await Promise.all(rows.map((r) => itemForCaller(env, url.origin, r, caller.connection.id)));
-    return json({ v: 2, before, items, more: results.length > OLDER,
-      delegations: await delegationsFor(db, items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map(signingKeyOf)) });
+  const connection = called.connection;
+  const caller = { person: called.person, id: Number(connection.id), name: String(connection.name), connection,
+    mayRead: (/** @type {string} */ id) => mayCallerSee(db, id, connection.id) };
+  return answerFrom(FRIEND_ROUTES, request, url, { env, url, db, caller, body: bytes ? bodyJson(bytes) : null, work });
+}
+
+/**
+ * GET /_p/items?before=<time>: the posts made before then that this friend may see, newest first, OLDER at a time (a
+ * friend's page, further back than their site keeps: friendpull.js olderItems). `before` is said back, so the asking
+ * site knows this site understood.
+ * @param {FriendCall} c
+ */
+async function postsBefore({ env, url, db, caller }) {
+  const before = Math.max(0, Number(url.searchParams.get("before")) || 0);
+  const { results } = await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
+    WHERE i.type = 'post' AND i.created_at < ?2 AND ${SEES()} ORDER BY i.created_at DESC LIMIT ?3`).bind(caller.id, before, OLDER + 1).all();
+  const rows = results.slice(0, OLDER);
+  const items = await Promise.all(rows.map((r) => itemForCaller(env, url.origin, r, caller.id)));
+  return json({ v: 2, before, items, more: results.length > OLDER,
+    delegations: await delegationsFor(db, items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map(signingKeyOf)) });
+}
+
+/**
+ * GET /_p/items?since=<t>: the owner's posts changed since `t` that this friend may see, and those deleted since.
+ * @param {FriendCall} c
+ */
+async function postsSince({ env, url, db, caller }) {
+  const since = Number(url.searchParams.get("since") ?? 0) || 0;
+  // The owner's birthday post, if it's due and not up yet: it goes up the first time anyone looks on the day (birthdays.js).
+  await birthdayPostDue(env, url.origin).catch((error) => logError("Birthday post", error));
+  const { results } = await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
+    WHERE i.type = 'post' AND i.changed_at > ?2 AND ${SEES()} ORDER BY i.changed_at LIMIT ?3`).bind(caller.id, since, ITEMS_A_PAGE + 1).all();
+  const more = results.length > ITEMS_A_PAGE;
+  const rows = results.slice(0, ITEMS_A_PAGE);
+  // Deleted since, oldest first, GONE_PAGE at a time, and none on a first ask (which has nothing to take away). The rest
+  // comes at the next ask (listhost.js pageEnd). (An event only to those it was for, and events this friend's invitation
+  // to was taken back from, or that were deleted while they were invited: nobody else learns they existed.)
+  const deleted = since ? (await db.prepare(`SELECT id, at FROM (SELECT id, deleted_at AS at FROM lists WHERE deleted_at > ?2 AND invited = 0
+    UNION SELECT item, at FROM item_uninvited WHERE connection_id = ?1 AND at > ?2) ORDER BY at, id LIMIT ?3`)
+    .bind(caller.id, since, GONE_PAGE + 1).all()).results : [];
+  const { gone, goneCut } = gonePage(deleted, GONE_PAGE);
+  const items = await Promise.all(rows.map((r) => itemForCaller(env, url.origin, r, caller.id)));
+  const until = pageEnd({ since, rows, more, goneCut, at: now() });
+  // identity: how many documents the owner's identity has, so a friend's site whose copy is shorter (a new device, a
+  // move under way) reads it again (friendpull.js pullItems).
+  const own = await db.prepare("SELECT json_array_length(chain) AS n, profile FROM own_identity WHERE id = 1").first();
+  const birthday = await birthdaySigned(db);
+  // mine: the caller's owner's records taken here since, for their site to compare with what it sent (sentchecks.js).
+  return json({ v: 2, items, gone, until, more: more || goneCut !== null, identity: Number(own?.n ?? 0),
+    delegations: await delegationsFor(db, items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map(signingKeyOf)), mine: await mineSince(db, caller.person, since),
+    // The owner's signed name now, so a friend's site can show a rename (names.js).
+    ...(own?.profile && { profile: JSON.parse(String(own.profile)) }),
+    // …and their signed say-so about their birthday, to friends only (birthdays.js).
+    ...(birthday && { birthday }) });
+}
+
+/**
+ * GET /_p/items/<id>: one post's (or photo's) whole list, if this friend may see it.
+ * @param {FriendCall} c @param {RegExpExecArray | null} match
+ */
+async function readOne({ env, url, db, caller }, match) {
+  const id = String(match?.[1]);
+  if (!(await caller.mayRead(id))) return json({ error: "Not found." }, 404);
+  const host = await ownHost(env);
+  // ?after=: a reader that checked up to there asks only for what's after (threads.js).
+  const after = Math.max(0, Number(url.searchParams.get("after") ?? 0) || 0);
+  const list = host && (await readList(db, id, { host, after }));
+  if (!list) return json({ error: "Not found." }, 404);
+  return listAnswer(db, list, { item: id });
+}
+
+/**
+ * POST /_p/records/check: what became of the caller's owner's records here (sentchecks.js answerCheck).
+ * @param {FriendCall} c
+ */
+async function checkMine({ env, caller, body }) {
+  const host = await ownHost(env);
+  if (!host) return json({ error: "Not found." }, 404);
+  return checkRecords(env, caller, body, { host: host.person });
+}
+
+/**
+ * POST /_p/report: telling the owner here about someone else's comment on one of their posts (reports.js): never about
+ * the owner's own.
+ * @param {FriendCall} c
+ */
+async function report({ env, url, db, caller, body, work }) {
+  if (!isId(body.item) || !(await caller.mayRead(body.item))) return json({ error: "That post isn't here any more." }, 404);
+  const owner = (await ownHost(env))?.person;
+  const taken = await takeReport(env, { reporter: caller.person, reporterName: caller.name, body,
+    refuse: async (record) => (record.kind === "comment" && record.author !== owner ? null : "That can't be reported here.") });
+  if (taken.error) return json({ error: taken.error }, taken.status);
+  // "Might be illegal" buzzes the owner's phones, a few a day at most; anything else waits quietly on Home.
+  if (taken.reason === "illegal" && (await illegalMayBuzz(db))) {
+    notifyLater(env, url.origin, work, { title: "afterwrd", text: "Someone thinks a comment on your post might be illegal. Have a look.",
+      hidden: "Something to look at", url: "/reports", tag: `report-${taken.id}` });
   }
-  if (request.method === "GET" && url.pathname === "/_p/items") {
-    const since = Number(url.searchParams.get("since") ?? 0) || 0;
-    // The owner's birthday post, if it's due and not up yet: it goes up the first time anyone looks on the day (birthdays.js).
-    await birthdayPostDue(env, url.origin).catch((error) => logError("Birthday post", error));
-    const { results } = await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
-      WHERE i.type = 'post' AND i.changed_at > ?2 AND ${SEES()} ORDER BY i.changed_at LIMIT ?3`).bind(caller.connection.id, since, ITEMS_A_PAGE + 1).all();
-    const more = results.length > ITEMS_A_PAGE;
-    const rows = results.slice(0, ITEMS_A_PAGE);
-    // Deleted since, oldest first, GONE_PAGE at a time, and none on a first ask (which has nothing to take away). The rest
-    // comes at the next ask (listhost.js pageEnd). (An event
-    // only to those it was for, and events this friend's invitation to was taken back from, or that were deleted while
-    // they were invited: nobody else learns they existed.)
-    const deleted = since ? (await db.prepare(`SELECT id, at FROM (SELECT id, deleted_at AS at FROM lists WHERE deleted_at > ?2 AND invited = 0
-      UNION SELECT item, at FROM item_uninvited WHERE connection_id = ?1 AND at > ?2) ORDER BY at, id LIMIT ?3`)
-      .bind(caller.connection.id, since, GONE_PAGE + 1).all()).results : [];
-    const { gone, goneCut } = gonePage(deleted, GONE_PAGE);
-    const items = await Promise.all(rows.map((r) => itemForCaller(env, url.origin, r, caller.connection.id)));
-    const until = pageEnd({ since, rows, more, goneCut, at: now() });
-    // identity: how many documents the owner's identity has, so a friend's site whose copy is shorter (a new device, a
-    // move under way) reads it again (friendpull.js pullItems).
-    const own = await db.prepare("SELECT json_array_length(chain) AS n, profile FROM own_identity WHERE id = 1").first();
-    const birthday = await birthdaySigned(db);
-    // mine: the caller's owner's records taken here since, for their site to compare with what it sent (sentchecks.js).
-    return json({ v: 2, items, gone, until, more: more || goneCut !== null, identity: Number(own?.n ?? 0),
-      delegations: await delegationsFor(db, items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map(signingKeyOf)), mine: await mineSince(db, caller.person, since),
-      // The owner's signed name now, so a friend's site can show a rename (names.js).
-      ...(own?.profile && { profile: JSON.parse(String(own.profile)) }),
-      // …and their signed say-so about their birthday, to friends only (birthdays.js).
-      ...(birthday && { birthday }) });
-  }
-  const one = ITEM_CALL_RE.exec(url.pathname);
-  if (request.method === "GET" && one) {
-    if (!(await mayCallerSee(db, one[1], caller.connection.id))) return json({ error: "Not found." }, 404);
-    const host = await ownHost(env);
-    // ?after=: a reader that checked up to there asks only for what's after (threads.js).
-    const after = Math.max(0, Number(url.searchParams.get("after") ?? 0) || 0);
-    const list = host && (await readList(db, one[1], { host, after }));
-    if (!list) return json({ error: "Not found." }, 404);
-    if (list.deleted) return json({ error: "Deleted.", deleted: true }, 410);
-    const records = entryRecords(list.entries);
-    // Comments turned off by the owner (items.js, listhost.js): said, so a friend's site shows it rather than a comment box.
-    const off = await db.prepare("SELECT 1 FROM items WHERE id = ? AND comments_off_at IS NOT NULL").bind(one[1]).first();
-    return json({ v: 2, owner: list.owner, entries: list.entries, signedHead: list.signedHead, checkpoint: list.checkpoint ?? null,
-      ...(off && { commentsOff: true }),
-      delegations: await delegationsFor(db, records.map((r) => r.key)), people: await peopleFor(db, [...new Set(records.map((r) => r.author))]) });
-  }
-  if (request.method === "POST" && url.pathname === "/_p/records/check") {
-    const asked = bodyJson(body);
-    const host = await ownHost(env);
-    if (!host) return json({ error: "Not found." }, 404);
-    const answer = await answerCheck(env, caller.person, asked, { host: host.person, mayRead: (id) => mayCallerSee(db, id, caller.connection.id) });
-    return json(answer, answer.status ?? 200);
-  }
-  // Telling the owner here about someone else's comment on one of their posts (reports.js): never about the owner's own.
-  if (request.method === "POST" && url.pathname === "/_p/report") {
-    const asked = bodyJson(body);
-    if (!isId(asked.item) || !(await mayCallerSee(db, asked.item, caller.connection.id))) return json({ error: "That post isn't here any more." }, 404);
-    const owner = (await ownHost(env))?.person;
-    const taken = await takeReport(env, { reporter: caller.person, reporterName: String(caller.connection.name), body: asked,
-      refuse: async (record) => (record.kind === "comment" && record.author !== owner ? null : "That can't be reported here.") });
-    if (taken.error) return json({ error: taken.error }, taken.status);
-    // "Might be illegal" buzzes the owner's phones, a few a day at most; anything else waits quietly on Home.
-    if (taken.reason === "illegal" && (await illegalMayBuzz(db))) {
-      notifyLater(env, url.origin, work, { title: "afterwrd", text: "Someone thinks a comment on your post might be illegal. Have a look.",
-        hidden: "Something to look at", url: "/reports", tag: `report-${taken.id}` });
-    }
-    return json({ ok: true, id: taken.id });
-  }
-  // A friend liking one of the owner's posts or photos, or taking it back (likes.js): kept apart, for the owner alone.
-  if (request.method === "POST" && url.pathname === "/_p/like") {
-    const parsed = bodyJson(body);
-    if (await isBlocked(db, caller.person)) return json({ error: "That wasn't taken." }, 409);
-    const host = await ownHost(env);
-    if (!host) return json({ error: "Not found." }, 404);
-    const taken = await takeLike(env, { person: caller.person, host: host.person, body: parsed,
-      mayLike: (item) => mayCallerSee(db, item, caller.connection.id) });
-    return taken.error ? json({ error: taken.error }, taken.status) : json({ ok: true, liked: taken.liked });
-  }
-  if (request.method === "POST" && url.pathname === "/_p/records") {
-    const { sent, delegation, profile = null } = bodyJson(body);
-    const record = recordOf(sent);
-    if (!record || !isId(record.item)) return json({ error: "That didn't work." }, 400);
-    // A site passes on only its own owner's records, allowed by a delegation from their identity, on what they may see.
-    if (record.author !== caller.person) return json({ error: "That isn't your site's to send." }, 403);
-    // Someone the owner's blocked (blocks.js): not taken, with no more said than any refusal.
-    if (await isBlocked(db, caller.person)) return json({ error: "That wasn't taken." }, 409);
-    if (!(await mayCallerSee(db, record.item, caller.connection.id))) return json({ error: "That post isn't here any more." }, 404);
-    // At most so many a day from one writer, across all the owner's posts (listhost.js).
-    if (await overDailyRecords(db, caller.person, String(record.kind))) return json({ error: DAILY_RECORDS_SAID }, 429);
-    const allowed = await sentDelegationOf(env, caller.person, delegation, record.key);
-    if (!allowed) return json({ error: "That isn't signed by them." }, 400);
-    // Their signed name, kept to pass on with the thread (peopleFor), so others in it can name them.
-    const state = await identityState(env, caller.person);
-    const named = profile && state && (await checkProfile(profile, state));
-    if (named) await keepNewerProfile(db, caller.person, profile, named.at);
-    const host = await ownHost(env);
-    const answer = await recordOn(env, host, record.item, sent, url.origin, { delegation: allowed });
-    if (answer.refused) return json({ error: answer.refused }, 409);
-    if (answer.entry) await noticeOwn(env, url.origin, work, { item: record.item, record, content: answer.content, fp: answer.entry.fp, connection: caller.connection });
-    return json({ ok: true, receipt: answer.receipt ?? null, n: answer.entry?.n ?? null });
-  }
-  return json({ error: "Not found." }, 404);
+  return json({ ok: true, id: taken.id });
+}
+
+/**
+ * POST /_p/like: a friend liking one of the owner's posts or photos, or taking it back (likes.js): kept apart, for the
+ * owner alone.
+ * @param {FriendCall} c
+ */
+async function like({ env, db, caller, body }) {
+  if (await isBlocked(db, caller.person)) return json({ error: "That wasn't taken." }, 409);
+  const host = await ownHost(env);
+  if (!host) return json({ error: "Not found." }, 404);
+  const taken = await takeLike(env, { person: caller.person, host: host.person, body, mayLike: caller.mayRead });
+  return taken.error ? json({ error: taken.error }, taken.status) : json({ ok: true, liked: taken.liked });
+}
+
+/**
+ * POST /_p/records: the calling site's owner's own signed record on one of the owner's posts (a comment, an edit, a
+ * delete), with the delegation behind it and their signed name. Answers with the receipt.
+ * @param {FriendCall} c
+ */
+async function takeFromFriend({ env, url, db, caller, body, work }) {
+  const { sent, delegation, profile = null } = body;
+  const record = recordOf(sent);
+  if (!record || !isId(record.item)) return json({ error: "That didn't work." }, 400);
+  // A site passes on only its own owner's records, allowed by a delegation from their identity, on what they may see.
+  if (record.author !== caller.person) return json({ error: "That isn't your site's to send." }, 403);
+  // Someone the owner's blocked (blocks.js): not taken, with no more said than any refusal.
+  if (await isBlocked(db, caller.person)) return json({ error: "That wasn't taken." }, 409);
+  if (!(await caller.mayRead(record.item))) return json({ error: "That post isn't here any more." }, 404);
+  // At most so many a day from one writer, across all the owner's posts (listhost.js).
+  if (await overDailyRecords(db, caller.person, String(record.kind))) return json({ error: DAILY_RECORDS_SAID }, 429);
+  const allowed = await sentDelegationOf(env, caller.person, delegation, record.key);
+  if (!allowed) return json({ error: "That isn't signed by them." }, 400);
+  // Their signed name, kept to pass on with the thread (peopleFor), so others in it can name them.
+  const state = await identityState(env, caller.person);
+  const named = profile && state && (await checkProfile(profile, state));
+  if (named) await keepNewerProfile(db, caller.person, profile, named.at);
+  const host = await ownHost(env);
+  const answer = await recordOn(env, host, record.item, sent, url.origin, { delegation: allowed });
+  if (answer.refused) return json({ error: answer.refused }, 409);
+  if (answer.entry) await noticeOwn(env, url.origin, work, { item: record.item, record, content: answer.content, fp: answer.entry.fp, connection: caller.connection });
+  return json({ ok: true, receipt: answer.receipt ?? null, n: answer.entry?.n ?? null });
 }

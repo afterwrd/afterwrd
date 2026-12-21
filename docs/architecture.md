@@ -77,8 +77,10 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `identities.js`: other people's identities as this site learns them, and this site's own at `/.well-known/afterwrd`.
 - `recordcheck.js`: checking a record wherever it arrives, and the stamps sites put on what they pass on.
 - `lists.js`: an item's list of records, its running head, and the rules for what may go on it.
-- `listhost.js`: the host's side: taking a record onto a list, and reading a list back.
-- `listentry.js`: `entryOnList`, the one check that a note's entry is where the host's signed receipt says it took it.
+- `listhost.js`: the host's side: taking a record onto a list, reading a list back, where a reader's next ask starts
+  (`pageEnd`), and the identities and delegations sent so a reader can check what it's given.
+- `listentry.js`: a note's entry with the host's receipt: built by `entryNote`, checked by `entryOnList`.
+- `hostroutes.js`: what a person's site and a group's answer alike on `/_p/`: route tables, a post's list, sent checks.
 - `signedcalls.js`: signing and checking a call between sites with the caller's hosting key.
 - `calls.js`: making and answering signed calls about the owner (who's calling, busy answers, retries).
 - `sites.js`: other sites' addresses, reading what they answer, and the few unsigned calls.
@@ -277,8 +279,15 @@ one check that a record is the owner's, for that host, before this site sends it
 
 **Still written twice, so a change to one needs a look at the other:** a pull's page (`friends/friendpull.js`
 `pullFrom`, `groups/groupcopies.js` `pullFromGroup`); the copies shown on pages (`friendcopies.js` `copiesShown`, `groupcopies.js`
-`groupCopiesShown`); the page loaders (`pages/posts.js`, `pages/groups.js`); and the host side, answering other sites
-(`friends/friendhost.js` `handleFriendItems`, `groupsite/groupposts.js` `handleGroupItems`).
+`groupCopiesShown`); and the page loaders (`pages/posts.js`, `pages/groups.js`).
+
+**The host side**, answering other sites, is two route tables (`friends/friendhost.js` `FRIEND_ROUTES`,
+`groupsite/groupposts.js` `GROUP_ROUTES`) over named route functions, each given a `caller` (`signed/hostroutes.js`
+`Caller`: who's asking, and what they may read) once that side's own check of who's calling has passed. What's alike is
+written once: a post's list as it's sent (`listAnswer`), what became of a caller's records (`checkRecords`), where their
+next ask starts (`signed/listhost.js` `pageEnd`), and a note's entry with its receipt (`signed/listentry.js` `entryNote`).
+The routes that differ (a friend sees only what's for them; a group's member sees everything, while the group is open)
+stay in each table.
 
 **What stays different, and why:**
 

@@ -263,7 +263,7 @@ export async function tombstoneDates(db, item, at = Math.floor(Date.now() / 1000
 /**
  * Deletions since, as read (oldest first, one more than a page, each {id, at}), cut to a page: the ids sent, and, if
  * there were more than a page, the time of the last one sent (`goneCut`), else null.
- * @param {{ id: any, at: any }[]} deleted @param {number} page
+ * @param {Record<string, any>[]} deleted each with `id` and `at` @param {number} page
  */
 export function gonePage(deleted, page) {
   return { gone: deleted.slice(0, page).map((g) => String(g.id)), goneCut: deleted.length > page ? Number(deleted[page - 1].at) : null };
@@ -276,7 +276,7 @@ export function gonePage(deleted, page) {
  * be missed, as times are to the second, so the next ask covers this second again (taking a copy twice is harmless).
  * Cut short by deletions: up to just before the last second of them sent, with every post changed by then sent too. A
  * second with more deletions than a page, if there ever were one, is moved past, not asked for again. Pure.
- * @param {{ since: number, rows: { changed_at: any }[], more: boolean, goneCut: number | null, at: number }} page
+ * @param {{ since: number, rows: Record<string, any>[], more: boolean, goneCut: number | null, at: number }} page rows each with `changed_at`
  */
 export function pageEnd({ since, rows, more, goneCut, at }) {
   let until = more ? Number(rows.at(-1)?.changed_at) : Math.min(Number(rows.at(-1)?.changed_at ?? since), Math.max(since, at - 1));
