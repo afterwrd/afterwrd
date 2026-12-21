@@ -22,7 +22,7 @@
 // else's: notices.js noticeOwn.
 //
 // A group's site sends notes to the same address, about its members' posts: groups/groupnotesin.js receiveGroupNote.
-import { entryOnList } from "../signed/listentry.js";
+import { entryNote, entryOnList } from "../signed/listentry.js";
 import { isBlocked } from "../friends/blocks.js";
 import { bodyJson, friendCalling } from "../signed/calls.js";
 import { signedGroup } from "../groups/groupjoin.js";
@@ -33,7 +33,6 @@ import { friendSource, groupSource } from "./sources.js";
 import { delegationsFor, listEntries, peopleFor, signingKeyOf } from "../signed/listhost.js";
 import { learnPeopleIn } from "../signed/identities.js";
 import { TAKEN_SQL } from "../friends/sentchecks.js";
-import { signHead } from "../signed/lists.js";
 import { outbox } from "../base/objects.js";
 import { actorName } from "../signed/names.js";
 import { isId, json } from "../base/util.js";
@@ -137,19 +136,15 @@ export async function noteFor(env, note, connection, shared = new Map()) {
 async function sameForEveryone(env, note) {
   const db = env.DB;
   const host = await ownHost(env);
-  const entries = host ? await listEntries(db, note.item) : [];
-  const at = entries.findIndex((e) => e.fp === note.fp);
-  const entry = entries[at];
-  if (!entry?.sent) return null; // deleted since
-  const record = recordOf(entry.sent);
-  const receipt = await signHead(host.privateKey, { host: host.person, list: note.item, n: entry.n, head: entry.head });
+  const on = host && (await entryNote(db, host, note.item, note.fp));
+  if (!on) return null; // deleted since
+  const { entry, receipt, record } = on;
   // A photo in a post: which post, and where in it, so the note can say where to look.
   const photo = await db.prepare("SELECT post, position FROM item_photos WHERE photo = ?").bind(note.item).first();
   return {
     v: 2, kind: note.kind === "change" ? "change" : "comment", item: note.item,
     ...(photo && { photo: { post: String(photo.post), index: Number(photo.position) + 1 } }),
-    entry: { n: entry.n, fp: entry.fp, taken: entry.taken, prev: at > 0 ? entries[at - 1].head : "", sent: entry.sent },
-    receipt, delegations: await delegationsFor(db, [record.key]), people: await peopleFor(db, [record.author]),
+    entry, receipt, delegations: await delegationsFor(db, [record.key]), people: await peopleFor(db, [record.author]),
   };
 }
 

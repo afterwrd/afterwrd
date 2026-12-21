@@ -5,11 +5,34 @@
 // checks the host's signature on it. Then the record itself is checked: signed by its writer, with a delegation.
 //
 // What the record says (its kind, host, item, writer) is for each caller to check: this proves only that the host took
-// this record at this point of this list.
+// this record at this point of this list. The host's side of the same thing is entryNote: the two must agree on what an
+// entry carries (`prev` is "" for a list's first entry).
 import { identityState, lookupsWith } from "./identities.js";
-import { checkHead, headOf } from "./lists.js";
+import { checkHead, headOf, signHead } from "./lists.js";
+import { listEntries } from "./listhost.js";
+import { recordOf } from "../../public/static/records.js";
 import { checkRecord } from "./recordcheck.js";
 import { isId } from "../base/util.js";
+
+/**
+ * The entry `fp` on this site's list `list`, as a note carries it for entryOnList to check: {entry: {n, fp, taken, prev,
+ * sent}, receipt (the host's signature on the list's head there), record}, or null if it isn't on the list (deleted since).
+ * @param {D1Database} db
+ * @param {{ person: string, privateKey: CryptoKey }} host this site as host (the owner's, or the group's)
+ * @param {string} list
+ * @param {string} fp
+ */
+export async function entryNote(db, host, list, fp) {
+  const entries = await listEntries(db, list);
+  const at = entries.findIndex((e) => e.fp === fp);
+  const entry = entries[at];
+  if (!entry?.sent) return null;
+  return {
+    entry: { n: entry.n, fp: entry.fp, taken: entry.taken, prev: at > 0 ? entries[at - 1].head : "", sent: entry.sent },
+    receipt: await signHead(host.privateKey, { host: host.person, list, n: entry.n, head: entry.head }),
+    record: recordOf(entry.sent),
+  };
+}
 
 /**
  * Whether `entry` ({n, fp, taken, prev}: `prev` the list's running fingerprint before it) is on `host`'s list `list`

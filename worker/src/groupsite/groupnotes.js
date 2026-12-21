@@ -4,8 +4,9 @@
 import { itemForCaller } from "../friends/friendhost.js";
 import { groupOwner, groupSelf, membersAmong } from "./groupmembers.js";
 import { delegationsFor, listEntries, peopleFor, signingKeyOf } from "../signed/listhost.js";
+import { entryNote } from "../signed/listentry.js";
 import { dateOver } from "../posts/items.js";
-import { parseListId, signHead } from "../signed/lists.js";
+import { parseListId } from "../signed/lists.js";
 import { outbox } from "../base/objects.js";
 import { recordOf } from "../../public/static/records.js";
 import { now } from "../base/util.js";
@@ -108,32 +109,23 @@ async function sameForMembers(env, note, host) {
   // The owner closed the group: their `close` on the members list, with the group's receipt for it.
   if (note.kind === "closed") {
     const self = await groupSelf(env);
-    const entries = self ? await listEntries(db, self.list) : [];
-    const at = entries.findIndex((e) => e.fp === note.fp);
-    const entry = entries[at];
-    if (!entry?.sent) return null;
-    const record = recordOf(entry.sent);
-    return { v: 2, kind: "closed", item: self.list,
-      entry: { n: entry.n, fp: entry.fp, taken: entry.taken, prev: at > 0 ? entries[at - 1].head : "", sent: entry.sent },
-      receipt: await signHead(self.privateKey, { host: self.person, list: self.list, n: entry.n, head: entry.head }),
-      delegations: await delegationsFor(db, [record.key]), people: await peopleFor(db, [record.author]) };
+    const on = self && (await entryNote(db, self, self.list, note.fp));
+    if (!on) return null;
+    return { v: 2, kind: "closed", item: self.list, entry: on.entry, receipt: on.receipt,
+      delegations: await delegationsFor(db, [on.record.key]), people: await peopleFor(db, [on.record.author]) };
   }
   const self = await groupSelf(env);
   // The record's list: the post's (or photo's), or one date's of a repeating event.
   const where = parseListId(note.item);
   if (!self || !where) return null;
-  const entries = await listEntries(db, note.item);
-  const at = entries.findIndex((e) => e.fp === note.fp);
-  const entry = entries[at];
-  if (!entry?.sent) return null; // deleted since
-  const record = recordOf(entry.sent);
-  const receipt = await signHead(self.privateKey, { host: self.person, list: note.item, n: entry.n, head: entry.head });
+  const on = await entryNote(db, self, note.item, note.fp);
+  if (!on) return null; // deleted since
+  const { entry, receipt, record } = on;
   const photo = where.date ? null : await db.prepare("SELECT post, position FROM item_photos WHERE photo = ?").bind(note.item).first();
   return {
     v: 2, kind: note.kind, item: where.item, ...(where.date && { date: where.date }),
     ...(photo && { photo: { post: String(photo.post), index: Number(photo.position) + 1 } }),
-    entry: { n: entry.n, fp: entry.fp, taken: entry.taken, prev: at > 0 ? entries[at - 1].head : "", sent: entry.sent },
-    receipt, delegations: await delegationsFor(db, [record.key]), people: await peopleFor(db, [record.author]),
+    entry, receipt, delegations: await delegationsFor(db, [record.key]), people: await peopleFor(db, [record.author]),
     names: await namesInGroup(env, [record.author], host),
   };
 }

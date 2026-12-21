@@ -9,7 +9,7 @@ import * as identities from "../src/signed/identities.js";
 import { makeStamp } from "../src/signed/recordcheck.js";
 import * as signedcalls from "../src/signed/signedcalls.js";
 import * as lists from "../src/signed/lists.js";
-import { entryOnList } from "../src/signed/listentry.js";
+import { entryNote, entryOnList } from "../src/signed/listentry.js";
 
 const { b64url, concat, encode, fingerprintOf, fromB64url, newKeyPair, publicKeyText, recoveryKey, newRecoveryCode, sha256, signAs, statementsChallenge, utf8 } = signed;
 const results = [];
@@ -168,6 +168,18 @@ check("Mallory's still doesn't, however often it tries", caller === null);
   const other = entryAt({ fp: "F".repeat(43) });
   r = await on(other, await receiptFor(other));
   check("…nor a record other than the one the host took there", r.error === "That doesn't check." && learnt === 1, r.error ?? "it checked");
+  // The host's side (entryNote): what it builds from its own list is what entryOnList takes. Bob's list holds a first
+  // entry, then Mallory's comment; its pages stood in for by a database that answers with them.
+  const first = { n: 1, fp: "X".repeat(43), taken, head: "P".repeat(43), sent: { record: "x" } };
+  const second = { n: 2, fp: made.fp, taken, sent, head: await lists.headOf({ host: bob.id, list, prev: first.head, n: 2, fp: made.fp, taken }) };
+  const pages = { prepare: () => ({ bind: () => ({ all: async () => ({ results: [{ entries: JSON.stringify([first, second]) }] }) }) }) };
+  const host = { person: bob.id, privateKey: bob.hosting.privateKey };
+  const note = await entryNote(/** @type {any} */ (pages), host, list, made.fp);
+  r = note ? await on(note.entry, note.receipt) : { error: "no note" };
+  check("what a host's entryNote builds, entryOnList checks", r.got?.fp === made.fp && note.entry.prev === first.head && note.record?.author === m.id, r.error ?? "");
+  const opening = await entryNote(/** @type {any} */ (pages), host, list, first.fp);
+  check("…a list's first entry follows \"\"", opening?.entry.prev === "" && opening.entry.n === 1);
+  check("…and an entry that isn't on the list (deleted since) is null", (await entryNote(/** @type {any} */ (pages), host, list, "F".repeat(43))) === null);
 }
 // A newer chain naming a different address forgets the confirmation: Bob moves to a new address (a slow change, in
 // effect here once its 7 days have run from when this site first saw it).
