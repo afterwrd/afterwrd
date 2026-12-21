@@ -48,15 +48,14 @@ export function noteAnswer(db, connection, error = null, at = now()) {
     .bind(connection.reached_at ?? null, connection.missing_since, connection.said_no, connection.id);
 }
 
+const AGAIN_SECONDS = 600; // a friend's first refusal, asked again this soon
+
 /**
  * Asks a friend's site for the posts that changed since this site last asked, and keeps them, each post's first record
  * checked against their identity (it must be theirs, on their site). Returns how many came, or null if their site
- * couldn't be asked (away). Either way it's noted when it was asked, so a site
- * that's away isn't asked again for an hour (Home doesn't wait for it), and whether it answered (noteAnswer). A site
- * that says it doesn't know this one any more (they removed the owner here) has its posts forgotten at once.
- */
-const AGAIN_SECONDS = 600; // a friend's first refusal, asked again this soon
-/**
+ * couldn't be asked (away). Either way it's noted when it was asked, so a site that's away isn't asked again for an
+ * hour (Home doesn't wait for it), and whether it answered (noteAnswer). A site that says it doesn't know this one any
+ * more (they removed the owner here) has its posts forgotten at once (noteFailure).
  * @param {any} env @param {string} from @param {Row<"connections">} connection
  * @param {{ since?: number }} [options] `since`: asked again from here (refreshLinks), not from where this site is up
  *   to; where it's up to stays as it was, or moves on, never back.
@@ -68,36 +67,63 @@ export async function pullItems(env, from, connection, options = {}) {
   return charged.skipped ? 0 : /** @type {number | null} */ (charged.result);
 }
 
-/** pullItems, uncharged. @param {any} env @param {string} from @param {Row<"connections">} connection @param {{ since?: number }} [options] */
-async function pullFrom(env, from, connection, { since: again = null } = {}) {
-  const failed = async (error) => {
-    // Moved here in the last fortnight: a friend's site that doesn't know this address yet hasn't followed yet (it
-    // waits its own 7 days from when it heard: calls.js). That's "not yet", not having been removed.
-    if (error.status === 401) {
-      const moved = await env.DB.prepare("SELECT 1 FROM own_identity WHERE id = 1 AND moving_to = ? AND moving_at > ?").bind(from, now() - FOLLOW_SECONDS).first();
-      if (moved) error = { status: 409 };
-    }
-    // The first refusal after answering: maybe only for now (their site looks this one up again when its signature
-    // doesn't check with the key it knows, after answering: identities.js hostingKeyFor). Asked again in ten minutes,
-    // keeping their posts; refused again, it's meant.
-    if (error.status === 401 && !connection.said_no && !connection.missing_since) {
-      await env.DB.batch([
-        noteAnswer(env.DB, connection, { status: 0 }),
-        env.DB.prepare("UPDATE connections SET items_checked_at = ? WHERE id = ?").bind(now() - rateWindow(PULL_SECONDS) + AGAIN_SECONDS, connection.id),
-      ]);
-      return null;
-    }
-    // Asked again in an hour; or, if their site says this one has had its allowance there today, once the day's over.
-    const busy = busyUntil(error);
+/**
+ * What this site does when a friend's site couldn't be asked (`error`: what callFriend threw; status 0 for not even
+ * that far), in this order:
+ * - 401, this site moved here in the last fortnight: their site hasn't followed yet (it waits its own 7 days from when
+ *   it heard: calls.js). "Not yet", as a 409, not having been removed.
+ * - 401, the first after answering: maybe only for now (their site looks this one up again when its signature doesn't
+ *   check with the key it knows, after answering: identities.js hostingKeyFor). Asked again in AGAIN_SECONDS, keeping
+ *   their posts.
+ * - Anything else: noted (noteAnswer) and asked again in an hour, or once the day's over if their site says this one
+ *   has had its allowance there today. A 401 now (refused again) is meant: their posts here are forgotten.
+ * Returns null (pullItems's "couldn't be asked").
+ * @param {any} env @param {string} from @param {Row<"connections">} connection @param {any} error
+ */
+async function noteFailure(env, from, connection, error) {
+  if (error.status === 401) {
+    const moved = await env.DB.prepare("SELECT 1 FROM own_identity WHERE id = 1 AND moving_to = ? AND moving_at > ?").bind(from, now() - FOLLOW_SECONDS).first();
+    if (moved) error = { status: 409 };
+  }
+  if (error.status === 401 && !connection.said_no && !connection.missing_since) {
     await env.DB.batch([
-      noteAnswer(env.DB, connection, error),
-      env.DB.prepare("UPDATE connections SET items_checked_at = ? WHERE id = ?").bind(busy ? Math.max(now(), busy - rateWindow(PULL_SECONDS)) : now(), connection.id),
-      ...(error.status === 401 ? [env.DB.prepare("DELETE FROM copies WHERE connection_id = ?").bind(connection.id)] : []),
+      noteAnswer(env.DB, connection, { status: 0 }),
+      env.DB.prepare("UPDATE connections SET items_checked_at = ? WHERE id = ?").bind(now() - rateWindow(PULL_SECONDS) + AGAIN_SECONDS, connection.id),
     ]);
     return null;
-  };
+  }
+  const busy = busyUntil(error);
+  await env.DB.batch([
+    noteAnswer(env.DB, connection, error),
+    env.DB.prepare("UPDATE connections SET items_checked_at = ? WHERE id = ?").bind(busy ? Math.max(now(), busy - rateWindow(PULL_SECONDS)) : now(), connection.id),
+    ...(error.status === 401 ? [env.DB.prepare("DELETE FROM copies WHERE connection_id = ?").bind(connection.id)] : []),
+  ]);
+  return null;
+}
+
+/**
+ * What this site learns from the first page a friend's site sends, besides their posts: their identity again if it's
+ * longer than the one known here (`chainLength`: a new device, a move under way), anything signed as the owner here
+ * that this site never sent (sentchecks.js; not when asked again for photo links, which would compare it again), their
+ * signed name now (a rename shows on Friends: names.js) and their birthday say-so (birthdays.js).
+ * @param {any} env @param {Row<"connections">} connection @param {string} person @param {any} data
+ * @param {{ chainLength: number, again: boolean }} options
+ */
+async function learnFromFirstPage(env, connection, person, data, { chainLength, again }) {
+  if (Number.isSafeInteger(data.identity) && data.identity > chainLength) await fetchIdentity(env, String(connection.origin)).catch(() => null);
+  if (!again) await attempt(env, "Checking what a friend says is mine", compareMine(env, { connection }, data.mine));
+  if (!data.profile && !data.birthday) return;
+  const state = await identityState(env, person);
+  const named = state && data.profile && (await checkProfile(data.profile, state));
+  if (named) await keepNewerProfile(env.DB, person, data.profile, named.at);
+  const birthday = state && data.birthday && (await checkBirthday(data.birthday, state));
+  if (birthday) await keepFriendBirthday(env.DB, Number(connection.id), birthday);
+}
+
+/** pullItems, uncharged. @param {any} env @param {string} from @param {Row<"connections">} connection @param {{ since?: number }} [options] */
+async function pullFrom(env, from, connection, { since: again = null } = {}) {
   const person = await friendPerson(env, connection);
-  if (!person) return failed({ status: 0 });
+  if (!person) return noteFailure(env, from, connection, { status: 0 });
   // A friend who has moved (their identity says so, in effect here): asked at their new address from now on.
   const known = await env.DB.prepare("SELECT json_array_length(chain) AS n, moving_to, moving_at FROM identities WHERE person = ?").bind(person).first();
   if (known?.moving_to && known.moving_to !== connection.origin && Number(known.moving_at) <= now()) await followMove(env, connection, person);
@@ -114,24 +140,10 @@ async function pullFrom(env, from, connection, { since: again = null } = {}) {
         await fetchIdentity(env, String(connection.origin)).catch(() => null);
         if (await followMove(env, connection, person)) return pullItems(env, from, connection);
       }
-      if (page === 0) return failed(error);
+      if (page === 0) return noteFailure(env, from, connection, error);
       return count;
     }
-    // Their identity has changed since this site last read it (a new device, a move under way): read it again.
-    if (page === 0 && Number.isSafeInteger(data.identity) && data.identity > Number(known?.n ?? 0)) {
-      await fetchIdentity(env, String(connection.origin)).catch(() => null);
-    }
-    // Anything signed as the owner here that this site never sent (sentchecks.js).
-    // (Not when asked again for photo links: what was compared before would be compared again.)
-    if (page === 0 && again === null) await attempt(env, "Checking what a friend says is mine", compareMine(env, { connection }, data.mine));
-    // Their signed name now (a rename shows on Friends: names.js), and their birthday say-so (birthdays.js).
-    if (page === 0 && (data.profile || data.birthday)) {
-      const state = await identityState(env, person);
-      const named = state && data.profile && (await checkProfile(data.profile, state));
-      if (named) await keepNewerProfile(env.DB, person, data.profile, named.at);
-      const birthday = state && data.birthday && (await checkBirthday(data.birthday, state));
-      if (birthday) await keepFriendBirthday(env.DB, Number(connection.id), birthday);
-    }
+    if (page === 0) await learnFromFirstPage(env, connection, person, data, { chainLength: Number(known?.n ?? 0), again: again !== null });
     const kept = await keepPage(env, friendSource(connection, person), data);
     count += kept.taken;
     since = nextSince(since, data, kept.items, kept.cut);
