@@ -19,7 +19,7 @@ import { handlePhotos } from "../posts/photos.js";
 import { headerMe } from "./ownerheader.js";
 import { handleEvents } from "../posts/events.js";
 import { handleFriendLists } from "../friends/audiences.js";
-import { handleBirthday } from "../posts/birthdays.js";
+import { handleBirthday } from "../posts/birthdaypage.js";
 import { handleDiaryKeys } from "../posts/diary.js";
 import { handleUpdate } from "../update/update.js";
 import { recoveredSeen, recovering } from "./recover.js";

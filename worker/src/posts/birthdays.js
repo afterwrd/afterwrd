@@ -8,16 +8,21 @@
 // {type: "birthday", year, month, day}, with no words of its own, signed with its hosting key. Friends' sites take such a
 // post only if it's exactly that shape, on the day, and the owner's signed say-so, which their site sent them, agrees.
 // So the most a site could ever do with it is put up "It's Ann's birthday" on Ann's birthday, if Ann said it may.
+//
+// Here: the owner's choice and their say-so (birthdayChoice, saveBirthday, birthdayToSign, keepBirthday), a friend's
+// (checkBirthday, keepFriendBirthday, birthdayPostFits), and putting up the post (birthdayPostDue). The owner's page
+// for it is birthdaypage.js.
 import { b64url, checkAs, decode, encode, fromB64url } from "../../public/static/signed.js";
 import { makeRecord } from "../../public/static/records.js";
 import { checkDelegation } from "../signed/identitychain.js";
 import { keptStamp, stampKept } from "../signed/recordcheck.js";
 import { hostingKey, ownDelegation } from "../owner/keys.js";
 import { today } from "./calendar.js";
-import { htmlResponse, isId, json, now, pageData, Refusal, readJson } from "../base/util.js";
-import { messagePage } from "../views/pages.js";
+import { isId, now, Refusal } from "../base/util.js";
 import { getSetting, SETTING, setSetting } from "../base/settings.js";
-import { ownPerson } from "../owner/owner.js";
+import { ownHost, ownPerson } from "../owner/owner.js";
+import { takePost } from "./items.js";
+import { queueItemNote } from "../copies/notes.js";
 import { logError } from "../base/errors.js";
 
 const AHEAD = 300; // a statement's time may be this far ahead of the clock reading it
@@ -154,9 +159,6 @@ export async function birthdayPostDue(env, origin) {
   const claimed = await db.prepare(`INSERT INTO settings (key, value) VALUES ('birthday_posted', ?1)
     ON CONFLICT (key) DO UPDATE SET value = ?1 WHERE settings.value != ?1 RETURNING key`).bind(String(when.year)).first();
   if (!claimed) return null;
-  const { takePost } = await import("./items.js");
-  const { ownHost } = await import("../owner/owner.js");
-  const { queueItemNote } = await import("../copies/notes.js");
   const key = await hostingKey(env);
   const host = await ownHost(env);
   if (!host) return null;
@@ -187,42 +189,4 @@ export async function saveBirthday(db, form, zone) {
   const was = await birthdayChoice(db);
   await put(db, SETTING.birthday, { month: share ? month : was?.month ?? null, day: share ? day : was?.day ?? null, share, post: share && form.get("post") === "1",
     zone: typeof zone === "string" && /^[\w+\-/]{1,64}$/.test(zone) ? zone : was?.zone ?? "Europe/London" }).run();
-}
-
-/**
- * GET /_admin/birthday (the page), POST /_admin/birthday (the choices: day, month, share, post) and POST
- * /_admin/birthday/sign (a browser's signed say-so: keepBirthday).
- * @param {Request} request @param {Env} env @param {URL} url @param {any} owner
- */
-export async function handleBirthday(request, env, url, owner) {
-  const db = env.DB;
-  // What the page signs once the owner has saved their choices (static/birthdaypage.js).
-  if (url.pathname === "/_admin/birthday/to-sign") {
-    if (request.method !== "GET") return new Response("Not found", { status: 404 });
-    return json({ bytes: await birthdayToSign(db) });
-  }
-  if (url.pathname === "/_admin/birthday/sign") {
-    if (request.method !== "POST") return new Response("Not found", { status: 404 });
-    try {
-      await keepBirthday(env, await readJson(request));
-    } catch (error) {
-      if (error instanceof Refusal) return json({ error: error.message }, error.status);
-      throw error;
-    }
-    return json({ ok: true });
-  }
-  if (request.method === "GET") {
-    const { headerMe } = await import("../owner/ownerheader.js");
-    const { birthdayPage } = await import("../views/birthday.js");
-    const [choice, signed] = await Promise.all([birthdayChoice(db), birthdaySigned(db)]);
-    return htmlResponse(birthdayPage(pageData(env, { choice, signed: Boolean(signed), me: await headerMe(db, owner) })));
-  }
-  if (request.method !== "POST") return new Response("Not found", { status: 404 });
-  try {
-    await saveBirthday(db, await request.formData().catch(() => new FormData()), request.cf?.timezone);
-  } catch (error) {
-    if (error instanceof Refusal) return htmlResponse(messagePage(error.message, { href: "/_admin/birthday", label: "Go back" }), 400);
-    throw error;
-  }
-  return Response.redirect(`${url.origin}/_admin/birthday`, 303);
 }

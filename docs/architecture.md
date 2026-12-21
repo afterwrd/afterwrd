@@ -106,6 +106,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `events.js`: the owner's events: reading a form for the browser to sign.
 - `calendar.js`: the event model for every kind of site: fields, dates, repeats, calendars.
 - `birthdays.js`: birthdays: letting friends know, and the birthday post.
+- `birthdaypage.js`: the owner's birthday page, and the calls its script makes.
 - `diary.js`: the diary: posts for nobody but the owner, locked in their browser.
 - `likes.js`: likes on posts and photos.
 - `photos.js`: photos and albums made here, and choosing a profile picture and cover.
