@@ -7,7 +7,7 @@ import { checkBirthday, keepFriendBirthday } from "../posts/birthdays.js";
 import { rateWindow } from "../base/limits.js";
 import { busyUntil, callFriend, friendPerson, switchConnection } from "../signed/calls.js";
 import { checkProfile, fetchIdentity, identityState, keepNewerProfile } from "../signed/identities.js";
-import { checkReceipts } from "../copies/receipts.js";
+import { checkReceiptsFrom } from "../copies/receipts.js";
 import { compareMine } from "./sentchecks.js";
 import { friendPicture } from "../move/facebookfriends.js";
 import { isId, now } from "../base/util.js";
@@ -162,7 +162,7 @@ async function pullFrom(env, from, connection, { since: again = null } = {}) {
   }
   await trimSource(env, friendSource(connection, person));
   // Mention receipts its site couldn't be asked about before (receipts.js): it's answering now.
-  await attempt(env, "Checking a friend's receipts", checkReceipts(env, from, connection));
+  await attempt(env, "Checking a friend's receipts", checkReceiptsFrom(env, from, friendSource(connection)));
   return count;
 }
 

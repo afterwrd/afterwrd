@@ -5,7 +5,8 @@ import { likedHere } from "../posts/likes.js";
 import { blockedAmong } from "../friends/blocks.js";
 import { friendshipsOf } from "../friends/friendship.js";
 import { friendItem } from "../friends/friendcopies.js";
-import { friendThread } from "../friends/friendthread.js";
+import { readThread } from "../copies/readthread.js";
+import { friendSource } from "../copies/sources.js";
 import { pullItems, refreshLinks } from "../friends/friendpull.js";
 import { workOut } from "../posts/itemkinds.js";
 import { loadThread, ownItem, ownItemsWhere, thread as itemComments } from "../posts/items.js";
@@ -42,7 +43,7 @@ export async function friendItemPost(ctx, params, connectionId, id) {
     }
     await ctx.db.prepare("UPDATE copies SET tally = ? WHERE id = ? AND connection_id = ?").bind(JSON.stringify(worked.tally), id, connection.id).run();
   }
-  // Read again: names learnt from the thread (friendthread.js friendThread), and any count just kept.
+  // Read again: names learnt from the thread (readthread.js readThread), and any count just kept.
   item = (await friendItem(ctx.db, connection.id, id)) ?? item;
   return { item, ...shown };
 }
@@ -58,7 +59,7 @@ export async function forgetGoneWords(db, comments) {
 
 /** The comments on a friend's signed post or photo (its own list, `id`), read from their site and checked. */
 export async function friendComments(ctx, connection, id) {
-  const t = await friendThread(ctx.env, ctx.url.origin, connection, id);
+  const t = await readThread(ctx.env, ctx.url.origin, friendSource(connection), id);
   if (t.error) return { thread: null, list: null, problem: t.error };
   const read = t.entries.map((e) => ({ n: e.n, fp: e.fp, taken: e.taken, failed: e.state === "failed",
     r: e.record ? { record: e.record, content: e.content } : null }));
@@ -79,7 +80,7 @@ export async function friendComments(ctx, connection, id) {
   // that doesn't add up, only what's before the break: never the host's own totals, which may count what's after it.
   const counted = read[0]?.n === 1 ? read.map((e) => ({ e, r: e.failed ? null : e.r })) : null;
   return { thread: comments, list: { host: t.host, me: me?.person, seen: t.seen, mine: t.mine, commentsOff: t.commentsOff === true,
-    askVia: connection.reached_at ? { through: connection.id } : null }, problem, counted, admins: t.admins };
+    askVia: connection.reached_at ? { through: connection.id } : null }, problem, counted };
 }
 
 /** A photo in a friend's signed post, from the post: its own comments, read from their site. */

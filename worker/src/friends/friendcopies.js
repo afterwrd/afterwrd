@@ -3,7 +3,7 @@
 //   record checked against their identity as it arrives (copies.js keepFrom), and
 //   read back for pages (friendItems);
 // - a post opened: its whole list read from their site and checked (checkList), with markers for what was deleted,
-//   removed, or left out, and a notice if their site has changed what this site checked before (friendthread.js);
+//   removed, or left out, and a notice if their site has changed what this site checked before (copies/readthread.js);
 // - commenting on it: signed in the browser, passed on by this site in a signed call, and kept in `sent` with the host's
 //   receipt (relayRecord):
 //     POST /_admin/friend/<connection>/items/<id>/records   form: sent (JSON), back

@@ -115,7 +115,6 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `friendcopies.js`: friends' signed posts as this site keeps and checks them, and reads them for pages.
 - `friends.js`: a friend's row here: finding a friend by id, and remembering their picture.
 - `friendpull.js`: pulling a friend's site: their newest posts, older ones, photo links and pictures renewed.
-- `friendthread.js`: a friend's post opened: its whole list read from their site and checked.
 - `audiences.js`: the owner's friend lists, for choosing who sees a post.
 - `blocks.js`: blocking, by key.
 - `mutes.js`: muting, by key, lighter than blocking.
@@ -125,6 +124,8 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 
 **`copies/`: shared by friends and groups.** What this site keeps of other sites, and the notes between them.
 - `threads.js`: conversations as this site checked them, so opening one again asks only for what's new.
+- `readthread.js`: a friend's or a group's post opened: its list read from their site and checked, the copy and what's
+  kept of it touched only for the source whose post it is.
 - `notes.js`: notes between sites about signed posts, so a site hears of something new without asking.
 - `receipts.js`: mention receipts: the host's receipt for a comment that mentions someone, sent on to them to check.
 - `copies.js`: other sites' posts as this site keeps them, the same for friends and groups: keep, allowance, trim.

@@ -12,8 +12,7 @@
 // fetched from their own address only once that much has checked.
 import { isBlocked } from "../friends/blocks.js";
 import { bodyJson, callFriend, knownCalling } from "../signed/calls.js";
-import { friendThread } from "../friends/friendthread.js";
-import { groupThread } from "../groups/groupcopies.js";
+import { readThread } from "./readthread.js";
 import { checkProfile, identityState } from "../signed/identities.js";
 import { heldDelegation } from "../owner/keys.js";
 import { checkHead, headOf } from "../signed/lists.js";
@@ -26,7 +25,7 @@ import { recordOf } from "../../public/static/records.js";
 import { isId, json, now } from "../base/util.js";
 import { ownHost } from "../owner/owner.js";
 import { logError } from "../base/errors.js";
-import { GROUP_TIMEOUT, sourceByHost } from "./sources.js";
+import { callSource, holderOf, sourceByHost } from "./sources.js";
 
 const MAX_BODY = 64 * 1024;
 // A host that can't be asked is asked again at the next pulls of its posts, for this long; then it's left unchecked.
@@ -137,7 +136,7 @@ export async function receiveReceipt(request, env, url, work) {
   }
   // Then whether the host shows the owner here the same conversation at that point: only for a receipt just kept.
   if (!kept.meta.changes) return quiet();
-  const checking = (connection ? checkReceipts(env, url.origin, connection, got.fp) : checkGroupReceipts(env, url.origin, group, got.fp))
+  const checking = checkReceiptsFrom(env, url.origin, src, got.fp)
     .catch((error) => logError("Checking a receipt", error));
   if (work?.waitUntil) work.waitUntil(checking);
   else await checking;
@@ -146,52 +145,23 @@ export async function receiveReceipt(request, env, url, work) {
 
 // --- checking -----------------------------------------------------------------------------------------------------------
 
-/** As checkReceipts, for a group the owner's in (`group`: its row here), whose site took the comment. */
-export async function checkGroupReceipts(env, from, group, only = null) {
-  const db = env.DB;
-  const { results } = only
-    ? await db.prepare("SELECT * FROM mention_receipts WHERE fp = ?").bind(only).all()
-    : await db.prepare("SELECT * FROM mention_receipts WHERE group_id = ? AND state = 'unchecked' AND created_at > ? ORDER BY created_at LIMIT 3")
-      .bind(group.id, now() - CHECK_SECONDS).all();
-  const threads = new Map();
-  for (const r of results) {
-    const item = String(r.item);
-    if (!threads.has(item)) threads.set(item, await groupThread(env, from, group, item));
-    const thread = threads.get(item);
-    if (thread.error) continue;
-    const at = thread.entries.find((e) => e.n === Number(r.n));
-    // Stopped at a problem, which says so itself: asked again later.
-    if (!at && thread.problem) continue;
-    // Before what was read (the host started from a checkpoint after it): read again from the receipt itself.
-    const state = at ? (at.fp === r.fp && at.head === r.head ? "ok" : "hidden")
-      : Number(r.n) < (thread.entries[0]?.n ?? Infinity)
-        ? await stillThere(env, (n) => callFriend(env, from, String(group.origin), `/_p/items/${item}?after=${n}`, { timeout: GROUP_TIMEOUT }), String(group.identity), item, r)
-        : "hidden";
-    if (!state) continue;
-    await db.prepare("UPDATE mention_receipts SET state = ?, checked_at = ? WHERE fp = ?").bind(state, now(), r.fp).run();
-    if (state === "hidden") {
-      const said = await db.prepare("SELECT actor, target FROM notices WHERE kind = 'mention' AND fp = ?").bind(r.fp).first();
-      await keepNotice(db, { kind: "hidden", fp: String(r.fp), group: Number(group.id), item, target: said ? String(said.target) : item,
-        actor: said?.actor ? String(said.actor) : "Someone", text: null });
-    }
-  }
-}
-
 /**
- * Asks the host (`connection`) for each post a receipt here is about, and checks its list shows that comment where the
- * receipt says it took it, with the same running fingerprint: "ok". Otherwise it's "hidden", and the owner here is told
- * that the host isn't showing them what it told the writer it took. One receipt (`only`), or those not yet checked.
+ * Asks the host (a friend's site or a group's: `src`) for each post a receipt here is about, and checks its list shows
+ * that comment where the receipt says it took it, with the same running fingerprint: "ok". Otherwise it's "hidden",
+ * and the owner here is told that the host isn't showing them what it told the writer it took. One receipt (`only`),
+ * or those from `src` not yet checked.
+ * @param {Env} env @param {string} from this site's origin @param {Source} src @param {string | null} [only]
  */
-export async function checkReceipts(env, from, connection, only = null) {
+export async function checkReceiptsFrom(env, from, src, only = null) {
   const db = env.DB;
   const { results } = only
     ? await db.prepare("SELECT * FROM mention_receipts WHERE fp = ?").bind(only).all()
-    : await db.prepare("SELECT * FROM mention_receipts WHERE connection_id = ? AND state = 'unchecked' AND created_at > ? ORDER BY created_at LIMIT 3")
-      .bind(connection.id, now() - CHECK_SECONDS).all();
+    : await db.prepare(`SELECT * FROM mention_receipts WHERE ${src.column} = ? AND state = 'unchecked' AND created_at > ? ORDER BY created_at LIMIT 3`)
+      .bind(src.id, now() - CHECK_SECONDS).all();
   const threads = new Map();
   for (const r of results) {
     const item = String(r.item);
-    if (!threads.has(item)) threads.set(item, await friendThread(env, from, connection, item));
+    if (!threads.has(item)) threads.set(item, await readThread(env, from, src, item));
     const thread = threads.get(item);
     // The host away (or refusing the owner here: that's for its own notices): asked again later.
     if (thread.error) continue;
@@ -200,14 +170,14 @@ export async function checkReceipts(env, from, connection, only = null) {
     if (!at && thread.problem) continue;
     // Before what was read (the host started from a checkpoint after it): read again from the receipt itself.
     const state = at ? (at.fp === r.fp && at.head === r.head ? "ok" : "hidden")
-      : Number(r.n) < (thread.entries[0]?.n ?? Infinity) && thread.host
-        ? await stillThere(env, (n) => callFriend(env, from, String(connection.origin), `/_p/items/${item}?after=${n}`), String(thread.host), item, r)
+      : Number(r.n) < (thread.entries[0]?.n ?? Infinity)
+        ? await stillThere(env, (n) => callSource(env, from, src, `/_p/items/${item}?after=${n}`), String(thread.host), item, r)
         : "hidden";
     if (!state) continue;
     await db.prepare("UPDATE mention_receipts SET state = ?, checked_at = ? WHERE fp = ?").bind(state, now(), r.fp).run();
     if (state === "hidden") {
       const said = await db.prepare("SELECT actor, target FROM notices WHERE kind = 'mention' AND fp = ?").bind(r.fp).first();
-      await keepNotice(db, { kind: "hidden", fp: String(r.fp), connection: connection.id, item, target: said ? String(said.target) : item,
+      await keepNotice(db, { kind: "hidden", fp: String(r.fp), ...holderOf(src), item, target: said ? String(said.target) : item,
         actor: said?.actor ? String(said.actor) : "Someone", text: null });
     }
   }

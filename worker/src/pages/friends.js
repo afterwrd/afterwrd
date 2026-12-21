@@ -6,14 +6,14 @@ import { audienceChoices } from "../friends/audiences.js";
 import { blockedList } from "../friends/blocks.js";
 import { isMuted, mutedList } from "../friends/mutes.js";
 import { friendItems } from "../friends/friendcopies.js";
-import { friendThread } from "../friends/friendthread.js";
+import { readThread } from "../copies/readthread.js";
+import { friendSource, groupSource } from "../copies/sources.js";
 import { noteAnswer, olderItems, pullItems, refreshLinks } from "../friends/friendpull.js";
 import { connectionById, rememberPicture } from "../friends/friends.js";
 import { namesFor } from "../posts/items.js";
 import { callFriend } from "../signed/calls.js";
 import { raised, REASONS } from "../groupsite/reports.js";
 import * as friend from "../move/facebookfriends.js";
-import * as groupcopies from "../groups/groupcopies.js";
 import { onCloudflare } from "../base/hosting.js";
 import { isId, now } from "../base/util.js";
 import { safeNext } from "../owner/auth.js";
@@ -124,14 +124,14 @@ function reportedIn(t, about) {
 export async function friendReportForm(ctx, params, id) {
   const c = await first(ctx.db, `SELECT * FROM connections WHERE id = ? AND ${friendSql()}`, [Number(id)]);
   const ask = c && reportAsk(ctx, params, { where: "friend", place: Number(c.id), to: String(c.name), placeName: String(c.name) });
-  const what = ask && reportedIn(await attempt(ctx.env, "Reading a friend's post to report it", friendThread(ctx.env, ctx.url.origin, c, ask.item)), ask.about);
+  const what = ask && reportedIn(await attempt(ctx.env, "Reading a friend's post to report it", readThread(ctx.env, ctx.url.origin, friendSource(c), ask.item)), ask.about);
   return what ? { ...ask, what } : null;
 }
 
 export async function groupReportForm(ctx, params, id) {
   const g = await first(ctx.db, `SELECT * FROM groups WHERE id = ? AND ${groupSignedSql()}`, [Number(id)]);
   const ask = g && reportAsk(ctx, params, { where: "group", place: Number(g.id), to: "the admins", placeName: String(g.name) });
-  const what = ask && reportedIn(await attempt(ctx.env, "Reading a group's post to report it", groupcopies.groupThread(ctx.env, ctx.url.origin, g, ask.item)), ask.about);
+  const what = ask && reportedIn(await attempt(ctx.env, "Reading a group's post to report it", readThread(ctx.env, ctx.url.origin, groupSource(g), ask.item)), ask.about);
   return what ? { ...ask, what } : null;
 }
 

@@ -79,3 +79,9 @@ export function parseGroupMembers(data, site, n, env) {
       .map((r) => ({ person: r["afterwrd:person"], name: cleanName(r.name), at: seconds(r["afterwrd:removedAt"]) })),
   };
 }
+
+/**
+ * Names for a group's members as its members list gives them (`people`: parseGroup's, with who they are),
+ * for anyone whose own signed name, or a friend's name here, this site doesn't have.
+ */
+export const namesListed = (people) => new Map((Array.isArray(people) ? people : []).filter((p) => p?.person && p.name).map((p) => [String(p.person), String(p.name)]));

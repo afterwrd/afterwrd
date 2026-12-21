@@ -246,6 +246,13 @@ await compose(ann, A, "Ann's own news");
 const annPost = siteSql(stateA, "SELECT id FROM items WHERE type = 'post' ORDER BY created_at DESC, rowid DESC LIMIT 1")[0].id;
 check("Cat's site has Ann's post, from Ann", await waitFor(() => n(stateC, `copies WHERE id = ${q(annPost)}`) === 1));
 const annOnC = friendId(stateC, annPerson);
+// Cat opens it from Ann: her site keeps how far it checked, and the conversation as checked (threads.js).
+await postPage(cat, C, annOnC, annPost);
+const checkedOnC = () => JSON.stringify([siteSql(stateC, `SELECT checked_n, checked_head FROM copies WHERE id = ${q(annPost)} AND connection_id = ${annOnC}`),
+  siteSql(stateC, `SELECT page, entries FROM thread_cache WHERE list = ${q(annPost)} ORDER BY page`)]);
+const annChecked = checkedOnC();
+check("Cat's site keeps what it checked of Ann's post", siteSql(stateC, `SELECT checked_n FROM copies WHERE id = ${q(annPost)}`)[0].checked_n >= 1
+  && n(stateC, `thread_cache WHERE list = ${q(annPost)}`) >= 1, annChecked);
 const copyRows = (table, where) => {
   for (const row of siteSql(stateA, `SELECT * FROM ${table} WHERE ${where}`)) {
     const cols = Object.keys(row);
@@ -338,6 +345,43 @@ const bobGroup = await letInto(ann, A, annGroup, bob, B, stateB);
 const catGroup = await letInto(ann, A, annGroup, cat, C, stateC);
 check("the group has Ann, Bob and Cat", n(stateG, "group_members WHERE approved_at IS NOT NULL") === 3);
 const groupPerson = person(stateG);
+
+// --- 8b. Ann's conversation, carried on by another host ------------------------------------------------------------------
+
+// As the security review's D1: Bob's site, or the group's, offers Ann's post's list as its own, carried on from where
+// Cat's site checked it with one more entry chained for itself as host (a comment by someone Cat's site can't judge,
+// so it's shown as failed rather than refused). Read from there (here by its report form, which reads the conversation
+// whether or not Cat's site has a copy from there: copies/readthread.js), it must leave what Cat's site checked of
+// Ann's alone: kept as hers, it would make Ann look as if she'd changed it.
+async function carriedOn(state, host, tables = ["lists", "list_pages"]) {
+  for (const table of tables) {
+    const cols = new Set(siteSql(state, `SELECT name FROM pragma_table_info('${table}')`).map((c) => c.name));
+    for (const row of siteSql(stateA, `SELECT * FROM ${table} WHERE ${table === "list_pages" ? "list" : "id"} = ${q(annPost)}`)) {
+      const these = Object.keys(row).filter((c) => cols.has(c));
+      siteSql(state, `INSERT OR REPLACE INTO ${table} (${these.join(", ")}) VALUES (${these.map((c) => (row[c] === null ? "NULL" : typeof row[c] === "number" ? row[c] : q(row[c]))).join(", ")})`);
+    }
+  }
+  const mine = entriesOf(stateA, annPost);
+  const last = mine.at(-1);
+  const made = await fakes[4].sign({ kind: "comment", host, item: annPost, seen: { n: last.n, h: last.head }, prev: null }, { text: "Carried on" });
+  const taken = Math.floor(Date.now() / 1000);
+  const extra = { n: last.n + 1, fp: made.fp, taken, sent: made.sent,
+    head: await headOf({ host, list: annPost, prev: last.head, n: last.n + 1, fp: made.fp, taken }) };
+  const pages = new Map();
+  for (const e of [...mine, extra]) pages.set(Math.floor((e.n - 1) / PAGE), [...(pages.get(Math.floor((e.n - 1) / PAGE)) ?? []), e]);
+  restore(state, annPost, { row: { n: extra.n, head: extra.head }, pages: [...pages].map(([page, es]) => ({ page, entries: JSON.stringify(es) })) });
+}
+const forget = (state) => siteSql(state, `DELETE FROM list_pages WHERE list = ${q(annPost)}; DELETE FROM lists WHERE id = ${q(annPost)}; DELETE FROM items WHERE id = ${q(annPost)};`);
+await carriedOn(stateB, bobPerson, ["items", "lists", "list_pages"]); // a friend's site serves only its own posts' lists
+await cat.goto(`${C}/friend/${bobOnC}/report?item=${annPost}&about=${annPost}&post=${annPost}`);
+check("8b. Ann's conversation carried on by Bob's site leaves what Cat's site checked of Ann's alone", checkedOnC() === annChecked, checkedOnC());
+forget(stateB);
+await carriedOn(stateG, groupPerson);
+await cat.goto(`${C}/groups/${catGroup}/report?item=${annPost}&about=${annPost}&post=${annPost}`);
+check("…and carried on by the group's site, too", checkedOnC() === annChecked, checkedOnC());
+check("…and Cat's site keeps no copy of it as the group's", n(stateC, `copies WHERE id = ${q(annPost)} AND group_id IS NOT NULL`) === 0);
+forget(stateG);
+
 // The made-up people ask to join, through invite links Ann makes, as anyone's site would.
 async function inviteLink() {
   await ann.goto(`${A}/groups/${annGroup}/members`);

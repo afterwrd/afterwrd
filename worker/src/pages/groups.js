@@ -14,6 +14,8 @@ import { MAX_GROUP_PHOTOS, maxMembers } from "../base/limits.js";
 import { whereAmI } from "../update/deploy.js";
 import * as membership from "../groups/membership.js";
 import * as groupcopies from "../groups/groupcopies.js";
+import { readThread } from "../copies/readthread.js";
+import { groupSource } from "../copies/sources.js";
 import { selfHosted, serverCommand } from "../base/hosting.js";
 import { now, withoutKeys } from "../base/util.js";
 import { safeNext } from "../owner/auth.js";
@@ -279,7 +281,7 @@ export async function groupItemPost(ctx, params, id, itemId, photo = null) {
 
 /** The comments on a signed group's post or photo (its own list, `id`), read from the group and checked. */
 async function groupComments(ctx, g, id, people = []) {
-  const t = await groupcopies.groupThread(ctx.env, ctx.url.origin, g, id, people);
+  const t = await readThread(ctx.env, ctx.url.origin, groupSource(g), id, { people });
   if (t.error) return { thread: null, list: null, problem: t.error };
   const read = t.entries.map((e) => ({ n: e.n, fp: e.fp, taken: e.taken, failed: e.state === "failed",
     r: e.record ? { record: e.record, content: e.content } : null }));

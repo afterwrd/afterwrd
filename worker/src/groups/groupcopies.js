@@ -3,8 +3,7 @@
 // - copies: the group's newest posts (copies.js KEEP, and events still to come) kept here, asked for with `since` while its page
 //   opens and hourly in the background (pullGroup, pullGroups), each post's first record checked as it arrives; older
 //   pages are read from the group with `before`, checked, and not kept;
-// - a post opened: its whole list read from the group and checked (groupThread), admins' removals by the owner's
-//   signed `role` records the group sends with it;
+// - a post opened: copies/readthread.js readThread;
 // - what the owner here does there, signed in their browser and passed on in a signed call, kept in `sent` with the
 //   group's receipt:
 //     POST /_groups/<id>/items                  {sent, photos: [sent…], files: [{hash, thumb_hash}…]}: a new post (its
@@ -20,22 +19,21 @@ import { mutedAmong } from "../friends/mutes.js";
 import { busyText, busyUntil, isDuplicate } from "../signed/calls.js";
 import { ANSWERS, cleanEvent, eventChanged, eventWhen, hasDate, onDate } from "../posts/calendar.js";
 import { dateTally } from "../posts/itemkinds.js";
-import { allowedFrom, cleanLikes, copyFromRow, countFrom, eventMayFall, forgetCopy, keepFrom, LINKS_AGAIN, linksRunningOut, trimSource } from "../copies/copies.js";
+import { allowedFrom, copyFromRow, countFrom, eventMayFall, forgetCopy, keepFrom, LINKS_AGAIN, linksRunningOut, trimSource } from "../copies/copies.js";
 import { identityState, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
 import { keepKnown, namesFor } from "../posts/items.js";
 import { checkHead, checkList, dateList, headOf } from "../signed/lists.js";
 import { checkRoles, makeRules } from "../groupsite/memberrules.js";
-import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "../copies/threads.js";
 import { groupGoneHere, refresh } from "./membership.js";
 import { membersAgain, signedRole } from "./groupjoin.js";
-import { parseGroup } from "./groupparse.js";
+import { namesListed, parseGroup } from "./groupparse.js";
 import { keepNotice, tellMention } from "../copies/notes.js";
 import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "../owner/buzz.js";
 import { checkPhotos, removeUnusedFiles } from "../posts/photofiles.js";
 import { notifyLater } from "../owner/push.js";
-import { checkGroupReceipts, queueReceipts } from "../copies/receipts.js";
-import { actorName, friendsAmong, peopleShown } from "../signed/names.js";
-import { compareMine, compareThread, keepSent as keepSentAs, TAKEN_SQL, willRetry } from "../friends/sentchecks.js";
+import { checkReceiptsFrom, queueReceipts } from "../copies/receipts.js";
+import { actorName, friendsAmong } from "../signed/names.js";
+import { compareMine, keepSent as keepSentAs, TAKEN_SQL, willRetry } from "../friends/sentchecks.js";
 import { checkRecord } from "../signed/recordcheck.js";
 import { signedFile } from "../posts/share.js";
 import { backTo } from "../owner/auth.js";
@@ -134,7 +132,7 @@ async function pullFromGroup(env, from, group, { since: again = null } = {}) {
   group.items_since = Math.max(since, upTo);
   await trimSource(env, groupSource(group));
   // Mention receipts the group's site couldn't be asked about before (receipts.js): it's answering now.
-  await attempt(env, "Checking a group's receipts", checkGroupReceipts(env, from, group));
+  await attempt(env, "Checking a group's receipts", checkReceiptsFrom(env, from, groupSource(group)));
   if (info) await refresh(db, group, info);
   // It says its owner closed it, and their signed close hasn't reached this site: looked for (at most once a day).
   if (info?.closedBy && !group.closed_by) await attempt(env, "Asking a closed group's members again", membersAgain(env, group));
@@ -392,89 +390,11 @@ export async function groupCopy(env, group, id, people = []) {
   return row ? (await groupCopiesShown(env, group, [row], people))[0] : null;
 }
 
-/**
- * Names for a group's members as its members list gives them (`people`: groupparse.js parseGroup's, with who they are),
- * for anyone whose own signed name, or a friend's name here, this site doesn't have.
- */
-const namesListed = (people) => new Map((Array.isArray(people) ? people : []).filter((p) => p?.person && p.name).map((p) => [String(p.person), String(p.name)]));
-
 /** Who may call off someone's event in `group`, for checking its posts (copies.js keepFrom): its owner, and admins. */
 async function copyRules(env, group, data) {
   const state = await identityState(env, String(group.identity));
   const owner = state?.current.owner ? String(state.current.owner) : "";
   return { owner, admins: owner ? await checkRoles(env, group, owner, data.roles, data.delegations) : new Set() };
-}
-
-/**
- * A group's post opened: its list read from the group and checked. Returns {entries (as lists.js checkList shows them,
- * with each writer's name), problem, changed, seen, mine, host, owner} or {error}.
- */
-export async function groupThread(env, from, group, id, people = []) {
-  const db = env.DB;
-  const copy = await db.prepare("SELECT author, checked_n, checked_head FROM copies WHERE id = ? AND group_id = ?").bind(id, group.id).first();
-  // What this site checked before, kept (threads.js): then only what's after it is asked for, and checked from there.
-  const kept = copy?.checked_n ? await keptThread(db, id, Number(copy.checked_n), String(copy.checked_head)) : null;
-  const askedAt = now();
-  let data;
-  try { data = await callSource(env, from, groupSource(group), kept ? `/_p/items/${id}?after=${Number(copy.checked_n)}` : `/_p/items/${id}`); } catch (error) {
-    return { error: busyText(group.name, error), status: error.status };
-  }
-  const state = await identityState(env, String(group.identity));
-  if (!state || !state.current.owner) return { error: "The group's identity couldn't be checked." };
-  const owner = String(state.current.owner);
-  const host = String(group.identity);
-  const me = await ownHost(env);
-  let signed = await learnPeople(env, data.people, data, group);
-  let admins = await checkRoles(env, group, owner, data.roles, data.delegations);
-  const check = async (entries, from, kept = null) => checkList({ host, hostingKey: state.current.hosting, list: id,
-    rules: await makeRules({ host, list: id, owner: copy ? String(copy.author) : String(data.owner ?? ""), group: { owner, admin: (p) => admins.has(p) } }).carryOn(kept ?? []), entries, signedHead: data.signedHead, from, lookups: lookupsWith(env, data.delegations) });
-  // A removal by an admin says so, worked out from the owner's signed roles while they're at hand (and kept so).
-  const flagged = (list) => list.map((e) => (e.removedBy ? { ...e, removedByAdmin: Boolean(e.removedByAdmin || (e.removedBy !== owner && admins.has(e.removedBy))) } : e));
-  let result = null;
-  let changed = false;
-  if (kept) {
-    const entries = Array.isArray(data.entries) ? data.entries : [];
-    // Checked against what was kept, so a delete or removal of something from before is held to the same rules.
-    const next = await check(entries, null, kept);
-    if (!next.problem) {
-      const heads = new Map(entries.map((e) => [e.n, e.head]));
-      const fresh = next.entries.map((e) => ({ ...e, head: heads.get(e.n) ?? null }));
-      result = { entries: flagged(withNew(kept, fresh)), problem: null };
-      if (fresh.length && fitToKeep(fresh)) await keepThread(db, id, result.entries, firstChanged(result.entries, fresh));
-      else if (fresh.length) await db.prepare("DELETE FROM thread_cache WHERE list = ?").bind(id).run(); // read whole next time
-    } else {
-      // Doesn't follow on from where this site got to: the whole conversation, as before, to show what it is now.
-      try { data = await callSource(env, from, groupSource(group), `/_p/items/${id}`); } catch (error) { return { error: busyText(group.name, error), status: error.status }; }
-      signed = new Map([...signed, ...(await learnPeople(env, data.people, data, group))]);
-      admins = await checkRoles(env, group, owner, data.roles, data.delegations);
-    }
-  }
-  if (!result) {
-    const entries = Array.isArray(data.entries) ? data.entries : [];
-    const from0 = data.checkpoint && (await checkHead(data.checkpoint, { hostingKey: state.current.hosting, host, list: id }));
-    const whole = await check(entries, from0 ? { n: from0.n, head: from0.head } : null);
-    const before = copy?.checked_n ? entries.find((e) => e.n === Number(copy.checked_n)) : null;
-    changed = Boolean(copy?.checked_n && (!before || before.head !== copy.checked_head));
-    const heads = new Map(entries.map((e) => [e.n, e.head]));
-    result = { entries: flagged(whole.entries.map((e) => ({ ...e, head: heads.get(e.n) ?? null }))), problem: whole.problem };
-    if (copy && !whole.problem && !changed && result.entries.length && fitToKeep(result.entries)) await keepThread(db, id, result.entries);
-  }
-  const last = result.entries.at(-1);
-  if (copy && !result.problem && !changed && last && last.n !== Number(copy.checked_n ?? 0)) {
-    await db.prepare("UPDATE copies SET checked_n = ?, checked_head = ? WHERE id = ? AND group_id = ?").bind(last.n, last.head, id, group.id).run();
-  }
-  const known = await namesFor(db, [...new Set(result.entries.map((e) => e.by).filter(Boolean))]);
-  const names = new Map([...namesListed(people), ...signed, ...known]);
-  // Named as the owner here knows them (names.js): their friends marked, and look-alikes of friends, the owner or admins.
-  const shown = await peopleShown(db, result.entries.map((e) => e.by), { signed: new Map([...namesListed(people), ...signed]),
-    group: { owner, names, admins }, me: me?.person ?? null });
-  // What the owner here sent to it, compared with what the group shows (sentchecks.js).
-  if (me && !result.problem) await attempt(env, "Checking a group's comments", compareThread(env, { where: { group }, host, list: id, entries: result.entries, me: me.person, names, askedAt }));
-  const mine = [...result.entries].reverse().find((e) => e.record?.author === me?.person)?.fp ?? null;
-  return { entries: result.entries.map((e) => ({ ...e, name: e.by ? shown.names.get(e.by) ?? names.get(e.by) ?? "Someone" : null,
-    ...(e.by && shown.tags.get(e.by)) })),
-  problem: result.problem, changed, seen: last ? { n: last.n, h: last.head } : null, mine, host, owner, admins, names: new Map([...names, ...shown.names]), tags: shown.tags,
-    commentsOff: data?.commentsOff === true, likes: cleanLikes(data?.likes) };
 }
 
 /** The owner's signed record, with the delegation behind it and their signed name, ready to pass on to `group`. */
