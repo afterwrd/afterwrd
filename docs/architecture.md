@@ -243,10 +243,60 @@ site checks what it's given rather than trusting whoever passed it on. The piece
   starts its list.
 - **A signed call** (PROTOCOL.md 2.3; `signed/signedcalls.js`, `signed/calls.js`, `calltable.js`): every call between
   sites is signed with the caller's hosting key, so the answerer knows which site is asking.
-- **A copy** (PROTOCOL.md 8.7 to 8.9, 10.14; `friends/friendcopies.js`, `groups/groupcopies.js`, `copies/threads.js`):
-  what this site keeps of a friend's or a group's items, checked as above, so pages show them without asking again.
-- **A note** (PROTOCOL.md 9; `copies/notes.js`, `base/outbox.js`): a site telling its friends or members that
-  something changed, so they ask for it.
+- **A copy** (PROTOCOL.md 8.7 to 8.9, 10.14; `copies/copies.js`, `copies/readthread.js`, `copies/threads.js`): what this
+  site keeps of a friend's or a group's items, checked as above, so pages show them without asking again.
+- **A note** (PROTOCOL.md 9; `copies/notes.js`, `groups/groupnotesin.js`, `signed/listentry.js`, `base/outbox.js`): a
+  site telling its friends or members that something changed, carrying it signed, with the host's receipt for where
+  it's on its list, so they needn't ask.
+
+## Friends and groups
+
+A friend's site and a group's site are both places this site keeps copies from, reads conversations from, sends the
+owner's records to, and takes notes from. Wherever the two do the same thing, it's written once, and told which it's
+dealing with by a **Source** (`copies/sources.js`; the type is in `types/afterwrd.d.ts`). A Source is plain data, made
+only by `friendSource`, `groupSource` and `sourceByHost`:
+
+- `src.kind` is `"friend"` or `"group"`, so `npm run check` narrows `src.row` to a `connections` or a `groups` row;
+- `src.column` (`connection_id` or `group_id`) is the column its copies, notices and receipts are kept under. It's one
+  of two constants, never built from anything a caller passed, so it's safe in SQL;
+- `src.key` (the allowance's), `src.tag` (notifications'), `src.page` (its posts' address) and `src.timeout` (a group
+  answers for all its members, so it's given longer) are the rest of what differs mechanically;
+- `holderOf(src)` is the `{ connection }` or `{ group }` that `keepNotice` and the buzz checks take.
+
+Why: three security findings in a row (security review 2026-12, D1 to D3) were a fix made on one side and not the
+other. Nothing fails when the two drift apart, so what's alike is shared, and what isn't is listed below.
+
+**Written once:** keeping copies (`copies/copies.js`: `keepFrom`, `allowedFrom`/`countFrom`, `trimSource`,
+`forgetCopy`); opening a post (`copies/readthread.js` `readThread`: the copy, and what's kept of its conversation, are
+only ever read or written through `src.column`); mention receipts (`copies/receipts.js`); and notes in: the receipt
+check (`signed/listentry.js` `entryOnList`), a post gone and an event changed or called off (`copies/notesin.js`), and
+what the owner is told (`copies/notices.js`).
+
+**Still written twice, so a change to one needs a look at the other:** a pull's page (`friends/friendpull.js`
+`pullFrom`, `groups/groupcopies.js` `pullFromGroup`); sending the owner's records on (`friendcopies.js` `relayRecord`,
+`groupcopies.js` `relayToGroup`); the copies shown on pages (`friendcopies.js` `copiesShown`, `groupcopies.js`
+`groupCopiesShown`); the page loaders (`pages/posts.js`, `pages/groups.js`); and the host side, answering other sites
+(`friends/friendhost.js` `handleFriendItems`, `groupsite/groupposts.js` `handleGroupItems`).
+
+**What stays different, and why:**
+
+- **Who may call.** A friend is someone the owner approved and hasn't blocked, and sees only what's for them
+  (`signed/calls.js` `friendCalling`, `friends/friendhost.js` `mayCallerSee`). A group's member is on its signed members
+  list (`groupsite/groupmembers.js` `signedMember`). The two answer different questions, so they stay apart.
+- **Who's in charge.** A friend's posts are theirs alone: only they change their events. A group has an owner, and
+  admins named in the owner's signed `role` records (`groupsite/memberrules.js` `checkRoles`), who may remove comments
+  and call off other people's events. Only the owner closes a group.
+- **Who a note may teach this site.** From a friend, only the writer of what the note is about (security review
+  2026-11 H1, M5); from a group, those who signed something in it, its roles included. Each is that side's `learn`,
+  passed to `entryOnList`, and runs only once the host's receipt has checked.
+- **Posting.** The owner's post in a group goes to the group's site, which hosts it; a friend's posts stay on their own
+  site, and friends' sites fetch them or are sent a note.
+- **What only one side has.** A friend can turn the owner down, go missing or move (`said_no`, `missing_since`,
+  `unmoved_since` on `connections`), and has an avatar, a birthday post, and posts for some friends only or written to
+  one person. A group has pinned posts, albums, @here, repeating events, closing, reports to its admins, and
+  `/_p/people` (identities its members' sites are missing).
+- **Words.** A friend's event is one the owner is "invited to"; a group's, one they're "going to"
+  (`copies/notesin.js` `HIDDEN`).
 
 ## Things that need care
 
