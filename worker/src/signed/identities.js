@@ -467,7 +467,7 @@ async function stateIn(db, person) {
 // group's refetchLater): at most every 10 minutes for each person, counted in this object's memory so it writes
 // nothing, and REFETCH_A_DAY a day for the whole site (table `refetches`), so naming people this site knows in calls
 // nobody signed can't make it write and fetch without end (security review 2026-12 3m-3). It doesn't write
-// `updated_at`: that would put the person in every friend's next answer (friendhost.js learntSince).
+// `updated_at`: that would put the person in every friend's next answer (listhost.js learntSince).
 const REFETCH_SECONDS = 600;
 const REFETCH_A_DAY = 300;
 /** @type {Map<string, number>} person -> when last fetched again */

@@ -20,7 +20,7 @@
 //                            here (reports.js); the owner and admins are sent a note (never whoever wrote it). What
 //                            became of it is asked unsigned (app.js)
 //   POST /_p/people          {people, keys}: identities and delegations a member's site is missing (a pull with
-//                            `since` sends only those new to this site since: friendhost.js learntSince)
+//                            `since` sends only those new to this site since: listhost.js learntSince)
 //   POST /_p/records         {sent, delegation, profile?}: the member's own comment, edit, delete, vote, answer, end or
 //                            change, or (an admin, or the group's owner) a remove or calloff; an answer or calloff with
 //                            `date` goes on that date's list, which starts with it
@@ -31,12 +31,11 @@
 import { labelsOk } from "../../public/static/labels.js";
 import { likesOf, takeLike } from "../posts/likes.js";
 import { finishedAt } from "../posts/calendar.js";
-import { delegationsFor, signingKeyOf, learntSince, peopleFor } from "../friends/friendhost.js";
 import { signedLink } from "../move/facebookfriends.js";
 import { groupHasGone, groupObject, isAdmin, theGroup } from "./groupstate.js";
 import { copyPhotos, GROUP_BYTES, PHOTO_BYTES, THUMB_BYTES } from "./groupphotos.js";
 import { groupLabels, membersAmong, signedMember, theirs, waitingAnswer } from "./groupmembers.js";
-import { DAILY_RECORDS_SAID, entryRecords, overDailyRecords, readList, takeRecord, tombstone, tombstoneDates } from "../signed/listhost.js";
+import { DAILY_RECORDS_SAID, delegationsFor, entryRecords, learntSince, overDailyRecords, peopleFor, readList, signingKeyOf, takeRecord, tombstone, tombstoneDates } from "../signed/listhost.js";
 import { eventTrouble } from "../posts/itemkinds.js";
 import { pollTrouble } from "../posts/polls.js";
 import { itemGone, keepKnown, kindPlan, lookupsFor, photosOf, refreshDate, refreshItem, sentRecord, withDelegation } from "../posts/items.js";

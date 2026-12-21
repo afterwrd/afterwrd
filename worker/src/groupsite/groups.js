@@ -43,7 +43,7 @@ import { MAX_GROUP_LABELS, readLabels } from "../../public/static/labels.js";
 import { actorId, CONTEXT, iso, tidy } from "../../public/static/activity.js";
 import { PROTOCOL } from "../../public/static/signed.js";
 import { recordOf } from "../../public/static/records.js";
-import { delegationsFor, peopleFor } from "../friends/friendhost.js";
+import { delegationsFor, peopleFor } from "../signed/listhost.js";
 import { clearUp, roleProofs } from "./grouphost.js";
 import pkg from "../../package.json";
 import { groupLinkPage, messagePage } from "../views/pages.js";

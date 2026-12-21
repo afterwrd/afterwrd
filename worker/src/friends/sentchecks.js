@@ -16,7 +16,7 @@
 // (`/_p/check-*` and `/_p/checked` are the checks of a site's code: checks.js, friendchecks.js.)
 import { rateWindow } from "../base/limits.js";
 import { callFriend, isDuplicate } from "../signed/calls.js";
-import { delegationsFor, peopleFor } from "./friendhost.js";
+import { delegationsFor, peopleFor } from "../signed/listhost.js";
 import { identityState, learnPeopleIn, signersIn } from "../signed/identities.js";
 import { listOf, PAGE, parseListId } from "../signed/lists.js";
 import { checkRecord } from "../signed/recordcheck.js";

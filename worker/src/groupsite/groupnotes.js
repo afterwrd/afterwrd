@@ -1,9 +1,9 @@
 // The notes a group's site sends about its posts (outbox.js sends them): to whom (those who wrote or commented on a
 // post, those going to an event, or every member), and what each member's copy says (groupNoteFor: the same note for
 // everyone, with what each needs to check it). groupposts.js queues them as it takes posts and records.
-import { delegationsFor, itemForCaller, peopleFor, signingKeyOf } from "../friends/friendhost.js";
+import { itemForCaller } from "../friends/friendhost.js";
 import { groupOwner, groupSelf, membersAmong } from "./groupmembers.js";
-import { listEntries } from "../signed/listhost.js";
+import { delegationsFor, listEntries, peopleFor, signingKeyOf } from "../signed/listhost.js";
 import { dateOver } from "../posts/items.js";
 import { parseListId, signHead } from "../signed/lists.js";
 import { outbox } from "../base/objects.js";

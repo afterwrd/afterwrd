@@ -131,7 +131,7 @@ async function pullFromGroup(env, from, group, { since: again = null } = {}) {
 
 /**
  * After a pull (`data`), which sends only the people and delegations new to the group since this site last asked
- * (friendhost.js learntSince): the delegations this site already keeps are added in, anyone or any delegation still
+ * (listhost.js learntSince): the delegations this site already keeps are added in, anyone or any delegation still
  * missing is asked for (POST /_p/people). Returns the delegations it was sent, for keepSentKeys to keep for next time
  * once the people in the pull are learnt.
  */

@@ -18,7 +18,7 @@
 // (And POST /_p/notes, a friend's site telling this one about something new: notes.js.)
 import { isBlocked } from "./blocks.js";
 import { bodyJson, friendCalling } from "../signed/calls.js";
-import { DAILY_RECORDS_SAID, entryRecords, listEntries, overDailyRecords, readList } from "../signed/listhost.js";
+import { DAILY_RECORDS_SAID, delegationsFor, entryRecords, listEntries, overDailyRecords, peopleFor, readList, signingKeyOf } from "../signed/listhost.js";
 import { checkProfile, identityState, keepNewerProfile } from "../signed/identities.js";
 import { recordOn, sentDelegationOf } from "../posts/items.js";
 import { takeLike } from "../posts/likes.js";
@@ -39,58 +39,6 @@ const ITEM_CALL_RE = new RegExp(String.raw`^/_p/items/(${ID_PATTERN})$`);
 const ITEMS_A_PAGE = 50;
 const OLDER = 20; // older posts a page (?before)
 const GONE_PAGE = 500; // deletions sent in one answer: a friend's site keeps only this many of them (friendcopies.js)
-
-/** The delegations behind records signed with `keys` (browser keys): the owner's own, or ones friends' sites sent. */
-export async function delegationsFor(db, keys) {
-  const list = [...new Set(keys)];
-  if (!list.length) return {};
-  const json = JSON.stringify(list);
-  const [own, known] = await db.batch([
-    db.prepare("SELECT key, bytes, proof FROM delegations WHERE key IN (SELECT value FROM json_each(?))").bind(json),
-    db.prepare("SELECT key, bytes, proof FROM known_delegations WHERE key IN (SELECT value FROM json_each(?))").bind(json),
-  ]);
-  // The owner's own last, so they're what's sent for the owner's keys.
-  return Object.fromEntries([...known.results, ...own.results].map((r) => [String(r.key), { bytes: String(r.bytes), proof: JSON.parse(String(r.proof)) }]));
-}
-
-/**
- * Those of `keys` (delegations) and `people` (identities and profiles) that this site learnt, or saw change, after
- * `since` (its own clock): all a reader who asked before can be missing, found by when, not by listing every one (a
- * list of keys is read row by row: the scale run's group of 1,000 read about 2 million rows a day so). A little before
- * `since` too, as times are to the second. A reader missing an older one asks for it (POST /_p/people).
- * @param {D1Database} db @param {string[]} keys @param {string[]} people @param {number} since
- */
-export async function learntSince(db, keys, people, since) {
-  const [wantKeys, wantPeople] = [new Set(keys), new Set(people)];
-  const from = since - 60;
-  const [own, known, identities, self] = /** @type {D1Result<any>[]} */ (await db.batch([
-    db.prepare("SELECT key, bytes, proof FROM delegations WHERE created_at > ?").bind(from),
-    db.prepare("SELECT key, bytes, proof FROM known_delegations WHERE learnt_at > ?").bind(from),
-    db.prepare("SELECT person, chain, profile FROM identities WHERE updated_at > ?").bind(from),
-    db.prepare("SELECT person, chain, profile FROM own_identity WHERE id = 1"),
-  ]));
-  const delegations = Object.fromEntries([...known.results, ...own.results].filter((r) => wantKeys.has(String(r.key)))
-    .map((r) => [String(r.key), { bytes: String(r.bytes), proof: JSON.parse(String(r.proof)) }]));
-  const out = {};
-  for (const r of [...identities.results, ...self.results.filter((o) => wantPeople.has(String(o.person)))]) {
-    if (!wantPeople.has(String(r.person))) continue;
-    out[String(r.person)] = { chain: JSON.parse(String(r.chain)), ...(r.profile ? { profile: JSON.parse(String(r.profile)) } : {}) };
-  }
-  return { delegations, people: out };
-}
-
-/** Identity chains and signed profiles of `people`: the owner's own, and those this site knows. */
-export async function peopleFor(db, people) {
-  const out = {};
-  const own = await db.prepare("SELECT person, chain, profile FROM own_identity WHERE id = 1").first();
-  const others = people.filter((p) => p !== own?.person);
-  const { results } = others.length ? await db.prepare("SELECT person, chain, profile FROM identities WHERE person IN (SELECT value FROM json_each(?))")
-    .bind(JSON.stringify(others)).all() : { results: [] };
-  for (const r of [...(own && people.includes(String(own.person)) ? [own] : []), ...results]) {
-    out[String(r.person)] = { chain: JSON.parse(String(r.chain)), ...(r.profile ? { profile: JSON.parse(String(r.profile)) } : {}) };
-  }
-  return out;
-}
 
 /**
  * One of the owner's posts (an `items` row joined with its list's n and head, as list_n and list_head) as a friend's
@@ -133,8 +81,6 @@ export async function mayCallerSee(db, id, connectionId) {
     .bind(connectionId, id).first();
   return Boolean(row);
 }
-
-export const signingKeyOf = (sent) => recordOf(sent)?.key;
 
 export async function handleFriendItems(request, env, url, work) {
   const body = request.method === "POST" ? new Uint8Array(await request.arrayBuffer()) : null;

@@ -10,10 +10,9 @@ import { checkCall, signCall } from "../signed/signedcalls.js";
 import { markMemberRemoved } from "./reports.js";
 import { fetchIdentity, hostingKeyFor, identityState, mayRefetch, checkProfile, keepNewerProfile } from "../signed/identities.js";
 import { keepKnown, lookupsFor, sentDelegationOf, withDelegation } from "../posts/items.js";
-import { entryRecords, readList, replay, takeRecord } from "../signed/listhost.js";
+import { delegationsFor, entryRecords, peopleFor, readList, replay, takeRecord } from "../signed/listhost.js";
 import { MemberRules } from "./memberrules.js";
 import { PAGE } from "../signed/lists.js";
-import { delegationsFor, peopleFor } from "../friends/friendhost.js";
 import { contentOf, recordOf } from "../../public/static/records.js";
 
 import { ID_PATTERN, json, now } from "../base/util.js";

@@ -1967,8 +1967,8 @@ post has to go.
 **Seeing a photo.** A friend may see a photo item, and read its list, exactly when they may see the post it is in.
 
 Source: `src/posts/items.js` `checkNewPost`, `takePost`, `removePhoto`; `src/posts/photofiles.js` `checkPhotos`; `src/base/media.js`
-`MediaStore.receive`, `serve`; `src/posts/share.js` `signedFile`, `signedFor`; `src/friends/friendhost.js` `itemForFriend`,
-`mayCallerSee`; `src/friends/friendcopies.js` `keepCopy`, `signedNow`; `public/static/compose.js`; `public/static/upload.js`.
+`MediaStore.receive`, `serve`; `src/posts/share.js` `signedFile`, `signedFor`; `src/friends/friendhost.js` `itemForCaller`,
+`mayCallerSee`; `src/copies/copies.js` `keepCopy`, `signedNow`; `public/static/compose.js`; `public/static/upload.js`.
 
 ### 7.4 Polls
 
@@ -2303,7 +2303,7 @@ In both, each item is the object below (`itemForFriend`). A group's site sends t
 The reader also caps what it keeps: `text` at 5,000 characters, 20 photos, 20 `earlier` entries, and the newest 60
 `records`.
 
-Source: `src/friends/friendhost.js` `itemForFriend`, `handleFriendItems`, `delegationsFor`; `src/friends/friendcopies.js` `keepItem`,
+Source: `src/friends/friendhost.js` `itemForCaller`, `handleFriendItems`; `src/signed/listhost.js` `delegationsFor`; `src/copies/copies.js` `keepFrom`,
 `keepCopy`, `signedNow`, `cleanTally`, `stripCancelled`; `src/copies/notes.js` `noteFor`; `src/groupsite/groupposts.js` `memberItem`.
 
 ### 7.10 Likes
@@ -2759,8 +2759,8 @@ background from Home; friends never yet pulled (or still waiting) are pulled whi
 seconds. A friend whose site said 429 is not asked again until its `retry`. Calls time out after 8 seconds and replies
 over 2,000,000 bytes are not read.
 
-Source: `src/friends/friendhost.js` `handleFriendItems`, `itemForFriend`, `mayCallerSee`, `delegationsFor`;
-`src/friends/friendcopies.js` `pullItems`, `pullFriends`, `pullNew`, `keepCopy`; `src/signed/calls.js` `callFriend`.
+Source: `src/friends/friendhost.js` `handleFriendItems`, `itemForCaller`, `mayCallerSee`; `src/signed/listhost.js` `delegationsFor`;
+`src/friends/friendpull.js` `pullItems`, `pullFriends`, `pullNew`; `src/copies/copies.js` `keepCopy`; `src/signed/calls.js` `callFriend`.
 
 #### Older posts: `GET /_p/items?before=<t>`
 
