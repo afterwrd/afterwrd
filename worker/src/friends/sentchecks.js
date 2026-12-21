@@ -41,6 +41,9 @@ const MINE_OVERLAP = 600; // `mine` reaches this far back before `since`, so a r
 
 /** SQL: a `sent` row the host has taken, as far as this site knows (what an owner's next record there may follow). */
 export const TAKEN_SQL = "(state IS NULL OR state NOT IN ('unsure', 'waiting', 'stopped'))";
+/** The fingerprint of the newest record the owner here sent on `list` that its host has taken (or may have), or null. */
+export const lastSent = async (db, list) => (await db.prepare(`SELECT fp FROM sent WHERE item = ? AND ${TAKEN_SQL}
+  ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(list).first())?.fp ?? null;
 
 /**
  * A "day" of the schedule: shorter only on local test sites (TEST_SENT_SECONDS), so a test can see rounds go by, and

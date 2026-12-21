@@ -17,7 +17,7 @@ import { blockedAmong } from "../friends/blocks.js";
 import { mutedAmong } from "../friends/mutes.js";
 import { busyText, busyUntil } from "../signed/calls.js";
 import { dateTally } from "../posts/itemkinds.js";
-import { allowedFrom, copyFromRow, countFrom, eventMayFall, forgetCopy, keepFrom, LINKS_AGAIN, linksRunningOut, trimSource } from "../copies/copies.js";
+import { copyFromRow, eventMayFall, keepFrom, keepPage, LINKS_AGAIN, linksRunningOut, nextSince, PAGE_ITEMS, trimSource } from "../copies/copies.js";
 import { identityState, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
 import { keepKnown, namesFor } from "../posts/items.js";
 import { checkHead, checkList, dateList } from "../signed/lists.js";
@@ -28,13 +28,13 @@ import { namesListed, parseGroup } from "./groupparse.js";
 import { checkPhotos, removeUnusedFiles } from "../posts/photofiles.js";
 import { checkReceiptsFrom } from "../copies/receipts.js";
 import { friendsAmong } from "../signed/names.js";
-import { compareMine, keepSent, TAKEN_SQL } from "../friends/sentchecks.js";
+import { compareMine, keepSent, lastSent, TAKEN_SQL } from "../friends/sentchecks.js";
 import { passBody, relayForm, signedToPass } from "../copies/relay.js";
 import { checkRecord } from "../signed/recordcheck.js";
 import { signedFile } from "../posts/share.js";
 import { recordOf } from "../../public/static/records.js";
 import { decode, fromB64url } from "../../public/static/signed.js";
-import { isId, now, Refusal, withoutKeys } from "../base/util.js";
+import { now, Refusal, withoutKeys } from "../base/util.js";
 import { chargedTo, keepGroupUsage } from "../base/allowances.js";
 import { ownHost } from "../owner/owner.js";
 import { CLOSE_SECONDS, groupSignedSql } from "../copies/predicates.js";
@@ -44,7 +44,6 @@ import { callSource, groupSource } from "../copies/sources.js";
 
 const PULL_SECONDS = 3600;
 const PAGES = 3;
-const GONE_TAKEN = 1000; // posts and photos deleted, taken from one answer (groupposts.js GONE_PAGE sends as many)
 const PAGE_SIZE = 20;
 
 /**
@@ -95,29 +94,14 @@ async function pullFromGroup(env, from, group, { since: again = null } = {}) {
     const sentKeys = await fillGaps(env, from, group, data);
     await learnPeople(env, data.people, data, group);
     await keepSentKeys(env, sentKeys);
-    const rules = await copyRules(env, group, data);
-    const statements = [];
-    // Within today's allowance of copies from this group, as for a friend (friendcopies.js: security review 2026-12 E2).
-    const sent = Array.isArray(data.items) ? data.items : [];
-    const src = groupSource(group);
-    const items = sent.slice(0, await allowedFrom(db, src, 60));
-    let taken = 0;
-    for (const item of items) {
-      const kept = await keepFrom(env, src, item, data.delegations, rules);
-      if (kept) { statements.push(kept.statement); taken++; }
-    }
-    if (taken) statements.push(countFrom(db, src, taken));
-    // Cut short (a page past 60, or today's allowance used): asked again from where this stopped, as for a friend.
-    const cut = items.length < sent.length;
-    const last = Number(items.at(-1)?.changed_at);
-    for (const id of Array.isArray(data.gone) ? data.gone.slice(0, GONE_TAKEN) : []) {
-      if (isId(id)) statements.push(...forgetCopy(db, src, id, { notice: "blank" }));
-    }
-    since = cut ? (Number.isSafeInteger(last) ? Math.max(since, Math.min(last - 1, Number(data.until) || last)) : since)
-      : Number.isSafeInteger(data.until) ? Math.max(since, data.until) : since;
-    statements.push(db.prepare("UPDATE groups SET items_since = ?, items_checked_at = ? WHERE id = ?").bind(Math.max(since, upTo), now(), group.id));
-    await db.batch(statements);
-    if (!data.more || (cut && !items.length)) break;
+    // Within today's allowance of copies from this group, as for a friend (security review 2026-12 E2).
+    const kept = await keepPage(env, groupSource(group), data, { rules: await copyRules(env, group, data) });
+    since = nextSince(since, data, kept.items, kept.cut);
+    await db.batch([
+      ...kept.statements,
+      db.prepare("UPDATE groups SET items_since = ?, items_checked_at = ? WHERE id = ?").bind(Math.max(since, upTo), now(), group.id),
+    ]);
+    if (!data.more || (kept.cut && !kept.items.length)) break;
   }
   group.items_since = Math.max(since, upTo);
   await trimSource(env, groupSource(group));
@@ -138,7 +122,7 @@ async function pullFromGroup(env, from, group, { since: again = null } = {}) {
 async function fillGaps(env, from, group, data) {
   const db = env.DB;
   const sents = []; // [{sent, taken}]
-  for (const item of Array.isArray(data.items) ? data.items.slice(0, 60) : []) {
+  for (const item of Array.isArray(data.items) ? data.items.slice(0, PAGE_ITEMS) : []) {
     sents.push({ sent: item?.sent, taken: item?.taken }, ...(Array.isArray(item?.records) ? item.records.slice(0, 60).map((x) => ({ sent: x?.sent, taken: x?.taken })) : []));
   }
   for (const proof of Object.values(data.roles ?? {}).slice(0, 50)) sents.push({ sent: proof?.join }, { sent: proof?.role });
@@ -441,7 +425,7 @@ export const relayToGroup = (request, env, url, group, id) => relayForm(request,
 export async function groupDate(env, from, group, id, date, admins = new Set()) {
   let data;
   try { data = await callSource(env, from, groupSource(group), `/_p/items/${id}/dates/${date}`); } catch (error) { return { error: busyText(group.name, error) }; }
-  const mine = (await env.DB.prepare(`SELECT fp FROM sent WHERE item = ? AND ${TAKEN_SQL} ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(dateList(id, date)).first())?.fp ?? null;
+  const mine = await lastSent(env.DB, dateList(id, date));
   if (data?.empty === true) return { answers: {}, off: null, seen: null, mine, problem: null };
   await learnPeople(env, data.people, data, group);
   const state = await identityState(env, String(group.identity));

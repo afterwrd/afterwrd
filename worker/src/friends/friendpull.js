@@ -1,7 +1,7 @@
 // Pulling a friend's site: what this site asks it for, and when. Their newest posts at most once an hour (PULL_SECONDS)
 // and when Home is opened (pullNew), in signed calls of up to PAGES pages; a first refusal asked again after
 // AGAIN_SECONDS; a move followed to the new address; older posts read on request and kept a day; photo links and
-// profile pictures renewed before they run out. How each answer is checked and kept is copies.js's (keepFrom,
+// profile pictures renewed before they run out. How each answer is checked and kept is copies.js's (keepFrom, keepPage,
 // trimSource); how a friend's site last answered is kept on their row (noteAnswer).
 import { checkBirthday, keepFriendBirthday } from "../posts/birthdays.js";
 import { rateWindow } from "../base/limits.js";
@@ -10,21 +10,20 @@ import { checkProfile, fetchIdentity, identityState, keepNewerProfile } from "..
 import { checkReceiptsFrom } from "../copies/receipts.js";
 import { compareMine } from "./sentchecks.js";
 import { friendPicture } from "../move/facebookfriends.js";
-import { isId, now } from "../base/util.js";
+import { now } from "../base/util.js";
 import { chargedTo } from "../base/allowances.js";
 import { ownMove } from "../owner/owner.js";
 import { friendSql } from "../copies/predicates.js";
 import { attempt } from "../base/errors.js";
 import { rememberPicture } from "./friends.js";
 import { friendItems } from "./friendcopies.js";
-import { allowedFrom, countFrom, forgetCopy, keepFrom, LINKS_AGAIN, linksRunningOut, trimSource } from "../copies/copies.js";
+import { keepFrom, keepPage, LINKS_AGAIN, linksRunningOut, nextSince, trimSource } from "../copies/copies.js";
 import { friendSource } from "../copies/sources.js";
 
 export const PULL_SECONDS = 3600; // how often a friend's site is asked (docs/signed-conversations.md decision 12)
+// What one friend's site can make this one keep from a page (security review 2026-11 H3), so many copies a day, and
+// their newest posts only, are copies.js's (PAGE_ITEMS, COPIES_A_DAY, KEEP).
 const PAGES = 3;
-// What one friend's site can make this one keep from a page (security review 2026-11 H3); so many copies a day, and
-// their newest posts only, are copies.js's (COPIES_A_DAY, KEEP).
-const PAGE_ITEMS = 60;
 
 const OLDER_KEPT = 86400; // an older post read from a friend's site, kept this long (olderItems)
 const FOLLOW_SECONDS = 14 * 86400;
@@ -133,32 +132,15 @@ async function pullFrom(env, from, connection, { since: again = null } = {}) {
       const birthday = state && data.birthday && (await checkBirthday(data.birthday, state));
       if (birthday) await keepFriendBirthday(env.DB, Number(connection.id), birthday);
     }
-    const statements = [noteAnswer(env.DB, connection)];
-    const src = friendSource(connection, person);
-    const sent = Array.isArray(data.items) ? data.items : [];
-    const items = sent.slice(0, await allowedFrom(env.DB, src, PAGE_ITEMS));
-    let taken = 0;
-    for (const item of items) {
-      const kept = await keepFrom(env, src, item, data.delegations);
-      if (!kept) continue;
-      statements.push(kept.statement);
-      count++;
-      taken++;
-    }
-    // Cut short (a page past PAGE_ITEMS, or today's allowance used): asked again from where this stopped, so nothing it
-    // left out is skipped for good. (Oldest change first; the same second again, as kept copies are only updated.)
-    const cut = items.length < sent.length;
-    const last = Number(items.at(-1)?.changed_at);
-    if (taken) statements.push(countFrom(env.DB, src, taken));
-    // Posts gone from their site: what Notifications said about each goes with it, as when their site says so (notes.js).
-    for (const id of Array.isArray(data.gone) ? data.gone.slice(0, 500) : []) {
-      if (isId(id)) statements.push(...forgetCopy(env.DB, src, id, { notice: "blank" }));
-    }
-    since = cut ? (Number.isSafeInteger(last) ? Math.max(since, Math.min(last - 1, Number(data.until) || last)) : since)
-      : Number.isSafeInteger(data.until) ? Math.max(since, data.until) : since;
-    statements.push(env.DB.prepare("UPDATE connections SET items_since = ?, items_checked_at = ? WHERE id = ?").bind(Math.max(since, upTo), now(), connection.id));
-    await env.DB.batch(statements);
-    if (!data.more || (cut && !items.length)) break;
+    const kept = await keepPage(env, friendSource(connection, person), data);
+    count += kept.taken;
+    since = nextSince(since, data, kept.items, kept.cut);
+    await env.DB.batch([
+      noteAnswer(env.DB, connection),
+      ...kept.statements,
+      env.DB.prepare("UPDATE connections SET items_since = ?, items_checked_at = ? WHERE id = ?").bind(Math.max(since, upTo), now(), connection.id),
+    ]);
+    if (!data.more || (kept.cut && !kept.items.length)) break;
   }
   await trimSource(env, friendSource(connection, person));
   // Mention receipts its site couldn't be asked about before (receipts.js): it's answering now.

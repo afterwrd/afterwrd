@@ -16,7 +16,7 @@ import { fitToKeep, keepThread, keptList } from "../copies/threads.js";
 import { MemberRules } from "../groupsite/memberrules.js";
 import { decode, fromB64url } from "../../public/static/signed.js";
 import { cleanName, idOrNull, isId, now, Refusal } from "../base/util.js";
-import { keepSent, TAKEN_SQL } from "../friends/sentchecks.js";
+import { keepSent, lastSent, TAKEN_SQL } from "../friends/sentchecks.js";
 import { passBody, passOn, signedToPass } from "../copies/relay.js";
 import { admit } from "../base/allowances.js";
 import { ownerName, ownHost, ownOrigin } from "../owner/owner.js";
@@ -24,9 +24,6 @@ import { groupJoinedSql, groupSignedSql, isAdmin } from "../copies/predicates.js
 import { callSite, linkTarget } from "../signed/sites.js";
 import { text, unexpected } from "./groupparse.js";
 import { GROUP_TIMEOUT } from "../copies/sources.js";
-
-/** The owner's newest record on a group's members list that this site sent (what their next one follows). */
-const lastSent = async (db, list) => (await db.prepare(`SELECT fp FROM sent WHERE item = ? AND ${TAKEN_SQL} ORDER BY created_at DESC, rowid DESC LIMIT 1`).bind(list).first())?.fp ?? null;
 
 /** What a `join` through an invite link says: the group (from what the link's group says), and where its list is up to. */
 export async function joinPoint(env, info) {

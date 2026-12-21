@@ -80,3 +80,4 @@ export { pollTrouble } from "../../src/posts/polls.js";
 export { answered, isSaid, Refusal } from "../../src/base/util.js";
 export { ownAnswerInTally } from "../../src/copies/relay.js";
 export { gonePage, pageEnd } from "../../src/signed/listhost.js";
+export { nextSince } from "../../src/copies/copies.js";

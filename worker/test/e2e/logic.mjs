@@ -3,7 +3,7 @@
 // shape of like records, an audience's fingerprint, and birthday posts a site signs.
 import { pathToFileURL } from "node:url";
 const { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment, messageOf, placeOf, parseRecord,
-  ownerMain, TABS, attempt, background, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, recordOf, readJson, handleBlocks, handleMutes, signed, pollTrouble, answered, isSaid, Refusal, ownAnswerInTally, gonePage, pageEnd } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+  ownerMain, TABS, attempt, background, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, recordOf, readJson, handleBlocks, handleMutes, signed, pollTrouble, answered, isSaid, Refusal, ownAnswerInTally, gonePage, pageEnd, nextSince } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 let failed = 0;
 const check = (name, ok, extra = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && extra ? `  (${extra})` : ""}`); };
 const at = (zone, year, month, day, hour = 0, minute = 0) => zonedMoment({ year, month, day, hour, minute }, zone);
@@ -206,6 +206,18 @@ check("pollTrouble: a poll as the site keeps one is fine, anything else says why
   const page = gonePage([{ id: "a", at: 5 }, { id: "b", at: 6 }, { id: "c", at: 7 }], 2);
   check("gonePage: a page of deletions, and the time of the last one sent when there were more", page.gone.join() === "a,b" && page.goneCut === 6);
   check("…with no more, no cut", gonePage([{ id: "a", at: 5 }], 2).goneCut === null && gonePage([], 2).gone.length === 0);
+}
+
+// --- where a reader asks from next, after a page it was sent (copies/copies.js) ----------------------------------------
+{
+  const items = (...times) => times.map((t) => ({ changed_at: t }));
+  check("nextSince: a whole page moves on to their `until`", nextSince(100, { until: 500 }, items(300, 500), false) === 500);
+  check("…never back", nextSince(600, { until: 500 }, items(300), false) === 600);
+  check("…no `until` (or not a number) stays where it was", nextSince(100, {}, items(300), false) === 100 && nextSince(100, { until: "9" }, items(300), false) === 100);
+  check("…cut short: just before the last one looked at, so its second is asked again", nextSince(100, { until: 900 }, items(300, 500), true) === 499);
+  check("…but never past their `until`", nextSince(100, { until: 400 }, items(300, 500), true) === 400);
+  check("…and never back", nextSince(600, { until: 900 }, items(300, 500), true) === 600);
+  check("…cut short with nothing looked at (today's allowance used) stays where it was", nextSince(100, { until: 900 }, [], true) === 100);
 }
 
 console.log(failed ? `\n${failed} failed` : "\nAll logic checks passed");

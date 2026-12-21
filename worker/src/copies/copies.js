@@ -52,6 +52,51 @@ export function countFrom(db, src, n) {
     ON CONFLICT(source, day) DO UPDATE SET n = n + excluded.n`).bind(src.key, today(), n);
 }
 
+// One page of a pull (friendpull.js, groupcopies.js): at most PAGE_ITEMS posts kept from it, and at most GONE_TAKEN
+// deletions, as many as that kind of site sends in one answer (friendhost.js and groupposts.js GONE_PAGE).
+export const PAGE_ITEMS = 60;
+const GONE_TAKEN = { friend: 500, group: 1000 };
+
+/**
+ * What one page of posts changed since (GET /_p/items?since) from `src` makes this site keep: the statements (each
+ * post kept, counted against today's allowance, and each one gone forgotten, only ever among this source's copies), how
+ * many were kept, and which of those sent were looked at (`items`: no more than today's allowance and PAGE_ITEMS;
+ * `cut` if that left some out). The caller runs the statements in one batch with its own, and asks again from
+ * nextSince.
+ * @param {any} env @param {Source} src @param {any} data the page as sent
+ * @param {{ rules?: any }} [options] `rules`: a group's (groupcopies.js copyRules)
+ */
+export async function keepPage(env, src, data, { rules = null } = {}) {
+  const statements = [];
+  const sent = Array.isArray(data.items) ? data.items : [];
+  // Within today's allowance, taken before anything is kept.
+  const items = sent.slice(0, await allowedFrom(env.DB, src, PAGE_ITEMS));
+  let taken = 0;
+  for (const item of items) {
+    const kept = await keepFrom(env, src, item, data.delegations, rules);
+    if (kept) { statements.push(kept.statement); taken++; }
+  }
+  if (taken) statements.push(countFrom(env.DB, src, taken));
+  // Posts gone from their site: what Notifications said about each goes with it, as when their site says so (notes.js).
+  for (const id of Array.isArray(data.gone) ? data.gone.slice(0, GONE_TAKEN[src.kind]) : []) {
+    if (isId(id)) statements.push(...forgetCopy(env.DB, src, id, { notice: "blank" }));
+  }
+  return { statements, taken, items, cut: items.length < sent.length };
+}
+
+/**
+ * Where the next ask for posts changed since starts, after a page (`data`) of which `items` were looked at (keepPage).
+ * Never back from `since`. Cut short (a page past PAGE_ITEMS, or today's allowance used): from just before the last
+ * one looked at, so nothing left out is skipped for good (oldest change first; the same second again, as kept copies
+ * are only updated), and never past the `until` their site said. Otherwise, their `until`.
+ * @param {number} since @param {any} data @param {any[]} items @param {boolean} cut
+ */
+export function nextSince(since, data, items, cut) {
+  if (!cut) return Number.isSafeInteger(data.until) ? Math.max(since, data.until) : since;
+  const last = Number(items.at(-1)?.changed_at);
+  return Number.isSafeInteger(last) ? Math.max(since, Math.min(last - 1, Number(data.until) || last)) : since;
+}
+
 // When a copy's event has finished, at the latest, from its `content` (as calendar.js finishedAt works it out; for one
 // that repeats, a little after its rule can last); NULL for a copy that isn't an event, or one that's called off.
 const EVENT_END = `CASE WHEN json_extract(content, '$.event.starts_at') IS NULL OR json_extract(content, '$.event.cancelled') THEN NULL
