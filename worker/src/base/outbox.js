@@ -35,6 +35,22 @@ const NOTE_BYTES = 64 * 1024; // what a site takes in a POST (calls.js bodyBytes
 const byteLength = (text) => new TextEncoder().encode(text).length;
 
 /**
+ * Who a note goes to, on each kind of Worker: a person's site sends to its friends; a group's to its members who
+ * joined with an identity. `these`: the rows of those of them among some ids; `everyone`: their ids after a cursor, a
+ * page at a time; `noteFor`: a note's body for one of them.
+ * @param {boolean} group
+ */
+const recipientsOn = (group) => (group ? {
+  these: `SELECT * FROM group_members WHERE ${memberSql()} AND identity IS NOT NULL AND id IN (SELECT value FROM json_each(?))`,
+  everyone: `SELECT id FROM group_members WHERE ${memberSql()} AND identity IS NOT NULL AND id > ? ORDER BY id LIMIT ?`,
+  noteFor: groupNoteFor,
+} : {
+  these: `SELECT * FROM connections WHERE ${friendSql()} AND id IN (SELECT value FROM json_each(?))`,
+  everyone: `SELECT id FROM connections WHERE ${friendSql()} AND id > ? ORDER BY id LIMIT ?`,
+  noteFor,
+});
+
+/**
  * Each fat note's body for its recipient (a friend's connection, or in a group's site a member), and the signed call
  * that sends it: [{known, call?: {url, headers, body}, error?}], in order. `known`: the friend or member is still here
  * (approved); without `call`, there's nothing to send them (what it's about has gone, or they may not see it). What's
@@ -44,9 +60,8 @@ const byteLength = (text) => new TextEncoder().encode(text).length;
 export async function prepareNotes(env, calls, group) {
   const db = env.DB;
   const ids = [...new Set(calls.map((c) => c.connection))];
-  const { results } = await db.prepare(group ? `SELECT * FROM group_members WHERE ${memberSql()} AND identity IS NOT NULL
-    AND id IN (SELECT value FROM json_each(?))` : `SELECT * FROM connections WHERE ${friendSql()}
-    AND id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all();
+  const to = recipientsOn(group);
+  const { results } = await db.prepare(to.these).bind(JSON.stringify(ids)).all();
   const rows = new Map(results.map((r) => [Number(r.id), r]));
   const me = await ownHost(env);
   // A group calls its members as its own address; a person's site calls friends as the address the note was made at.
@@ -57,7 +72,7 @@ export async function prepareNotes(env, calls, group) {
     if (!friend) return { known: false };
     if (!me) return { known: true, error: "Set up signing first." };
     try {
-      let body = group ? await groupNoteFor(env, note, friend, shared) : await noteFor(env, note, friend, shared);
+      let body = await to.noteFor(env, note, friend, shared);
       if (!body) return { known: true };
       const url = `${friend.origin}/_p/notes`;
       let text = JSON.stringify(body);
@@ -292,9 +307,7 @@ export class Outbox extends DurableObject {
       let next = [];
       if (note.audience === "friends" || note.audience === "members") {
         // Every friend, or (a group's @here: groupposts.js) every member who joined with an identity.
-        const { results } = await this.env.DB.prepare(note.audience === "friends" ? `SELECT id FROM connections WHERE ${friendSql()}
-          AND id > ? ORDER BY id LIMIT ?` : `SELECT id FROM group_members WHERE ${memberSql()}
-          AND identity IS NOT NULL AND id > ? ORDER BY id LIMIT ?`).bind(Number(note.cursor), room).all();
+        const { results } = await this.env.DB.prepare(recipientsOn(note.audience === "members").everyone).bind(Number(note.cursor), room).all();
         next = results.map((r) => Number(r.id));
         if (next.length) this.sql.exec("UPDATE fat_notes SET cursor = ? WHERE id = ?", next.at(-1), note.id);
         if (next.length < room) this.sql.exec("UPDATE fat_notes SET due = ? WHERE id = ?", DONE, note.id);

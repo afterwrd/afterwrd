@@ -11,6 +11,7 @@ import { outbox } from "../base/objects.js";
 import { recordOf } from "../../public/static/records.js";
 import { now } from "../base/util.js";
 import { hostOf, memberItem } from "./grouphost.js";
+import { onceFor } from "../copies/notes.js";
 
 /**
  * Those going to an event, or who might (from its tally as stored). For a repeating one, to `date`, or (with
@@ -75,11 +76,7 @@ export async function groupNoteFor(env, note, member, shared = new Map()) {
     return row && !row.handled_at ? { v: 2, kind: "report", id: note.fp, illegal: row.reason === "illegal" } : null;
   }
   // What's the same for every member, worked out once a run (shared: the Outbox's, as notes.js noteFor's).
-  const once = (part, work) => {
-    const key = `${note.id ?? note.item}\n${part}`;
-    if (!shared.has(key)) shared.set(key, work());
-    return shared.get(key);
-  };
+  const once = onceFor(note, shared);
   // The group as host (its chain is checked, so it's read once a run, not for each note): it names the owner.
   const host = () => {
     if (!shared.has("\nhost")) shared.set("\nhost", hostOf(env));

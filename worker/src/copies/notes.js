@@ -97,6 +97,18 @@ export async function queueCommentNote(env, origin, item, record, fp) {
 }
 
 /**
+ * `once(part, work)` for a note: `work()` run once a run for every recipient of `note` (its promise kept in `shared`,
+ * by the note and `part`), for what's the same for each of them.
+ * @param {{ id?: number, item: string }} note
+ * @param {Map<string, any>} shared
+ */
+export const onceFor = (note, shared) => (part, work) => {
+  const key = `${note.id ?? note.item}\n${part}`;
+  if (!shared.has(key)) shared.set(key, work());
+  return shared.get(key);
+};
+
+/**
  * A note (an Outbox row: {kind, item, fp}) as `connection` is sent it, or null if what it's about has gone meanwhile
  * (nothing is sent). `shared` (a Map the Outbox keeps for one run) holds what's the same for every recipient, worked
  * out once a run: from the Outbox's object each statement is a call to the site's object, billed as a request, and a
@@ -105,11 +117,7 @@ export async function queueCommentNote(env, origin, item, record, fp) {
 export async function noteFor(env, note, connection, shared = new Map()) {
   const db = env.DB;
   if (note.kind === "gone" || note.kind === "gone-off") return { v: 2, kind: "gone", item: note.item, cancelled: note.kind === "gone-off" };
-  const once = (part, work) => {
-    const key = `${note.id ?? note.item}\n${part}`;
-    if (!shared.has(key)) shared.set(key, work());
-    return shared.get(key);
-  };
+  const once = onceFor(note, shared);
   // An event's notes, or a post's for chosen friends, go only to those it's still for when they're sent. A photo's go
   // by its post (a comment on one of its photos).
   const invited = await once("audience", () => db.prepare("SELECT id, audience FROM items WHERE id = COALESCE((SELECT post FROM item_photos WHERE photo = ?1), ?1)")
