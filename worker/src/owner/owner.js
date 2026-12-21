@@ -2,7 +2,7 @@
 // `own_identity` (id 1; written only by keys.js, which holds the flows that change it): their person id, their chain of
 // signed identity documents, the profile a browser that signs for them last signed, and where they're moving to. Each
 // reader takes only the columns it needs, as the chain can be 200 documents.
-// Also: the owner's signed profile (ownProfile), the owner's name, as the users table has it (ownerName), and what a
+// Also: their profile picture and cover (profilePictures), the owner's signed profile (ownProfile), the owner's name, as the users table has it (ownerName), and what a
 // browser that signs for the owner should sign next (profileToSign).
 // (ownHost needs the hosting key, kept in keys.js, so this file and keys.js import each other; they only call
 // each other's functions, never at start-up.)
@@ -11,6 +11,7 @@ import { readChain, seenTimes } from "../signed/identities.js";
 import { hostingKey } from "./keys.js";
 import { callError } from "../signed/sites.js";
 import { now } from "../base/util.js";
+import { SETTING } from "../base/settings.js";
 
 /**
  * The owner's identity as this site reads it now: {person, chain, state}, or null before they've set up signing.
@@ -98,4 +99,24 @@ export async function profileToSign(db, owner) {
     if (said?.name === owner.name && until > now() + 86400) return null;
   } catch {}
   return b64url(encode({ v: 2, kind: "profile", person: row.person, name: owner.name, at: now() }));
+}
+
+/** The settings keys of the owner's chosen profile picture and cover (photos.js choosePicture): each a photo's hash. */
+export const PICTURE_KEYS = { profile: SETTING.profileHash, cover: SETTING.coverHash };
+
+/**
+ * The owner's profile picture and cover: the ones chosen here (settings), if those photos are still here, or else
+ * Facebook's, from the download.
+ */
+export async function profilePictures(db) {
+  const [chosen, facebook] = await db.batch([
+    db.prepare(`SELECT s.key, m.id, m.hash, m.thumb_hash FROM settings s
+      JOIN media m ON m.hash = s.value WHERE s.key IN (?1, ?2) GROUP BY s.key`).bind(PICTURE_KEYS.profile, PICTURE_KEYS.cover),
+    db.prepare(`SELECT ?1 AS key, m.id, m.hash, m.thumb_hash FROM facebook_people p JOIN media m ON m.id = p.profile_media_id
+        WHERE p.is_me = 1 AND m.hash IS NOT NULL
+      UNION ALL SELECT ?2, m.id, m.hash, m.thumb_hash FROM facebook_people p JOIN media m ON m.id = p.cover_media_id
+        WHERE p.is_me = 1 AND m.hash IS NOT NULL`).bind(PICTURE_KEYS.profile, PICTURE_KEYS.cover),
+  ]);
+  const pick = (key) => chosen.results.find((r) => r.key === key) ?? facebook.results.find((r) => r.key === key) ?? null;
+  return { profile: pick(PICTURE_KEYS.profile), cover: pick(PICTURE_KEYS.cover) };
 }

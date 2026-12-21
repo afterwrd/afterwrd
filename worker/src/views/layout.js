@@ -60,7 +60,7 @@ export function pageDocument(ctx, { title, bodyClass = "", main }) {
 /**
  * A page behind the owner's picture that the route table doesn't draw (a handler gives it its data; there's no `ctx`):
  * the document around `content`, which goes inside `<main>`. `current` is the header's tab, `me` the owner as the header
- * shows them (photos.js headerMe), `mainClass` the `<main>`'s class, `head` anything more for the `<head>` (the page's own
+ * shows them (owner/ownerheader.js headerMe), `mainClass` the `<main>`'s class, `head` anything more for the `<head>` (the page's own
  * `<style>`) and `after` what follows `</main>` (its scripts). The words, styles and scripts are the page's own.
  */
 export function ownerPage({ title, current, me = null, mainClass = null, head = null }, content, after = null) {

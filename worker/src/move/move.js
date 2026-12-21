@@ -29,7 +29,7 @@ import { HASH_RE } from "../base/media.js";
 import { mediaStore } from "../base/objects.js";
 import { DATABASE } from "../base/migrate.js";
 import { siteOrigin } from "../signed/sites.js";
-import { headerMe } from "../posts/photos.js";
+import { headerMe } from "../owner/ownerheader.js";
 import { htmlResponse, isId, json, now, pageData, readJson, Refusal } from "../base/util.js";
 import { recountShared } from "../posts/share.js";
 import { writesCheck } from "./importer.js";

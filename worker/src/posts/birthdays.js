@@ -212,7 +212,7 @@ export async function handleBirthday(request, env, url, owner) {
     return json({ ok: true });
   }
   if (request.method === "GET") {
-    const { headerMe } = await import("./photos.js");
+    const { headerMe } = await import("../owner/ownerheader.js");
     const { birthdayPage } = await import("../views/birthday.js");
     const [choice, signed] = await Promise.all([birthdayChoice(db), birthdaySigned(db)]);
     return htmlResponse(birthdayPage(pageData(env, { choice, signed: Boolean(signed), me: await headerMe(db, owner) })));

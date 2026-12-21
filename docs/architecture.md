@@ -91,6 +91,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `admin.js`: the owner's area (`/_admin`): Your devices, and the routes behind it.
 - `keys.js`: the owner's keys: the hosting key, browser keys, and changes to the identity.
 - `owner.js`: who the owner is, as this site keeps it: the readers every request leans on.
+- `ownerheader.js`: the owner as the header on their own pages shows them (`headerMe`), for every owner page.
 - `recover.js`: getting back in without a passkey, through the Cloudflare account.
 - `push.js`: notifications on the owner's phones and computers, for events and mentions only.
 - `webpush.js`: Web Push itself: sending to a device's push service.

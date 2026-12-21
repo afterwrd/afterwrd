@@ -32,7 +32,7 @@ import { backPath, safeNext } from "../owner/auth.js";
 import { connectLinkPage, messagePage } from "../views/pages.js";
 import { callSite, linkTarget, siteOrigin } from "../signed/sites.js";
 import { cleanName, htmlResponse, json, now, pageData, randomToken, readJson, Refusal, sha256Hex } from "../base/util.js";
-import { headerMe } from "../posts/photos.js";
+import { headerMe } from "../owner/ownerheader.js";
 import { confirmPage, connectionsMessage, connectionsPage, togetherPage } from "../views/connections.js";
 import { rateWindow } from "../base/limits.js";
 import { bodyBytes, bodyJson, siteCalling } from "../signed/calls.js";

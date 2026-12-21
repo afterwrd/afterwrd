@@ -9,46 +9,20 @@
 // Only albums made on afterwrd (source 'afterwrd') can change, and "Posted on afterwrd" (role 'posts', where photos
 // posted without an album go) is neither renamed nor deleted. What's deleted from the Facebook download is remembered
 // (facebook_removed), so importing it again leaves it out (importer.js finish).
-import { birthdayToSign } from "./birthdays.js";
 import { backTo } from "../owner/auth.js";
 import { addPhotos, checkPhotos, removeUnusedFiles, roleAlbum, ROLE_ALBUMS } from "./photofiles.js";
 import { cleanText, htmlResponse, json, now, pageData, Refusal, readJson } from "../base/util.js";
 import { recountShared } from "./share.js";
 import { addPage } from "../views/photos.js";
 import { setSetting } from "../base/settings.js";
-import { profileToSign } from "../owner/owner.js";
+import { PICTURE_KEYS } from "../owner/owner.js";
+import { headerMe } from "../owner/ownerheader.js";
 
 const MAX_BATCH = 50;
 const ROLES = ["profile", "cover"];
 // An album of the owner's own that they can change, add to and delete.
 const OWN_ALBUM = "SELECT * FROM albums WHERE id = ? AND source = 'afterwrd' AND role IS NOT 'posts'";
 const clean = (v, max) => cleanText(v).slice(0, max);
-
-/**
- * The owner's profile picture and cover: the ones chosen here (settings), if those photos are still here, or else
- * Facebook's, from the download.
- */
-/** The owner as the header on their own tools pages shows them (views/nav.js ownerHeader): name and picture. */
-export async function headerMe(db, owner) {
-  const [pictures, signProfile, signBirthday] = await Promise.all([profilePictures(db), profileToSign(db, owner), birthdayToSign(db, { renew: true })]);
-  const picture = pictures.profile;
-  // signProfile: the owner's profile for this browser to sign in the background, when it needs signing (keys.js); and
-  // signBirthday, their birthday say-so, likewise (birthdays.js).
-  return { name: owner.name, picture: picture ? `/files/${picture.thumb_hash ?? picture.hash}` : null, signProfile, signBirthday };
-}
-
-export async function profilePictures(db) {
-  const [chosen, facebook] = await db.batch([
-    db.prepare(`SELECT s.key, m.id, m.hash, m.thumb_hash FROM settings s
-      JOIN media m ON m.hash = s.value WHERE s.key IN ('profile_hash', 'cover_hash') GROUP BY s.key`),
-    db.prepare(`SELECT 'profile_hash' AS key, m.id, m.hash, m.thumb_hash FROM facebook_people p JOIN media m ON m.id = p.profile_media_id
-        WHERE p.is_me = 1 AND m.hash IS NOT NULL
-      UNION ALL SELECT 'cover_hash', m.id, m.hash, m.thumb_hash FROM facebook_people p JOIN media m ON m.id = p.cover_media_id
-        WHERE p.is_me = 1 AND m.hash IS NOT NULL`),
-  ]);
-  const pick = (key) => chosen.results.find((r) => r.key === key) ?? facebook.results.find((r) => r.key === key) ?? null;
-  return { profile: pick("profile_hash"), cover: pick("cover_hash") };
-}
 
 export async function handlePhotos(request, env, url, owner) {
   const db = env.DB;
@@ -110,7 +84,7 @@ export async function handlePhotos(request, env, url, owner) {
 export async function choosePicture(env, { role, hash }) {
   const db = env.DB;
   if (ROLES.includes(role) && (await db.prepare("SELECT 1 FROM media WHERE hash = ?").bind(hash).first())) {
-    await setSetting(db, `${role}_hash`, hash).run();
+    await setSetting(db, PICTURE_KEYS[role], hash).run();
   }
 }
 
@@ -236,7 +210,7 @@ export async function addToAlbum(env, origin, body) {
   await db.batch([
     ...(role ? [roleAlbum(db, role)] : []),
     ...addPhotos(db, photos, { albumId, role }),
-    ...(role ? [setSetting(db, `${role}_hash`, photos[0].hash)] : []),
+    ...(role ? [setSetting(db, PICTURE_KEYS[role], photos[0].hash)] : []),
   ]);
   albumId ??= (await db.prepare("SELECT id FROM albums WHERE role = ?").bind(role).first()).id;
   return { album: albumId, role };

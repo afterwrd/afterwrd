@@ -10,7 +10,7 @@
 import pkg from "../../package.json";
 import { DATABASE } from "../base/migrate.js";
 import { htmlResponse, json, pageData } from "../base/util.js";
-import { headerMe } from "../posts/photos.js";
+import { headerMe } from "../owner/ownerheader.js";
 import { exportPage } from "../views/export.js";
 import { ownPerson } from "../owner/owner.js";
 import { friendSql, groupJoinedSql } from "../copies/predicates.js";

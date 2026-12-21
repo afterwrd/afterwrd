@@ -31,7 +31,7 @@ import { checkNewer, PROBLEM_KEY } from "../base/migrate.js";
 import { releaseKey, signedList } from "./releases.js";
 import { htmlResponse, json, now, pageData, sha256Hex, readJson } from "../base/util.js";
 import { isLaterVersion, TAG_RE } from "../base/version.js";
-import { headerMe } from "../posts/photos.js";
+import { headerMe } from "../owner/ownerheader.js";
 import { selfHostedUpdatePage, updatePage } from "../views/update.js";
 import { selfHosted } from "../base/hosting.js";
 import { checkAttempts, checkGrant, lastChecked, lastFailure } from "./checkgrant.js";

@@ -20,7 +20,7 @@ import { htmlResponse, json, pageData, readJson, Refusal } from "../base/util.js
 import { ACCOUNT, dayOf } from "../base/limits.js";
 import { ownUsage } from "../base/allowances.js";
 import { selfHosted } from "../base/hosting.js";
-import { headerMe } from "../posts/photos.js";
+import { headerMe } from "../owner/ownerheader.js";
 import { friendsSee, recountShared } from "../posts/share.js";
 import { SETTING, setSetting } from "../base/settings.js";
 

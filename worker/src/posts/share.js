@@ -13,7 +13,7 @@
 // photoShared are the rule for what's shown.
 import { actorId, iso, mediaObject, postId } from "../../public/static/activity.js";
 import { mediaSet } from "../pages/facebook.js";
-import { profilePictures } from "./photos.js";
+import { profilePictures } from "../owner/owner.js";
 import { fromBase64Url, isId, now, randomToken, toBase64Url } from "../base/util.js";
 import { getSetting, getSettingStatement, SETTING, setSettingIfNone } from "../base/settings.js";
 import { friendSql, memberSql } from "../copies/predicates.js";

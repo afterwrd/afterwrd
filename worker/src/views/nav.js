@@ -159,7 +159,7 @@ export const initial = (name) => [...String(name).trim()][0]?.toUpperCase() ?? "
 
 /**
  * The header for the owner's own pages (People, Import, Update…), which sit behind the picture. `me`: the owner as
- * photos.js headerMe gives them, so the picture (or their initial) shows as on every other page.
+ * owner/ownerheader.js headerMe gives them, so the picture (or their initial) shows as on every other page.
  */
 export function ownerHeader(current, me = null) {
   const header = siteHeader({ main: ownerMain(), menu: ownerMenu(), current, updateKnown: false,
