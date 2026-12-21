@@ -15,7 +15,7 @@ const KEEP_SECONDS = 60 * 86400;
 const RATE = { count: 60, seconds: 600 };
 const DAILY = 500;
 
-const snippet = (text, size = SNIPPET) => (typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, size) : "");
+export const snippet = (text, size = SNIPPET) => (typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, size) : "");
 
 /** Whether item `id` here is the owner's birthday post. */
 export const isBirthdayPost = async (db, id) => (await db.prepare("SELECT json_extract(content, '$.type') AS type FROM items WHERE id = ?").bind(id).first())?.type === "birthday";

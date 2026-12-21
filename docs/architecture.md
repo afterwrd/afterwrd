@@ -152,6 +152,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `groupparse.js`: what a group's site says about itself and its members, read as untrusted data.
 - `groupjoin.js`: what the owner signs about a group's members list.
 - `groupcopies.js`: a group's signed posts as this site keeps and checks them.
+- `groupnotesin.js`: notes from a group the owner is in: new posts, comments, event changes, reports, closing.
 - `groupsites.js`: starting a group: making its Worker in the owner's Cloudflare account.
 
 **`update/`: the code itself.** Releases, updating, installing and checks.

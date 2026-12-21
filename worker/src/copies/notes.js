@@ -17,11 +17,11 @@
 // The owner's own posts: a friend's comment, or the owner's, also tells the owner here (notices, own), when it's someone
 // else's: notices.js noticeOwn.
 //
-// A group's site sends notes to the same address, about its members' posts: groupcopies.js receiveGroupNote.
+// A group's site sends notes to the same address, about its members' posts: groups/groupnotesin.js receiveGroupNote.
 import { isBlocked } from "../friends/blocks.js";
 import { bodyJson, friendCalling } from "../signed/calls.js";
 import { signedGroup } from "../groups/groupjoin.js";
-import { receiveGroupNote } from "../groups/groupcopies.js";
+import { receiveGroupNote } from "../groups/groupnotesin.js";
 import { delegationsFor, itemForCaller, signingKeyOf, peopleFor } from "../friends/friendhost.js";
 import { allowedFrom, countFrom, forgetCopy, keepFrom, trimSource } from "./copies.js";
 import { friendSource } from "./sources.js";
