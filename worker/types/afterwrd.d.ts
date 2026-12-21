@@ -29,6 +29,102 @@ interface CheckGrant {
   problem?: string | null;
 }
 
+/**
+ * What a check of a site found (src/update/checks.js checkSite, and a friend's automatic check, friendchecks.js
+ * checkFriend, adds its own fields). Kept as JSON in friend_checks.result, so a field renamed here is renamed in rows
+ * already kept: add, don't rename. What it means is read in src/update/friendchecks.js (codes, verdict) and src/views/checks.js (words).
+ */
+interface CheckResult {
+  site: string;
+  /** The Worker's name: the first part of the site's address. */
+  script: string;
+  checkedAt: number;
+  /** No single Worker to check (none, or one in several accounts allowed), or its code couldn't be read: nothing else was looked at. */
+  problem?: "missing" | "several" | "unreadable";
+  /** The last six characters of the account's id, to show. */
+  account?: string;
+  /** The whole id, for the automatic check's next step; never kept. */
+  accountId?: string;
+  /** The account allowed isn't (or couldn't be shown to be) the one at the site's address. */
+  tieFailed?: boolean;
+  created?: number | null;
+  modified?: number | null;
+  /** The release its code says it is, or null if that couldn't be read. */
+  version?: string | null;
+  /** Its code against that release: file by file, or why it couldn't be compared. */
+  code?: "matches" | "different" | "unknown" | "no-release" | "release-unavailable";
+  /** The release it says it is isn't in the signed list. */
+  unsigned?: boolean;
+  /**
+   * With code "different": the files that differ. On a friend's automatic check whose code matches: what the look at
+   * its site files found, in words (also in problems).
+   */
+  files?: CheckFile[] | string[];
+  /** A newer release than it runs (not one that fixed a security problem: that's in problems). */
+  newer?: string;
+  liveVersion?: string;
+  /** What's serving isn't the release as signed, or couldn't be confirmed to be. */
+  servingMismatch?: boolean;
+  servingUnconfirmed?: boolean;
+  /** Other Workers in the account Cloudflare wouldn't hand over, so they couldn't be looked at. */
+  unread?: string[];
+  /** Everything else that needs a look, in words. Absent when `problem` is set. */
+  problems?: string[];
+  // A friend's automatic check adds:
+  /** Every version uploaded or made live since its last check (friendchecks.js uploadsSince). */
+  versions?: CheckVersions;
+  /** `unread` twice running: a finding. */
+  unreadAgain?: boolean;
+  /** Releases whose fingerprint was worked out again and found to have changed. */
+  fingerprintsChanged?: string[];
+  automatic?: boolean;
+  startedAt?: number;
+  /** It looked at every upload in the right account, so the next check starts after it. */
+  complete?: boolean;
+}
+
+/** A file of a site's code that isn't the release's. */
+interface CheckFile { name: string; why: "different" | "extra" | "missing" }
+
+/** The uploads a friend's automatic check looked at (friendchecks.js uploadsSince). */
+interface CheckVersions {
+  checked?: number;
+  /** Those that weren't a signed release (or, `files`, sent files without its code; `wired`, storage elsewhere). */
+  unknown?: { number: number | null; at: number; live: boolean; files?: boolean; wired?: boolean }[];
+  /** More than one check looks at. */
+  more?: boolean;
+  /** Since when (seconds). */
+  from?: number;
+  /** How far one that couldn't look at them all got. */
+  upTo?: number;
+  /** The signed list has no fingerprints yet, so nothing could be looked at. */
+  none?: boolean;
+}
+
+/** A friend's check that couldn't be made (friend_checks.result with verdict "couldn't check"). */
+interface CheckRefusal {
+  site: string;
+  why: string;
+  startedAt: number;
+  /** Their site doesn't let friends check it. */
+  off?: boolean;
+  /** Their site's checks for today were used up. */
+  busy?: boolean;
+}
+
+/** This site's newest check of a friend's site (friendchecks.js friendCheckResults). */
+interface FriendCheck {
+  id: number;
+  connection_id: number;
+  name: string;
+  checked_at: number;
+  verdict: "all good" | "needs a look" | "couldn't check" | "not finished";
+  result: CheckResult & Partial<CheckRefusal>;
+  seen_at: number | null;
+  /** Checks in a row their site wouldn't allow. */
+  refusals: number;
+}
+
 /** A link in the header's menus (src/views/nav.js): badge is a count, or true for a dot. */
 interface MenuItem {
   key: string;

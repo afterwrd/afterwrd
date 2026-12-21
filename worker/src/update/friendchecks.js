@@ -20,7 +20,7 @@
 //                           has long enough left, so friends checking at once don't end each other's)
 //   POST /_p/check-soon     {type: "CheckSoon"}: their site was just updated; please check it soon
 //   POST /_p/check-failed   {type: "CheckFailed", site, version, found}: their check of this site found something
-//                           (a pass is POST /_p/checked, as for a check by link: checks.js)
+//   POST /_p/checked        {type: "Checked", site, version}: it passed
 // The checking site: runFriendChecks(), after the daily automatic-update run, has each part of a check done by a
 // request to its own address (auto.js step(), so each gets the free plan's 50 outside calls): "fc-site" (the code and
 // setup: checks.js checkSite), "fc-versions" (every upload since the last check), "fc-files" (the site files). It
@@ -64,7 +64,8 @@ const KEEP = 5; // results kept for each friend
 // site that updated afterwards looked tampered with on its friends' Home pages. Back on once fingerprints worked out
 // by each site (fingerprints.js) have proved themselves through a real change.
 export const CHECK_WARNINGS_ON_HOME = false;
-const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/; // a release's version, as a friend's site may send one
+const REPORT_WITHIN = 7200; // a friend's site's report counts only this long after this site handed it a token
 
 const setting = async (db, key) => {
   const raw = await getSetting(db, key).catch(() => null);
@@ -291,6 +292,16 @@ const FOUND = {
 };
 
 /**
+ * A friend's site saying it checked this one and found it genuine (POST /_p/checked). Returns [body, status].
+ * It's their word, as a friend: it only changes what this site suggests to its owner, and says who it came from.
+ * @returns {Promise<import("../base/util.js").Answer>}
+ */
+export async function receiveChecked(env, url, peer, body) {
+  if (body?.type !== "Checked" || body.site !== url.origin) return [{ error: "That isn't a check of this site." }, 400];
+  return takeCheckReport(env, peer, body, null);
+}
+
+/**
  * A friend's check of this site that found something (POST /_p/check-failed). Returns [body, status].
  * @returns {Promise<import("../base/util.js").Answer>}
  */
@@ -299,20 +310,42 @@ export async function receiveCheckFailed(env, url, peer, body) {
   const problems = [...new Set((Array.isArray(body.found) ? body.found : []).filter((code) => Object.hasOwn(FOUND, code)))]
     .slice(0, 6).map((code) => FOUND[code]);
   if (!problems.length) return [{ error: "It doesn't say what was found." }, 400];
-  // Only from a friend's site this one handed a token to lately: one that hasn't checked can't say it found anything.
-  const handed = await env.DB.prepare("SELECT 1 FROM check_tokens WHERE connection_id = ? AND at > ?").bind(peer.id, now() - 7200).first();
+  return takeCheckReport(env, peer, body, problems);
+}
+
+/**
+ * What a friend's site said its check of this one found, kept (`problems`: null for a pass). Only from a friend's site
+ * this one handed a token to lately: one that hasn't checked can't say it found the site genuine, or found anything
+ * (security review 2026-12 J1).
+ * @returns {Promise<import("../base/util.js").Answer>}
+ */
+async function takeCheckReport(env, peer, body, problems) {
+  const handed = await env.DB.prepare("SELECT 1 FROM check_tokens WHERE connection_id = ? AND at > ?").bind(peer.id, now() - REPORT_WITHIN).first();
   if (!handed) return [{ error: "This site didn't hand your site a token to check it with." }, 403];
   const version = typeof body.version === "string" && VERSION_RE.test(body.version) ? body.version : null;
-  const at = now();
-  // At most once an hour from one friend; the newest ten kept (as for a pass).
-  await env.DB.batch([
-    env.DB.prepare(`INSERT INTO checked (connection_id, name, version, checked_at, problems) SELECT ?1, ?2, ?3, ?4, ?5
-      WHERE NOT EXISTS (SELECT 1 FROM checked WHERE connection_id = ?1 AND checked_at > ?4 - 3600)`)
-      .bind(peer.id, peer.name, version, at, JSON.stringify(problems)),
-    pruneChecked(env.DB),
-  ]);
+  await keepChecked(env.DB, peer.id, peer.name, version, problems);
   return [{ ok: true }, 200];
 }
+
+/**
+ * A check of this site, kept: a friend's (`connectionId`, `name`), or the owner's own (both null). At most once an hour
+ * from one friend (a real check takes a while, and each is told once), so a site saying it over and over can't wear
+ * out this one's database; the newest ten kept (pruneChecked).
+ * @param {D1Database} db @param {number | null} connectionId @param {string | null} name @param {string | null} version
+ * @param {string[] | null} [problems] what it found, or null for a pass
+ */
+export async function keepChecked(db, connectionId, name, version, problems = null) {
+  const at = now();
+  await db.batch([
+    db.prepare(`INSERT INTO checked (connection_id, name, version, checked_at, problems) SELECT ?1, ?2, ?3, ?4, ?5
+      WHERE ?1 IS NULL OR NOT EXISTS (SELECT 1 FROM checked WHERE connection_id = ?1 AND checked_at > ?4 - 3600)`)
+      .bind(connectionId, name, version, at, problems && JSON.stringify(problems)),
+    pruneChecked(db),
+  ]);
+}
+
+/** This site's newest check that passed, as { name (null: the owner's own), version, checked_at }, or null if there's none. */
+export const lastChecked = (db) => db.prepare("SELECT name, version, checked_at FROM checked WHERE problems IS NULL ORDER BY id DESC LIMIT 1").first();
 
 // A check that found something other than a signed release uploaded or made live: something that happened, not how the
 // site is now, so the next check (which starts after it) passes. It stays until the owner puts it away, or a brief swap
@@ -536,7 +569,7 @@ async function lastComplete(db, connectionId) {
   return Number(row?.at) || 0;
 }
 
-/** What a check found, as FOUND codes, for the site checked. */
+/** What a check found, as FOUND codes, for the site checked. @param {CheckResult} r @returns {string[]} */
 function findingCodes(r) {
   const codes = new Set();
   if (["missing", "several", "unreadable"].includes(r.problem)) codes.add(r.problem);
@@ -558,6 +591,7 @@ function findingCodes(r) {
  * "all good", "needs a look" (a token for an account without the site's Worker counts: it's not what was asked), or
  * "not finished": nothing wrong, but more uploads since the last check than one looks at, and the next carries on; or
  * another Worker in the account couldn't be read, and the next looks again (twice running is a finding: unreadAgain).
+ * @param {CheckResult} r
  */
 export function verdictOf(r) {
   const versions = r.versions ?? {};
@@ -567,6 +601,7 @@ export function verdictOf(r) {
     : versions.more || r.unread?.length ? "not finished" : "all good";
 }
 
+/** @param {D1Database} db @param {{ id: number }} friend @param {string} verdict @param {CheckResult | CheckRefusal} result */
 async function keep(db, friend, verdict, result) {
   await db.batch([
     db.prepare("INSERT INTO friend_checks (connection_id, checked_at, verdict, result) VALUES (?, ?, ?, ?)")
@@ -585,7 +620,9 @@ async function keep(db, friend, verdict, result) {
 
 /**
  * What this site's checks of its friends' sites found, for Home and the Update page: for each friend checked, the
- * newest result ({id, connection_id, name, checked_at, verdict, result, seen_at, refusals}), newest first.
+ * newest result ({id, connection_id, name, checked_at, verdict, result, seen_at, refusals}), newest first. `result` is
+ * a CheckRefusal when the verdict is "couldn't check", else a CheckResult.
+ * @returns {Promise<FriendCheck[]>}
  */
 export async function friendCheckResults(db) {
   const { results } = await db.prepare(`SELECT f.id, f.connection_id, c.name, f.checked_at, f.verdict, f.result, f.seen_at
@@ -602,7 +639,7 @@ export async function friendCheckResults(db) {
       refusals = allowedOnce ? recent.findIndex((x) => x.verdict !== "couldn't check") : 0; // (the newest that got through is always kept)
       busy = recent.slice(0, refusals).every((x) => { try { return JSON.parse(String(x.result)).busy === true; } catch { return false; } });
     }
-    out.push({ ...r, result: JSON.parse(r.result), refusals: busy && refusals < BUSY_REFUSALS ? 0 : refusals });
+    out.push({ ...r, result: JSON.parse(String(r.result)), refusals: busy && refusals < BUSY_REFUSALS ? 0 : refusals });
   }
   return out;
 }

@@ -4,7 +4,10 @@ import { when } from "../update/checks.js";
 import { shortDay as day } from "./format.js";
 import { html } from "./html.js";
 
-/** What a check found, as HTML (everything from Cloudflare escaped). `whose`: "yours" for the person checked, else "theirs". */
+/**
+ * What a check found, as HTML (everything from Cloudflare escaped). `whose`: "yours" for the person checked, else "theirs".
+ * @param {CheckResult} r @param {"yours" | "theirs"} [whose] @param {{ name: string, host: string } | null} [by]
+ */
 export function resultHtml(r, whose = "theirs", by = null) {
   const site = r.site ? new URL(r.site).host : "";
   const your = whose === "yours" ? "your" : "their";
@@ -123,12 +126,14 @@ function letOffPart(grant) {
  * What to say when a check worked a release's fingerprint out again and found Cloudflare now gives it differently from
  * when it was signed (friendchecks.js), or null. Not a problem: it's how a check copes with Cloudflare's changes.
  */
+/** @param {CheckResult} r */
 function fingerprintsChanged(r) {
   const changed = Array.isArray(r?.fingerprintsChanged) ? r.fingerprintsChanged.filter((v) => /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(String(v))) : [];
   return changed.length ? `Cloudflare now works out the fingerprint of afterwrd ${changed.join(" and ")} differently from when it was signed,`
     + " so your site worked it out again, in your own Cloudflare account." : null;
 }
 
+/** @param {AutoState} auto @param {boolean} checking @param {FriendCheck[]} results */
 function checkingPart(auto, checking, results) {
   const verdictWords = { "all good": "all good", "needs a look": "found something that needs a look", "couldn't check": "couldn't check it",
     "not finished": "all good so far, with more of its updates to look at next time" };

@@ -17,7 +17,7 @@
 //
 // The owner's side, signed in:
 //   POST /_admin/checks/myself?back=       the owner checked their own site (afterwrd.app/check/): a form on Update
-// A friend's site saying its check passed (POST /_p/checked) is kept, so Update shows who checked this site last.
+// What a friend's site says its check found (POST /_p/checked, /_p/check-failed) is friendchecks.js's.
 import pkg from "../../package.json";
 import { FIX_SETTLED_SECONDS } from "./auto.js";
 import { testingHere } from "./cloudflare.js";
@@ -25,13 +25,14 @@ import { API, D1_BINDING, SITE_BINDINGS, SITE_SECRETS } from "./deploy.js";
 import { siteOrigin } from "../signed/sites.js";
 import { isLaterVersion } from "../base/version.js";
 import { askFriendVersions } from "./friendversions.js";
-import { failureAway, laterChecks, letOff, lookAfterLater, pruneChecked, putAway, setCheckingFriends } from "./friendchecks.js";
+import { failureAway, keepChecked, laterChecks, letOff, lookAfterLater, putAway, setCheckingFriends } from "./friendchecks.js";
 import { isPublicStatic } from "../base/static.js";
 import { now, sha256Hex } from "../base/util.js";
 
 const REPO = pkg.afterwrd.releases;
 const WORKERS_DEV = /^[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/;
-const VERSION_RE = /name: "afterwrd-worker",\s*version: "(\d+\.\d+\.\d+)"/;
+// The release the bundled code says it is (its package.json, as esbuild writes it in). Not version.js's VERSION_RE.
+const BUNDLED_VERSION_RE = /name: "afterwrd-worker",\s*version: "(\d+\.\d+\.\d+)"/;
 const OTHER_WORKERS = 8; // other Workers looked at (two calls each, within the free plan's 50 a request)
 const RETRY_MS = 1000; // how long a check waits before asking Cloudflare's API again after it stumbles
 // The bindings afterwrd gives a personal site, and the secrets it may have (src/update/deploy.js: what a site is made with).
@@ -153,11 +154,13 @@ function client(token, env, here, fetcher) {
  * @param {string} here
  * @param {{ latest?: ReleaseInfo, signed?: any, tie?: boolean, files?: boolean }} [options]
  * @param {typeof fetch} [fetcher] what calls Cloudflare (a stand-in, in the tests)
+ * @returns {Promise<CheckResult>}
  */
 export async function checkSite(token, site, env, here, { latest = {}, signed = null, tie = false, files: lookAtFiles = true } = {}, fetcher = fetch) {
   const { call, getJSON } = client(token, env, here, fetcher);
   const releases = (testingHere(env, here) && env.RELEASES_URL) || `https://github.com/${REPO}/releases/download`;
   const script = new URL(site).hostname.split(".")[0];
+  /** @type {CheckResult} */
   const result = { site, script, checkedAt: now() };
   const problems = []; // things that need a look, in words
 
@@ -203,7 +206,7 @@ export async function checkSite(token, site, env, here, { latest = {}, signed = 
   for (const [name, value] of (await code.formData()).entries()) {
     const bytes = typeof value === "string" ? new TextEncoder().encode(value) : new Uint8Array(await value.arrayBuffer());
     files.set(name, await sha256Hex(bytes));
-    if (name === "index.js") version = VERSION_RE.exec(new TextDecoder().decode(bytes))?.[1] ?? null;
+    if (name === "index.js") version = BUNDLED_VERSION_RE.exec(new TextDecoder().decode(bytes))?.[1] ?? null;
   }
   result.version = version;
   let manifest = null;
@@ -396,36 +399,3 @@ export async function siteFiles(site, manifest, fetcher = fetch, most = 25) {
 // --- showing it --------------------------------------------------------------------------------------------------
 
 export const when = (seconds) => new Date(seconds * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";
-
-// --- telling a friend's site it was checked, and hearing it -------------------------------------------------------
-
-/**
- * A friend's site saying it checked this one and found it genuine (POST /_p/checked). Returns [body, status].
- * It's their word, as a friend: it only changes what this site suggests to its owner, and says who it came from.
- * @returns {Promise<import("../base/util.js").Answer>}
- */
-export async function receiveChecked(env, url, peer, body) {
-  if (body?.type !== "Checked" || body.site !== url.origin) return [{ error: "That isn't a check of this site." }, 400];
-  // Only from a friend's site this one handed a token to lately, as for a finding (friendchecks.js receiveCheckFailed):
-  // one that hasn't checked can't say it found the site genuine (security review 2026-12 J1).
-  const handed = await env.DB.prepare("SELECT 1 FROM check_tokens WHERE connection_id = ? AND at > ?").bind(peer.id, now() - 7200).first();
-  if (!handed) return [{ error: "This site didn't hand your site a token to check it with." }, 403];
-  const version = typeof body.version === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(body.version) ? body.version : null;
-  // At most once an hour from one friend (a real check takes a while, and each is told once), so a site saying it
-  // over and over can't wear out this one's database.
-  await keepChecked(env.DB, peer.id, peer.name, version);
-  return [{ ok: true }, 200];
-}
-
-async function keepChecked(db, connectionId, name, version) {
-  const at = now();
-  await db.batch([
-    db.prepare(`INSERT INTO checked (connection_id, name, version, checked_at) SELECT ?1, ?2, ?3, ?4
-      WHERE ?1 IS NULL OR NOT EXISTS (SELECT 1 FROM checked WHERE connection_id = ?1 AND checked_at > ?4 - 3600)`)
-      .bind(connectionId, name, version, at),
-    pruneChecked(db),
-  ]);
-}
-
-/** This site's newest check, as { name (null: the owner's own), version, checked_at }, or null if it's never been checked. */
-export const lastChecked = (db) => db.prepare("SELECT name, version, checked_at FROM checked WHERE problems IS NULL ORDER BY id DESC LIMIT 1").first();
