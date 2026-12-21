@@ -59,7 +59,7 @@ Because of that, it's built to be checked rather than trusted:
 
 - **All the code is public**, under the GNU Affero General Public License, and every release is built from a tagged
   commit.
-- **More than 1,200 automated checks** run real copies of afterwrd on one computer, talking to each other as friends' sites
+- **More than 2,000 automated checks** run real copies of afterwrd on one computer, talking to each other as friends' sites
   and groups do, including deliberately forged and hostile requests. They run before every release.
 - **Security reviews at each major step,** by separate AI agents reading the code without having written it. Every
   real finding has been fixed. There hasn't yet been a review by a human security expert, and one would be very
@@ -309,28 +309,6 @@ default (posts and photos):
 Files over 95 MB (the most Cloudflare accepts in one upload) are left out with a note. The free plan allows
 5 GB of photos and videos in all.
 
-**Releasing.** Bump `version` in `worker/package.json`, commit, then tag and push:
-```sh
-git tag -a v<version> -m "afterwrd <version>" && git push origin v<version>
-```
-A GitHub Action (`.github/workflows/release.yml`) builds the release from the tagged code and publishes it with
-every file attached, and another (`image.yml`) builds and publishes the self-hosted image. To build a release locally
-instead:
-`npm run release -- --base https://github.com/afterwrd/afterwrd/releases/download/v<version>` in `worker/`.
-Then the release is signed with afterwrd's release key: from a checkout at the tag,
-`npm ci --ignore-scripts && node scripts/sign.mjs <version>` in `worker/` adds it to `signatures/index.json`, which is
-committed to `main`. Until it's signed, no site installs or offers it, and the installer doesn't use it.
-
-**Licences.** After adding, removing or upgrading a dependency, run `npm run notices` in `worker/` and commit the
-updated `public/static/licenses.txt`, which carries the licences of everything installed with afterwrd. The release
-won't build while it's out of date, or if the Worker bundles a package it doesn't cover.
-
-**Developing and testing.** In `worker/`: `npm install`. To try the site locally: `npm run dev` (the site brings its
-database up to date on its first request), then `npm run owner -- "Test" --local`, open the device link it prints and make a passkey,
-and import at `http://localhost:8787/_admin/import`. Passkeys work on `localhost` but not on `127.0.0.1`.
-`npm run check` runs the type checks (also run on every push), and `npm run test:e2e` the end-to-end tests (see
-[worker/test/e2e/README.md](worker/test/e2e/README.md)).
-
 ## What the import does
 
 - Fixes Facebook's text encoding (`JÃ¡nos` → `János`, broken emoji).
@@ -381,6 +359,55 @@ The rest are in [worker/migrations/0000_baseline.sql](worker/migrations/0000_bas
 - Facebook's download sometimes keeps only a comment's summary line, not its text; those comments are shown with a
   note saying so.
 - Photos you're tagged in are links back to Facebook, not images.
+
+## Working on afterwrd
+
+What someone taking it on needs, in the order they'll need it. The code is in `worker/`; everything below is run there.
+
+- **Get it running.** `git clone https://github.com/afterwrd/afterwrd && cd afterwrd/worker && npm install`. Then
+  `npm run dev` (the site brings its database up to date on its first request), `npm run owner -- "Test" --local`,
+  open the device link it prints and make a passkey. Passkeys work on `localhost` but not on `127.0.0.1`. Import a
+  Facebook download at `http://localhost:8787/_admin/import`.
+- **Read the rules first.** [docs/architecture.md](docs/architecture.md): where every file lives and why, and the
+  rules for pages, actions, the database, limits and comments. [PROTOCOL.md](PROTOCOL.md): how sites talk to each
+  other, call by call. [SECURITY.md](SECURITY.md): what afterwrd defends against, and how to report a problem.
+- **Check.** `npm run check`: the type checks and the code's own rules (every file listed in architecture.md, every
+  unescaped bit of a page accounted for). GitHub runs it on every push. `npm run test:quick`: the tests that need
+  no browser, in about ten seconds.
+- **Test.** `npm run test:e2e`: real copies of afterwrd on one computer, talking to each other as friends' sites and
+  groups do, with stand-ins for Cloudflare and GitHub; `npm run test:e2e -- <suite>` for some of them, and
+  `npm run test:e2e -- upgrade` to update sites made by an earlier release. All of it before every release:
+  [worker/test/e2e/README.md](worker/test/e2e/README.md) lists every suite.
+- **Self-hosting.** [worker/selfhost/README.md](worker/selfhost/README.md): the same code on your own server, in Docker.
+- **Releasing.** Bump `version` in `worker/package.json`, commit, then tag and push:
+  `git tag -a v<version> -m "afterwrd <version>" && git push origin v<version>`. A GitHub Action
+  (`.github/workflows/release.yml`) builds the release from the tagged code and publishes it with every file attached,
+  and another (`image.yml`) builds and publishes the self-hosted image. To build a release locally instead:
+  `npm run release -- --base https://github.com/afterwrd/afterwrd/releases/download/v<version>`.
+- **Signing.** Then the release is signed with afterwrd's release key: from a clean checkout at the tag (a separate
+  `git worktree` is easiest), `npm ci --ignore-scripts && node scripts/sign.mjs <version>` adds it to
+  `signatures/index.json`, which is committed to `main`. Until it's signed, no site installs or offers it, and the
+  installer doesn't use it.
+- **Licences.** After adding, removing or upgrading a dependency, run `npm run notices` and commit the updated
+  `public/static/licenses.txt`, which carries the licences of everything installed with afterwrd. The release won't
+  build while it's out of date, or if the Worker bundles a package it doesn't cover.
+
+The scripts in `worker/scripts/` (each says more at its top):
+
+- `release.mjs`: packages a release (`npm run release`): its code, site files and manifest.
+- `sign.mjs`: signs a published release, after rebuilding it and checking it's byte for byte what GitHub published.
+- `release-key.mjs`: makes the release-signing key, once.
+- `etag-worker/`: a Worker that never answers, which `sign.mjs` uploads each release to, to read back the fingerprint
+  Cloudflare gives its code for friends' checks.
+- `check-site.mjs`: compares the code a site is running, read from Cloudflare, with a release.
+- `owner.mjs`: the owner of a site on this computer, from the terminal (`npm run owner`).
+- `local-site.mjs`: finds a local site's database file, for `owner.mjs` and the tests.
+- `notices.mjs`: writes `public/static/licenses.txt` (`npm run notices`).
+- `asset-hashes.mjs`: records the hash of every site file, so the code checks each one before sending it (run by
+  every build).
+- `schema.mjs`: the database a new site makes, in memory, for the tools and tests.
+- `row-types.mjs`, `unescaped.mjs`, `where.mjs`: parts of `npm run check` (table row types; every unescaped bit of a
+  page listed; architecture.md naming every file).
 
 ## Licence
 
