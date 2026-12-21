@@ -27,7 +27,7 @@ import { signedFile } from "../posts/share.js";
 import { recordOf } from "../../public/static/records.js";
 
 import { ID_PATTERN, isId, json, now } from "../base/util.js";
-import { noticeOwn } from "../copies/notes.js";
+import { noticeOwn } from "../copies/notices.js";
 import { answerCheck, mineSince } from "./sentchecks.js";
 import { illegalMayBuzz, takeReport } from "../groupsite/reports.js";
 import { notifyLater } from "../owner/push.js";

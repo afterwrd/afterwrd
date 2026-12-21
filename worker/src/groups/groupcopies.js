@@ -17,7 +17,7 @@ import { EDIT_SECONDS, MAX_GROUP_PHOTOS, rateWindow } from "../base/limits.js";
 import { blockedAmong, isBlocked } from "../friends/blocks.js";
 import { mutedAmong } from "../friends/mutes.js";
 import { busyText, busyUntil, isDuplicate } from "../signed/calls.js";
-import { ANSWERS, cleanEvent, eventChanged, eventWhen, hasDate, onDate } from "../posts/calendar.js";
+import { ANSWERS, cleanEvent, eventChanged, hasDate, onDate } from "../posts/calendar.js";
 import { dateTally } from "../posts/itemkinds.js";
 import { allowedFrom, copyFromRow, countFrom, eventMayFall, forgetCopy, keepFrom, LINKS_AGAIN, linksRunningOut, trimSource } from "../copies/copies.js";
 import { identityState, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
@@ -27,7 +27,7 @@ import { checkRoles, makeRules } from "../groupsite/memberrules.js";
 import { groupGoneHere, refresh } from "./membership.js";
 import { membersAgain, signedRole } from "./groupjoin.js";
 import { namesListed, parseGroup } from "./groupparse.js";
-import { keepNotice, tellMention } from "../copies/notes.js";
+import { eventWords, keepNotice, tellMention } from "../copies/notices.js";
 import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "../owner/buzz.js";
 import { checkPhotos, removeUnusedFiles } from "../posts/photofiles.js";
 import { notifyLater } from "../owner/push.js";
@@ -525,8 +525,6 @@ const noteActor = (env, note, person, signed = new Map()) => {
   const said = signed.get(person) ?? groupSays(note, person);
   return actorName(env.DB, person, { signed: said ? new Map([[person, said]]) : new Map() });
 };
-
-const eventWords = (e) => `${e.title} · ${eventWhen(e)}${e.place ? ` · ${e.place}` : ""}`.slice(0, 400);
 
 /** What this site's owner answered to a group's event, as its copy here says. */
 const myAnswer = (copy, me) => (copy ? JSON.parse(String(copy.tally ?? "{}"))?.answers?.[me]?.answer ?? null : null);

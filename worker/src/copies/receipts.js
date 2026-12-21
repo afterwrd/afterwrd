@@ -16,7 +16,7 @@ import { readThread } from "./readthread.js";
 import { checkProfile, identityState } from "../signed/identities.js";
 import { heldDelegation } from "../owner/keys.js";
 import { checkHead, headOf } from "../signed/lists.js";
-import { keepNotice, tellMention } from "./notes.js";
+import { keepNotice, tellMention } from "./notices.js";
 import { outbox } from "../base/objects.js";
 import { checkRecord } from "../signed/recordcheck.js";
 import { actorName } from "../signed/names.js";

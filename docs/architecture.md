@@ -127,6 +127,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `readthread.js`: a friend's or a group's post opened: its list read from their site and checked, the copy and what's
   kept of it touched only for the source whose post it is.
 - `notes.js`: notes between sites about signed posts, so a site hears of something new without asking.
+- `notices.js`: what the owner is told on Notifications and their phones; `keepNotice` holds every notice's limits.
 - `receipts.js`: mention receipts: the host's receipt for a comment that mentions someone, sent on to them to check.
 - `copies.js`: other sites' posts as this site keeps them, the same for friends and groups: keep, allowance, trim.
 - `sources.js`: where a copy came from, a friend's site or a group's, as one plain object (a Source).

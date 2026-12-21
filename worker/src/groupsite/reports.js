@@ -26,7 +26,7 @@ import { backPath } from "../owner/auth.js";
 import { callFriend } from "../signed/calls.js";
 import { listEntries } from "../signed/listhost.js";
 import { readLimited } from "../signed/sites.js";
-import { keepNotice } from "../copies/notes.js";
+import { keepNotice } from "../copies/notices.js";
 import { DAY, htmlResponse, isId, json, now, randomToken, sha256Hex } from "../base/util.js";
 import { messagePage } from "../views/pages.js";
 import { recordOf } from "../../public/static/records.js";

@@ -15,7 +15,7 @@
 // it's sent (noteFor): a post's photo links are per friend.
 //
 // The owner's own posts: a friend's comment, or the owner's, also tells the owner here (notices, own), when it's someone
-// else's: noticeOwn.
+// else's: notices.js noticeOwn.
 //
 // A group's site sends notes to the same address, about its members' posts: groupcopies.js receiveGroupNote.
 import { isBlocked } from "../friends/blocks.js";
@@ -29,26 +29,18 @@ import { listEntries } from "../signed/listhost.js";
 import { identityState, learnPeopleIn } from "../signed/identities.js";
 import { TAKEN_SQL } from "../friends/sentchecks.js";
 import { checkHead, headOf, signHead } from "../signed/lists.js";
-import { daySecondsNow, LIMITS, rateWindow } from "../base/limits.js";
-import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "../owner/buzz.js";
+import { eventsMayBuzz } from "../owner/buzz.js";
 import { outbox } from "../base/objects.js";
 import { notifyLater } from "../owner/push.js";
 import { checkRecord } from "../signed/recordcheck.js";
 import { actorName } from "../signed/names.js";
-import { isId, json, now } from "../base/util.js";
-import { cleanEvent, eventChanged, eventWhen } from "../posts/calendar.js";
+import { isId, json } from "../base/util.js";
+import { cleanEvent, eventChanged } from "../posts/calendar.js";
 import { recordOf } from "../../public/static/records.js";
 
 import { ownHost } from "../owner/owner.js";
 import { friendSql } from "./predicates.js";
-
-const SNIPPET = 200;
-const KEEP_SECONDS = 60 * 86400;
-// Notices from one friend's site, as for the old notes (buzz.js): plenty for a friend, few enough to be no flood.
-const RATE = { count: 60, seconds: 600 };
-const DAILY = 500;
-
-const snippet = (text, size = SNIPPET) => (typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, size) : "");
+import { eventWords, isBirthdayPost, keepNotice, tellMention } from "./notices.js";
 
 // --- sending ----------------------------------------------------------------------------------------------------------
 
@@ -102,9 +94,6 @@ export async function queueCommentNote(env, origin, item, record, fp) {
   if (!results.length) return;
   await outbox(env).sendNote({ origin, kind: "comment", item, fp, recipients: results.map((r) => Number(r.id)) });
 }
-
-/** Whether item `id` here is the owner's birthday post. */
-const isBirthdayPost = async (db, id) => (await db.prepare("SELECT json_extract(content, '$.type') AS type FROM items WHERE id = ?").bind(id).first())?.type === "birthday";
 
 /**
  * A note (an Outbox row: {kind, item, fp}) as `connection` is sent it, or null if what it's about has gone meanwhile
@@ -163,39 +152,6 @@ async function sameForEveryone(env, note) {
 }
 
 // --- receiving --------------------------------------------------------------------------------------------------------
-
-/**
- * Keeps a notice for the owner here, within the limits for `connection`'s site, or `group`'s (counted together, of
- * every kind), once per record and kind. With `author` (whose record it is: a mention or a reply), also within that
- * writer's own daily limit, across every friend's site and group (LIMITS.notices). Returns whether it was kept.
- */
-export async function keepNotice(db, { kind, fp, connection = null, group = null, own = 0, item, target, actor, text, author = null }) {
-  const at = now();
-  const by = group === null ? "connection_id" : "group_id";
-  const row = await db.prepare(`INSERT INTO notices (kind, fp, ${by}, own, target, actor, text, created_at, item, author)
-    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?12, ?13
-    WHERE (SELECT COUNT(*) FROM notices WHERE ${by} = ?3 AND kind != 'report' AND created_at > ?8 - ?9) < ?10
-      AND (SELECT COUNT(*) FROM notices WHERE ${by} = ?3 AND kind != 'report' AND created_at > ?8 - 86400) < ?11
-      AND (?13 IS NULL OR (SELECT COUNT(*) FROM notices WHERE author = ?13 AND created_at > ?8 - ?14) < ?15)
-    ON CONFLICT (kind, fp) DO NOTHING RETURNING id`)
-    .bind(kind, fp, group ?? connection, own, target, snippet(actor, 100) || null, snippet(text) || null, at, rateWindow(RATE.seconds), RATE.count, DAILY, item,
-      author, daySecondsNow(), LIMITS.notices).first();
-  // Only what's past keeping (notices_by_time).
-  await db.prepare("DELETE FROM notices WHERE created_at < ?").bind(at - KEEP_SECONDS).run();
-  return Boolean(row);
-}
-
-/**
- * A mention said on the owner's phones that take mentions, within their allowance from that site or group (buzz.js
- * pushAllowed) and, with `author`, within that writer's own (LIMITS.pushes a day, wherever they wrote).
- */
-export async function tellMention(env, origin, work, { connection = null, group = null, title, actor, text, url, tag, comment = false, author = null }) {
-  const by = group === null ? "connection_id" : "group_id";
-  if (!(await pushAllowed(env.DB, `SELECT COUNT(*) AS n FROM notices WHERE ${by} = ?1 AND kind = 'mention' AND created_at > ?2`, group ?? connection, now()))) return;
-  if (author && !(await writerMayBuzz(env.DB, author))) return;
-  notifyLater(env, origin, work, { kind: "mention", title, text: `${actor === title ? "Mentioned you" : `${actor} mentioned you`}: ${snippet(text)}`,
-    hidden: comment ? "Mentioned you in a comment" : "Mentioned you in a post", url, tag });
-}
 
 /** POST /_p/notes: a note from a friend's site, or from a group's (groupcopies.js). */
 export async function receiveNotes(request, env, url, work) {
@@ -289,30 +245,6 @@ async function receiveComment(env, url, work, { connection, person }, me, note) 
   }
   return json({ ok: true }, 202);
 }
-
-/**
- * A comment on one of the owner's own items by someone else (a friend, through /_p/records): a notice for the owner
- * here, as a mention if it names them. `item` is where it is: the post, or a photo in one.
- */
-export async function noticeOwn(env, origin, work, { item, record, content, fp, connection }) {
-  const me = await ownHost(env);
-  if (!me || record.author === me.person || record.kind !== "comment") return;
-  // Wishes on the owner's birthday post (birthdays.js) are read on the post, all together: not noticed one by one,
-  // unless one mentions them.
-  if (!(record.mentions ?? []).includes(me.person) && (await isBirthdayPost(env.DB, item))) return;
-  const photo = await env.DB.prepare("SELECT post, position FROM item_photos WHERE photo = ?").bind(item).first();
-  const target = photo ? `${photo.post}/photos/${Number(photo.position) + 1}` : item;
-  const mentioned = (record.mentions ?? []).includes(me.person);
-  const kept = await keepNotice(env.DB, { kind: mentioned ? "mention" : "comment", fp, connection: connection.id, own: 1, item, target,
-    actor: String(connection.name), text: content?.text ?? "", author: record.author });
-  if (kept && mentioned) {
-    await tellMention(env, origin, work, { connection: connection.id, title: String(connection.name), actor: String(connection.name), author: record.author,
-      text: content?.text ?? "", comment: true, url: `/posts/${photo ? String(photo.post) : item}`, tag: `mention-own-${target}` });
-  }
-}
-
-/** An event's title, when, and where: what a note about it says. */
-const eventWords = (e) => `${e.title} · ${eventWhen(e)}${e.place ? ` · ${e.place}` : ""}`.slice(0, 400);
 
 /**
  * The owner of a friend's event changed it (its signed `change`, checked by receiveComment): the copy here is brought up
