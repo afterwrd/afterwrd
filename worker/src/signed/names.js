@@ -117,3 +117,23 @@ export async function friendsAmong(db, people) {
     .bind(JSON.stringify(list)).all();
   return new Set(results.map((r) => String(r.identity)));
 }
+
+/**
+ * Names for the people who wrote on the owner's items: a friend's as the owner knows them (connections), anyone else's
+ * as their signed profile says (identities, checked when it was kept). Missing ones are left out.
+ */
+export async function namesFor(db, people) {
+  const list = [...new Set(people.filter(Boolean))];
+  if (!list.length) return new Map();
+  const json = JSON.stringify(list);
+  const [friends, others] = await db.batch([
+    db.prepare("SELECT identity AS person, name FROM connections WHERE identity IN (SELECT value FROM json_each(?))").bind(json),
+    db.prepare("SELECT person, profile FROM identities WHERE person IN (SELECT value FROM json_each(?)) AND profile IS NOT NULL").bind(json),
+  ]);
+  const names = new Map();
+  for (const r of others.results) {
+    try { const p = JSON.parse(String(r.profile)); const said = JSON.parse(new TextDecoder().decode(fromB64url(p.bytes))); if (typeof said.name === "string") names.set(String(r.person), said.name.slice(0, 100)); } catch {}
+  }
+  for (const r of friends.results) names.set(String(r.person), String(r.name));
+  return names;
+}

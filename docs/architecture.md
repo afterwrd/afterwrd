@@ -84,7 +84,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `signedcalls.js`: signing and checking a call between sites with the caller's hosting key.
 - `calls.js`: making and answering signed calls about the owner (who's calling, busy answers, retries).
 - `sites.js`: other sites' addresses, reading what they answer, and the few unsigned calls.
-- `names.js`: names as the owner here knows people.
+- `names.js`: names as the owner here knows people, and for those who wrote on the owner's items (`namesFor`).
 
 **`owner/`: the owner.** Signing in, devices, keys, recovery and their phone.
 - `auth.js`: passkey sign-in, sessions, and `safeNext`/`backTo` for every redirect.
@@ -97,7 +97,8 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `buzz.js`: how many mentions may reach the owner's phones.
 
 **`posts/`: the owner's posts, photos and events**, and what friends see of them.
-- `items.js`: the owner's own signed posts: written in the browser, hosted in lists, shown from them.
+- `items.js`: the owner's own signed posts: taking a new one, and records on them (the route that calls both).
+- `itemlist.js`: an item as its list says it is: a record read, a row worked out again, comments as pages show them.
 - `itemkinds.js`: polls and events as signed items: the rules a host checks.
 - `polls.js`: polls: checking one, and counting choices.
 - `events.js`: the owner's events: reading a form for the browser to sign.
@@ -189,6 +190,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `data.js`: what the loaders share: page sizes, queries, `together()`.
 - `home.js`: Home, and what it starts in the background.
 - `facebook.js`: the Facebook download's pages, Posts and Photos.
+- `items.js`: the owner's own items as pages draw them, for every page that shows them.
 - `posts.js`: a post's own page, the owner's or a friend's.
 - `thread.js`: what a friend's post page and a group's share: its comments, a poll counted again, a photo's page, an
   event's calendar file.

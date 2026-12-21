@@ -10,7 +10,7 @@ import { lookupsWith } from "../signed/identities.js";
 import { checkRecord } from "../signed/recordcheck.js";
 import { signedLink } from "../move/facebookfriends.js";
 import { DATE_RE, writtenAt } from "../../public/static/records.js";
-import { itemFromList, shownMentions } from "../posts/items.js";
+import { itemFromList, shownMentions } from "../posts/itemlist.js";
 import { eventShown, pollShown } from "../posts/itemkinds.js";
 import { pollTrouble } from "../posts/polls.js";
 import { ANSWERS, cleanEvent, hasDate, MAX_REPEAT_DAYS } from "../posts/calendar.js";

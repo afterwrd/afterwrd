@@ -3,7 +3,7 @@
 import { tidyLabel } from "../../public/static/labels.js";
 import { groupProblem } from "../views/groups.js";
 import { friendEvents } from "../friends/friendcopies.js";
-import { dateOver } from "../posts/items.js";
+import { dateOver } from "../posts/itemlist.js";
 import { dateKey, datesOf, eventDays, finishedAt, hasDate, monthAround, monthSpan, readDay, readMonth, readWeek, ruleDates, weekSpan } from "../posts/calendar.js";
 import { MAX_GROUP_PHOTOS, maxMembers } from "../base/limits.js";
 import { whereAmI } from "../update/deploy.js";

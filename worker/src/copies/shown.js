@@ -4,7 +4,7 @@
 // for the signed forms on it. What only a group's pages add (albums, pins, likes on the owner's own posts, whether it
 // can still be changed) is groupcopies.js's, called back for each row (`more`).
 import { likedHere } from "../posts/likes.js";
-import { namesFor } from "../posts/items.js";
+import { namesFor } from "../signed/names.js";
 import { blockedAmong } from "../friends/blocks.js";
 import { mutedAmong } from "../friends/mutes.js";
 import { friendsAmong } from "../signed/names.js";

@@ -1,30 +1,30 @@
-// The owner's own items (docs/signed-conversations.md): posts written here, signed in the owner's
-// browser, hosted in lists (listhost.js), and shown from `items`, which is worked out again from the list after every
-// record (refreshItem).
+// The owner's own post actions (docs/signed-conversations.md): a new post, signed in the owner's browser and hosted in
+// its list (listhost.js), and records on the owner's items (comments, edits, votes, answers, an event's changes,
+// deletes), each checked and taken, after which the item's row is worked out again from its list (itemlist.js
+// refreshItem). Pages read the rows through pages/items.js.
 //   POST /_admin/items                 {sent}: a new post, made and signed by the composer (compose.js)
 //   POST /_admin/items/<id>/records    form: sent (JSON: a record signed in the browser, ui/sign.js), back: a comment,
 //                                      an edit, a delete, on one of the owner's own items; then on to `back`
 import { checkPhotos, removeUnusedFiles, roleAlbum } from "./photofiles.js";
 import { identityState } from "../signed/identities.js";
 import { checkDelegation } from "../signed/identitychain.js";
-import { listEntries, readList, takeRecord, tombstone } from "../signed/listhost.js";
-import { audienceOf, parseRecord, says, WITH_CONTENT, writtenAt, recordOf } from "../../public/static/records.js";
+import { listEntries, takeRecord, tombstone } from "../signed/listhost.js";
+import { audienceOf, says, WITH_CONTENT } from "../../public/static/records.js";
 import { decode, fingerprintOf, fromB64url } from "../../public/static/signed.js";
-import { EDIT_SECONDS, MAX_COMMENT, MAX_POST_TEXT } from "../base/limits.js";
+import { MAX_COMMENT, MAX_POST_TEXT } from "../base/limits.js";
 import { backTo } from "../owner/auth.js";
 import { messagePage } from "../views/pages.js";
 import { cleanText, htmlResponse, ID_PATTERN, json, now, Refusal, readJson } from "../base/util.js";
 import { queueChangeNotes, queueCommentNote, queueItemNote } from "../copies/notes.js";
-import { CHANGE_SECONDS, dateTally, eventShown, eventTrouble, pollShown, workOut } from "./itemkinds.js";
-import { dateList } from "../signed/lists.js";
+import { CHANGE_SECONDS, eventTrouble } from "./itemkinds.js";
+import { dateOver, readEntry, refreshItem, sentRecord } from "./itemlist.js";
 import { CANT_SIGN_YET, signedForm } from "../copies/relay.js";
-import { ANSWERS, cleanEvent, eventChanged, finishedAt, hasDate, onDate, ruleDates } from "./calendar.js";
+import { ANSWERS, cleanEvent, eventChanged, finishedAt, hasDate, ruleDates } from "./calendar.js";
 import { choicesMask, pollTrouble } from "./polls.js";
 import { markRemoved } from "../groupsite/reports.js";
 import { canMakeList, makeList } from "../friends/audiences.js";
-import { likesShown } from "./likes.js";
 import { labelsOk } from "../../public/static/labels.js";
-import { diaryEntrySql, sealedOk } from "./diary.js";
+import { sealedOk } from "./diary.js";
 import { ownHost, ownIdentity, ownMove, ownPerson } from "../owner/owner.js";
 import { friendSql } from "../copies/predicates.js";
 
@@ -83,18 +83,6 @@ export async function keepKnown(db, sent) {
     .bind(sent.key, sent.person, sent.bytes, JSON.stringify(sent.proof), sent.expires).run();
 }
 
-/** A record as stored in an entry ({sent}), read: {record, content} (content undefined once it's gone). */
-export function readEntry(e) {
-  if (!e.sent) return null;
-  const record = recordOf(e.sent);
-  const content = e.sent.content ? decode(fromB64url(e.sent.content)) : undefined;
-  return record && { record, content };
-}
-
-export const sentRecord = (sent) => {
-  const bytes = typeof sent?.record === "string" ? fromB64url(sent.record) : null;
-  return bytes && { bytes, record: parseRecord(bytes), content: sent.content ? decode(fromB64url(sent.content)) : undefined };
-};
 const PHOTO_FIELDS = ["hash", "thumb_hash", "width", "height", "size"];
 
 /**
@@ -395,15 +383,7 @@ async function wrongMentions(env, got, text, item, audience = null) {
   return listed.every((p) => allowed.has(p)) ? null : "You can only mention people who can see this.";
 }
 
-/** Who a record mentions as pages show them: its content's {name, person}, for those its signed list names. */
-export const shownMentions = (record, content) => (Array.isArray(content?.mentions) ? content.mentions : [])
-  .filter((m) => typeof m?.name === "string" && (record?.mentions ?? []).includes(m.person)).slice(0, 10)
-  .map((m) => ({ name: m.name.slice(0, 100), person: m.person }));
-
 const MAX_DATES_OFF = 10; // dates of one repeating event called off a day, each telling those going that day
-
-/** When one date of a repeating event (YYYY-MM-DD) is over. */
-export const dateOver = (e, date) => finishedAt({ ...onDate(e, date), rrule: null });
 
 /**
  * What a vote, an answer, a poll's end, an event's change or (in a group) its calling off on `item` (its row, and
@@ -582,282 +562,4 @@ async function removePhoto(env, host, photo, sent, changeSent) {
   await env.DB.batch(left.map((p, i) => env.DB.prepare("UPDATE item_photos SET position = ? WHERE photo = ?").bind(i, p)));
   await refreshItem(env.DB, post);
   return { post };
-}
-
-/** Works an item's row out again from its list: its words now, what they were, its comments, and who else has written. */
-export async function refreshItem(db, id) {
-  const row = await db.prepare("SELECT author, content, audience, tally FROM items WHERE id = ?").bind(id).first();
-  if (!row) return;
-  const entries = await listEntries(db, id);
-  // A poll's votes, an event's details as last changed and its guests' answers (itemkinds.js).
-  const guests = row.audience === "invited"
-    ? (await db.prepare("SELECT person FROM item_guests WHERE item = ?").bind(id).all()).results.map((r) => String(r.person)) : null;
-  const w = itemFromList(id, row, entries, guests);
-  // A repeating event's dates are worked out from their own lists (refreshDate): kept as they are.
-  const dates = row.tally ? JSON.parse(String(row.tally)).dates : null;
-  const tally = dates && w.tally ? JSON.stringify({ ...JSON.parse(w.tally), dates }) : w.tally;
-  await db.prepare(`UPDATE items SET content = ?, earlier = ?, edited_at = ?, comments = ?, others = ?, author_last = ?, changed_at = ?,
-    version = ?, tally = ? WHERE id = ?`)
-    .bind(w.content, w.earlier, w.edited_at, w.comments, w.others, w.author_last, now(), w.version, tally, id).run();
-}
-
-/**
- * Works one date of a repeating event out again from its own list (lists.js dateList), into the event's
- * `tally.dates`: that date's answers, whether it's called off and by whom, and where its list is up to (for members to
- * sign an answer to it). The event counts as changed, so members' sites ask for it again.
- */
-export async function refreshDate(db, id, date) {
-  const list = dateList(id, date);
-  const [row, head] = await Promise.all([db.prepare("SELECT tally FROM items WHERE id = ?").bind(id).first(),
-    db.prepare("SELECT n, head FROM lists WHERE id = ?").bind(list).first()]);
-  if (!row || !head) return;
-  const day = dateTally((await listEntries(db, list)).map((e) => ({ e, r: readEntry(e) })));
-  const tally = JSON.parse(String(row.tally ?? "null")) ?? { answers: {} };
-  tally.dates = { ...tally.dates, [date]: { ...day, list: { n: Number(head.n), head: String(head.head) } } };
-  await db.prepare("UPDATE items SET tally = ?, changed_at = ? WHERE id = ?").bind(JSON.stringify(tally), now(), id).run();
-}
-
-/**
- * An item's row as its list says it should be (refreshItem; and a site taking a move, which works every row out again
- * rather than trust the download): {content, earlier, edited_at, comments, others, author_last, version, tally}, as
- * stored. `row`: its author, its content as stored (used only if its first record is gone), and its audience.
- */
-export function itemFromList(id, row, entries, guests) {
-  const author = String(row.author);
-  const read = entries.map((e) => ({ e, r: readEntry(e) }));
-  const worked = workOut(read, { id, author, guests });
-  const tally = worked.tally && { ...worked.tally, ...(worked.movedAt ? { moved_at: worked.movedAt } : {}) };
-  // (A diary entry has no words beside its locked ones, and can't be edited: its content is as it was sent.)
-  let content = read[0]?.r ? (worked.content?.sealed ? worked.content : { ...worked.content, text: read[0].r.content?.text ?? "" })
-    : JSON.parse(String(row.content));
-  const earlier = [];
-  let editedAt = null;
-  let others = 0;
-  let authorLast = id;
-  for (const { e, r } of read.slice(1)) {
-    // A record gone (deleted or removed) isn't anyone's any more, as lists.js's edit rule has it: it doesn't hold the
-    // post's words in place.
-    if (!r) continue;
-    if (r.record.author !== author) others++;
-    else if (!e.by_host) authorLast = e.fp;
-    if (r.record.kind === "edit" && r.record.about === id && r.record.author === author) {
-      earlier.push({ text: content.text, replaced_at: e.taken });
-      content = { ...content, text: r.content?.text ?? content.text };
-      editedAt = e.taken;
-    }
-    // An event's words change with its details (the owner's change), at any time.
-    if (r.record.kind === "change" && r.record.author === author && typeof r.content?.text === "string" && content.type === "event"
-      && r.content.text !== content.text) {
-      earlier.push({ text: content.text, replaced_at: e.taken });
-      content = { ...content, text: r.content.text };
-      editedAt = e.taken;
-    }
-    // The owner's change to what isn't words: which photos a post has (one deleted from it).
-    if (r.record.kind === "change" && r.record.author === author && Array.isArray(r.content?.photos)) content = { ...content, photos: r.content.photos };
-  }
-  const comments = thread(read.map(({ e, r }) => ({ ...e, r })), { item: id }).filter((c) => c.state === "ok").length;
-  if (content.type === "event") content = { ...content, event: worked.content.event };
-  return { content: JSON.stringify(content), earlier: earlier.length ? JSON.stringify(earlier) : null, edited_at: editedAt, comments,
-    others, author_last: authorLast, version: worked.version ?? null, tally: tally ? JSON.stringify(tally) : null };
-}
-
-/**
- * An item's comments as pages show them, from its list's entries (each with `r`, its record read): in order, each
- * with its words now (and what they were), or a marker: "deleted" (by whoever wrote it), "removed" (by the post's
- * owner or this site). Edits and deletes aren't comments: they change one.
- */
-export function thread(entries, { item }) {
-  const comments = [];
-  const byFp = new Map();
-  for (const e of entries) {
-    const r = e.r;
-    // One whose signature doesn't check (a friend's site showed something its writer didn't sign): hidden, saying so.
-    if (e.failed) { comments.push({ fp: e.fp, n: e.n, state: "failed", taken: e.taken }); continue; }
-    if (!r) {
-      // Gone: a comment whose words were thrown away. What became of it is said by a delete or removal after it.
-      const c = { fp: e.fp, n: e.n, state: "gone", taken: e.taken };
-      byFp.set(e.fp, c);
-      if (e.n > 1) comments.push(c);
-      continue;
-    }
-    const { record, content } = r;
-    if (record.kind === "comment") {
-      // Its time: when first written, for one carried over from an unsigned post (records.js `before`), else when taken.
-      const c = { fp: e.fp, n: e.n, author: record.author, text: content?.text ?? "", taken: writtenAt(record, e.taken), state: "ok", earlier: [], edited_at: null, mentions: shownMentions(record, content) };
-      byFp.set(e.fp, c);
-      comments.push(c);
-    } else if (record.kind === "edit" && record.about !== item) {
-      const c = byFp.get(record.about);
-      if (c && c.state === "ok" && c.author === record.author) {
-        c.earlier.push({ text: c.text, replaced_at: e.taken });
-        c.text = content?.text ?? c.text;
-        c.edited_at = e.taken;
-      }
-    } else if (record.kind === "delete" || record.kind === "remove") {
-      const c = byFp.get(record.about);
-      if (c) { c.state = record.kind === "delete" ? "deleted" : "removed"; c.removedBy = record.author; c.text = ""; c.earlier = []; }
-    }
-  }
-  // A comment that's gone with nothing signed saying why: left out. (Never happens here; a host's own pages say so anyway.)
-  for (const c of comments) if (c.state === "gone") c.state = "left-out";
-  // Whether each can still be changed: by its writer, within 15 minutes, and while nobody else has written after it
-  // (what's been deleted since isn't anyone's: lists.js's edit rule, which the site holds it to).
-  for (const c of comments) {
-    if (c.state !== "ok") continue;
-    const later = entries.some((e) => e.n > c.n && e.r && e.r.record.author !== c.author);
-    c.editable = now() - c.taken < EDIT_SECONDS && !later;
-  }
-  return comments;
-}
-
-/** An item's list, read for its page: entries with records read, its owner, and where it's up to (for forms). */
-export async function loadThread(env, id) {
-  const host = await ownHost(env);
-  const list = host && (await readList(env.DB, id, { host }));
-  if (!list || list.deleted) return null;
-  const entries = list.entries.map((e) => ({ ...e, r: readEntry(e) }));
-  const last = entries.at(-1);
-  return { entries, owner: list.owner, seen: { n: last.n, h: last.head } };
-}
-
-/** The owner's newest items for Home (newest first), with their photos as pages draw them. */
-export async function ownItems(db, { limit = 30, before = null } = {}) {
-  const { results } = await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
-    WHERE i.type = 'post' ${before ? "AND i.created_at < ?" : ""} ORDER BY i.created_at DESC LIMIT ?`)
-    .bind(...(before ? [before, limit] : [limit])).all();
-  return Promise.all(results.map((r) => itemFromRow(db, r)));
-}
-
-/** One of the owner's items by id, as pages draw it; null if it isn't here. */
-export async function ownItem(db, id) {
-  const row = await db.prepare("SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id WHERE i.id = ?").bind(id).first();
-  return row ? itemFromRow(db, row) : null;
-}
-
-async function itemFromRow(db, r) {
-  const content = JSON.parse(String(r.content));
-  const tally = r.tally ? JSON.parse(String(r.tally)) : null;
-  const author = String(r.author);
-  // A poll's voters and an event's guests, named as the owner knows them (polls are public; everyone invited sees who's
-  // coming); for an event, who's invited, and what became of each invitation.
-  let poll = null;
-  let event = null;
-  if (content.poll) {
-    const names = await namesFor(db, Object.keys(tally?.votes ?? {}));
-    poll = pollShown(content.poll, tally, { viewer: author, names, me: author });
-  } else if (content.type === "event") {
-    const { results: guests } = await db.prepare(`SELECT g.connection_id AS id, g.person, g.delivery, c.name, c.origin FROM item_guests g
-      JOIN connections c ON c.id = g.connection_id WHERE g.item = ? ORDER BY c.name COLLATE NOCASE`).bind(String(r.id)).all();
-    const names = new Map(guests.map((g) => [String(g.person), String(g.name)]));
-    event = { ...eventShown(content, tally, { names, me: author, version: r.version ? String(r.version) : null, invited: guests.length }),
-      guests: guests.map((g) => ({ id: Number(g.id), name: String(g.name), from: String(g.origin), delivery: g.delivery ?? null,
-        answer: tally?.answers?.[String(g.person)]?.answer ?? null })) };
-    event.waiting = event.guests.filter((g) => !g.answer);
-  }
-  // A post for chosen friends, or the owner alone: what it was for, as posted, and how many it's for now.
-  let audience = null;
-  if (r.audience === "invited" && content.type !== "event") {
-    const people = (await db.prepare("SELECT person FROM item_guests WHERE item = ?").bind(String(r.id)).all()).results.map((g) => String(g.person));
-    audience = { label: r.audience_label ? String(r.audience_label) : null, list: r.audience_list === null || r.audience_list === undefined ? null : Number(r.audience_list),
-      size: people.length, people };
-  }
-  // A post's photos, each an item of its own, in the post's order: their files as pages draw them (media rows).
-  const { results: media } = r.type === "post"
-    ? await db.prepare(`SELECT m.id, m.hash, m.thumb_hash, m.width, m.height, m.kind, m.item_id FROM item_photos ip JOIN media m ON m.item_id = ip.photo
-      WHERE ip.post = ? ORDER BY ip.position`).bind(String(r.id)).all()
-    : { results: [] };
-  // Who likes it (likes.js): for the owner alone.
-  const likes = (await likesShown(db, [String(r.id)])).get(String(r.id)) ?? null;
-  return {
-    // The owner's birthday post (birthdays.js): which year's.
-    birthday: content.type === "birthday" ? Number(content.year) : null,
-    labels: Array.isArray(content.labels) ? content.labels : [],
-    // A diary entry (diary.js): locked, opened in the owner's browser (static/diary.js).
-    sealed: content.sealed ?? null,
-    poll, event, audience, likes, version: r.version ? String(r.version) : String(r.id),
-    id: String(r.id), author, type: String(r.type), text: content.text ?? "",
-    media, photos: content.photos ?? [], mentions: Array.isArray(content.mentions) ? content.mentions : [],
-    created_at: Number(r.created_at), edited_at: r.edited_at ? Number(r.edited_at) : null,
-    earlier: r.earlier ? JSON.parse(String(r.earlier)) : [], comments: Number(r.comments), others: Number(r.others),
-    editable: now() - Number(r.created_at) < EDIT_SECONDS && Number(r.others) === 0,
-    // For the signed forms on it (views/items.js): where its list is up to, and its writer's newest record on it.
-    list: { host: String(r.author), me: String(r.author), seen: { n: Number(r.list_n), h: String(r.list_head) }, mine: String(r.author_last),
-      commentsOff: r.comments_off_at !== null && r.comments_off_at !== undefined },
-  };
-}
-
-/**
- * The owner's items for the Posts page (newest first): those from `from` to `to` (seconds; either may be null for no
- * limit), whose words match `q`, in `year` (UTC, as the archive's), at most `limit`, after skipping `offset`.
- */
-export async function ownItemsWhere(db, { from = null, to = null, q = "", year = "", label = "", diary = false, limit = 100, offset = 0 } = {}) {
-  const where = ["i.type = 'post'"];
-  const params = [];
-  // With one of the owner's labels (public/static/labels.js).
-  if (label) { where.push("EXISTS (SELECT 1 FROM json_each(json_extract(i.content, '$.labels')) WHERE value = ?)"); params.push(label); }
-  // Only their diary: posts for nobody but them (an audience of no one).
-  if (diary) where.push(diaryEntrySql());
-  if (from !== null) { where.push("i.created_at >= ?"); params.push(from); }
-  if (to !== null) { where.push("i.created_at < ?"); params.push(to); }
-  if (q) { where.push("json_extract(i.content, '$.text') LIKE ?"); params.push(`%${q}%`); }
-  if (year) { where.push("strftime('%Y', i.created_at, 'unixepoch') = ?"); params.push(year); }
-  const { results } = await db.prepare(`SELECT i.*, l.n AS list_n, l.head AS list_head FROM items i JOIN lists l ON l.id = i.id
-    ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY i.created_at DESC LIMIT ? OFFSET ?`).bind(...params, limit, offset).all();
-  return Promise.all(results.map((r) => itemFromRow(db, r)));
-}
-
-/** How many of the owner's items there are. */
-export async function ownItemCount(db) {
-  return Number((await db.prepare("SELECT COUNT(*) AS n FROM items WHERE type = 'post'").first())?.n ?? 0);
-}
-
-/**
- * A photo item for its page (archive photo page): the photo's own item (for its comments, signed), the post it's in,
- * and where it sits among that post's photos. null if `mediaId`'s photo isn't a photo item.
- */
-export async function photoItem(env, mediaId) {
-  const db = env.DB;
-  const row = await db.prepare(`SELECT m.item_id AS photo, ip.post, ip.position, (SELECT COUNT(*) FROM item_photos WHERE post = ip.post) AS total
-    FROM media m JOIN item_photos ip ON ip.photo = m.item_id WHERE m.id = ?`).bind(mediaId).first();
-  if (!row) return null;
-  const [photo, post, list] = await Promise.all([ownItem(db, String(row.photo)), ownItem(db, String(row.post)), loadThread(env, String(row.photo))]);
-  if (!photo || !post || !list) return null;
-  const neighbour = (position) => db.prepare(`SELECT m.* FROM item_photos ip JOIN media m ON m.item_id = ip.photo WHERE ip.post = ? AND ip.position = ?`)
-    .bind(String(row.post), position).first();
-  const [prev, next] = await Promise.all([neighbour(Number(row.position) - 1), neighbour(Number(row.position) + 1)]);
-  const comments = thread(list.entries, { item: photo.id });
-  const names = await namesFor(db, comments.flatMap((c) => [c.author, c.removedBy]));
-  for (const c of comments) { if (c.author) c.name = names.get(c.author) ?? "Someone"; if (c.removedBy) c.removedByName = names.get(c.removedBy) ?? null; }
-  return {
-    photo, post, prev, next, index: Number(row.position) + 1, total: Number(row.total),
-    thread: comments, list: { ...photo.list, seen: list.seen },
-  };
-}
-
-/**
- * Names for the people who wrote on the owner's items: a friend's as the owner knows them (connections), anyone else's
- * as their signed profile says (identities, checked when it was kept). Missing ones are left out.
- */
-export async function namesFor(db, people) {
-  const list = [...new Set(people.filter(Boolean))];
-  if (!list.length) return new Map();
-  const json = JSON.stringify(list);
-  const [friends, others] = await db.batch([
-    db.prepare("SELECT identity AS person, name FROM connections WHERE identity IN (SELECT value FROM json_each(?))").bind(json),
-    db.prepare("SELECT person, profile FROM identities WHERE person IN (SELECT value FROM json_each(?)) AND profile IS NOT NULL").bind(json),
-  ]);
-  const names = new Map();
-  for (const r of others.results) {
-    try { const p = JSON.parse(String(r.profile)); const said = JSON.parse(new TextDecoder().decode(fromB64url(p.bytes))); if (typeof said.name === "string") names.set(String(r.person), said.name.slice(0, 100)); } catch {}
-  }
-  for (const r of friends.results) names.set(String(r.person), String(r.name));
-  return names;
-}
-
-/** The labels the owner has put on their posts, most used first: to suggest as they write. @param {D1Database} db */
-export async function ownLabels(db, { diary = false } = {}) {
-  const { results } = await db.prepare(`SELECT l.value AS label, COUNT(*) AS n FROM items i, json_each(json_extract(i.content, '$.labels')) l
-    WHERE i.type = 'post' ${diary ? `AND ${diaryEntrySql()}` : ""}
-    GROUP BY l.value ORDER BY n DESC, l.value LIMIT 50`).all();
-  return results.map((r) => String(r.label));
 }

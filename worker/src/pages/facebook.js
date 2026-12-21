@@ -3,7 +3,7 @@
 import { tidyLabel } from "../../public/static/labels.js";
 import { audienceChoices } from "../friends/audiences.js";
 import { friendsSee } from "../posts/share.js";
-import { ownItemCount, ownItemsWhere, ownLabels, photoItem } from "../posts/items.js";
+import { ownItemCount, ownItemsWhere, ownLabels, photoItem } from "./items.js";
 import { safeNext } from "../owner/auth.js";
 import { fmtDate, fmtMonth } from "../views/format.js";
 import { AFTERWRD_KIND, COMMENT_SQL, Filters, MEDIA_ORDER, PAGE_SIZE, PERSON_TABS, PHOTO_PAGE_SIZE, POST_SQL, REACTION_SQL, all, first, groupBy, loadComments, loadPosts, marks, pageNumber, paginate, years } from "./data.js";

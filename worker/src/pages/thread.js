@@ -8,7 +8,7 @@ import { blockedAmong } from "../friends/blocks.js";
 import { friendshipsOf } from "../friends/friendship.js";
 import { readThread } from "../copies/readthread.js";
 import { workOut } from "../posts/itemkinds.js";
-import { thread as itemComments } from "../posts/items.js";
+import { thread as itemComments } from "../posts/itemlist.js";
 import { icsFile } from "../posts/calendar.js";
 import { ownPerson } from "../owner/owner.js";
 

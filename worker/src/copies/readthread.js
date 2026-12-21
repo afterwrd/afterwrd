@@ -18,7 +18,7 @@ import { checkHead, checkList } from "../signed/lists.js";
 import { checkRoles, makeRules } from "../groupsite/memberrules.js";
 import { namesListed } from "../groups/groupparse.js";
 import { compareThread } from "../friends/sentchecks.js";
-import { namesFor } from "../posts/items.js";
+import { namesFor } from "../signed/names.js";
 import { peopleShown } from "../signed/names.js";
 import { now } from "../base/util.js";
 import { ownHost } from "../owner/owner.js";

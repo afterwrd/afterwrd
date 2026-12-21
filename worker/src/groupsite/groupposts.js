@@ -38,7 +38,8 @@ import { groupLabels, membersAmong, signedMember, theirs, waitingAnswer } from "
 import { DAILY_RECORDS_SAID, delegationsFor, entryRecords, gonePage, learntSince, overDailyRecords, pageEnd, peopleFor, readList, signingKeyOf, takeRecord, tombstone, tombstoneDates } from "../signed/listhost.js";
 import { eventTrouble } from "../posts/itemkinds.js";
 import { pollTrouble } from "../posts/polls.js";
-import { itemGone, keepKnown, kindPlan, lookupsFor, photosOf, refreshDate, refreshItem, sentRecord, withDelegation } from "../posts/items.js";
+import { itemGone, keepKnown, kindPlan, lookupsFor, photosOf, withDelegation } from "../posts/items.js";
+import { refreshDate, refreshItem, sentRecord } from "../posts/itemlist.js";
 import { ALBUM_RE, MAX_COMMENT, MAX_GROUP_PHOTOS, rateWindow } from "../base/limits.js";
 import { dateList } from "../signed/lists.js";
 import { mineSince } from "../friends/sentchecks.js";

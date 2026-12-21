@@ -10,7 +10,7 @@ import { readThread } from "../copies/readthread.js";
 import { friendSource, groupSource } from "../copies/sources.js";
 import { noteAnswer, olderItems, pullItems, refreshLinks } from "../friends/friendpull.js";
 import { connectionById, rememberPicture } from "../friends/friends.js";
-import { namesFor } from "../posts/items.js";
+import { namesFor } from "../signed/names.js";
 import { callFriend } from "../signed/calls.js";
 import { raised, REASONS } from "../groupsite/reports.js";
 import * as friend from "../move/facebookfriends.js";
