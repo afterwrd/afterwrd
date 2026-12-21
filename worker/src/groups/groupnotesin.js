@@ -3,11 +3,12 @@
 // (@here); a comment, with the group's receipt; a change to an event, or its calling off (the whole event, or one date
 // of a repeating one); a post gone; something raised with the admins; and the group closed by its owner. What the
 // owner here is told goes through copies/notices.js. The group's own site sends them: groupsite/groupnotes.js.
+import { entryOnList } from "../signed/listentry.js";
 import { isBlocked } from "../friends/blocks.js";
 import { cleanEvent, eventChanged, hasDate, onDate } from "../posts/calendar.js";
 import { allowedFrom, countFrom, forgetCopy, keepFrom, trimSource } from "../copies/copies.js";
-import { identityState, lookupsWith } from "../signed/identities.js";
-import { checkHead, dateList, headOf } from "../signed/lists.js";
+import { identityState } from "../signed/identities.js";
+import { dateList } from "../signed/lists.js";
 import { checkRoles } from "../groupsite/memberrules.js";
 import { signedRole } from "./groupjoin.js";
 import { eventWords, keepNotice, snippet, tellMention } from "../copies/notices.js";
@@ -15,7 +16,6 @@ import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "../owner/buzz.js";
 import { notifyLater } from "../owner/push.js";
 import { actorName } from "../signed/names.js";
 import { TAKEN_SQL } from "../friends/sentchecks.js";
-import { checkRecord } from "../signed/recordcheck.js";
 import { DATE_RE, recordOf } from "../../public/static/records.js";
 import { isId, json, now } from "../base/util.js";
 import { isAdmin } from "../copies/predicates.js";
@@ -128,18 +128,13 @@ export async function receiveGroupNote(env, url, work, group, me, note) {
   const date = note.kind === "calloff" && note.date !== undefined ? note.date : null;
   if (date !== null && (typeof date !== "string" || !DATE_RE.test(date))) return json({ error: "That didn't work." }, 400);
   const list = date ? dateList(item, date) : item;
-  if (!isId(item) || !Number.isSafeInteger(entry?.n) || entry.n < (date ? 1 : 2) || !Number.isSafeInteger(entry.taken)
-    || !isId(entry.fp) || typeof entry.prev !== "string") return json({ error: "That didn't work." }, 400);
-  // The group took it at that point: the head worked out again, and signed by the group.
-  const state = await identityState(env, host);
-  if (!state) return json({ error: "The group's identity couldn't be checked." }, 400);
-  const head = await headOf({ host, list, prev: entry.prev, n: entry.n, fp: entry.fp, taken: entry.taken });
-  const took = await checkHead(receipt, { hostingKey: state.current.hosting, host, list });
-  if (!took || took.n !== entry.n || took.head !== head) return json({ error: "That receipt doesn't check." }, 400);
-  const signed = await learnPeople(env, note.people, note, group);
-  const got = await checkRecord(entry.sent, { ...lookupsWith(env, note.delegations), at: entry.taken });
-  if (!got || got.fp !== entry.fp || got.record.kind !== note.kind || got.record.host !== host || got.record.item !== item
-    || (got.record.date ?? null) !== date) {
+  if (!isId(item)) return json({ error: "That didn't work." }, 400);
+  // The group took it at that point, and it's signed by its writer (listentry.js).
+  const on = await entryOnList(env, { host, list, entry, receipt, delegations: note.delegations, first: date ? 1 : 2,
+    learn: () => learnPeople(env, note.people, note, group) });
+  if ("error" in on) return json({ error: on.error }, 400);
+  const { got, learnt: signed } = on;
+  if (got.record.kind !== note.kind || got.record.host !== host || got.record.item !== item || (got.record.date ?? null) !== date) {
     return json({ error: "That doesn't check." }, 400);
   }
   const author = got.record.author;
@@ -207,20 +202,16 @@ export async function receiveGroupNote(env, url, work, group, me, note) {
  */
 async function groupClosed(env, url, group, me, note) {
   const host = String(group.identity);
-  const { entry, receipt } = note;
-  if (!Number.isSafeInteger(entry?.n) || entry.n < 1 || !Number.isSafeInteger(entry.taken) || !isId(entry.fp) || typeof entry.prev !== "string") {
-    return json({ error: "That didn't work." }, 400);
-  }
-  const state = await identityState(env, host);
-  if (!state?.current.owner) return json({ error: "The group's identity couldn't be checked." }, 400);
-  const head = await headOf({ host, list: host, prev: entry.prev, n: entry.n, fp: entry.fp, taken: entry.taken });
-  const took = await checkHead(receipt, { hostingKey: state.current.hosting, host, list: host });
-  if (!took || took.n !== entry.n || took.head !== head) return json({ error: "That receipt doesn't check." }, 400);
-  const signed = await learnPeople(env, note.people, note, group);
-  const got = await checkRecord(entry.sent, { ...lookupsWith(env, note.delegations), at: entry.taken });
+  const { entry } = note;
+  // The group took it at that point on its members list, and it's signed (listentry.js).
+  const on = await entryOnList(env, { host, list: host, entry, receipt: note.receipt, delegations: note.delegations, first: 1, withOwner: true,
+    learn: () => learnPeople(env, note.people, note, group) });
+  if ("error" in on) return json({ error: on.error }, 400);
+  const { got, state, learnt: signed } = on;
   // Only the group's owner closes it.
-  if (!got || got.fp !== entry.fp || got.record.kind !== "close" || got.record.host !== host || got.record.item !== host
-    || got.record.author !== String(state.current.owner)) return json({ error: "That doesn't check." }, 400);
+  if (got.record.kind !== "close" || got.record.host !== host || got.record.item !== host || got.record.author !== String(state.current.owner)) {
+    return json({ error: "That doesn't check." }, 400);
+  }
   const g = Number(group.id);
   const marked = await env.DB.prepare("UPDATE groups SET closed_at = ?, closed_by = ? WHERE id = ? AND (closed_by IS NULL OR closed_by != ?)")
     .bind(entry.taken, entry.fp, g, entry.fp).run();

@@ -8,6 +8,8 @@ import * as records from "../public/static/records.js";
 import * as identities from "../src/signed/identities.js";
 import { makeStamp } from "../src/signed/recordcheck.js";
 import * as signedcalls from "../src/signed/signedcalls.js";
+import * as lists from "../src/signed/lists.js";
+import { entryOnList } from "../src/signed/listentry.js";
 
 const { b64url, concat, encode, fingerprintOf, fromB64url, newKeyPair, publicKeyText, recoveryKey, newRecoveryCode, sha256, signAs, statementsChallenge, utf8 } = signed;
 const results = [];
@@ -129,6 +131,44 @@ caller = await call(BOB, bob);
 check("…so its next call checks without fetching anything", caller?.person === bob.id && fetched.length === 0, `fetched ${fetched}`);
 caller = await call(BOB, m);
 check("Mallory's still doesn't, however often it tries", caller === null);
+
+// A note's entry on a host's list, with the host's receipt (listentry.js entryOnList): each check failing in turn. Bob's
+// site is the host; the entry is Mallory's comment (her identity and delegation learnt above).
+{
+  const list = "L".repeat(43);
+  const taken = Math.floor(Date.now() / 1000);
+  const delegations = { [bkPub]: { bytes: b64url(delegation), proof: dProof } };
+  const entryAt = (fields = {}) => ({ n: 2, fp: made.fp, taken, prev: "P".repeat(43), ...fields });
+  const receiptFor = async (e, { key = bob.hosting.privateKey, n = e.n } = {}) =>
+    lists.signHead(key, { host: bob.id, list, n, head: await lists.headOf({ host: bob.id, list, prev: e.prev, n: e.n, fp: e.fp, taken: e.taken }) });
+  let learnt = 0;
+  const learn = async () => { learnt++; return new Map(); };
+  const on = (e, receipt, more = {}) => entryOnList({ ...env }, { host: bob.id, list, entry: e, receipt, sent, delegations, learn, ...more });
+  const good = entryAt();
+  let r = await on(good, await receiptFor(good));
+  check("an entry where the host's receipt says, with its record, checks", r.got?.fp === made.fp && learnt === 1, r.error ?? "");
+  r = await on(entryAt({ n: 1 }), await receiptFor(entryAt({ n: 1 })));
+  check("…not one before the least it may be (a comment is never first)", r.error === "That didn't work.", r.error ?? "it checked");
+  r = await on(entryAt({ fp: "not an id" }), await receiptFor(good));
+  check("…nor one without a proper fingerprint", r.error === "That didn't work.", r.error ?? "it checked");
+  r = await on(good, await receiptFor(good), { host: "H".repeat(43) });
+  check("…nor from a host this site can't check", r.error === "The host's identity couldn't be checked.", r.error ?? "it checked");
+  r = await on(good, await receiptFor(good), { withOwner: true });
+  check("…nor, for a group, from an identity that names no owner", r.error === "The host's identity couldn't be checked.", r.error ?? "it checked");
+  learnt = 0;
+  r = await on(good, await receiptFor(good, { key: m.hosting.privateKey }));
+  check("…nor with a receipt signed by someone else", r.error === "That receipt doesn't check." && learnt === 0, r.error ?? "it checked");
+  r = await on(good, await receiptFor(good, { n: 3 }));
+  check("…nor with a receipt for another point of the list", r.error === "That receipt doesn't check.", r.error ?? "it checked");
+  r = await on(good, await receiptFor(entryAt({ prev: "Q".repeat(43) })));
+  check("…nor after another fingerprint than the one the host signed", r.error === "That receipt doesn't check.", r.error ?? "it checked");
+  r = await on(good, await receiptFor(good), { list: "M".repeat(43) });
+  check("…nor on another list", r.error === "That receipt doesn't check.", r.error ?? "it checked");
+  check("…and nobody is learnt from a note whose receipt doesn't check", learnt === 0);
+  const other = entryAt({ fp: "F".repeat(43) });
+  r = await on(other, await receiptFor(other));
+  check("…nor a record other than the one the host took there", r.error === "That doesn't check." && learnt === 1, r.error ?? "it checked");
+}
 // A newer chain naming a different address forgets the confirmation: Bob moves to a new address (a slow change, in
 // effect here once its 7 days have run from when this site first saw it).
 const NEW = "https://bob-new.example";

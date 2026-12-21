@@ -23,6 +23,7 @@
 //   and /_groups/<id>/key/(start|finish)
 //   POST /_groups/<id>/forget             a group that isn't set up, or one that's closed and gone: off the list here
 // A group with no identity (one this site started whose setting up didn't finish) is never asked anything.
+import { entryOnList } from "../signed/listentry.js";
 import { relayLike } from "../posts/likes.js";
 import { backTo } from "../owner/auth.js";
 import { ALBUM_RE, MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES, MAX_PINNED } from "../base/limits.js";
@@ -33,9 +34,7 @@ import { outbox } from "../base/objects.js";
 import { callGroup, joinPoint, joinSigned, linkInfo, membersPoint, relayGroupRecord, signedGroup, waitingPoint } from "./groupjoin.js";
 import { postSigned, relayToGroup } from "./groupcopies.js";
 import { checkRoles } from "../groupsite/memberrules.js";
-import { identityState, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
-import { checkRecord } from "../signed/recordcheck.js";
-import { checkHead, headOf } from "../signed/lists.js";
+import { learnPeopleIn, signersIn } from "../signed/identities.js";
 import { messagePage } from "../views/pages.js";
 import { htmlResponse, ID_PATTERN, idOrNull, isId, isSaid, json, now, readJson, Refusal } from "../base/util.js";
 import { closingOf, groupJoinedSql, groupSignedSql, isAdmin } from "../copies/predicates.js";
@@ -319,22 +318,20 @@ const backPage = (message, back, status = 400) =>
 async function removedForSure(env, group, body) {
   try {
     const host = String(group.identity);
-    const hostState = await identityState(env, host);
-    const owner = hostState?.current.owner ? String(hostState.current.owner) : null;
-    const entry = body?.entry;
-    if (!owner || !Number.isSafeInteger(entry?.n) || !Number.isSafeInteger(entry.taken) || typeof entry.prev !== "string") return false;
-    // Whoever decided, if this site doesn't know them yet (someone waiting has never pulled the group): learnt only once
+    // The group took it at that point in its members list, and it's signed (listentry.js). Whoever decided, if this site
+    // doesn't know them yet (someone waiting has never pulled the group): learnt once the receipt checks, and only once
     // what they signed here checks against them (identities.js learnPeopleIn).
-    await learnPeopleIn(env, body.people, signersIn({ sent: body.sent, roles: body.roles }), { delegations: body.delegations, by: String(group.identity), kind: "group" });
-    const got = await checkRecord(body.sent, { ...lookupsWith(env, body.delegations), at: entry.taken });
-    if (!got || got.record.kind !== "remove" || got.record.host !== host || got.record.item !== host || got.fp !== entry.fp) return false;
+    const on = await entryOnList(env, { host, list: host, entry: body?.entry, receipt: body?.receipt, sent: body?.sent, delegations: body?.delegations,
+      first: 1, withOwner: true,
+      learn: () => learnPeopleIn(env, body.people, signersIn({ sent: body.sent, roles: body.roles }), { delegations: body.delegations, by: host, kind: "group" }) });
+    if ("error" in on) return false;
+    const { got, state } = on;
+    const owner = String(state.current.owner);
+    if (got.record.kind !== "remove" || got.record.host !== host || got.record.item !== host) return false;
     // About the newest join this site sent there: an older decision, replayed, says nothing about now.
     const newest = await env.DB.prepare("SELECT fp FROM sent WHERE item = ? AND kind = 'join' ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(host).first();
     if (!newest || String(newest.fp) !== got.record.about) return false;
-    if (got.record.author !== owner && !(await checkRoles(env, group, owner, body.roles, body.delegations)).has(got.record.author)) return false;
-    const head = await headOf({ host, list: host, prev: entry.prev, n: entry.n, fp: got.fp, taken: entry.taken });
-    const took = await checkHead(body.receipt, { hostingKey: hostState.current.hosting, host, list: host });
-    return Boolean(took && took.n === entry.n && took.head === head);
+    return got.record.author === owner || (await checkRoles(env, group, owner, body.roles, body.delegations)).has(got.record.author);
   } catch { return false; }
 }
 

@@ -18,6 +18,7 @@
 // else's: notices.js noticeOwn.
 //
 // A group's site sends notes to the same address, about its members' posts: groups/groupnotesin.js receiveGroupNote.
+import { entryOnList } from "../signed/listentry.js";
 import { isBlocked } from "../friends/blocks.js";
 import { bodyJson, friendCalling } from "../signed/calls.js";
 import { signedGroup } from "../groups/groupjoin.js";
@@ -26,13 +27,12 @@ import { delegationsFor, itemForCaller, signingKeyOf, peopleFor } from "../frien
 import { allowedFrom, countFrom, forgetCopy, keepFrom, trimSource } from "./copies.js";
 import { friendSource } from "./sources.js";
 import { listEntries } from "../signed/listhost.js";
-import { identityState, learnPeopleIn } from "../signed/identities.js";
+import { learnPeopleIn } from "../signed/identities.js";
 import { TAKEN_SQL } from "../friends/sentchecks.js";
-import { checkHead, headOf, signHead } from "../signed/lists.js";
+import { signHead } from "../signed/lists.js";
 import { eventsMayBuzz } from "../owner/buzz.js";
 import { outbox } from "../base/objects.js";
 import { notifyLater } from "../owner/push.js";
-import { checkRecord } from "../signed/recordcheck.js";
 import { actorName } from "../signed/names.js";
 import { isId, json } from "../base/util.js";
 import { cleanEvent, eventChanged } from "../posts/calendar.js";
@@ -203,28 +203,22 @@ async function receiveItem(env, url, work, { connection, person }, me, note) {
 }
 
 async function receiveComment(env, url, work, { connection, person }, me, note) {
-  const { entry, receipt } = note;
+  const { entry } = note;
   const item = String(note.item ?? "");
-  if (!isId(item) || !Number.isSafeInteger(entry?.n) || entry.n < 2 || !Number.isSafeInteger(entry.taken)
-    || !isId(entry.fp) || typeof entry.prev !== "string") return json({ error: "That didn't work." }, 400);
-  // The host took it at that point: the head worked out again, and signed by the host.
-  const hostState = await identityState(env, person);
-  if (!hostState) return json({ error: "Their identity couldn't be checked." }, 400);
-  const head = await headOf({ host: person, list: item, prev: entry.prev, n: entry.n, fp: entry.fp, taken: entry.taken });
-  const took = await checkHead(receipt, { hostingKey: hostState.current.hosting, host: person, list: item });
-  if (!took || took.n !== entry.n || took.head !== head) return json({ error: "That receipt doesn't check." }, 400);
+  if (!isId(item)) return json({ error: "That didn't work." }, 400);
   // Its writer, whose identity (and signed name) the note carries: theirs alone is learnt, and only their own name used;
   // someone new only once their comment checks against it, within the daily allowance for this friend's site
   // (learnPeopleIn: security review 2026-11 H1, M5).
-  const writer = recordOf(entry.sent)?.author ?? null;
+  const writer = recordOf(entry?.sent)?.author ?? null;
   const info = isId(writer) ? note.people?.[writer] : null;
-  const names = info ? await learnPeopleIn(env, { [writer]: info }, new Map([[writer, [{ sent: entry.sent, at: entry.taken }]]]),
-    { delegations: note.delegations, by: person, kind: "friend" }) : new Map();
-  const name = names.get(writer) ?? null;
-  const got = await checkRecord(entry.sent, { identityOf: (p) => identityState(env, p), delegationOf: async (key) => note.delegations?.[key] ?? null, at: entry.taken });
-  if (!got || got.fp !== entry.fp || got.record.kind !== note.kind || got.record.host !== person || got.record.item !== item) {
-    return json({ error: "That comment doesn't check." }, 400);
-  }
+  const learn = async () => (info ? learnPeopleIn(env, { [writer]: info }, new Map([[writer, [{ sent: entry.sent, at: entry.taken }]]]),
+    { delegations: note.delegations, by: person, kind: "friend" }) : new Map());
+  // The host took it at that point, and it's signed by its writer (listentry.js).
+  const on = await entryOnList(env, { host: person, list: item, entry, receipt: note.receipt, delegations: note.delegations, learn });
+  if ("error" in on) return json({ error: on.error }, 400);
+  const { got } = on;
+  const name = on.learnt.get(writer) ?? null;
+  if (got.record.kind !== note.kind || got.record.host !== person || got.record.item !== item) return json({ error: "That comment doesn't check." }, 400);
   if (note.kind === "change") return receiveChange(env, url, work, { connection, person }, me, got, entry);
   const author = got.record.author;
   if (author === me.person) return json({ ok: true }, 202); // the owner's own comment

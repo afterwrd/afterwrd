@@ -78,6 +78,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `recordcheck.js`: checking a record wherever it arrives, and the stamps sites put on what they pass on.
 - `lists.js`: an item's list of records, its running head, and the rules for what may go on it.
 - `listhost.js`: the host's side: taking a record onto a list, and reading a list back.
+- `listentry.js`: `entryOnList`, the one check that a note's entry is where the host's signed receipt says it took it.
 - `signedcalls.js`: signing and checking a call between sites with the caller's hosting key.
 - `calls.js`: making and answering signed calls about the owner (who's calling, busy answers, retries).
 - `sites.js`: other sites' addresses, reading what they answer, and the few unsigned calls.
