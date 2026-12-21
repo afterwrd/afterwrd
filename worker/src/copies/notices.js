@@ -2,11 +2,12 @@
 // notes (notes.js, groupcopies.js), receipts (receipts.js), reports (reports.js) and friends' comments on the owner's
 // own posts (noticeOwn). Every notice is kept by keepNotice, the one place their limits live: per friend's site or
 // group, and per writer, counted in the same statement that keeps it.
-import { pushAllowed, writerMayBuzz } from "../owner/buzz.js";
+import { eventsMayBuzz, pushAllowed, writerMayBuzz } from "../owner/buzz.js";
 import { notifyLater } from "../owner/push.js";
 import { daySecondsNow, LIMITS, rateWindow } from "../base/limits.js";
 import { eventWhen } from "../posts/calendar.js";
-import { now } from "../base/util.js";
+import { isId, now } from "../base/util.js";
+import { holderOf } from "./sources.js";
 import { ownHost } from "../owner/owner.js";
 
 const SNIPPET = 200;
@@ -76,3 +77,26 @@ export async function noticeOwn(env, origin, work, { item, record, content, fp, 
 
 /** An event's title, when, and where: what a note about it says. */
 export const eventWords = (e) => `${e.title} · ${eventWhen(e)}${e.place ? ` · ${e.place}` : ""}`.slice(0, 400);
+
+/**
+ * Where a comment a note (or receipt) tells of is: a photo in a post (`photo`, {post, index}, as the other site says it:
+ * checked here) or the item itself. Returns {photo (or null), target} for a link to it.
+ */
+export function photoTarget(photo, item) {
+  const fits = photo && isId(photo.post) && Number.isSafeInteger(photo.index) && photo.index >= 1 && photo.index <= 20;
+  return fits ? { photo, target: `${photo.post}/photos/${photo.index}` } : { photo: null, target: item };
+}
+
+/**
+ * An event invited to, changed or called off on `src`'s site: kept as a notice (keepNotice's limits), and said on the
+ * owner's phones if they take news of events from there (buzz.js eventsMayBuzz). `said`: "Invited you", "Changed",
+ * "Called off"; `hidden`: the words when the phone hides what it's about.
+ * @param {Env} env @param {string} origin this site's @param {any} work @param {Source} src
+ * @param {{ kind: string, fp: string, item: string, target?: string, actor?: string, words: string, said: string,
+ *   hidden: string, url: string, tag: string }} what
+ */
+export async function tellAboutEvent(env, origin, work, src, { kind, fp, item, target = item, actor = src.name, words, said, hidden, url, tag }) {
+  if (await keepNotice(env.DB, { kind, fp, ...holderOf(src), item, target, actor, text: words }) && await eventsMayBuzz(env.DB, holderOf(src))) {
+    notifyLater(env, origin, work, { title: src.name, text: `${said}: ${words}`, hidden, url, tag });
+  }
+}

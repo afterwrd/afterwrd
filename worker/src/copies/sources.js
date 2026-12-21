@@ -18,7 +18,7 @@ export const GROUP_TIMEOUT = 25_000;
 export function friendSource(connection, person = connection.identity ? String(connection.identity) : null) {
   const id = Number(connection.id);
   return {
-    kind: "friend", id, column: "connection_id", key: `c${id}`, host: person, origin: String(connection.origin),
+    kind: "friend", id, column: "connection_id", key: `c${id}`, tag: String(id), host: person, origin: String(connection.origin),
     name: String(connection.name ?? ""), page: `/friend/${id}/posts`, timeout: undefined, row: connection, person,
   };
 }
@@ -31,7 +31,7 @@ export function friendSource(connection, person = connection.identity ? String(c
 export function groupSource(group) {
   const id = Number(group.id);
   return {
-    kind: "group", id, column: "group_id", key: `g${id}`, host: String(group.identity), origin: String(group.origin),
+    kind: "group", id, column: "group_id", key: `g${id}`, tag: `g${id}`, host: String(group.identity), origin: String(group.origin),
     name: String(group.name ?? ""), page: `/groups/${id}/posts`, timeout: GROUP_TIMEOUT, row: group,
   };
 }

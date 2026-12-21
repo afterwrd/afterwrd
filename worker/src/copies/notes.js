@@ -11,6 +11,10 @@
 //         before it and the host's receipt for it, so the receiver can work the head out again and check the host took
 //         it there. Kept as a mention if it mentions the owner here, or as "also commented" if they've commented there
 //         (`sent`); otherwise nothing.
+//     {v: 2, kind: "change", …as a comment}
+//         a change to one of its owner's events, its record signed by them: the copy here brought up to date (notesin.js).
+//     {v: 2, kind: "gone", item, cancelled?}
+//         a post the owner here may no longer see (deleted, or an invitation taken back): its copy goes (notesin.js).
 // Sent by the Outbox (outbox.js), one row per note (queueItemNote, queueCommentNote), each built for its recipient as
 // it's sent (noteFor): a post's photo links are per friend.
 //
@@ -24,23 +28,21 @@ import { bodyJson, friendCalling } from "../signed/calls.js";
 import { signedGroup } from "../groups/groupjoin.js";
 import { receiveGroupNote } from "../groups/groupnotesin.js";
 import { delegationsFor, itemForCaller, signingKeyOf, peopleFor } from "../friends/friendhost.js";
-import { allowedFrom, countFrom, forgetCopy, keepFrom, trimSource } from "./copies.js";
-import { friendSource } from "./sources.js";
+import { allowedFrom, countFrom, keepFrom, trimSource } from "./copies.js";
+import { friendSource, groupSource } from "./sources.js";
 import { listEntries } from "../signed/listhost.js";
 import { learnPeopleIn } from "../signed/identities.js";
 import { TAKEN_SQL } from "../friends/sentchecks.js";
 import { signHead } from "../signed/lists.js";
-import { eventsMayBuzz } from "../owner/buzz.js";
 import { outbox } from "../base/objects.js";
-import { notifyLater } from "../owner/push.js";
 import { actorName } from "../signed/names.js";
 import { isId, json } from "../base/util.js";
-import { cleanEvent, eventChanged } from "../posts/calendar.js";
 import { recordOf } from "../../public/static/records.js";
 
 import { ownHost } from "../owner/owner.js";
 import { friendSql } from "./predicates.js";
-import { eventWords, isBirthdayPost, keepNotice, tellMention } from "./notices.js";
+import { eventWords, isBirthdayPost, keepNotice, photoTarget, tellAboutEvent, tellMention } from "./notices.js";
+import { applyEventChange, receiveGone } from "./notesin.js";
 
 // --- sending ----------------------------------------------------------------------------------------------------------
 
@@ -153,7 +155,14 @@ async function sameForEveryone(env, note) {
 
 // --- receiving --------------------------------------------------------------------------------------------------------
 
-/** POST /_p/notes: a note from a friend's site, or from a group's (groupcopies.js). */
+/**
+ * What each kind of note from a friend's site does (`kind` is the other site's word: looked up in a Map, never a plain
+ * object, which would find "constructor").
+ * @type {Map<string, (ctx: NoteContext, src: FriendSource, note: any) => Promise<Response>>}
+ */
+const FRIEND_NOTES = new Map([["item", receiveItem], ["comment", receiveComment], ["change", receiveComment], ["gone", receiveGone]]);
+
+/** POST /_p/notes: a note from a friend's site, or from a group's (groups/groupnotesin.js). */
 export async function receiveNotes(request, env, url, work) {
   const group = await signedGroup(request, env, url);
   const body = new Uint8Array(await request.arrayBuffer());
@@ -162,47 +171,45 @@ export async function receiveNotes(request, env, url, work) {
   const note = bodyJson(body);
   const me = await ownHost(env);
   if (!me || note.v !== 2) return json({ error: "That didn't work." }, 400);
-  if (group) return receiveGroupNote(env, url, work, group, me, note);
-  if (note.kind === "item") return receiveItem(env, url, work, caller, me, note);
-  if (note.kind === "comment" || note.kind === "change") return receiveComment(env, url, work, caller, me, note);
-  if (note.kind === "gone") return receiveGone(env, url, work, caller, me, note);
-  return json({ error: "That didn't work." }, 400);
+  const ctx = { env, url, work, me };
+  if (group) return receiveGroupNote(ctx, groupSource(group), note);
+  const receive = FRIEND_NOTES.get(String(note.kind));
+  return receive ? receive(ctx, friendSource(caller.connection, caller.person), note) : json({ error: "That didn't work." }, 400);
 }
 
-async function receiveItem(env, url, work, { connection, person }, me, note) {
-  // Within today's allowance of copies from this friend (friendcopies.js: security review 2026-11 H3, M6): past it, the
-  // post comes at the next pull of their site instead.
-  const src = friendSource(connection, person);
+/** A friend's new post (or event, if the owner here is invited): kept, and told of. */
+async function receiveItem({ env, url, work, me }, src, note) {
+  // Within today's allowance of copies from this friend (copies.js: security review 2026-11 H3, M6): past it, the post
+  // comes at the next pull of their site instead.
   if (!(await allowedFrom(env.DB, src, 1))) return json({ ok: true }, 202);
   const kept = await keepFrom(env, src, note.item, note.delegations);
   if (!kept) return json({ error: "That isn't a post of theirs." }, 400);
   await env.DB.batch([kept.statement, countFrom(env.DB, src, 1)]);
   await trimSource(env, src);
   const id = String(note.item.id);
-  const name = String(connection.name);
-  // An invitation to their event: on Notifications and the owner's phones, as before.
+  const at = `${src.page}/${id}`;
+  // An invitation to their event: on Notifications and the owner's phones.
   if (kept.content.event) {
-    const words = eventWords(kept.content.event);
-    if (await keepNotice(env.DB, { kind: "invite", fp: id, connection: connection.id, item: id, target: id, actor: name, text: words })
-      && await eventsMayBuzz(env.DB, { connection: connection.id })) {
-      notifyLater(env, url.origin, work, { title: name, text: `Invited you: ${words}`, hidden: "Invited you to an event",
-        url: `/friend/${connection.id}/posts/${id}`, tag: `event-${connection.id}-${id}` });
-    }
+    await tellAboutEvent(env, url.origin, work, src, { kind: "invite", fp: id, item: id, words: eventWords(kept.content.event), said: "Invited you",
+      hidden: "Invited you to an event", url: at, tag: `event-${src.tag}-${id}` });
     return json({ ok: true }, 202);
   }
   const text = kept.content.text || (kept.content.photos.length ? "Shared photos." : "");
-  await keepNotice(env.DB, { kind: "post", fp: id, connection: connection.id, item: id, target: id, actor: name, text });
+  await keepNotice(env.DB, { kind: "post", fp: id, connection: src.id, item: id, target: id, actor: src.name, text });
   // Written to the owner here, from their page: on Notifications, never the phone (a post is never a buzz).
-  if (kept.content.to === me.person) await keepNotice(env.DB, { kind: "wrote", fp: `wrote-${id}`, connection: connection.id, item: id, target: id, actor: name, text });
+  if (kept.content.to === me.person) await keepNotice(env.DB, { kind: "wrote", fp: `wrote-${id}`, connection: src.id, item: id, target: id, actor: src.name, text });
   if ((kept.record.mentions ?? []).includes(me.person)
-    && (await keepNotice(env.DB, { kind: "mention", fp: id, connection: connection.id, item: id, target: id, actor: name, text, author: kept.record.author }))) {
-    await tellMention(env, url.origin, work, { connection: connection.id, title: name, actor: name, text, author: kept.record.author,
-      url: `/friend/${connection.id}/posts/${id}`, tag: `mention-${connection.id}-${id}` });
+    && (await keepNotice(env.DB, { kind: "mention", fp: id, connection: src.id, item: id, target: id, actor: src.name, text, author: kept.record.author }))) {
+    await tellMention(env, url.origin, work, { connection: src.id, title: src.name, actor: src.name, text, author: kept.record.author,
+      url: at, tag: `mention-${src.tag}-${id}` });
   }
   return json({ ok: true }, 202);
 }
 
-async function receiveComment(env, url, work, { connection, person }, me, note) {
+/** A comment on one of a friend's posts, or a change to their event, with their site's receipt for it. */
+async function receiveComment(ctx, src, note) {
+  const { env, url, work, me } = ctx;
+  const person = /** @type {string} */ (src.host);
   const { entry } = note;
   const item = String(note.item ?? "");
   if (!isId(item)) return json({ error: "That didn't work." }, 400);
@@ -219,7 +226,12 @@ async function receiveComment(env, url, work, { connection, person }, me, note) 
   const { got } = on;
   const name = on.learnt.get(writer) ?? null;
   if (got.record.kind !== note.kind || got.record.host !== person || got.record.item !== item) return json({ error: "That comment doesn't check." }, 400);
-  if (note.kind === "change") return receiveChange(env, url, work, { connection, person }, me, got, entry);
+  if (note.kind === "change") {
+    // Only their own event is theirs to change.
+    if (got.record.author !== person) return json({ error: "That isn't theirs to change." }, 400);
+    const copy = await env.DB.prepare("SELECT content, tally FROM copies WHERE id = ? AND connection_id = ?").bind(item, src.id).first();
+    return copy ? applyEventChange(ctx, src, { copy, got, entry, actor: src.name }) : json({ ok: true }, 202);
+  }
   const author = got.record.author;
   if (author === me.person) return json({ ok: true }, 202); // the owner's own comment
   if (await isBlocked(env.DB, author)) return json({ ok: true }, 202); // someone the owner's blocked: dropped, quietly (blocks.js)
@@ -227,70 +239,14 @@ async function receiveComment(env, url, work, { connection, person }, me, note) 
   const there = !mentioned && (await env.DB.prepare(`SELECT 1 FROM sent WHERE item = ? AND kind = 'comment' AND ${TAKEN_SQL} LIMIT 1`).bind(item).first());
   if (!mentioned && !there) return json({ ok: true }, 202);
   // Named as the owner here knows them: the friend whose site it is, another friend, or as they sign themselves.
-  const actor = author === person ? String(connection.name)
-    : await actorName(env.DB, author, { signed: new Map(name ? [[author, name]] : []), friendHost: { person, name: String(connection.name) }, me: me.person });
-  const photo = note.photo && isId(note.photo.post) && Number.isSafeInteger(note.photo.index) && note.photo.index >= 1 && note.photo.index <= 20 ? note.photo : null;
-  const target = photo ? `${photo.post}/photos/${photo.index}` : item;
+  const actor = author === person ? src.name
+    : await actorName(env.DB, author, { signed: new Map(name ? [[author, name]] : []), friendHost: { person, name: src.name }, me: me.person });
+  const { target } = photoTarget(note.photo, item);
   const text = got.content?.text ?? "";
-  const kept = await keepNotice(env.DB, { kind: mentioned ? "mention" : "comment", fp: entry.fp, connection: connection.id, item, target, actor, text, author });
+  const kept = await keepNotice(env.DB, { kind: mentioned ? "mention" : "comment", fp: entry.fp, connection: src.id, item, target, actor, text, author });
   if (kept && mentioned) {
-    await tellMention(env, url.origin, work, { connection: connection.id, title: String(connection.name), actor, text, comment: true, author,
-      url: `/friend/${connection.id}/posts/${target}`, tag: `mention-${connection.id}-${target}` });
-  }
-  return json({ ok: true }, 202);
-}
-
-/**
- * The owner of a friend's event changed it (its signed `change`, checked by receiveComment): the copy here is brought up
- * to date, and, if it moved or was called off and the owner here hasn't said no, they're told, as before.
- */
-async function receiveChange(env, url, work, { connection, person }, me, got, entry) {
-  const id = got.record.item;
-  if (got.record.author !== person) return json({ error: "That isn't theirs to change." }, 400);
-  const copy = await env.DB.prepare("SELECT content, tally FROM copies WHERE id = ? AND connection_id = ?").bind(id, connection.id).first();
-  if (!copy) return json({ ok: true }, 202);
-  const was = JSON.parse(String(copy.content));
-  const event = cleanEvent(got.content?.event);
-  if (!was.event || !event) return json({ error: "That isn't a change to an event." }, 400);
-  const cancelled = Boolean(event.cancelled) && !was.event.cancelled;
-  const moved = eventChanged(was.event, event);
-  const now_ = { ...was, event: { ...event, ...(event.cancelled ? { cancelled_at: was.event.cancelled_at ?? entry.taken } : {}) },
-    ...(typeof got.content.text === "string" ? { text: got.content.text.slice(0, 5000) } : {}) };
-  await env.DB.prepare("UPDATE copies SET content = ?, changed_at = ? WHERE id = ? AND connection_id = ?")
-    .bind(JSON.stringify(now_), entry.taken, id, connection.id).run();
-  const mine = JSON.parse(String(copy.tally ?? "{}"))?.answers?.[me.person]?.answer ?? null;
-  if ((moved || cancelled) && mine !== "no") {
-    const kind = cancelled ? "cancelled" : "changed";
-    const words = eventWords(now_.event);
-    if (await keepNotice(env.DB, { kind, fp: entry.fp, connection: connection.id, item: id, target: id, actor: String(connection.name), text: words })
-      && await eventsMayBuzz(env.DB, { connection: connection.id })) {
-      notifyLater(env, url.origin, work, { title: String(connection.name), text: `${cancelled ? "Called off" : "Changed"}: ${words}`,
-        hidden: cancelled ? "Called off an event you were invited to" : "Changed an event you're invited to",
-        url: `/friend/${connection.id}/posts/${id}`, tag: `event-${connection.id}-${id}` });
-    }
-  }
-  return json({ ok: true }, 202);
-}
-
-/**
- * A friend's site saying the owner here may no longer see its post `item` (an invitation taken back, or the event
- * deleted): the copy goes, and what Notifications said about it, quietly; or, for an event still to come that's been
- * deleted (`cancelled`), they're told it's off, unless they'd said no.
- */
-async function receiveGone(env, url, work, { connection }, me, note) {
-  const id = String(note.item ?? "");
-  if (!isId(id)) return json({ error: "That didn't work." }, 400);
-  const copy = await env.DB.prepare("SELECT content, tally FROM copies WHERE id = ? AND connection_id = ?").bind(id, connection.id).first();
-  await env.DB.batch(forgetCopy(env.DB, friendSource(connection), id, { notice: "delete" }));
-  const was = copy && JSON.parse(String(copy.content));
-  const mine = copy && JSON.parse(String(copy.tally ?? "{}"))?.answers?.[me.person]?.answer;
-  if (note.cancelled === true && was?.event && !was.event.cancelled && mine !== "no") {
-    const words = eventWords(was.event);
-    if (await keepNotice(env.DB, { kind: "cancelled", fp: `gone-${id}`, connection: connection.id, item: id, target: id, actor: String(connection.name), text: words })
-      && await eventsMayBuzz(env.DB, { connection: connection.id })) {
-      notifyLater(env, url.origin, work, { title: String(connection.name), text: `Called off: ${words}`, hidden: "Called off an event you were invited to",
-        url: `/friend/${connection.id}/posts`, tag: `event-${connection.id}-${id}` });
-    }
+    await tellMention(env, url.origin, work, { connection: src.id, title: src.name, actor, text, comment: true, author,
+      url: `${src.page}/${target}`, tag: `mention-${src.tag}-${target}` });
   }
   return json({ ok: true }, 202);
 }

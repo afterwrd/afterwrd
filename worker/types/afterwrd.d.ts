@@ -51,13 +51,17 @@ interface Env {
 }
 
 // Where a copy came from: a friend's site or a group's (src/copies/sources.js makes them). Data only: `kind` says
-// which, so a check narrows `row` to its table's row type.
+// which, so a check narrows `row` to its table's row type. `key` is the allowance's (c<id>, g<id>); `tag`, what
+// notifications are tagged with (<id>, g<id>), so a newer one about the same thing replaces the last.
 interface FriendSource {
-  kind: "friend"; id: number; column: "connection_id"; key: string; host: string | null; origin: string; name: string;
+  kind: "friend"; id: number; column: "connection_id"; key: string; tag: string; host: string | null; origin: string; name: string;
   page: string; timeout: undefined; row: Row<"connections">; person: string | null;
 }
 interface GroupSource {
-  kind: "group"; id: number; column: "group_id"; key: string; host: string; origin: string; name: string;
+  kind: "group"; id: number; column: "group_id"; key: string; tag: string; host: string; origin: string; name: string;
   page: string; timeout: number; row: Row<"groups">;
 }
 type Source = FriendSource | GroupSource;
+
+// What a note from another site is received with (copies/notes.js receiveNotes): this site, and its owner.
+interface NoteContext { env: Env; url: URL; work: any; me: { person: string } }

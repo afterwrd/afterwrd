@@ -16,7 +16,7 @@ import { readThread } from "./readthread.js";
 import { checkProfile, identityState } from "../signed/identities.js";
 import { heldDelegation } from "../owner/keys.js";
 import { checkHead, headOf } from "../signed/lists.js";
-import { keepNotice, tellMention } from "./notices.js";
+import { keepNotice, photoTarget, tellMention } from "./notices.js";
 import { outbox } from "../base/objects.js";
 import { checkRecord } from "../signed/recordcheck.js";
 import { actorName } from "../signed/names.js";
@@ -97,10 +97,8 @@ export async function receiveReceipt(request, env, url, work) {
   if (!me || note.v !== 2 || note.kind !== "receipt" || !isId(host) || !isId(item)) return quiet();
   // Only about a friend's post, or a post in a group the owner's in: nothing is fetched or kept for anything else.
   const src = await sourceByHost(env.DB, host);
-  const connection = src?.kind === "friend" ? src.row : null;
-  const group = src?.kind === "group" ? src.row : null;
   const record = recordOf(note.sent);
-  if ((!connection && !group) || !record || record.kind !== "comment" || record.host !== host || record.item !== item || record.author === me.person
+  if (!src || !record || record.kind !== "comment" || record.host !== host || record.item !== item || record.author === me.person
     || !(record.mentions ?? []).includes(me.person)) return quiet();
   // From the writer's own site, signed by it, someone this site knows already (from the conversation they wrote in): a
   // stranger's call never makes this site fetch anything, so can't learn from it whom the owner here knows. Anyone else
@@ -117,27 +115,24 @@ export async function receiveReceipt(request, env, url, work) {
   const profile = note.people?.[record.author]?.profile;
   const signed = profile && writer ? await checkProfile(profile, writer) : null;
   const actor = await actorName(env.DB, record.author, { signed: new Map(signed ? [[record.author, signed.name]] : []), me: me.person });
-  const photo = note.photo && isId(note.photo.post) && Number.isSafeInteger(note.photo.index) && note.photo.index >= 1 && note.photo.index <= 20 ? note.photo : null;
-  const target = photo ? `${photo.post}/photos/${photo.index}` : item;
+  const { target } = photoTarget(note.photo, item);
   // Kept to be checked only while fewer than UNCHECKED from this friend or group wait (security review 2026-12 D4): the
   // check reads the host's whole conversation, so a friend sending receipts by the thousand can't set off one each.
   const at = now();
   const kept = await env.DB.prepare(`INSERT OR IGNORE INTO mention_receipts (fp, connection_id, group_id, item, n, head, writer, state, created_at)
     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'unchecked', ?8 WHERE (SELECT COUNT(*) FROM mention_receipts
-      WHERE ${connection ? "connection_id = ?2" : "group_id = ?3"} AND state = 'unchecked' AND created_at > ?9) < ?10`)
-    .bind(got.fp, connection ? connection.id : null, group ? group.id : null, item, took.n, took.head, record.author, at, at - CHECK_SECONDS, UNCHECKED).run();
+      WHERE ${src.column} = ?11 AND state = 'unchecked' AND created_at > ?9) < ?10`)
+    .bind(got.fp, src.kind === "friend" ? src.id : null, src.kind === "group" ? src.id : null, item, took.n, took.head, record.author, at, at - CHECK_SECONDS,
+      UNCHECKED, src.id).run();
   // The mention, whether or not the host's own note has come (the same notice either way: one per record).
   const text = got.content?.text ?? "";
-  const holder = connection ? { connection: Number(connection.id) } : { group: Number(group.id) };
-  const where = connection ? `/friend/${connection.id}/posts/${target}` : `/groups/${group.id}/posts/${target}`;
-  if (await keepNotice(env.DB, { kind: "mention", fp: got.fp, ...holder, item, target, actor, text, author: record.author })) {
-    await tellMention(env, url.origin, work, { ...holder, title: String((connection ?? group).name), actor, text, comment: true, author: record.author,
-      url: where, tag: connection ? `mention-${connection.id}-${target}` : `mention-g${group.id}-${target}` });
+  if (await keepNotice(env.DB, { kind: "mention", fp: got.fp, ...holderOf(src), item, target, actor, text, author: record.author })) {
+    await tellMention(env, url.origin, work, { ...holderOf(src), title: src.name, actor, text, comment: true, author: record.author,
+      url: `${src.page}/${target}`, tag: `mention-${src.tag}-${target}` });
   }
   // Then whether the host shows the owner here the same conversation at that point: only for a receipt just kept.
   if (!kept.meta.changes) return quiet();
-  const checking = checkReceiptsFrom(env, url.origin, src, got.fp)
-    .catch((error) => logError("Checking a receipt", error));
+  const checking = checkReceiptsFrom(env, url.origin, src, got.fp).catch((error) => logError("Checking a receipt", error));
   if (work?.waitUntil) work.waitUntil(checking);
   else await checking;
   return quiet();
