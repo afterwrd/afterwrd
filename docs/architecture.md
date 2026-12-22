@@ -75,6 +75,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 **`signed/`: the signed layer every site speaks** (PROTOCOL.md sections 2 to 6; see "The signed layer" below).
 - `identitychain.js`: reading a chain of identity documents: who may sign what, and from when. Pure checks.
 - `identities.js`: other people's identities as this site learns them, and this site's own at `/.well-known/afterwrd`.
+- `delegations.js`: writers' browser keys, as records arriving here are checked against them, and kept once used.
 - `recordcheck.js`: checking a record wherever it arrives, and the stamps sites put on what they pass on.
 - `lists.js`: an item's list of records, its running head, and the rules for what may go on it.
 - `listhost.js`: the host's side: taking a record onto a list, reading a list back, where a reader's next ask starts

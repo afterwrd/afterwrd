@@ -6,11 +6,10 @@
 //   POST /_admin/items/<id>/records    form: sent (JSON: a record signed in the browser, ui/sign.js), back: a comment,
 //                                      an edit, a delete, on one of the owner's own items; then on to `back`
 import { checkPhotos, removeUnusedFiles, roleAlbum } from "./photofiles.js";
-import { identityState } from "../signed/identities.js";
-import { checkDelegation } from "../signed/identitychain.js";
+import { keepKnown, lookupsFor, withDelegation } from "../signed/delegations.js";
 import { listEntries, takeRecord, tombstone } from "../signed/listhost.js";
 import { audienceOf, says, WITH_CONTENT } from "../../public/static/records.js";
-import { decode, fingerprintOf, fromB64url } from "../../public/static/signed.js";
+import { fingerprintOf } from "../../public/static/signed.js";
 import { MAX_POST_TEXT } from "../base/limits.js";
 import { backTo } from "../owner/auth.js";
 import { messagePage } from "../views/pages.js";
@@ -25,63 +24,11 @@ import { markRemoved } from "../groupsite/reports.js";
 import { canMakeList, makeList } from "../friends/audiences.js";
 import { labelsOk } from "../../public/static/labels.js";
 import { sealedOk } from "./diary.js";
-import { ownHost, ownIdentity, ownMove, ownPerson } from "../owner/owner.js";
+import { ownHost, ownMove, ownPerson } from "../owner/owner.js";
 import { friendSql } from "../copies/predicates.js";
 
 const ITEM_COMMENTS_RE = new RegExp(String.raw`^/_admin/items/(${ID_PATTERN})/comments$`);
 const ITEM_RECORDS_RE = new RegExp(String.raw`^/_admin/items/(${ID_PATTERN})/(records|remove-photo)$`);
-
-/** How records here find writers' identities and browser keys (recordcheck.js lookups). */
-export function lookupsFor(env) {
-  return {
-    async identityOf(person) {
-      const own = await ownIdentity(env.DB);
-      if (own?.person === person) return own.state;
-      return identityState(env, person);
-    },
-    async delegationOf(key) {
-      // The owner's keys only while they may sign here (signing out ends one at once); their keys that have stopped are
-      // kept in known_delegations only to pass on with what they signed before (browserkeys.js rememberOwn).
-      const mine = await env.DB.prepare("SELECT bytes, proof FROM delegations WHERE key = ?").bind(key).first()
-        ?? await env.DB.prepare(`SELECT bytes, proof FROM known_delegations WHERE key = ?
-          AND person != COALESCE((SELECT person FROM own_identity WHERE id = 1), '')`).bind(key).first();
-      return mine ? { bytes: String(mine.bytes), proof: JSON.parse(String(mine.proof)) } : null;
-    },
-  };
-}
-
-/**
- * A writer's delegation as their site sent it beside what they signed ({bytes, proof}): checked against their identity
- * as allowing `key`. Returns {key, person, bytes, proof, expires}, or null. Nothing is kept: a delegation only says the
- * person's passkey vouched for a key, not that they hold it, so it's kept (keepKnown) once something that key signed has
- * been taken, never before.
- */
-export async function sentDelegationOf(env, person, delegation, key) {
-  const state = await identityState(env, person);
-  const bytes = typeof delegation?.bytes === "string" ? fromB64url(delegation.bytes) : null;
-  if (!state || !bytes || !key || (await checkDelegation(bytes, delegation.proof, state, now())) !== key) return null;
-  const { expires } = decode(bytes);
-  return { key, person, bytes: delegation.bytes, proof: delegation.proof, expires };
-}
-
-/** `lookups` that find `sent` (sentDelegationOf) for its own key before anything kept here. */
-export function withDelegation(lookups, sent) {
-  return { ...lookups, delegationOf: async (key) => (sent && key === sent.key ? { bytes: sent.bytes, proof: sent.proof } : lookups.delegationOf(key)) };
-}
-
-/**
- * Keeps `sent` (sentDelegationOf) to pass on with what its key signed, once something it signed has been taken here:
- * that proves its person holds the key. Never over another person's delegation for the same key.
- * @param {D1Database} db
- */
-export async function keepKnown(db, sent) {
-  if (!sent) return;
-  await db.prepare(`INSERT INTO known_delegations (key, person, bytes, proof, expires_at, learnt_at)
-    VALUES (?, ?, ?, ?, ?, CAST(strftime('%s', 'now') AS INTEGER))
-    ON CONFLICT(key) DO UPDATE SET bytes = excluded.bytes, proof = excluded.proof, expires_at = excluded.expires_at,
-      learnt_at = excluded.learnt_at WHERE known_delegations.person = excluded.person`)
-    .bind(sent.key, sent.person, sent.bytes, JSON.stringify(sent.proof), sent.expires).run();
-}
 
 const PHOTO_FIELDS = ["hash", "thumb_hash", "width", "height", "size"];
 

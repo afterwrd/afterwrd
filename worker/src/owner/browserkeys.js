@@ -66,7 +66,7 @@ export async function keepDelegation(env, { bytes, proof, credentialId, sessionH
 /**
  * A copy of a delegation of the owner's, kept for good in known_delegations: once the browser key stops signing (signed
  * out, removed, or its 30 days over) its row in `delegations` goes, but readers still need it to check what it signed
- * before, and so does a site the owner moves to. It never lets the key sign here again (items.js lookupsFor).
+ * before, and so does a site the owner moves to. It never lets the key sign here again (delegations.js lookupsFor).
  */
 export function rememberOwn(env, person, key, bytes, proof, expires) {
   return env.DB.prepare("INSERT OR REPLACE INTO known_delegations (key, person, bytes, proof, expires_at, learnt_at) VALUES (?, ?, ?, ?, ?, CAST(strftime('%s', 'now') AS INTEGER))")
@@ -85,7 +85,7 @@ export async function ownDelegation(db, key) {
 
 /**
  * The delegation for browser key `key` as this site holds it, to pass on with what that key signed: the owner's, even one
- * that has stopped signing (rememberOwn keeps it), or one another site sent (items.js keepKnown). null if neither.
+ * that has stopped signing (rememberOwn keeps it), or one another site sent (delegations.js keepKnown). null if neither.
  * @param {D1Database} db @param {string} key
  */
 export async function heldDelegation(db, key) {

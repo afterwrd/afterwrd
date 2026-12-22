@@ -9,7 +9,7 @@
 import { checkCall, signCall } from "../signed/signedcalls.js";
 import { markMemberRemoved } from "./reports.js";
 import { fetchIdentity, hostingKeyFor, identityState, mayRefetch, checkProfile, keepNewerProfile } from "../signed/identities.js";
-import { keepKnown, lookupsFor, sentDelegationOf, withDelegation } from "../posts/items.js";
+import { keepKnown, lookupsFor, sentDelegationOf, withDelegation } from "../signed/delegations.js";
 import { delegationsFor, entryRecords, peopleFor, readList, replay, takeRecord } from "../signed/listhost.js";
 import { MemberRules } from "./memberrules.js";
 import { PAGE } from "../signed/lists.js";

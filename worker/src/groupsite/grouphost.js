@@ -6,7 +6,8 @@
 import { groupSelf, membersNow } from "./groupmembers.js";
 import { listEntries, takeRecord } from "../signed/listhost.js";
 import { checkProfile, identityState, keepNewerProfile } from "../signed/identities.js";
-import { deleteWithPhotos, lookupsFor } from "../posts/items.js";
+import { deleteWithPhotos } from "../posts/items.js";
+import { lookupsFor } from "../signed/delegations.js";
 import { hostingKey } from "../owner/hostingkey.js";
 import { makeRecord, recordOf } from "../../public/static/records.js";
 import { decode, fromB64url } from "../../public/static/signed.js";

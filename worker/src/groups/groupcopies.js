@@ -16,7 +16,7 @@ import { busyText, busyUntil } from "../signed/calls.js";
 import { dateTally } from "../posts/itemkinds.js";
 import { eventMayFall, keepFrom, keepPage, LINKS_AGAIN, linksRunningOut, nextSince, PAGE_ITEMS, trimSource } from "../copies/copies.js";
 import { identityState, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
-import { keepKnown } from "../posts/items.js";
+import { keepKnown } from "../signed/delegations.js";
 import { copiesShown } from "../copies/shown.js";
 import { checkHead, checkList, dateList } from "../signed/lists.js";
 import { checkRoles, makeRules } from "../groupsite/memberrules.js";
