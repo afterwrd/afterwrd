@@ -26,7 +26,8 @@ export { D1_BINDING, databaseToKeep, GROUP_SECRETS, ownSecrets, releaseMetadata,
 export * as signed from "../../public/static/signed.js";
 export { checkDelegation, checkPasskeyProof, forked, readIdentity, SLOW_SECONDS } from "../../src/signed/identitychain.js";
 export { checkCall, signCall, CLOCK_SECONDS } from "../../src/signed/signedcalls.js";
-export { checkProfile, parseChain } from "../../src/signed/identities.js";
+export { checkProfile } from "../../src/signed/profiles.js";
+export { parseChain } from "../../src/signed/identities.js";
 // What keys.mjs tests of a new hosting key (keys.js; security review 2026-12 A1).
 export { handleKeys, identitySummary } from "../../src/owner/keyroutes.js";
 export { hostingKey } from "../../src/owner/hostingkey.js";
@@ -41,7 +42,7 @@ export { local } from "../../src/base/sqlite.js";
 // Names as the owner knows people (step 7b).
 export { fold } from "../../src/signed/names.js";
 // What lists.mjs tests of learning people and keeping their keys (the review of the fixes: F1, F2).
-export { forgetPeople, learnPeopleIn, signersIn } from "../../src/signed/identities.js";
+export { forgetPeople, learnPeopleIn, signersIn } from "../../src/signed/peoplebrought.js";
 export { keepSentKeys } from "../../src/groups/groupcopies.js";
 // What lists.mjs tests of trimming copies (security review 2026-12 D3, E2).
 export { actedOn, trimCopies, trimSource, allowedFrom, countFrom } from "../../src/copies/copies.js";

@@ -5,7 +5,8 @@
 // needs the rest of each other.
 import { groupSelf, membersNow } from "./groupmembers.js";
 import { listEntries, takeRecord } from "../signed/listhost.js";
-import { checkProfile, identityState, keepNewerProfile } from "../signed/identities.js";
+import { checkProfile, keepNewerProfile } from "../signed/profiles.js";
+import { identityState } from "../signed/identities.js";
 import { deleteWithPhotos } from "../posts/items.js";
 import { lookupsFor } from "../signed/delegations.js";
 import { hostingKey } from "../owner/hostingkey.js";

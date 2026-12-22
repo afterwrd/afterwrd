@@ -15,7 +15,8 @@ import { EDIT_SECONDS, MAX_GROUP_PHOTOS, rateWindow } from "../base/limits.js";
 import { busyText, busyUntil } from "../signed/calls.js";
 import { dateTally } from "../posts/itemkinds.js";
 import { eventMayFall, keepFrom, keepPage, LINKS_AGAIN, linksRunningOut, nextSince, PAGE_ITEMS, trimSource } from "../copies/copies.js";
-import { identityState, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
+import { identityState, lookupsWith } from "../signed/identities.js";
+import { learnPeopleIn, signersIn } from "../signed/peoplebrought.js";
 import { keepKnown } from "../signed/delegations.js";
 import { copiesShown } from "../copies/shown.js";
 import { checkHead, checkList, dateList } from "../signed/lists.js";
@@ -44,7 +45,7 @@ const PAGE_SIZE = 20;
 
 /**
  * Those a group sent (`people`: {person: {chain, profile}}) who signed something in what it sent (`sent`: the answer or
- * note), learnt and checked here, with their signed names (identities.js learnPeopleIn).
+ * note), learnt and checked here, with their signed names (peoplebrought.js learnPeopleIn).
  */
 export const learnPeople = (env, people, sent, group) => learnPeopleIn(env, people, signersIn(sent), { delegations: sent?.delegations, by: group.identity ? String(group.identity) : "", kind: "group" });
 

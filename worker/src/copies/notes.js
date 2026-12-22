@@ -31,7 +31,7 @@ import { itemForCaller } from "../friends/friendhost.js";
 import { allowedFrom, countFrom, keepFrom, trimSource } from "./copies.js";
 import { friendSource, groupSource } from "./sources.js";
 import { delegationsFor, listEntries, peopleFor, signingKeyOf } from "../signed/listhost.js";
-import { learnPeopleIn } from "../signed/identities.js";
+import { learnPeopleIn } from "../signed/peoplebrought.js";
 import { TAKEN_SQL } from "../friends/sentchecks.js";
 import { outbox } from "../base/objects.js";
 import { actorName } from "../signed/names.js";

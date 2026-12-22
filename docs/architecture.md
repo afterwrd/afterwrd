@@ -75,6 +75,9 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 **`signed/`: the signed layer every site speaks** (PROTOCOL.md sections 2 to 6; see "The signed layer" below).
 - `identitychain.js`: reading a chain of identity documents: who may sign what, and from when. Pure checks.
 - `identities.js`: other people's identities as this site learns them, and this site's own at `/.well-known/afterwrd`.
+- `peoplebrought.js`: people a friend's or group's site brings here, checked and within quotas, and forgetting them.
+- `callerkeys.js`: the hosting key a caller signs a call with, known or fetched (within limits).
+- `profiles.js`: signed profiles (names): checking one, keeping the newest.
 - `delegations.js`: writers' browser keys, as records arriving here are checked against them, and kept once used.
 - `recordcheck.js`: checking a record wherever it arrives, and the stamps sites put on what they pass on.
 - `lists.js`: an item's list of records, its running head, and the rules for what may go on it.
@@ -252,7 +255,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 Everything people write (posts, comments, edits, deletes, votes, answers, likes, joins) is a signed record, and every
 site checks what it's given rather than trusting whoever passed it on. The pieces, and where each is specified:
 
-- **An identity** (PROTOCOL.md 4; `signed/identitychain.js`, `signed/identities.js`, `owner/keys.js`): a person's
+- **An identity** (PROTOCOL.md 4; `signed/identitychain.js`, `signed/identities.js`, `owner/keyroutes.js`): a person's
   id is the fingerprint of their first identity document; later documents, each signed with their passkeys, add and
   remove keys and move the site. A reader checks the whole chain, and asks "as it was when?", not "as it is now".
 - **A browser key** (PROTOCOL.md 4.10; `public/static/browserkey.js`, `owner/keys.js`): the owner's passkey signs a

@@ -4,7 +4,8 @@
 // address (/.well-known/afterwrd): no passwords are handed over or kept. Each friend is tied to their identity when the
 // friendship is made (connect.js), or the first time it's needed (friendPerson).
 import { checkCall, signCall } from "./signedcalls.js";
-import { fetchIdentity, hostingKeyFor, identityState, knownHostingKey } from "./identities.js";
+import { fetchIdentity, identityState } from "./identities.js";
+import { hostingKeyFor, knownHostingKey } from "./callerkeys.js";
 import { callError, fetchAnswer, readBytesLimited } from "./sites.js";
 import { admit } from "../base/allowances.js";
 import { ownHost, ownMove, ownerName } from "../owner/owner.js";

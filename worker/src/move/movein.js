@@ -19,7 +19,8 @@
 import { checkList, CHECKPOINT, signHead } from "../signed/lists.js";
 import { makeRules } from "../groupsite/memberrules.js";
 import { checkPasskeyProof, moveOf } from "../signed/identitychain.js";
-import { checkProfile, confirmFrom, fetchServed, identityState, learnIdentity, noteSeen, parseChain, readChain, seenTimes } from "../signed/identities.js";
+import { checkProfile } from "../signed/profiles.js";
+import { confirmFrom, fetchServed, identityState, learnIdentity, noteSeen, parseChain, readChain, seenTimes } from "../signed/identities.js";
 import { hostingKey } from "../owner/hostingkey.js";
 import { proofFrom } from "../owner/ownchain.js";
 import { bodyBytes, bodyJson } from "../signed/calls.js";

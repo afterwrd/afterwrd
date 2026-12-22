@@ -6,7 +6,8 @@
 import { checkBirthday, keepFriendBirthday } from "../posts/birthdays.js";
 import { rateWindow } from "../base/limits.js";
 import { busyUntil, callFriend, friendPerson, switchConnection } from "../signed/calls.js";
-import { checkProfile, fetchIdentity, identityState, keepNewerProfile } from "../signed/identities.js";
+import { checkProfile, keepNewerProfile } from "../signed/profiles.js";
+import { fetchIdentity, identityState } from "../signed/identities.js";
 import { checkReceiptsFrom } from "../copies/receipts.js";
 import { compareMine } from "./sentchecks.js";
 import { friendPicture } from "../move/facebookfriends.js";
@@ -73,7 +74,7 @@ export async function pullItems(env, from, connection, options = {}) {
  * - 401, this site moved here in the last fortnight: their site hasn't followed yet (it waits its own 7 days from when
  *   it heard: calls.js). "Not yet", as a 409, not having been removed.
  * - 401, the first after answering: maybe only for now (their site looks this one up again when its signature doesn't
- *   check with the key it knows, after answering: identities.js hostingKeyFor). Asked again in AGAIN_SECONDS, keeping
+ *   check with the key it knows, after answering: callerkeys.js hostingKeyFor). Asked again in AGAIN_SECONDS, keeping
  *   their posts.
  * - Anything else: noted (noteAnswer) and asked again in an hour, or once the day's over if their site says this one
  *   has had its allowance there today. A 401 now (refused again) is meant: their posts here are forgotten.

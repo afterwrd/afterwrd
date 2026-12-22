@@ -13,7 +13,8 @@ import { firstChanged, fitToKeep, keepThread, keptThread, withNew } from "./thre
 import { callSource } from "./sources.js";
 import { cleanLikes } from "./copies.js";
 import { busyText, friendPerson } from "../signed/calls.js";
-import { identityState, learnPeopleIn, lookupsWith, signersIn } from "../signed/identities.js";
+import { identityState, lookupsWith } from "../signed/identities.js";
+import { learnPeopleIn, signersIn } from "../signed/peoplebrought.js";
 import { checkHead, checkList } from "../signed/lists.js";
 import { checkRoles, makeRules } from "../groupsite/memberrules.js";
 import { namesListed } from "../groups/groupparse.js";
@@ -58,7 +59,7 @@ export async function readThread(env, from, src, id, { people = [] } = {}) {
   }
   const owner = src.kind === "group" ? String(state.current.owner) : null;
   const me = await ownHost(env);
-  // Those who signed something in it (identities.js learnPeopleIn), each checked as they're learnt, with their signed
+  // Those who signed something in it (peoplebrought.js learnPeopleIn), each checked as they're learnt, with their signed
   // names, so pages elsewhere (a poll's voters, an event's guests) can name them too; and a group's admins.
   const signed = new Map();
   let admins = new Set();

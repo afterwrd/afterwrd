@@ -10,7 +10,9 @@
 // callGroup, and the owner here's role in one is worked out from what's signed (signedRole).
 import { callFriend } from "../signed/calls.js";
 import { checkCall } from "../signed/signedcalls.js";
-import { fetchIdentity, hostingKeyFor, identityState, learnPeopleIn, signersIn } from "../signed/identities.js";
+import { fetchIdentity, identityState } from "../signed/identities.js";
+import { hostingKeyFor } from "../signed/callerkeys.js";
+import { learnPeopleIn, signersIn } from "../signed/peoplebrought.js";
 import { checkList } from "../signed/lists.js";
 import { fitToKeep, keepThread, keptList } from "../copies/threads.js";
 import { MemberRules } from "../groupsite/memberrules.js";
@@ -63,7 +65,7 @@ async function checkMembers(env, group, data, { rules = null } = {}) {
   let state = await identityState(env, person);
   if (!state) state = await fetchIdentity(env, String(group.origin));
   if (!state || state.id !== person) throw new Refusal("The group's identity doesn't check.");
-  // Only those who signed something on the list (identities.js learnPeopleIn).
+  // Only those who signed something on the list (peoplebrought.js learnPeopleIn).
   await learnPeopleIn(env, data.people, signersIn(data.entries), { delegations: data.delegations, by: person, kind: "group" });
   // A group with nobody in it yet but its owner has nothing on its list, and nothing for the group to sign.
   const entries = Array.isArray(data.entries) ? data.entries : [];

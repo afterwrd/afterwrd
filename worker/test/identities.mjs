@@ -6,6 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 import * as signed from "../public/static/signed.js";
 import * as records from "../public/static/records.js";
 import * as identities from "../src/signed/identities.js";
+import * as peoplebrought from "../src/signed/peoplebrought.js";
+import * as callerkeys from "../src/signed/callerkeys.js";
 import { makeStamp } from "../src/signed/recordcheck.js";
 import * as signedcalls from "../src/signed/signedcalls.js";
 import * as lists from "../src/signed/lists.js";
@@ -98,7 +100,7 @@ async function call(from, who) {
   const headers = new Headers(await signedcalls.signCall({ method: "POST", url, body, person: who.id, from, privateKey: who.hosting.privateKey }));
   fetched = [];
   return signedcalls.checkCall({ method: "POST", url, headers, body: new TextEncoder().encode(body) },
-    { ownOrigin: ANN, hostingKeyOf: (p, s, o) => identities.hostingKeyFor(env, p, s, o) });
+    { ownOrigin: ANN, hostingKeyOf: (p, s, o) => callerkeys.hostingKeyFor(env, p, s, o) });
 }
 
 const bob = await person(BOB);
@@ -115,7 +117,7 @@ const made = await records.makeRecord({ kind: "comment", author: m.id, host: "A"
 // Stamped by "its site" (Mallory's hosting key), as every site stamps what it passes on (recordcheck.js).
 const sent = { ...made.sent, stamp: await makeStamp(m.hosting.privateKey, made.fp, Math.floor(Date.now() / 1000)) };
 const entries = [{ n: 2, taken: Math.floor(Date.now() / 1000), sent }];
-await identities.learnPeopleIn(env, { [m.id]: { chain: wire(m.chain) } }, identities.signersIn(entries),
+await peoplebrought.learnPeopleIn(env, { [m.id]: { chain: wire(m.chain) } }, peoplebrought.signersIn(entries),
   { delegations: { [bkPub]: { bytes: b64url(delegation), proof: dProof } }, by: "M".repeat(43), kind: "friend" });
 const kept = await env.DB.prepare("SELECT origin, origin_checked_at FROM identities WHERE person = ?").bind(m.id).first();
 check("an identity learnt second-hand keeps its claimed address, unconfirmed", kept?.origin === BOB && kept.origin_checked_at === null, JSON.stringify(kept));
@@ -334,7 +336,7 @@ const callAt = async (r, from, privateKey) => {
   const headers = new Headers(await signedcalls.signCall({ method: "POST", url, body, person: fran.id, from, privateKey }));
   fetched = [];
   return signedcalls.checkCall({ method: "POST", url, headers, body: new TextEncoder().encode(body) },
-    { ownOrigin: READER, hostingKeyOf: (p, s, o) => identities.hostingKeyFor(r, p, s, o) });
+    { ownOrigin: READER, hostingKeyOf: (p, s, o) => callerkeys.hostingKeyFor(r, p, s, o) });
 };
 const keptChain = async (r) => JSON.parse(String((await r.DB.prepare("SELECT chain FROM identities WHERE person = ?").bind(fran.id).first())?.chain ?? "[]"));
 const sameAs = async (r, chain) => {
@@ -387,7 +389,7 @@ const badAt = async () => {
   const headers = new Headers(await signedcalls.signCall({ method: "POST", url, body, person: hal.id, from: HAL, privateKey: (await newKeyPair(true)).privateKey }));
   fetched = [];
   return signedcalls.checkCall({ method: "POST", url, headers, body: new TextEncoder().encode(body) },
-    { ownOrigin: READER, hostingKeyOf: (p, s, o) => identities.hostingKeyFor(r6, p, s, o) });
+    { ownOrigin: READER, hostingKeyOf: (p, s, o) => callerkeys.hostingKeyFor(r6, p, s, o) });
 };
 await new Promise((resolve) => setTimeout(resolve, 1100)); // a second on, so a write of `now` would show
 caller = await badAt();
@@ -400,7 +402,7 @@ caller = await badAt();
 check("…and a second within 10 minutes asks nothing", caller === null && !fetched.includes(HAL), `fetched ${fetched}`);
 const r7 = reader();
 let allowed = 0;
-for (let i = 0; i < 305; i++) if (await identities.mayRefetch(r7, `someone-${i}`)) allowed++;
+for (let i = 0; i < 305; i++) if (await callerkeys.mayRefetch(r7, `someone-${i}`)) allowed++;
 check("…and the whole site fetches again at most 300 a day, however many people are named", allowed === 300, String(allowed));
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);

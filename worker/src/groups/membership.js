@@ -34,7 +34,7 @@ import { outbox } from "../base/objects.js";
 import { callGroup, joinPoint, joinSigned, linkInfo, membersPoint, relayGroupRecord, signedGroup, waitingPoint } from "./groupjoin.js";
 import { postSigned, relayToGroup } from "./groupcopies.js";
 import { checkRoles } from "../groupsite/memberrules.js";
-import { learnPeopleIn, signersIn } from "../signed/identities.js";
+import { learnPeopleIn, signersIn } from "../signed/peoplebrought.js";
 import { messagePage } from "../views/pages.js";
 import { htmlResponse, ID_PATTERN, idOrNull, isId, isSaid, json, now, readJson, Refusal } from "../base/util.js";
 import { closingOf, groupJoinedSql, groupSignedSql, isAdmin } from "../copies/predicates.js";
@@ -320,7 +320,7 @@ async function removedForSure(env, group, body) {
     const host = String(group.identity);
     // The group took it at that point in its members list, and it's signed (listentry.js). Whoever decided, if this site
     // doesn't know them yet (someone waiting has never pulled the group): learnt once the receipt checks, and only once
-    // what they signed here checks against them (identities.js learnPeopleIn).
+    // what they signed here checks against them (peoplebrought.js learnPeopleIn).
     const on = await entryOnList(env, { host, list: host, entry: body?.entry, receipt: body?.receipt, sent: body?.sent, delegations: body?.delegations,
       first: 1, withOwner: true,
       learn: () => learnPeopleIn(env, body.people, signersIn({ sent: body.sent, roles: body.roles }), { delegations: body.delegations, by: host, kind: "group" }) });

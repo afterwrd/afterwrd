@@ -7,7 +7,8 @@ import { forgetFriend } from "./forgetting.js";
 import { host, siteOrigin } from "../signed/sites.js";
 import { cleanName, now, Refusal } from "../base/util.js";
 import { callFriend } from "../signed/calls.js";
-import { checkProfile, fetchIdentity, identityState } from "../signed/identities.js";
+import { checkProfile } from "../signed/profiles.js";
+import { fetchIdentity, identityState } from "../signed/identities.js";
 
 import { ownerName, ownProfile } from "../owner/owner.js";
 import { friendAskingSql, friendReachedSql, friendSql, groupJoinedSql } from "../copies/predicates.js";
@@ -215,7 +216,7 @@ export async function askToBeFriends(env, here, { origin: asked, group: groupId,
 }
 
 /**
- * Their owner's name: from their signed profile, if it's `person`'s (identities.js checkProfile); otherwise the name
+ * Their owner's name: from their signed profile, if it's `person`'s (profiles.js checkProfile); otherwise the name
  * their site gave (`said`), as before signing, until their browser has signed a profile.
  */
 export async function signedName(env, person, profile, said) {

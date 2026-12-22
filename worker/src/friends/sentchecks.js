@@ -17,7 +17,8 @@
 import { rateWindow } from "../base/limits.js";
 import { callFriend, isDuplicate } from "../signed/calls.js";
 import { delegationsFor, peopleFor } from "../signed/listhost.js";
-import { identityState, learnPeopleIn, signersIn } from "../signed/identities.js";
+import { identityState } from "../signed/identities.js";
+import { learnPeopleIn, signersIn } from "../signed/peoplebrought.js";
 import { listOf, PAGE, parseListId } from "../signed/lists.js";
 import { checkRecord } from "../signed/recordcheck.js";
 import { checkRoles } from "../groupsite/memberrules.js";
@@ -341,7 +342,7 @@ async function checkHost(env, from, me, host, where, rows) {
     await db.prepare(`UPDATE sent SET next_at = ? WHERE fp IN (SELECT value FROM json_each(?))`).bind(at + dayOf(env), JSON.stringify(asking.map((r) => String(r.fp)))).run();
     return;
   }
-  // Only those who signed something in the answer (identities.js learnPeopleIn).
+  // Only those who signed something in the answer (peoplebrought.js learnPeopleIn).
   const learnt = await learnPeopleIn(env, data.people, signersIn(data), { delegations: data.delegations, by: host, kind: where.group ? "group" : "friend" });
   const mayRemove = await removersAt(env, host, where, data);
   const answers = new Map((Array.isArray(data.results) ? data.results : []).map((r) => [r?.fp, r]));

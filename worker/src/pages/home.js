@@ -19,7 +19,7 @@ import { friendCheckAlerts } from "../update/friendchecks.js";
 import { selfHosted } from "../base/hosting.js";
 import { DAY, now } from "../base/util.js";
 import { checkSentRound, sentTrouble } from "../friends/sentchecks.js";
-import { forgetPeople } from "../signed/identities.js";
+import { forgetPeople } from "../signed/peoplebrought.js";
 import { busyAccount } from "../base/allowances.js";
 import { HOME_PAGE, PAGE_SIZE, all, pageNumber, together } from "./data.js";
 import { onThisDay } from "./facebook.js";
@@ -218,7 +218,7 @@ function startAfterHome(ctx) {
   background(env, work, "Pulling groups' posts", groupcopies.pullGroups(env, origin));
   // …then what the owner sent elsewhere, checked with its hosts (sentchecks.js), once an hour at most.
   background(env, work, "Checking what was sent", checkSentRound(env, origin));
-  // …and people only a friend or group that's gone had brought here, forgotten, once a day at most (identities.js).
+  // …and people only a friend or group that's gone had brought here, forgotten, once a day at most (peoplebrought.js).
   background(env, work, "Forgetting people nobody brought", forgetPeople(env));
   // …and what the owner has raised with friends or groups' admins, and what became of it (reports.js), hourly at most.
   background(env, work, "Checking what was reported", checkSentReports(env, origin));

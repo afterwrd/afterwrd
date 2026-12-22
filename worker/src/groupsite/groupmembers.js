@@ -8,7 +8,9 @@
 //   GET  /_group/members         …with `list`: the members list as signed, for members' sites to check
 import { checkCall, signCall } from "../signed/signedcalls.js";
 import { markMemberRemoved } from "./reports.js";
-import { fetchIdentity, hostingKeyFor, identityState, mayRefetch, checkProfile, keepNewerProfile } from "../signed/identities.js";
+import { fetchIdentity, identityState } from "../signed/identities.js";
+import { hostingKeyFor, mayRefetch } from "../signed/callerkeys.js";
+import { checkProfile, keepNewerProfile } from "../signed/profiles.js";
 import { keepKnown, lookupsFor, sentDelegationOf, withDelegation } from "../signed/delegations.js";
 import { delegationsFor, entryRecords, peopleFor, readList, replay, takeRecord } from "../signed/listhost.js";
 import { MemberRules } from "./memberrules.js";
@@ -87,7 +89,7 @@ const moveRow = async (env, member, to) => Boolean((await env.DB.prepare(`UPDATE
 
 /**
  * A member's identity fetched again from `origin`, where this site knows them to be, once the answer has gone, at most
- * every 10 minutes and within the day's budget for the whole site (identities.js mayRefetch; signedMember).
+ * every 10 minutes and within the day's budget for the whole site (callerkeys.js mayRefetch; signedMember).
  */
 async function refetchLater(env, person, origin) {
   if (await mayRefetch(env, person)) later(fetchIdentity(env, origin).catch(() => null));
