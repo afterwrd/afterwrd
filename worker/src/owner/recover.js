@@ -14,7 +14,7 @@
 //                                  passkeys can't sign in; when it's used, they're removed (auth.js registerVerify).
 // The token is used for those few calls and then dropped. Anyone can start this (and learn its PKCE secret, as it's in
 // the cookie they're given), which is why the proof has to be a change, not a read.
-import { createDeviceLink, DEVICE_LINK_SECONDS } from "./devices.js";
+import { createDeviceLink, DEVICE_LINK_SECONDS, signedOutStatements } from "./devices.js";
 import { macOf, macOk } from "./challenge.js";
 import { releaseLock, takeLock } from "../update/auto.js";
 import { cloudflareReader } from "../update/cloudflare.js";
@@ -94,10 +94,8 @@ async function finish(request, env, url, body) {
   // through a signed-in page (/_admin: likes, comments, posts, the profile, the birthday, groups), so with every session
   // gone a lost phone's key has nothing to send it with. (Traced in the December 2026 review, 3h2-3.)
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(owner.id),
-    env.DB.prepare("DELETE FROM push_devices"),
+    ...signedOutStatements(env.DB, owner.id, { delegations: false }),
     env.DB.prepare("DELETE FROM device_links WHERE user_id = ? AND used_at IS NULL AND token_hash != ?").bind(owner.id, hash),
-    env.DB.prepare("UPDATE settings SET value = json_remove(value, '$.early') WHERE key = 'auto_update'"),
     setSetting(env.DB, SETTING.recovering, JSON.stringify({ link: hash, at: now(), until: now() + DEVICE_LINK_SECONDS })),
   ]);
   return withCookie(json({ back: new URL(link).pathname }), CLEAR);
@@ -157,10 +155,9 @@ export async function recovering(db) {
  */
 export const recoveryDone = (db, userId, credential) => [
   db.prepare("DELETE FROM credentials WHERE user_id = ? AND id != ?").bind(userId, credential),
-  db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId),
-  // …and every browser's key that signed for the owner, as signing out everywhere does: a lost phone's keeps nothing.
-  db.prepare("DELETE FROM delegations"),
-  db.prepare("DELETE FROM push_devices"),
+  // …every session, and every browser's key that signed for the owner, as signing out everywhere does: a lost phone's
+  // keeps nothing.
+  ...signedOutStatements(db, userId, { early: false }),
   db.prepare("DELETE FROM diary_keys WHERE kind = 'passkey' AND credential != ?").bind(credential),
   removeSetting(db, SETTING.recovering),
   setSetting(db, SETTING.recovered, JSON.stringify({ at: now(), credential })),

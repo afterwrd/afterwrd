@@ -9,7 +9,7 @@
 //   GET  /sites                  the sites this server runs now
 import { siteDatabase } from "./siteclient.js";
 
-const LINK_SECONDS = 3600; // a device link gives owner access, so it's short-lived (as admin.js DEVICE_LINK_SECONDS)
+const LINK_SECONDS = 3600; // a device link gives owner access, so it's short-lived (as devices.js DEVICE_LINK_SECONDS)
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const now = () => Math.floor(Date.now() / 1000);
@@ -49,7 +49,7 @@ export default {
       const name = typeof body.name === "string" ? body.name.trim().slice(0, 100) : "";
       if (name && owner) return json({ error: `This site already has an owner, ${owner.name}. For another device, leave out the name.` }, 409);
       if (!name && !owner) return json({ error: "No owner yet. Give your name." }, 409);
-      // Not while getting back in waits for its new passkey (as admin.js refuses): a link made now would skip "the new
+      // Not while getting back in waits for its new passkey (as devices.js refuses): a link made now would skip "the new
       // passkey replaces all the others".
       const waiting = owner && await db.prepare("SELECT value FROM settings WHERE key = 'recovering'").first();
       if (waiting && JSON.parse(waiting.value).until > now()) {
@@ -62,7 +62,7 @@ export default {
 
     if (url.pathname === "/recover") {
       if (!owner) return json({ error: "This site has no owner yet, so there's nothing to get back into." }, 409);
-      // As getting back in through Cloudflare does (recover.js): every device is signed out and its notifications
+      // As getting back in through Cloudflare does (recover.js finish, with devices.js signedOutStatements): every device is signed out and its notifications
       // turned off, older device links go, and until this one is used (or runs out) the older passkeys can't sign in.
       // When it's used, the passkey it makes replaces all the others (auth.js, recover.js recoveryDone).
       const [link, hash] = await deviceLink(db, host, owner.id);

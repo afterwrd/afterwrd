@@ -75,17 +75,25 @@ export async function cancelDeviceLinks(env, owner) {
 }
 
 /**
- * Signs out on every device, this one included, and turns notifications off on all of them. "Get updates first" goes
- * off too (auto.js setEarly): a session someone else had could have turned it on.
+ * The statements that sign every device out, for a batch: signing out everywhere (below), getting back in through
+ * Cloudflare (recover.js finish) and that recovery's new passkey (recover.js recoveryDone). Always: every session goes,
+ * and notifications go off on every device (whoever has a lost one shouldn't keep seeing events on its lock screen).
+ * `early`: "Get updates first" goes off too (auto.js setEarly), as a session someone else had could have turned it on;
+ * the new passkey's step leaves it, as nothing has signed in since the recovery began. `delegations`: no browser may
+ * sign for the owner here any more (browserkeys.js) until it signs in again; a recovery's first step leaves them, and
+ * says why (recover.js finish).
+ * Server-run sites' `recover` (selfhost/tools.js) writes the first step's list out itself (finding 3k-5).
  */
+export const signedOutStatements = (db, userId, { early = true, delegations = true } = {}) => [
+  db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId),
+  db.prepare("DELETE FROM push_devices"),
+  ...(early ? [db.prepare("UPDATE settings SET value = json_remove(value, '$.early') WHERE key = 'auto_update'")] : []),
+  ...(delegations ? [db.prepare("DELETE FROM delegations")] : []),
+];
+
+/** Signs out on every device, this one included (signedOutStatements, all of it). */
 export async function signOutEverywhere(env, owner) {
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(owner.id),
-    env.DB.prepare("DELETE FROM push_devices"),
-    env.DB.prepare("UPDATE settings SET value = json_remove(value, '$.early') WHERE key = 'auto_update'"),
-    // No browser may sign for the owner here any more (browserkeys.js) until it signs in again.
-    env.DB.prepare("DELETE FROM delegations"),
-  ]);
+  await env.DB.batch(signedOutStatements(env.DB, owner.id));
 }
 
 /** Removes one of the owner's passkeys (never the last), and signs out the device it's on. */
