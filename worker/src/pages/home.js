@@ -9,7 +9,7 @@ import { ownItems, ownLabels } from "./items.js";
 import { latestComments } from "./notifications.js";
 import * as groupcopies from "../groups/groupcopies.js";
 import { newDevices } from "../owner/admin.js";
-import { identitySummary } from "../owner/keys.js";
+import { identitySummary } from "../owner/keyroutes.js";
 import { recoveredHere } from "../owner/recover.js";
 import { newPushDevices, pushKey } from "../owner/push.js";
 import { securityFixWaiting } from "../update/update.js";
@@ -173,7 +173,7 @@ async function homeNotices(ctx) {
     // Friends introducing the owner to someone: asked (or not) from Home too (connect.js).
     introductions: introductionsToShow(db, { limit: 3 }).all().then((r) => r.results),
     recovered: recoveredHere(db, ctx.user), // got back in through Cloudflare, on this device (recover.js)
-    // A change to the owner's identity waiting to take effect (keys.js): shown until it does, or is cancelled.
+    // A change to the owner's identity waiting to take effect (keyroutes.js): shown until it does, or is cancelled.
     identityChange: identitySummary(env).then((identity) => identity?.pending ?? null),
     // The owner has moved away (owner.js ownMove): this site only says where now.
     moved: ownMove(db, ctx.url.origin).then((move) => (move?.done ? move : null)),

@@ -7,7 +7,8 @@
 //   POST /_groups/<group>/items/<id>/records              form: sent (JSON), back    (membership.js → relayGroupRecord)
 //   (likes: likes.js relayLike; a group's members list: groupjoin.js; a new group post: groupcopies.js postSigned)
 import { isDuplicate } from "../signed/calls.js";
-import { ownDelegation, stampOwnRecord } from "../owner/keys.js";
+import { ownDelegation } from "../owner/browserkeys.js";
+import { stampOwnRecord } from "../owner/hostingkey.js";
 import { ownHost, ownProfile } from "../owner/owner.js";
 import { keepSent, willRetry } from "../friends/sentchecks.js";
 import { queueReceipts } from "./receipts.js";
@@ -32,7 +33,7 @@ export const CANT_SIGN_NOW = "This browser can't sign for you any more. Sign out
  * @param {Env} env
  * @param {any} sent
  * @param {{ host: string | null, accepts: (record: any) => boolean }} what
- * @returns {Promise<{ record: any, sent: any, delegation: any, profile: any }>} `sent` stamped by this site (keys.js
+ * @returns {Promise<{ record: any, sent: any, delegation: any, profile: any }>} `sent` stamped by this site (keyroutes.js
  *   stampOwnRecord); `profile`: the owner's signed name, or null
  */
 export async function signedToPass(env, sent, { host, accepts }) {

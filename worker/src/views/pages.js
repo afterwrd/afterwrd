@@ -156,7 +156,7 @@ ${dataScript("next", next)}`, `
   try { Object.keys(localStorage).filter((k) => k.startsWith("afterwrd-draft:")).forEach((k) => localStorage.removeItem(k)); } catch {}
   const next = JSON.parse(document.getElementById("next").textContent);
   // Signed out: this browser's key goes too (a shared computer keeps nothing that signs). Signing in makes a new one,
-  // which the same passkey prompt lets sign for the owner for 30 days (keys.js). A browser that can't make one
+  // which the same passkey prompt lets sign for the owner for 30 days (browserkeys.js). A browser that can't make one
   // (no Ed25519) still signs in, just without it.
   signing().then(([, keys]) => keys.forgetKey()).catch(() => {});
   // …and so does the unlocked diary key (diary.js): its locked copies stay with the site.
@@ -220,7 +220,7 @@ fingerprint or PIN. There's no password, and this link only works once.</p>
 }
 
 /**
- * Setting up signing (keys.js): the recovery code, made here in the browser and shown once, then one passkey
+ * Setting up signing (keyroutes.js): the recovery code, made here in the browser and shown once, then one passkey
  * prompt that signs the owner's first identity document and this browser's key together. Straight after a new site's
  * first passkey ("#setup": then on to its permissions, as afterPasskey), or at an older site's next sign-in. There's no
  * "Not now": without it the site can't reach anyone (app.js sends every page here until it's done).
@@ -278,7 +278,7 @@ ${dataScript("next", next)}`, `
 }
 
 /**
- * A new device, straight after making its passkey from a device link (keys.js): a device that already signs for the owner
+ * A new device, straight after making its passkey from a device link (keyroutes.js): a device that already signs for the owner
  * lets it, from Your devices; this page waits for that, then one prompt lets this browser sign, as at sign-in.
  */
 export function joinPage() {
@@ -318,7 +318,7 @@ Your devices and choose <b>Let it sign for you</b>.</p>
 }
 
 /**
- * Agreeing to move, on the old site (keys.js): a new site sent the owner here with a move request
+ * Agreeing to move, on the old site (keyroutes.js): a new site sent the owner here with a move request
  * its passkey signed (?move=…). One passkey prompt here signs the change of address, which waits 7 days; then back to
  * the new site, which carries on from there (move.js).
  */

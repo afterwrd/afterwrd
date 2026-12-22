@@ -1,4 +1,6 @@
-// The owner's keys (docs/signed-conversations.md, section 1). Three kinds live with this site:
+// The owner's keys: the routes and flows that set them up and change them (docs/signed-conversations.md, section 1).
+// Each kind is kept by a module of its own: the hosting key (hostingkey.js), the owner's identity chain (ownchain.js)
+// and their browser keys (browserkeys.js). Three kinds live with this site:
 // - the hosting key, the site's own (settings 'hosting_key', made on first use): it signs what the site does as host,
 //   and its calls to other sites, never anything as the owner. The owner can give the site a new one (the "hosting"
 //   change below), for when someone else may have had a copy: it's kept beside the old one ('hosting_key_next') and
@@ -42,143 +44,20 @@
 // browser sign (browser/start, browser/finish).
 //   GET  /_admin/keys/join           on the new device, after its passkey: waits to be let, then that prompt
 //   GET  /_admin/keys/signing        {passkeys, signing, thisSigns}: the owner's passkeys and which sign, for both pages
-import { checkDelegation, checkPasskeyProof, moveOf, parseIdentity, readIdentity } from "../signed/identitychain.js";
+import { checkDelegation, checkPasskeyProof, parseIdentity, readIdentity } from "../signed/identitychain.js";
 import { siteOrigin } from "../signed/sites.js";
-import { readChain, seenTimes } from "../signed/identities.js";
-import { makeStamp, stampKept } from "../signed/recordcheck.js";
+import { stampKept } from "../signed/recordcheck.js";
 import { readChallenge, safeNext, spendChallenge, withChallenge } from "./auth.js";
-import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, newKeyPair, signAs } from "../../public/static/signed.js";
+import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, signAs } from "../../public/static/signed.js";
+import { heldHostingKeys, hostingKey, newHostingKey } from "./hostingkey.js";
+import { DELEGATION_SECONDS, delegationFits, holdsKey, keepDelegation, loginDelegation, ownDelegation, rememberOwn, sentDelegation } from "./browserkeys.js";
+import { appendDocument, nextDocument, proofFrom } from "./ownchain.js";
 import { htmlResponse, isId, json, now, randomToken, readJson } from "../base/util.js";
 import { later } from "../base/later.js";
 import { ownIdentity, ownMove, ownPerson } from "./owner.js";
 import { tellGroupsIdentity } from "../groups/membership.js";
 import { joinPage, keysPage, moveOutPage } from "../views/pages.js";
-import { getSetting, SETTING, setSetting, setSettingIfNone } from "../base/settings.js";
 import { logError } from "../base/errors.js";
-
-const DELEGATION_SECONDS = 30 * 86400; // as long as a session
-const PKCS8_PREFIX = "MC4CAQAwBQYDK2VwBCIEI"; // base64url of an Ed25519 PKCS #8 key's fixed first bytes, for a sanity check
-
-/** @type {{ privateKey: CryptoKey, publicKey: string, until: number | null } | null} the key in use, until when */
-let hosting = null;
-
-/** A hosting key kept in settings (PKCS #8, base64url) as {privateKey, publicKey (base64url)}. */
-async function readHostingKey(value) {
-  if (!String(value).startsWith(PKCS8_PREFIX)) throw new Error("The hosting key isn't readable.");
-  const pkcs8 = fromB64url(String(value));
-  const extractable = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, true, ["sign"]);
-  const { x } = /** @type {JsonWebKey} */ (await crypto.subtle.exportKey("jwk", extractable));
-  return { privateKey: await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, false, ["sign"]), publicKey: String(x) };
-}
-
-/**
- * The site's hosting key: {privateKey, publicKey (base64url)}, made on first use and kept in settings. While the owner's
- * "hosting" change waits, the new key is kept beside it ('hosting_key_next') and the old one signs; once the change is
- * in effect here, the new one takes the old one's place. A new key no change names (cancelled, or never signed) is
- * never used, and the next one made replaces it.
- */
-export async function hostingKey(env) {
-  if (hosting && (hosting.until === null || now() < hosting.until)) return hosting;
-  hosting = null;
-  const db = env.DB;
-  let stored = await getSetting(db, SETTING.hostingKey);
-  if (stored === null) {
-    const pair = await newKeyPair(true);
-    const pkcs8 = b64url(/** @type {ArrayBuffer} */ (await crypto.subtle.exportKey("pkcs8", pair.privateKey)));
-    await setSettingIfNone(db, SETTING.hostingKey, pkcs8).run();
-    stored = await getSetting(db, SETTING.hostingKey); // whichever won a race
-  }
-  const next = await getSetting(db, SETTING.hostingKeyNext);
-  let until = null;
-  if (next) {
-    const pair = await readHostingKey(next);
-    const { state } = (await ownIdentity(db)) ?? {};
-    if (state?.current.hosting === pair.publicKey) {
-      await db.batch([
-        db.prepare("UPDATE settings SET value = ? WHERE key = ?").bind(next, SETTING.hostingKey),
-        db.prepare("DELETE FROM settings WHERE key = ? AND value = ?").bind(SETTING.hostingKeyNext, next),
-      ]);
-      hosting = { ...pair, until: null };
-      return hosting;
-    }
-    if (state?.pending?.hosting === pair.publicKey) until = state.effectiveAt;
-  }
-  hosting = { ...(await readHostingKey(String(stored))), until };
-  return hosting;
-}
-
-/**
- * A new hosting key for the owner's "hosting" change (or a recovery's "devices", or a group's: groupidentity.js), kept
- * beside the one in use until the change takes effect (hostingKey). Returns its public half. Starting again before
- * signing makes another in its place.
- */
-export async function newHostingKey(env) {
-  const pair = await newKeyPair(true);
-  const pkcs8 = b64url(/** @type {ArrayBuffer} */ (await crypto.subtle.exportKey("pkcs8", pair.privateKey)));
-  await setSetting(env.DB, SETTING.hostingKeyNext, pkcs8).run();
-  hosting = null;
-  return (await readHostingKey(pkcs8)).publicKey;
-}
-
-/** The public halves of the hosting keys this site holds: the one in use and any new one waiting. */
-async function heldHostingKeys(env) {
-  const next = await getSetting(env.DB, SETTING.hostingKeyNext);
-  return [(await hostingKey(env)).publicKey, ...(next ? [(await readHostingKey(next)).publicKey] : [])];
-}
-
-
-/** A delegation for `browserKey` to sign for the owner from now for 30 days; null without an identity or a proper key. */
-export async function loginDelegation(env, url, browserKey) {
-  if (!isId(browserKey)) return null;
-  const person = await ownPerson(env.DB);
-  if (!person) return null;
-  return encode({ v: 2, kind: "delegation", person, key: browserKey, origin: url.origin, expires: now() + DELEGATION_SECONDS });
-}
-
-/**
- * A delegation a browser sent back (base64url): the bytes if it's one this site would have made (its owner, its
- * address, no longer than 30 days from now), null if not. The passkey's signature is checked by the caller.
- */
-export async function sentDelegation(env, url, text) {
-  const bytes = typeof text === "string" && text.length < 2048 ? fromB64url(text) : null;
-  const person = bytes && (await ownPerson(env.DB));
-  return person && delegationFits(bytes, url, person) ? bytes : null;
-}
-
-/**
- * Whether the browser asking for `bytes` (a delegation) holds the key it names: it signs the delegation itself, as
- * "delegation", with that key (`possession`). So a passkey only ever lets sign a key the browser it's used in has.
- */
-export async function holdsKey(bytes, possession) {
-  const key = bytes && decode(bytes)?.key;
-  return typeof key === "string" && typeof possession === "string" && checkAs("delegation", key, bytes, possession);
-}
-
-/** Whether a delegation's bytes are for `person`, at this site's address, for a browser key, for 30 days at most. */
-function delegationFits(bytes, url, person) {
-  const d = bytes && decode(bytes);
-  if (!d || d.v !== 2 || d.kind !== "delegation" || d.person !== person || d.origin !== url.origin || !isId(d.key)) return false;
-  return Number.isSafeInteger(d.expires) && d.expires <= now() + DELEGATION_SECONDS + 600 && d.expires >= now();
-}
-
-/**
- * Keeps a delegation once its passkey's proof checks against the owner's identity as it is now (so a passkey that
- * isn't the identity's, or has been removed from it, can sign in but not sign). Returns {person, expires} or null.
- */
-export async function keepDelegation(env, { bytes, proof, credentialId, sessionHash }) {
-  const own = await ownIdentity(env.DB);
-  if (!own) return null;
-  const key = await checkDelegation(bytes, proof, own.state, now());
-  if (!key) return null;
-  const { expires } = decode(bytes);
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM delegations WHERE expires_at < ?").bind(now()),
-    env.DB.prepare(`INSERT OR REPLACE INTO delegations (key, bytes, proof, credential_id, session_hash, expires_at, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(key, b64url(bytes), JSON.stringify(proof), credentialId, sessionHash, expires, now()),
-    rememberOwn(env, own.person, key, b64url(bytes), proof, expires),
-  ]);
-  return { person: own.person, expires };
-}
 
 /** /_admin/keys…: setting up signing. Signed in (app.js); POSTs come from this site's own pages (app.js checks). */
 export async function handleKeys(request, env, url, owner) {
@@ -271,24 +150,7 @@ async function finish(request, env, url, owner, { identity: identityText, delega
   return json({ person: state.id, expires });
 }
 
-/**
- * A copy of a delegation of the owner's, kept for good in known_delegations: once the browser key stops signing (signed
- * out, removed, or its 30 days over) its row in `delegations` goes, but readers still need it to check what it signed
- * before, and so does a site the owner moves to. It never lets the key sign here again (items.js lookupsFor).
- */
-function rememberOwn(env, person, key, bytes, proof, expires) {
-  return env.DB.prepare("INSERT OR REPLACE INTO known_delegations (key, person, bytes, proof, expires_at, learnt_at) VALUES (?, ?, ?, ?, ?, CAST(strftime('%s', 'now') AS INTEGER))")
-    .bind(key, person, bytes, JSON.stringify(proof), expires);
-}
-
 // --- changing the identity ------------------------------------------------------------------------------------------
-
-/** A passkey's proof from what the browser sent back (auth's credentialJSON) for `statements` under `nonce`. */
-export function proofFrom(response, nonce, statements) {
-  const r = response?.response ?? {};
-  return { credential: String(response?.id ?? ""), nonce, statements,
-    response: { authenticatorData: r.authenticatorData, clientDataJSON: r.clientDataJSON, signature: r.signature, ...(r.userHandle ? { userHandle: r.userHandle } : {}) } };
-}
 
 /**
  * The hosting key a change made here should carry: this site's own, while the identity is at this site's address. So
@@ -299,78 +161,14 @@ async function hostingFor(env, url, own) {
   return own.state.current.origin === url.origin ? (await hostingKey(env)).publicKey : own.state.current.hosting;
 }
 
-/** The next identity document after `own`'s last: `fields` over what's in effect now. */
-async function nextDocument(own, fields) {
-  const { current } = own.state;
-  return encode({ v: 2, kind: "identity", seq: own.chain.length, prev: await fingerprintOf("identity", own.chain.at(-1).bytes),
-    origin: current.origin, passkeys: current.passkeys, recovery: current.recovery, hosting: current.hosting, ...fields });
-}
-
 /**
- * Adds `entry` ({bytes, sig}) to the owner's identity (or, on a group's site, the group's) if the chain still reads
- * cleanly with it, and only if no one else added one meanwhile. Returns the identity as it reads now, or null. `tell`:
- * whether the owner's groups are told (not from a group's site: it's in none).
+ * After a change to the owner's identity: their groups are told, so each fetches it again now: a change of address
+ * starts its 7 days there when it starts for friends (who learn at their next ask), rather than when the new site first
+ * calls (membership.js). In the background where it can be.
  */
-export async function appendDocument(env, own, entry, { tell = true } = {}) {
-  // At this address, only a hosting key this site holds: one it couldn't sign with would cut it off from everyone.
-  const doc = parseIdentity(entry.bytes);
-  if (!doc || (doc.origin === own.state.current.origin && doc.hosting !== own.state.current.hosting
-    && !(await heldHostingKeys(env)).includes(doc.hosting))) return null;
-  const fp = await fingerprintOf("identity", entry.bytes);
-  const chain = [...own.chain, entry];
-  const at = now();
-  const state = await readChain(env.DB, chain, await seenTimes(env.DB, chain), at, { own: true });
-  if (!state || state.problem) return null;
-  const stored = JSON.stringify(chain.map(({ bytes, sig }) => ({ bytes: b64url(bytes), sig })));
-  const move = moveOf(state);
-  const [updated] = await env.DB.batch([
-    env.DB.prepare("UPDATE own_identity SET chain = ? WHERE id = 1 AND json_array_length(chain) = ?").bind(stored, own.chain.length),
-    env.DB.prepare("INSERT OR IGNORE INTO identity_seen (fp, first_seen) VALUES (?, ?)").bind(fp, at),
-    // Where the owner is moving (or has moved), kept beside it so friends' calls can be told cheaply (calls.js).
-    env.DB.prepare("UPDATE own_identity SET moving_to = ?, moving_at = ? WHERE id = 1 AND json_array_length(chain) = ?")
-      .bind(move?.to ?? null, move?.at ?? null, chain.length),
-  ]);
-  if (!updated.meta.changes) return null;
-  hosting = null; // a new hosting key waiting: when it takes effect (hostingKey)
-  // Its groups are told, so each fetches it again now: a change of address starts its 7 days there when it starts for
-  // friends (who learn at their next ask), rather than when the new site first calls (membership.js).
-  if (tell) {
-    const telling = tellGroupsIdentity(env).catch(() => null);
-    if (!later(telling)) await telling;
-  }
-  return state;
-}
-
-/**
- * The owner's record `sent`, signed by a browser key that signs for them here now (the caller has checked), stamped by
- * this site as it passes it on: its hosting key's word that it did, now (recordcheck.js makeStamp). Readers check what
- * allowed the key at that time rather than at the host's word for when it took it (security review 2026-11 M2).
- * @template {{ record: string }} T @param {Env} env @param {T} sent @returns {Promise<T & { stamp: { at: number, sig: string } }>}
- */
-export async function stampOwnRecord(env, sent) {
-  const { privateKey } = await hostingKey(env);
-  return { ...sent, stamp: await makeStamp(privateKey, await fingerprintOf("record", fromB64url(sent.record)), now()) };
-}
-
-/**
- * The delegation allowing browser key `key` to sign for the owner here now, as it goes beside what that key signed
- * ({bytes, proof}); null if there is none, or it has run out (signing out ends one at once).
- * @param {D1Database} db @param {string} key
- */
-export async function ownDelegation(db, key) {
-  const row = await db.prepare("SELECT bytes, proof FROM delegations WHERE key = ? AND expires_at > ?").bind(key, now()).first();
-  return row ? { bytes: String(row.bytes), proof: JSON.parse(String(row.proof)) } : null;
-}
-
-/**
- * The delegation for browser key `key` as this site holds it, to pass on with what that key signed: the owner's, even one
- * that has stopped signing (rememberOwn keeps it), or one another site sent (items.js keepKnown). null if neither.
- * @param {D1Database} db @param {string} key
- */
-export async function heldDelegation(db, key) {
-  const row = await db.prepare("SELECT bytes, proof FROM delegations WHERE key = ?1 UNION ALL SELECT bytes, proof FROM known_delegations WHERE key = ?1 LIMIT 1")
-    .bind(key).first();
-  return row ? { bytes: String(row.bytes), proof: JSON.parse(String(row.proof)) } : null;
+async function tellGroups(env) {
+  const telling = tellGroupsIdentity(env).catch(() => null);
+  if (!later(telling)) await telling;
 }
 
 const waiting = (own) => own.state.pending
@@ -433,6 +231,7 @@ async function changeFinish(request, env, { doc: docText, response }) {
   if (!(await spendChallenge(env, nonce))) return json({ error: "That didn't work. Try again." }, 400);
   const state = await appendDocument(env, own, { bytes, sig: { passkey: proof } });
   if (!state) return json({ error: "Your passkey's signature didn't check, or something changed meanwhile. Try again." }, 400);
+  await tellGroups(env);
   return json({ ok: true, effectiveAt: state.effectiveAt });
 }
 
@@ -478,6 +277,7 @@ async function recoverFinish(env, { doc: docText, signature }) {
   }
   const state = await appendDocument(env, own, { bytes, sig });
   if (!state) return json({ error: "That isn't your recovery code, or something changed meanwhile." }, 400);
+  await tellGroups(env);
   return json({ ok: true, effectiveAt: state.effectiveAt });
 }
 

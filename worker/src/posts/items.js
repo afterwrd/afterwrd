@@ -41,7 +41,7 @@ export function lookupsFor(env) {
     },
     async delegationOf(key) {
       // The owner's keys only while they may sign here (signing out ends one at once); their keys that have stopped are
-      // kept in known_delegations only to pass on with what they signed before (keys.js rememberOwn).
+      // kept in known_delegations only to pass on with what they signed before (browserkeys.js rememberOwn).
       const mine = await env.DB.prepare("SELECT bytes, proof FROM delegations WHERE key = ?").bind(key).first()
         ?? await env.DB.prepare(`SELECT bytes, proof FROM known_delegations WHERE key = ?
           AND person != COALESCE((SELECT person FROM own_identity WHERE id = 1), '')`).bind(key).first();
@@ -141,7 +141,7 @@ async function checkNewPost(env, host, post, photos, audience = null) {
 export async function handleItems(request, env, url, owner) {
   const host = await ownHost(env);
   if (request.method !== "POST") return new Response("Not found", { status: 404 });
-  // Moved away (keys.js): nothing new here; its passkeys no longer sign for the owner anyway.
+  // Moved away (keyroutes.js): nothing new here; its passkeys no longer sign for the owner anyway.
   const gone = await ownMove(env.DB, url.origin);
   if (gone?.done) {
     const said = `You've moved to ${new URL(gone.to).host}: post there.`;

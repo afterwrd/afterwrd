@@ -13,7 +13,7 @@
 // else, so every value is checked as the Facebook import checks its own.
 //
 // A site with an identity moves with it. The identity comes first, by a signed change of address
-// that waits 7 days (movein.js, keys.js); then the download brings its signed posts and their lists too, every list
+// that waits 7 days (movein.js, keyroutes.js); then the download brings its signed posts and their lists too, every list
 // checked against that identity before anything is taken (POST /_admin/import/move/verify), and its friends, who are
 // identities now, with nothing secret about them, the diary's key locked with the recovery code, and the groups they're in
 // (each group follows them here once it sees their change of address in effect: groupmembers.js signedMember).

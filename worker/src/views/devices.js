@@ -10,9 +10,9 @@ function day(ts) {
   return ts ? new Date(ts * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
 }
 
-/** What a change to the owner's identity that's waiting does, in words (keys.js identitySummary). */
+/** What a change to the owner's identity that's waiting does, in words (keyroutes.js identitySummary). */
 export function identityChange(pending) {
-  // A move (keys.js): the passkeys change too, but the address is what matters.
+  // A move (keyroutes.js): the passkeys change too, but the address is what matters.
   if (pending.moving) return `you're moving to ${new URL(pending.moving).host}, and your new site's passkey will sign for you instead`
     + (pending.byRecovery ? " (asked with your recovery code)" : "");
   const parts = [
@@ -199,7 +199,7 @@ ${notifying.length ? html`<ul class="devices" id="notifying">
 </script>
 ${identity && html`${dataScript("signing-data", { identity, thisSigns, passkeys: passkeys.map((k) => k.id) })}
 <script type="module" nonce="${nonce()}">
-  // Changing the owner's identity (keys.js): a passkey that signs for them, or their recovery code, signs each change.
+  // Changing the owner's identity (keyroutes.js): a passkey that signs for them, or their recovery code, signs each change.
   // (The scripts' addresses are ours, written in as JSON: escaped, they wouldn't be.)
   import * as S from ${scriptJson(asset("/static/signed.js"))};
   import { passkeySigns } from ${scriptJson(asset("/static/passkey.js"))};

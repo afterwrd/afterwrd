@@ -89,7 +89,10 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 **`owner/`: the owner.** Signing in, devices, keys, recovery and their phone.
 - `auth.js`: passkey sign-in, sessions, and `safeNext`/`backTo` for every redirect.
 - `admin.js`: the owner's area (`/_admin`): Your devices, and the routes behind it.
-- `keys.js`: the owner's keys: the hosting key, browser keys, and changes to the identity.
+- `keyroutes.js`: the owner's keys: the routes and flows that set them up and change them (`/_admin/keys…`).
+- `hostingkey.js`: the site's hosting key: made, read, replaced, and stamping what the owner sends with it.
+- `browserkeys.js`: the owner's browser keys (delegations): made at sign-in, checked in order, kept.
+- `ownchain.js`: the owner's identity chain (and a group site's): the next document, and adding one.
 - `owner.js`: who the owner is, as this site keeps it: the readers every request leans on.
 - `ownerheader.js`: the owner as the header on their own pages shows them (`headerMe`), for every owner page.
 - `recover.js`: getting back in without a passkey, through the Cloudflare account.

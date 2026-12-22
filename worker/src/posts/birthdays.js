@@ -16,7 +16,8 @@ import { b64url, checkAs, decode, encode, fromB64url } from "../../public/static
 import { makeRecord } from "../../public/static/records.js";
 import { checkDelegation } from "../signed/identitychain.js";
 import { keptStamp, stampKept } from "../signed/recordcheck.js";
-import { hostingKey, ownDelegation } from "../owner/keys.js";
+import { hostingKey } from "../owner/hostingkey.js";
+import { ownDelegation } from "../owner/browserkeys.js";
 import { today } from "./calendar.js";
 import { isId, now, Refusal } from "../base/util.js";
 import { getSetting, SETTING, setSetting } from "../base/settings.js";

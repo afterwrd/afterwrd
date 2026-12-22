@@ -12,7 +12,7 @@
 //
 // A new key for the group's site (security review 2026-12 A1): anyone who could once read the group's storage (someone
 // in its owner's Cloudflare account) may have kept a copy of its hosting key, and could act as the group with it. As
-// for a person's site (keys.js "hosting"), the group's site makes a new key, keeps it beside the one in use, and names
+// for a person's site (keyroutes.js "hosting"), the group's site makes a new key, keeps it beside the one in use, and names
 // it in its next identity document, which the owner's passkey signs. It takes effect after 7 days.
 // The owner's site:
 //   POST /_groups/<id>/key/start         -> {nonce, doc, allow}: the group's next document, from the group's site
@@ -23,7 +23,8 @@
 //                                        owner's identity as their site has it now -> {effectiveAt}
 import { learnIdentity, parseChain } from "../signed/identities.js";
 import { parseIdentity, readIdentity } from "../signed/identitychain.js";
-import { appendDocument, hostingKey, newHostingKey, proofFrom } from "../owner/keys.js";
+import { appendDocument, proofFrom } from "../owner/ownchain.js";
+import { hostingKey, newHostingKey } from "../owner/hostingkey.js";
 import { readChallenge, spendChallenge, withChallenge } from "../owner/auth.js";
 import { callSite } from "../signed/sites.js";
 import { bodyBytes, bodyJson, callFriend, siteCalling } from "../signed/calls.js";
@@ -136,7 +137,7 @@ export async function groupNewKey(env, member, body, finish) {
   const owner = ownerChain && (await learnIdentity(env, ownerChain, { from: String(member.origin) }));
   if (!owner || owner.problem || owner.id !== current.owner || owner.id !== member.identity) return { error: "That isn't the owner's identity.", status: 400 };
   // appendDocument: only a hosting key this site holds, and only if the owner's passkey signed it.
-  const state = await appendDocument(env, own, { bytes, sig: { passkey: body.passkey } }, { tell: false });
+  const state = await appendDocument(env, own, { bytes, sig: { passkey: body.passkey } });
   if (!state || state.pending?.hosting !== doc.hosting) return { error: "Your passkey's signature didn't check, or something changed meanwhile. Try again.", status: 400 };
   return { ok: true, effectiveAt: state.effectiveAt };
 }

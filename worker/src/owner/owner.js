@@ -1,14 +1,14 @@
 // Who the owner is, as this site keeps it: the readers every request leans on, in one place. The owner's row is
-// `own_identity` (id 1; written only by keys.js, which holds the flows that change it): their person id, their chain of
+// `own_identity` (id 1; written only by keyroutes.js and ownchain.js, which hold the flows that change it): their person id, their chain of
 // signed identity documents, the profile a browser that signs for them last signed, and where they're moving to. Each
 // reader takes only the columns it needs, as the chain can be 200 documents.
 // Also: their profile picture and cover (profilePictures), the owner's signed profile (ownProfile), the owner's name, as the users table has it (ownerName), and what a
 // browser that signs for the owner should sign next (profileToSign).
-// (ownHost needs the hosting key, kept in keys.js, so this file and keys.js import each other; they only call
+// (ownHost needs the hosting key, kept in hostingkey.js, so this file and hostingkey.js import each other; they only call
 // each other's functions, never at start-up.)
 import { b64url, decode, encode, fromB64url } from "../../public/static/signed.js";
 import { readChain, seenTimes } from "../signed/identities.js";
-import { hostingKey } from "./keys.js";
+import { hostingKey } from "./hostingkey.js";
 import { callError } from "../signed/sites.js";
 import { now } from "../base/util.js";
 import { SETTING } from "../base/settings.js";

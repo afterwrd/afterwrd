@@ -246,7 +246,7 @@ async function ownerRoute(request, env, url, user, work) {
   const reading = request.method === "GET" || request.method === "HEAD";
   const [, top, rest] = url.pathname.split("/");
   // Until signing is set up the site has no identity, so it can't reach anyone: every page sends the owner to set it up
-  // first (keys.js), then on to where they were going. Setting up, moving in, Download everything and Update still open.
+  // first (keyroutes.js), then on to where they were going. Setting up, moving in, Download everything and Update still open.
   if (reading && !SIGNING_NOT_NEEDED.test(url.pathname) && !(await env.DB.prepare("SELECT 1 FROM own_identity WHERE id = 1").first())) {
     return Response.redirect(`${url.origin}/_admin/keys?next=${encodeURIComponent(url.pathname + url.search)}`, 302);
   }

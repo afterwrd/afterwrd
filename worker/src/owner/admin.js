@@ -6,7 +6,7 @@ import { handleBlocks } from "../friends/blocks.js";
 import { handleMutes } from "../friends/mutes.js";
 import { handleReportsAdmin } from "../groupsite/reports.js";
 import { handleSentAdmin } from "../friends/sentchecks.js";
-import { handleKeys, identitySummary } from "./keys.js";
+import { handleKeys, identitySummary } from "./keyroutes.js";
 import { handleItems } from "../posts/items.js";
 import { relayToFriend } from "../friends/friendcopies.js";
 import { relayLike } from "../posts/likes.js";
@@ -168,7 +168,7 @@ export async function signOutEverywhere(env, owner) {
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(owner.id),
     env.DB.prepare("DELETE FROM push_devices"),
     env.DB.prepare("UPDATE settings SET value = json_remove(value, '$.early') WHERE key = 'auto_update'"),
-    // No browser may sign for the owner here any more (keys.js) until it signs in again.
+    // No browser may sign for the owner here any more (browserkeys.js) until it signs in again.
     env.DB.prepare("DELETE FROM delegations"),
   ]);
 }
@@ -184,7 +184,7 @@ export async function deletePasskey(env, owner, credential) {
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND credential_id = ?").bind(owner.id, credential),
     // And notifications on any device that turned them on while signed in with it (push.js).
     env.DB.prepare("DELETE FROM push_devices WHERE credential_id = ?").bind(credential),
-    // And browser keys it allowed stop signing for the owner here (keys.js). Taking it out of the owner's identity, so
+    // And browser keys it allowed stop signing for the owner here (browserkeys.js). Taking it out of the owner's identity, so
     // other sites stop believing it too, is a signed change that waits 7 days (docs/signed-conversations.md, 2d).
     env.DB.prepare("DELETE FROM delegations WHERE credential_id = ?").bind(credential),
     // And the diary's key locked for it (diary.js): no use without it.

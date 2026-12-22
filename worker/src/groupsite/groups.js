@@ -48,7 +48,7 @@ import { clearUp, roleProofs } from "./grouphost.js";
 import pkg from "../../package.json";
 import { groupLinkPage, messagePage } from "../views/pages.js";
 import { answered, cleanName, cleanText, DAY, htmlResponse, json, now, randomToken, readJson, sameSecret, sha256Hex } from "../base/util.js";
-import { hostingKey } from "../owner/keys.js";
+import { hostingKey } from "../owner/hostingkey.js";
 import { groupNewKey, setGroupIdentity } from "./groupidentity.js";
 import { callMember, groupOwner, groupSelf, identityAgain, signedMember, signedMembers, takeJoin, takeMemberRecord, waitingAnswer } from "./groupmembers.js";
 import { outbox } from "../base/objects.js";

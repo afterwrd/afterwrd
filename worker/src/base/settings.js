@@ -8,7 +8,7 @@
 
 /** Every key in the `settings` table, by what it holds. */
 export const SETTING = {
-  // The site's own keys and secrets (keys.js, auth.js, share.js, push.js, reports.js)
+  // The site's own keys and secrets (hostingkey.js, auth.js, share.js, push.js, reports.js)
   hostingKey: "hosting_key", hostingKeyNext: "hosting_key_next", challengeKey: "challenge_key", mediaKey: "media_key",
   pushVapid: "push_vapid", reportSalt: "report_salt",
   // What the owner chose

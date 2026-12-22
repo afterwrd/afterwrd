@@ -95,7 +95,7 @@ async function refetchLater(env, person, origin) {
 
 /**
  * POST /_group/member/identity {length}: a member's site saying their identity has changed (a passkey, their recovery
- * code, a change of address: keys.js), and how many documents it has now. If that's more than this site knows, it's
+ * code, a change of address: keyroutes.js), and how many documents it has now. If that's more than this site knows, it's
  * fetched again from where they are, so a change of address starts its 7 days here when it starts for their friends,
  * not when their new site first calls. (Each call counts towards their allowance here: signedMember.)
  * @param {Env} env @param {Row<"group_members">} member @param {unknown} body

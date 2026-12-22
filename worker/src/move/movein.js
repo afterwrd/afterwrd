@@ -1,5 +1,5 @@
 // Moving a site with its identity (docs/signed-conversations.md): the new site's side, and the old site's answer to it
-// (answerNewSite, POST /_p/moved). The old site's owner agreeing, and signing the change of address, is in keys.js; the
+// (answerNewSite, POST /_p/moved). The old site's owner agreeing, and signing the change of address, is in keyroutes.js; the
 // posts come afterwards with Download everything (move.js), which uses what's here to check them.
 //   POST /_admin/import/move/identity/start   {from} -> {nonce, request, allow}: a move request for this site's passkey
 //                                              to sign: this site's address, hosting key and that passkey
@@ -20,7 +20,8 @@ import { checkList, CHECKPOINT, signHead } from "../signed/lists.js";
 import { makeRules } from "../groupsite/memberrules.js";
 import { checkPasskeyProof, moveOf } from "../signed/identitychain.js";
 import { checkProfile, confirmFrom, fetchServed, identityState, learnIdentity, noteSeen, parseChain, readChain, seenTimes } from "../signed/identities.js";
-import { hostingKey, proofFrom } from "../owner/keys.js";
+import { hostingKey } from "../owner/hostingkey.js";
+import { proofFrom } from "../owner/ownchain.js";
 import { bodyBytes, bodyJson } from "../signed/calls.js";
 import { checkCall, signCall } from "../signed/signedcalls.js";
 import { recordOf } from "../../public/static/records.js";

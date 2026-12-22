@@ -11,7 +11,7 @@ import { profilePictures, profileToSign } from "./owner.js";
 export async function headerMe(db, owner) {
   const [pictures, signProfile, signBirthday] = await Promise.all([profilePictures(db), profileToSign(db, owner), birthdayToSign(db, { renew: true })]);
   const picture = pictures.profile;
-  // signProfile: the owner's profile for this browser to sign in the background, when it needs signing (keys.js); and
+  // signProfile: the owner's profile for this browser to sign in the background, when it needs signing (keyroutes.js); and
   // signBirthday, their birthday say-so, likewise (birthdays.js).
   return { name: owner.name, picture: picture ? `/files/${picture.thumb_hash ?? picture.hash}` : null, signProfile, signBirthday };
 }

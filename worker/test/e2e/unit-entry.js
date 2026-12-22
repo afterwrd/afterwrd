@@ -28,7 +28,8 @@ export { checkDelegation, checkPasskeyProof, forked, readIdentity, SLOW_SECONDS 
 export { checkCall, signCall, CLOCK_SECONDS } from "../../src/signed/signedcalls.js";
 export { checkProfile, parseChain } from "../../src/signed/identities.js";
 // What keys.mjs tests of a new hosting key (keys.js; security review 2026-12 A1).
-export { handleKeys, hostingKey, identitySummary } from "../../src/owner/keys.js";
+export { handleKeys, identitySummary } from "../../src/owner/keyroutes.js";
+export { hostingKey } from "../../src/owner/hostingkey.js";
 export { ownIdentity } from "../../src/owner/owner.js";
 // What lists.mjs tests (afterwrd 2).
 export { makeRecord, parseRecord, recordOf } from "../../public/static/records.js";

@@ -46,7 +46,7 @@ const RECORDS_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/records$
 // --- loading a group for its pages -----------------------------------------------------------------------------------------
 
 /**
- * Tells every group the owner's in that their identity has changed (keys.js appendDocument: a passkey, the recovery
+ * Tells every group the owner's in that their identity has changed (ownchain.js appendDocument: a passkey, the recovery
  * code, a change of address or its cancelling), so each fetches it again from here (groupmembers.js identityAgain).
  * The first GROUPS_AT_ONCE now; any more from the outbox's alarm, as many at a time (a request may call only 50 other
  * sites on the free plan, so more than that at once would leave some never told: security review 2026-12, C5c-08).

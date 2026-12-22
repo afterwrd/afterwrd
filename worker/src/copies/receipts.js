@@ -14,7 +14,7 @@ import { isBlocked } from "../friends/blocks.js";
 import { bodyJson, callFriend, knownCalling } from "../signed/calls.js";
 import { readThread } from "./readthread.js";
 import { checkProfile, identityState } from "../signed/identities.js";
-import { heldDelegation } from "../owner/keys.js";
+import { heldDelegation } from "../owner/browserkeys.js";
 import { checkHead, headOf } from "../signed/lists.js";
 import { keepNotice, photoTarget, tellMention } from "./notices.js";
 import { outbox } from "../base/objects.js";

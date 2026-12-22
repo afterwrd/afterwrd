@@ -9,7 +9,7 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import { createDeviceLink, DEVICE_LINK_SECONDS } from "./admin.js";
-import { holdsKey, keepDelegation, loginDelegation, sentDelegation } from "./keys.js";
+import { holdsKey, keepDelegation, loginDelegation, sentDelegation } from "./browserkeys.js";
 import { handleRecover, recovering, recoveryDone } from "./recover.js";
 import { deviceLinkPage, loginPage, messagePage, setupPage, signOutPage } from "../views/pages.js";
 import { fromBase64Url, htmlResponse, json, now, randomToken, readCookie, sameSecret, sha256Hex, toBase64Url, readJson } from "../base/util.js";
@@ -171,13 +171,13 @@ async function registerVerify(request, env, url, { token, response }) {
   ]);
   // The first passkey is the end of a new site's setup: the page goes on to its permissions (setupPermissionsPage).
   const first = /** @type {{ n: number } | undefined} */ (count.results?.[0])?.n === 1;
-  // signing: the owner has an identity, so this device's page goes on to be let sign for them (keys.js joinPage).
+  // signing: the owner has an identity, so this device's page goes on to be let sign for them (keyroutes.js joinPage).
   return startSession(env, link.user_id, json({ ok: true, first, signing: !first && !recovery && (await hasIdentity(env.DB)) }), credential.id);
 }
 
 // --- sign-in ---------------------------------------------------------------
 
-// Signing in also lets this browser's key sign for the owner for 30 days (keys.js), in the same prompt:
+// Signing in also lets this browser's key sign for the owner for 30 days (browserkeys.js), in the same prompt:
 // the passkey signs a challenge made from the server's random nonce and the delegation's fingerprint, so a sign-in is
 // still single-use, and the delegation can be checked by anyone later. A site whose owner hasn't set up signing yet
 // (or a browser that didn't send a key) signs in as before, on the nonce alone.
@@ -197,7 +197,7 @@ async function loginVerify(request, env, url, { response, delegation: sent, poss
   if (!challenge) return json({ error: "The request timed out. Try again." }, 400);
   // The delegation the options gave, if any: the passkey signed the nonce and its fingerprint together.
   const delegation = sent === undefined ? null : await sentDelegation(env, url, sent);
-  // …and only for a key this browser holds (keys.js holdsKey).
+  // …and only for a key this browser holds (browserkeys.js holdsKey).
   if (sent !== undefined && (!delegation || !(await holdsKey(delegation, possession)))) return json({ error: "That didn't work. Try again." }, 400);
   const statements = delegation ? [await fingerprintOf("delegation", delegation)] : null;
   const stored = await env.DB.prepare(
@@ -227,7 +227,7 @@ async function loginVerify(request, env, url, { response, delegation: sent, poss
   if (!verified || !(await spendChallenge(env, challenge))) return json({ error: "The passkey couldn't be verified." }, 400);
   await env.DB.prepare("UPDATE credentials SET counter = ?, last_used_at = ? WHERE id = ?")
     .bind(authenticationInfo.newCounter, now(), stored.id).run();
-  // signing: this browser's key may now sign for the owner (keys.js). keys: "setup" when the owner hasn't set up
+  // signing: this browser's key may now sign for the owner (keyroutes.js). keys: "setup" when the owner hasn't set up
   // signing yet, so the page goes on to do it; "device" when this passkey isn't one of the identity's yet.
   let answer = { ok: true, signing: false, keys: delegation || (await hasIdentity(env.DB)) ? null : "setup" };
   return startSession(env, stored.user_id, json(answer), stored.id, async (sessionHash) => {
@@ -249,7 +249,7 @@ async function logout(request, env) {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(hash),
       env.DB.prepare("DELETE FROM push_devices WHERE session_hash = ?").bind(hash),
-      // And this browser's key stops signing for the owner here (keys.js).
+      // And this browser's key stops signing for the owner here (browserkeys.js).
       env.DB.prepare("DELETE FROM delegations WHERE session_hash = ?").bind(hash),
     ]);
   }
