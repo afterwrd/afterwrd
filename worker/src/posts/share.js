@@ -15,7 +15,7 @@ import { actorId, iso, mediaObject, postId } from "../../public/static/activity.
 import { mediaSet } from "../pages/facebook.js";
 import { profilePictures } from "../owner/owner.js";
 import { fromBase64Url, isId, now, randomToken, toBase64Url } from "../base/util.js";
-import { getSetting, getSettingStatement, SETTING, setSettingIfNone } from "../base/settings.js";
+import { getSetting, getSettingStatement, SETTING, setSetting, setSettingIfNone } from "../base/settings.js";
 import { friendSql, memberSql } from "../copies/predicates.js";
 
 const POSTS_PAGE = 30;
@@ -326,4 +326,12 @@ export async function sharePhoto(env, site, hash, peer) {
     ...neighbours,
     "afterwrd:postedWith": post ? (await notes(env, site, [post], peer))[0] : undefined,
   };
+}
+
+/** "Friends can see" on Memories (POST /_admin/friends-see): which of the Facebook download's Posts and Photos are shown. */
+export async function chooseFriendsSee(request, env, url) {
+  const form = await request.formData().catch(() => new FormData());
+  const chosen = ["posts", "photos"].filter((s) => form.getAll("friends").includes(s));
+  await setSetting(env.DB, SETTING.friendsSee, JSON.stringify(chosen)).run();
+  return Response.redirect(`${url.origin}/memories`, 303);
 }

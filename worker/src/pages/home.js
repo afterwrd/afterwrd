@@ -8,7 +8,7 @@ import { checkSentReports, openCount } from "../groupsite/reports.js";
 import { ownItems, ownLabels } from "./items.js";
 import { latestComments } from "./notifications.js";
 import * as groupcopies from "../groups/groupcopies.js";
-import { newDevices } from "../owner/admin.js";
+import { newDevices } from "../owner/devices.js";
 import { identitySummary } from "../owner/keyroutes.js";
 import { recoveredHere } from "../owner/recover.js";
 import { newPushDevices, pushKey } from "../owner/push.js";
@@ -23,7 +23,7 @@ import { forgetPeople } from "../signed/identities.js";
 import { busyAccount } from "../base/allowances.js";
 import { HOME_PAGE, PAGE_SIZE, all, pageNumber, together } from "./data.js";
 import { onThisDay } from "./facebook.js";
-import { getSetting, getSettingStatement, SETTING } from "../base/settings.js";
+import { getSetting, getSettingStatement, SETTING, setSetting } from "../base/settings.js";
 import { ownMove } from "../owner/owner.js";
 import { friendAskingSql, friendSql, isQuiet, isWaitingForThem } from "../copies/predicates.js";
 import { introductionsToShow } from "../friends/introductions.js";
@@ -222,4 +222,16 @@ function startAfterHome(ctx) {
   background(env, work, "Forgetting people nobody brought", forgetPeople(env));
   // …and what the owner has raised with friends or groups' admins, and what became of it (reports.js), hourly at most.
   background(env, work, "Checking what was reported", checkSentReports(env, origin));
+}
+
+/**
+ * "Put it away" on Home's line about friends' sites not answering or without an identity yet (POST
+ * /_admin/notices/friends-away): away until that changes.
+ */
+export async function putFriendsAway(request, env, url) {
+  const fp = String((await request.formData().catch(() => null))?.get("fp") ?? "");
+  if (/^[mu]\d{1,12}(,[mu]\d{1,12}){0,999}$/.test(fp)) {
+    await setSetting(env.DB, SETTING.friendsStatusAway, fp).run();
+  }
+  return Response.redirect(`${url.origin}/`, 303);
 }

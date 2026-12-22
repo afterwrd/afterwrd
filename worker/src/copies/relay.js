@@ -3,7 +3,7 @@
 // record is checked here first (signedToPass: theirs, for that host, of the kinds the route takes, signed by a browser
 // key whose delegation is kept here), then sent with that delegation, stamped and with the owner's signed name; what
 // was sent is kept in `sent` with the host's receipt (passOn, sentchecks.js keepSent). The owner's routes for it:
-//   POST /_admin/friend/<connection>/items/<id>/records   form: sent (JSON), back    (admin.js → relayFriendRecord)
+//   POST /_admin/friend/<connection>/items/<id>/records   form: sent (JSON), back    (admin.js → friendcopies.js relayToFriend)
 //   POST /_groups/<group>/items/<id>/records              form: sent (JSON), back    (membership.js → relayGroupRecord)
 //   (likes: likes.js relayLike; a group's members list: groupjoin.js; a new group post: groupcopies.js postSigned)
 import { isDuplicate } from "../signed/calls.js";

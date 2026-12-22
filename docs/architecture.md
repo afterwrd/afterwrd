@@ -92,7 +92,8 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `session.js`: the owner's sessions: the signed-in owner, starting one, signing out.
 - `challenge.js`: the single-use challenge a passkey signs, in a cookie this site signs.
 - `redirects.js`: `safeNext`/`backTo`, which every redirect from something sent goes through.
-- `admin.js`: the owner's area (`/_admin`): Your devices, and the routes behind it.
+- `admin.js`: the owner's area (`/_admin`): the table of its routes.
+- `devices.js`: Your devices: passkeys, device links, signing out everywhere, Home's new-device notice.
 - `keyroutes.js`: the owner's keys: the routes and flows that set them up and change them (`/_admin/keys…`).
 - `hostingkey.js`: the site's hosting key: made, read, replaced, and stamping what the owner sends with it.
 - `browserkeys.js`: the owner's browser keys (delegations): made at sign-in, checked in order, kept.
@@ -486,7 +487,7 @@ try {
 
 Examples: `createItem` (`items.js`), `choosePicture` / `editAlbum` / `deleteAlbum` (`photos.js`), `makeFriendLink` /
 `decideRequest` / `removeFriend` (`connect.js`), and the actions in `membership.js`, `events.js`, `checks.js` and
-`admin.js`.
+`devices.js`.
 
 What people write (posts, comments, edits, deletes, votes, answers, likes) is a record signed in their own browser
 (`public/static/ui/sign.js`, from a form's `data-sign` attributes) and sent as the form's `sent` field.

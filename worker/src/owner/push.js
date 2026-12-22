@@ -12,7 +12,7 @@
 //   POST /_push/devices/mentions {endpoint, mentions}: mentions buzz this device too, or only events
 //   POST /_push/devices/state    {endpoint}: whether this device has them on, and for mentions
 //   POST /_push/devices/renew    {old, endpoint, keys}: the device's push service gave it a new address (push-sw.js)
-// Each device is listed in Your devices (admin.js), where it can be turned off from anywhere; Home mentions a new one
+// Each device is listed in Your devices (devices.js), where it can be turned off from anywhere; Home mentions a new one
 // for 14 days, as it does a new passkey. A device goes when the passkey that was signed in when it said yes is
 // removed, when that session signs out, and on "Sign out everywhere".
 import { testingHere } from "../update/cloudflare.js";
@@ -128,6 +128,20 @@ export async function newPushDevices(db) {
 /** "That was me" on Home's notice. */
 export async function pushDevicesSeen(env) {
   await env.DB.prepare("UPDATE push_devices SET seen_at = ? WHERE seen_at IS NULL").bind(now()).run();
+}
+
+/** POST /_admin/notifications/<id>/forget (turning a device off from Your devices) and …/seen ("That was me" on Home). */
+export async function handleNotificationsAdmin(request, env, url) {
+  const forget = /^\/_admin\/notifications\/(\d+)\/forget$/.exec(url.pathname);
+  if (forget) {
+    await forgetDeviceById(env, forget[1]);
+    return Response.redirect(`${url.origin}/_admin`, 303);
+  }
+  if (url.pathname === "/_admin/notifications/seen") {
+    await pushDevicesSeen(env);
+    return Response.redirect(`${url.origin}/`, 303);
+  }
+  return new Response("Not found", { status: 404 });
 }
 
 /** Whether this device (by its push address) has notifications on here, with what preview, and for mentions too. */

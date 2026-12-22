@@ -9,7 +9,7 @@ import {
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
-import { createDeviceLink, DEVICE_LINK_SECONDS } from "./admin.js";
+import { createDeviceLink, DEVICE_LINK_SECONDS } from "./devices.js";
 import { holdsKey, keepDelegation, loginDelegation, sentDelegation } from "./browserkeys.js";
 import { handleRecover, recovering, recoveryDone } from "./recover.js";
 import { deviceLinkPage, loginPage, messagePage, setupPage, signOutPage } from "../views/pages.js";

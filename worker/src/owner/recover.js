@@ -14,7 +14,7 @@
 //                                  passkeys can't sign in; when it's used, they're removed (auth.js registerVerify).
 // The token is used for those few calls and then dropped. Anyone can start this (and learn its PKCE secret, as it's in
 // the cookie they're given), which is why the proof has to be a change, not a read.
-import { createDeviceLink, DEVICE_LINK_SECONDS } from "./admin.js";
+import { createDeviceLink, DEVICE_LINK_SECONDS } from "./devices.js";
 import { macOf, macOk } from "./challenge.js";
 import { releaseLock, takeLock } from "../update/auto.js";
 import { cloudflareReader } from "../update/cloudflare.js";
