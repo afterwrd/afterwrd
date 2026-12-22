@@ -22,7 +22,7 @@
 //
 // And the owner's forms on their own site (handleReportsAdmin): POST /_admin/reports/send tells a friend or a group's
 // admins; POST /_admin/reports/leave leaves one that's about the owner's own space.
-import { backPath } from "../owner/auth.js";
+import { backPath } from "../owner/redirects.js";
 import { callFriend } from "../signed/calls.js";
 import { listEntries } from "../signed/listhost.js";
 import { readLimited } from "../signed/sites.js";

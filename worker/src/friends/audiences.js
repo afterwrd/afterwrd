@@ -6,7 +6,7 @@
 // a list never shows them old posts: that would widen what the owner signed.
 import { queueChangeNotes } from "../copies/notes.js";
 import { htmlResponse, now, Refusal } from "../base/util.js";
-import { backPath } from "../owner/auth.js";
+import { backPath } from "../owner/redirects.js";
 import { messagePage } from "../views/pages.js";
 import { friendSql } from "../copies/predicates.js";
 

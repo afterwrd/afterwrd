@@ -6,7 +6,7 @@ import { friendSource } from "../copies/sources.js";
 import { pullItems, refreshLinks } from "../friends/friendpull.js";
 import { loadThread, ownItem, ownItemsWhere } from "./items.js";
 import { thread as itemComments } from "../posts/itemlist.js";
-import { safeNext } from "../owner/auth.js";
+import { safeNext } from "../owner/redirects.js";
 import { peopleShown } from "../signed/names.js";
 import { all, first } from "./data.js";
 import { comments, eventFile, photoComments, recountPoll } from "./thread.js";

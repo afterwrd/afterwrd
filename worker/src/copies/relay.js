@@ -14,7 +14,7 @@ import { keepSent, willRetry } from "../friends/sentchecks.js";
 import { queueReceipts } from "./receipts.js";
 import { callSource } from "./sources.js";
 import { ANSWERS } from "../posts/calendar.js";
-import { backTo } from "../owner/auth.js";
+import { backTo } from "../owner/redirects.js";
 import { messagePage } from "../views/pages.js";
 import { recordOf } from "../../public/static/records.js";
 import { decode, fromB64url } from "../../public/static/signed.js";
@@ -134,7 +134,7 @@ export async function relayRecord(env, origin, src, id, sent) {
 }
 
 /**
- * The start of an owner's form that carries a signed record (`sent`, JSON): where to go back to (auth.js backTo:
+ * The start of an owner's form that carries a signed record (`sent`, JSON): where to go back to (redirects.js backTo:
  * this site only), the record (null if none came, or it isn't JSON), and `refused(message)`, the page that says no.
  * @param {Request} request
  * @param {URL} url

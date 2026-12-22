@@ -47,7 +47,8 @@
 import { checkDelegation, checkPasskeyProof, parseIdentity, readIdentity } from "../signed/identitychain.js";
 import { siteOrigin } from "../signed/sites.js";
 import { stampKept } from "../signed/recordcheck.js";
-import { readChallenge, safeNext, spendChallenge, withChallenge } from "./auth.js";
+import { readChallenge, spendChallenge, withChallenge } from "./challenge.js";
+import { safeNext } from "./redirects.js";
 import { b64url, checkAs, decode, encode, fingerprintOf, fromB64url, signAs } from "../../public/static/signed.js";
 import { heldHostingKeys, hostingKey, newHostingKey } from "./hostingkey.js";
 import { DELEGATION_SECONDS, delegationFits, holdsKey, keepDelegation, loginDelegation, ownDelegation, rememberOwn, sentDelegation } from "./browserkeys.js";

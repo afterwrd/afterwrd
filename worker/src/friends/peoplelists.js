@@ -2,7 +2,7 @@
 // form to add someone or take them off. `table` is one of the two names below, never anything a person sends.
 //   POST /_admin/<table>                     form: person, name, back: add someone
 //   POST /_admin/<table>/<person>/<undo>     form: back: take them off
-import { backPath } from "../owner/auth.js";
+import { backPath } from "../owner/redirects.js";
 import { ID_PATTERN, isId } from "../base/util.js";
 import { ownPerson } from "../owner/owner.js";
 

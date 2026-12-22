@@ -25,7 +25,7 @@ import { learnIdentity, parseChain } from "../signed/identities.js";
 import { parseIdentity, readIdentity } from "../signed/identitychain.js";
 import { appendDocument, proofFrom } from "../owner/ownchain.js";
 import { hostingKey, newHostingKey } from "../owner/hostingkey.js";
-import { readChallenge, spendChallenge, withChallenge } from "../owner/auth.js";
+import { readChallenge, spendChallenge, withChallenge } from "../owner/challenge.js";
 import { callSite } from "../signed/sites.js";
 import { bodyBytes, bodyJson, callFriend, siteCalling } from "../signed/calls.js";
 import { b64url, encode, fingerprintOf, fromB64url } from "../../public/static/signed.js";

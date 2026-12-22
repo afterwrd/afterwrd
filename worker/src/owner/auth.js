@@ -1,4 +1,5 @@
-// Passkey sign-in, for the owner only. Your devices (or setup, or scripts/owner.mjs) makes a one-time link; opening
+// Passkey sign-in, for the owner only: the /_auth/ routes, first-run setup, registering a passkey and signing in.
+// Sessions are session.js's, the challenge challenge.js's, and where to go next redirects.js's. Your devices (or setup, or scripts/owner.mjs) makes a one-time link; opening
 // it registers a passkey on that device, which then signs in. Nothing here
 // needs a password or email.
 import { selfHosted, serverCommand } from "../base/hosting.js";
@@ -12,28 +13,14 @@ import { createDeviceLink, DEVICE_LINK_SECONDS } from "./admin.js";
 import { holdsKey, keepDelegation, loginDelegation, sentDelegation } from "./browserkeys.js";
 import { handleRecover, recovering, recoveryDone } from "./recover.js";
 import { deviceLinkPage, loginPage, messagePage, setupPage, signOutPage } from "../views/pages.js";
-import { fromBase64Url, htmlResponse, json, now, randomToken, readCookie, sameSecret, sha256Hex, toBase64Url, readJson } from "../base/util.js";
+import { fromBase64Url, htmlResponse, json, now, sameSecret, sha256Hex, toBase64Url, readJson } from "../base/util.js";
 import { b64url, fingerprintOf, statementsChallenge } from "../../public/static/signed.js";
-import { getSetting, SETTING, setSettingIfNone } from "../base/settings.js";
 import { hasIdentity } from "./owner.js";
+import { readChallenge, spendChallenge, withChallenge } from "./challenge.js";
+import { currentUser, logout, startSession } from "./session.js";
+import { safeNext } from "./redirects.js";
 import { logError } from "../base/errors.js";
 
-// __Host- cookies can only be set by this exact site, over HTTPS, for the whole site.
-const SESSION_COOKIE = "__Host-session";
-const CHALLENGE_COOKIE = "__Host-challenge";
-const SESSION_SECONDS = 30 * 24 * 3600;
-const CHALLENGE_SECONDS = 5 * 60;
-
-export async function currentUser(request, env) {
-  const token = readCookie(request, SESSION_COOKIE);
-  if (!token) return null;
-  return env.DB.prepare(
-    // session_credential: the passkey this device signed in with.
-    // session_hash: which session this is, so a device turned on for notifications here goes when it signs out (push.js).
-    `SELECT u.*, s.credential_id AS session_credential, s.token_hash AS session_hash FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = ? AND s.expires_at > ?`,
-  ).bind(await sha256Hex(token), now()).first();
-}
 
 export async function handleAuth(request, env, url) {
   if (request.method === "POST" && request.headers.get("Origin") !== url.origin) {
@@ -241,84 +228,6 @@ async function loginVerify(request, env, url, { response, delegation: sent, poss
   });
 }
 
-async function logout(request, env) {
-  const token = readCookie(request, SESSION_COOKIE);
-  if (token) {
-    // And a device that turned notifications on while signed in here stops getting them (push.js).
-    const hash = await sha256Hex(token);
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(hash),
-      env.DB.prepare("DELETE FROM push_devices WHERE session_hash = ?").bind(hash),
-      // And this browser's key stops signing for the owner here (browserkeys.js).
-      env.DB.prepare("DELETE FROM delegations WHERE session_hash = ?").bind(hash),
-    ]);
-  }
-  const response = htmlResponse(messagePage("You've signed out.", { href: "/_auth/login", label: "Sign in again" }));
-  response.headers.append("Set-Cookie", `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
-  // Nor should an hour's Cloudflare connection (cloudflare.js), for browsers that don't clear cookies below.
-  response.headers.append("Set-Cookie", "cf_token=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict");
-  // Photos are cached for a long time; on a shared computer they shouldn't outlive the session.
-  // And "storage": anything kept in this browser for the site, a service worker it didn't make included (security
-  // review 2026-11 M13). The site's own comes back on the next page; this device's notifications are off already.
-  response.headers.set("Clear-Site-Data", '"cache", "cookies", "storage"');
-  return response;
-}
-
-// --- challenges ----------------------------------------------------------------
-
-// A WebAuthn challenge travels in a signed cookie rather than the database, so strangers asking to sign in
-// cost nothing but a request. It's recorded only once a passkey has verified against it, which makes each
-// challenge single-use without letting anonymous requests write to the database.
-
-export async function withChallenge(env, purpose, challenge, response) {
-  const expires = now() + CHALLENGE_SECONDS;
-  const value = `${challenge}.${expires}.${await sign(env, `${purpose}.${challenge}.${expires}`)}`;
-  response.headers.append("Set-Cookie",
-    `${CHALLENGE_COOKIE}=${value}; Path=/; Max-Age=${CHALLENGE_SECONDS}; HttpOnly; Secure; SameSite=Strict`);
-  return response;
-}
-
-export async function readChallenge(request, env, purpose) {
-  const [challenge, expires, mac] = (readCookie(request, CHALLENGE_COOKIE) ?? "").split(".");
-  if (!challenge || !mac || !(Number(expires) > now())) return null;
-  return (await verify(env, `${purpose}.${challenge}.${expires}`, mac)) ? challenge : null;
-}
-
-/** Records a challenge as used; false if it already was (a replay). */
-export async function spendChallenge(env, challenge) {
-  const [, recorded] = await env.DB.batch([
-    env.DB.prepare("DELETE FROM used_challenges WHERE expires_at < ?").bind(now()),
-    env.DB.prepare("INSERT OR IGNORE INTO used_challenges (challenge, expires_at) VALUES (?, ?)")
-      .bind(challenge, now() + CHALLENGE_SECONDS),
-  ]);
-  return recorded.meta.changes === 1;
-}
-
-let signingKey = null;
-
-// One random key per site, made on first use and kept in the settings table.
-async function key(env) {
-  if (!signingKey) {
-    await setSettingIfNone(env.DB, SETTING.challengeKey, randomToken()).run();
-    const value = String(await getSetting(env.DB, SETTING.challengeKey));
-    signingKey = await crypto.subtle.importKey("raw", fromBase64Url(value), { name: "HMAC", hash: "SHA-256" }, false,
-      ["sign", "verify"]);
-  }
-  return signingKey;
-}
-
-/** An HMAC of `text` with this site's challenge key, for a cookie only it could have set (recover.js). */
-export async function sign(env, text) {
-  return toBase64Url(new Uint8Array(await crypto.subtle.sign("HMAC", await key(env), new TextEncoder().encode(text))));
-}
-
-export async function verify(env, text, mac) {
-  try {
-    return await crypto.subtle.verify("HMAC", await key(env), fromBase64Url(mac), new TextEncoder().encode(text));
-  } catch {
-    return false;
-  }
-}
 
 // --- storage ---------------------------------------------------------------
 
@@ -329,56 +238,3 @@ async function findDeviceLink(env, token) {
      WHERE l.token_hash = ? AND l.used_at IS NULL AND l.expires_at > ?`,
   ).bind(await sha256Hex(String(token)), now()).first();
 }
-
-/**
- * Starts a session for `userId` and sets its cookie on `response`. `then`, if given, runs once the session exists,
- * with its hash, and gives the response to send instead (its cookie is set on that).
- * @param {(sessionHash: string) => Promise<Response>} [then]
- */
-async function startSession(env, userId, response, credentialId, then) {
-  const token = randomToken();
-  // Not for a passkey from before a recovery through Cloudflare that's still waiting (recover.js), even if the sign-in
-  // began before it did: loginVerify's own check could be a moment too early.
-  const [, made] = await env.DB.batch([
-    env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now()),
-    env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at, credential_id) SELECT ?1, ?2, ?3, ?4
-      WHERE NOT EXISTS (SELECT 1 FROM settings s JOIN credentials c ON c.id = ?4 WHERE s.key = 'recovering'
-        AND json_extract(s.value, '$.until') > ?5 AND c.created_at <= json_extract(s.value, '$.at'))`)
-      .bind(await sha256Hex(token), userId, now() + SESSION_SECONDS, credentialId, now()),
-  ]);
-  if (!made.meta.changes) {
-    return json({ error: "Someone is getting back into your site without a passkey, so the passkeys from before can't sign in for the next hour." }, 403);
-  }
-  if (then) response = await then(await sha256Hex(token));
-  response.headers.append("Set-Cookie",
-    `${SESSION_COOKIE}=${token}; Path=/; Max-Age=${SESSION_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
-  return response;
-}
-
-// --- helpers ---------------------------------------------------------------
-
-// Only a path on this site, resolved the way the browser will resolve it: "/\evil.example" and "/\t/evil.example"
-// both look like paths but take browsers to another site. So does a path that resolves to "//…" ("/.//evil.example"):
-// browsers read that as another site's address.
-export function safeNext(next, url) {
-  if (!next) return "/";
-  let target;
-  try {
-    target = new URL(next, url.origin);
-  } catch {
-    return "/";
-  }
-  if (target.origin !== url.origin || target.pathname.startsWith("/_auth/") || /^\/[/\\]/.test(target.pathname)) return "/";
-  return target.pathname + target.search + target.hash;
-}
-
-/** Where a form's `back` field says to go back to, as a path on this site: `safeNext` is the only thing that reads it. */
-export function backPath(form, url, fallback = "/") {
-  return safeNext(String(form.get("back") ?? fallback), url);
-}
-
-/** The same, as a URL on this site (to set a hash on, or to send the person on to). */
-export function backTo(form, url, fallback = "/") {
-  return new URL(backPath(form, url, fallback), url.origin);
-}
-

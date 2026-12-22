@@ -88,7 +88,10 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `names.js`: names as the owner here knows people, and for those who wrote on the owner's items (`namesFor`).
 
 **`owner/`: the owner.** Signing in, devices, keys, recovery and their phone.
-- `auth.js`: passkey sign-in, sessions, and `safeNext`/`backTo` for every redirect.
+- `auth.js`: passkey sign-in: the `/_auth/` routes, first-run setup, registering a passkey, signing in.
+- `session.js`: the owner's sessions: the signed-in owner, starting one, signing out.
+- `challenge.js`: the single-use challenge a passkey signs, in a cookie this site signs.
+- `redirects.js`: `safeNext`/`backTo`, which every redirect from something sent goes through.
 - `admin.js`: the owner's area (`/_admin`): Your devices, and the routes behind it.
 - `keyroutes.js`: the owner's keys: the routes and flows that set them up and change them (`/_admin/keys…`).
 - `hostingkey.js`: the site's hosting key: made, read, replaced, and stamping what the owner sends with it.
@@ -331,7 +334,7 @@ stay in each table.
 
 These hold everywhere. A change that moves one of them says so, and says how it still holds.
 
-- **Every redirect goes through `safeNext` or `backTo`** (`owner/auth.js`), so nothing can send the owner off the site.
+- **Every redirect goes through `safeNext` or `backTo`** (`owner/redirects.js`), so nothing can send the owner off the site.
 - **One `Origin` check**, in `app.js`: a POST, PUT or DELETE from anywhere else is refused before any handler runs.
 - **Other sites' data goes first, this site's own fields after** (`{ ...theirs, id }`), so nothing a friend's or a
   group's site sends can overwrite what this site decides.
@@ -467,7 +470,7 @@ function (exported only when another file calls it) that:
 - knows nothing about forms, redirects, pages or JSON.
 
 A thin **web wrapper** in each area reads the form or the JSON, calls the action, and turns the outcome into a
-response: usually a 303 redirect back (the form's `back` field, read only by `backTo` or `backPath` in `auth.js`, which call `safeNext`), a message page, or `{error}` as JSON. Anything
+response: usually a 303 redirect back (the form's `back` field, read only by `backTo` or `backPath` in `redirects.js`, which call `safeNext`), a message page, or `{error}` as JSON. Anything
 thrown that isn't a `Refusal` is a fault, and stays one.
 
 ```js

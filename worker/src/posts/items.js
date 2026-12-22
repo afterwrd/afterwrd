@@ -11,7 +11,7 @@ import { listEntries, takeRecord, tombstone } from "../signed/listhost.js";
 import { audienceOf, says, WITH_CONTENT } from "../../public/static/records.js";
 import { fingerprintOf } from "../../public/static/signed.js";
 import { MAX_POST_TEXT } from "../base/limits.js";
-import { backTo } from "../owner/auth.js";
+import { backTo } from "../owner/redirects.js";
 import { messagePage } from "../views/pages.js";
 import { cleanText, htmlResponse, ID_PATTERN, json, now, Refusal, readJson } from "../base/util.js";
 import { queueChangeNotes, queueCommentNote, queueItemNote } from "../copies/notes.js";

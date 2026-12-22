@@ -46,7 +46,7 @@ const views = { ...archiveViews, ...homeViews, ...friendViews, ...groupViews, ..
  * @property {any} env
  * @property {any} db the site's database (env.DB)
  * @property {URL} url
- * @property {any} user the signed-in owner (auth.js currentUser)
+ * @property {any} user the signed-in owner (session.js currentUser)
  * @property {any} work the request's waitUntil, for work after the answer (later.js)
  * @property {string} zone where the reader is, as near as Cloudflare can tell
  * @property {boolean} connected an hour's Cloudflare token from Connect (cloudflare.js), for groups

@@ -12,7 +12,7 @@ import * as groupcopies from "../groups/groupcopies.js";
 import { groupSource } from "../copies/sources.js";
 import { selfHosted, serverCommand } from "../base/hosting.js";
 import { now, withoutKeys } from "../base/util.js";
-import { safeNext } from "../owner/auth.js";
+import { safeNext } from "../owner/redirects.js";
 import { peopleShown } from "../signed/names.js";
 import { Problem, all, first } from "./data.js";
 import { ownHost } from "../owner/owner.js";

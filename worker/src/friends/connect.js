@@ -28,7 +28,7 @@
 //                      POST …/ask (origin, group, through or introduction, back), GET|POST …/<id>/introduce (to, note),
 //                      POST …/introductions/<n>/dismiss
 import { isBlocked } from "./blocks.js";
-import { backPath, safeNext } from "../owner/auth.js";
+import { backPath, safeNext } from "../owner/redirects.js";
 import { connectLinkPage, messagePage } from "../views/pages.js";
 import { callSite, linkTarget, siteOrigin } from "../signed/sites.js";
 import { cleanName, htmlResponse, json, now, pageData, randomToken, readJson, Refusal, sha256Hex } from "../base/util.js";

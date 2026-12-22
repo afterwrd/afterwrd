@@ -16,7 +16,7 @@ import { raised, REASONS } from "../groupsite/reports.js";
 import * as friend from "../move/facebookfriends.js";
 import { onCloudflare } from "../base/hosting.js";
 import { isId, now } from "../base/util.js";
-import { safeNext } from "../owner/auth.js";
+import { safeNext } from "../owner/redirects.js";
 import { peopleShown } from "../signed/names.js";
 import { FRIEND_PAGE, Problem, first, pageNumber } from "./data.js";
 import { fromGroup } from "./groups.js";

@@ -25,7 +25,7 @@
 // A group with no identity (one this site started whose setting up didn't finish) is never asked anything.
 import { entryOnList } from "../signed/listentry.js";
 import { relayLike } from "../posts/likes.js";
-import { backTo } from "../owner/auth.js";
+import { backTo } from "../owner/redirects.js";
 import { ALBUM_RE, MAX_ALBUM_TITLE, MAX_ALBUMS, MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES, MAX_PINNED } from "../base/limits.js";
 import { deleteGroupSite, startGroup } from "./groupsites.js";
 import { handleGroupIdentity } from "../groupsite/groupidentity.js";

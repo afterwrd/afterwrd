@@ -15,7 +15,7 @@
 // The token is used for those few calls and then dropped. Anyone can start this (and learn its PKCE secret, as it's in
 // the cookie they're given), which is why the proof has to be a change, not a read.
 import { createDeviceLink, DEVICE_LINK_SECONDS } from "./admin.js";
-import { sign, verify } from "./auth.js";
+import { macOf, macOk } from "./challenge.js";
 import { releaseLock, takeLock } from "../update/auto.js";
 import { cloudflareReader } from "../update/cloudflare.js";
 import { allowLink, allowPage, CODE_RE, donePage, exchangeCode, testingHere } from "../update/cloudflare.js";
@@ -51,7 +51,7 @@ async function start(request, env, url) {
   const { verifier, state, link } = await allowLink(`${url.origin}/_auth/recover/done`, RECOVER_SCOPES);
   // Lax, so the cookie comes along when the relay page sends the browser back here. Signed by this site, so finish
   // knows it started it before writing anything or taking the update lock (security review 2026-11 L15).
-  const mac = await sign(env, `recover.${state}.${verifier}`);
+  const mac = await macOf(env, `recover.${state}.${verifier}`);
   return withCookie(htmlResponse(allowPage("recover", link, url.host)),
     `${COOKIE}=${state}.${verifier}.${mac}; Path=/; Max-Age=${COOKIE_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
 }
@@ -59,7 +59,7 @@ async function start(request, env, url) {
 async function finish(request, env, url, body) {
   const [state, verifier, mac] = (readCookie(request, COOKIE) ?? "").split(".");
   const fail = (error, status = 400) => withCookie(json({ error }, status), CLEAR);
-  if (!state || !verifier || !mac || !(await verify(env, `recover.${state}.${verifier}`, mac))) return fail("This has expired. Start again from the sign-in page.");
+  if (!state || !verifier || !mac || !(await macOk(env, `recover.${state}.${verifier}`, mac))) return fail("This has expired. Start again from the sign-in page.");
   if (typeof body.state !== "string" || body.state !== state) return fail("That isn't the one this page started. Start again from the sign-in page.");
   if (typeof body.code !== "string" || !CODE_RE.test(body.code)) return fail("Cloudflare didn't send a code.");
   const owner = await env.DB.prepare("SELECT id FROM users LIMIT 1").first();

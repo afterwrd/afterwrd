@@ -61,7 +61,7 @@ function subscription(env, body, site) {
 
 /**
  * A device saying yes: its push address and keys, what it's called, and preview. `owner` is who's signed in
- * (auth.js currentUser): the passkey and session it's tied to. `site` is this site's address.
+ * (session.js currentUser): the passkey and session it's tied to. `site` is this site's address.
  */
 export async function addDevice(env, body, owner, site) {
   const { endpoint, p256dh, auth } = subscription(env, body, site);

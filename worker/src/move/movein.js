@@ -25,7 +25,7 @@ import { proofFrom } from "../owner/ownchain.js";
 import { bodyBytes, bodyJson } from "../signed/calls.js";
 import { checkCall, signCall } from "../signed/signedcalls.js";
 import { recordOf } from "../../public/static/records.js";
-import { readChallenge, spendChallenge, withChallenge } from "../owner/auth.js";
+import { readChallenge, spendChallenge, withChallenge } from "../owner/challenge.js";
 import { itemFromList } from "../posts/itemlist.js";
 import { siteOrigin } from "../signed/sites.js";
 import { b64url, decode, encode, fingerprintOf, fromB64url, utf8 } from "../../public/static/signed.js";
