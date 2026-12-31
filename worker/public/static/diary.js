@@ -13,7 +13,7 @@
 // and locking (data-diary-*).
 import { DIARY_DB } from "./browserkey.js";
 import { postJson } from "./post.js";
-import { b64url, concat, fromB64url, sha256, tagged, tidyRecoveryCode, recoveryKey, utf8 } from "./signed.js";
+import { b64url, concat, decode, fromB64url, sha256, tagged, tidyRecoveryCode, recoveryKey, utf8 } from "./signed.js";
 
 const AES = { name: "AES-GCM", length: 256 };
 // What every passkey is asked for its secret with: the same for every diary (the secret is the passkey's own).
@@ -172,7 +172,7 @@ export async function seal(key, entry) {
 export async function open(key, sealed) {
   try {
     const bytes = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64url(sealed.iv) }, key, fromB64url(sealed.data));
-    const entry = JSON.parse(new TextDecoder().decode(bytes));
+    const entry = decode(new Uint8Array(bytes));
     return { text: typeof entry.text === "string" ? entry.text : "", labels: Array.isArray(entry.labels) ? entry.labels.filter((l) => typeof l === "string") : [] };
   } catch { return null; }
 }

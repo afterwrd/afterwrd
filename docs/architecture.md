@@ -210,6 +210,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 **`move/`: downloads, imports and moving a site.**
 - `export.js`: Download everything: the rows, a page at a time, for the browser to zip.
 - `importer.js`: the Facebook import, sent by the browser a section at a time.
+- `uploads.js`: checking the rows either of these is sent, and putting them in their tables.
 - `move.js`: Bring everything over: another afterwrd site's download, taken in whole.
 - `movein.js`: moving a site with its identity: the new site's side, and the old site's answer.
 - `facebookfriends.js`: reading a friend's shared Facebook archive and albums from their site.

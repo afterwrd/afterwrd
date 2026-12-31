@@ -20,49 +20,58 @@ const PAGE = 1000;
 const POST_COLUMNS = "id, key, source, created_at, kind, title, text, target_id, group_name, link_url, place_name, "
   + "place_address, latitude, longitude, fbid, edited_at, audience, mentions";
 
+/** The settings that are the owner's own choices: the rest are the site's keys, which stay (move.js settingOk says what each may hold). */
+export const MOVING_SETTINGS = ["sections", "friends_see", "profile_hash", "cover_hash", "birthday", "diary_check"];
+
+/**
+ * What Download everything gives: each table, its `columns`, and which rows (`where`; all if it doesn't say). `moves`:
+ * whether a site it moves to takes it in (move.js), or has it "check only", to check the rest by.
+ * To add a table: add it here; if it moves, say in move.js what its values may be (RULES, `longest`) and what they point
+ * at (POINTERS); and if people should be able to read it, make a document of it in public/static/export/main.js.
+ * @type {Record<string, { columns: string, where?: string, moves?: true | "check only" }>}
+ */
 export const TABLES = {
-  // The rest of settings are the site's own keys.
-  settings: { columns: "key, value", where: "key IN ('sections', 'friends_see', 'profile_hash', 'cover_hash', 'birthday', 'diary_check')" },
+  settings: { columns: "key, value", where: `key IN (${MOVING_SETTINGS.map((k) => `'${k}'`).join(", ")})`, moves: true },
   // Photos and albums, made on afterwrd and from the Facebook download (`source` says which), and Facebook's posts.
-  albums: { columns: "*" },
-  posts: { columns: POST_COLUMNS },
-  media: { columns: "*" },
+  albums: { columns: "*", moves: true },
+  posts: { columns: POST_COLUMNS, moves: true },
+  media: { columns: "*", moves: true },
   // Facebook's record of the owner's life there.
-  facebook_people: { columns: "*" },
-  facebook_post_tags: { columns: "*" },
-  facebook_comments: { columns: "*" },
-  facebook_reactions: { columns: "*" },
-  facebook_tagged_photos: { columns: "*" },
-  connections: { columns: "id, origin, name, created_at, connected_at, approved_at, identity", where: friendSql() },
+  facebook_people: { columns: "*", moves: true },
+  facebook_post_tags: { columns: "*", moves: true },
+  facebook_comments: { columns: "*", moves: true },
+  facebook_reactions: { columns: "*", moves: true },
+  facebook_tagged_photos: { columns: "*", moves: true },
+  connections: { columns: "id, origin, name, created_at, connected_at, approved_at, identity", where: friendSql(), moves: true },
   // the owner's signed posts and photos, the lists that prove what happened on them, what they've signed
   // and sent to friends' posts, and their identity (public anyway). No private keys: those never leave a device or site.
-  items: { columns: "*" },
-  item_photos: { columns: "*" },
+  items: { columns: "*", moves: true },
+  item_photos: { columns: "*", moves: true },
   // Who's invited to the owner's signed events, and whose invitation was taken back.
-  item_guests: { columns: "*" },
-  item_uninvited: { columns: "*" },
+  item_guests: { columns: "*", moves: true },
+  item_uninvited: { columns: "*", moves: true },
   // The owner's lists of friends, for who sees a post (audiences.js): theirs alone, like the friends on them.
-  friend_lists: { columns: "*" },
-  friend_list_members: { columns: "*" },
+  friend_lists: { columns: "*", moves: true },
+  friend_list_members: { columns: "*", moves: true },
   // Likes on the owner's posts and photos, as their friends signed them, and what the owner has liked (likes.js).
-  likes: { columns: "*" },
-  liked: { columns: "*" },
+  likes: { columns: "*", moves: true },
+  liked: { columns: "*", moves: true },
   // The diary's key, locked with the owner's recovery code (diary.js): a site it moves to can't open it without the code.
   // The copies locked with this site's passkeys stay: those passkeys work only here.
-  diary_keys: { columns: "kind, credential, wrapped, created_at", where: "kind = 'recovery'" },
-  lists: { columns: "*" },
-  list_pages: { columns: "*" },
-  sent: { columns: "*" },
+  diary_keys: { columns: "kind, credential, wrapped, created_at", where: "kind = 'recovery'", moves: true },
+  lists: { columns: "*", moves: true },
+  list_pages: { columns: "*", moves: true },
+  sent: { columns: "*", moves: true },
   own_identity: { columns: "person, chain" },
   // The browser keys behind everything signed here (public halves, and what allowed them), and the identities of
   // everyone who wrote any of it, so the download can be checked, and a site it moves to can check it (move.js).
-  known_delegations: { columns: "*" },
-  identities: { columns: "person, chain, profile" },
+  known_delegations: { columns: "*", moves: true },
+  identities: { columns: "person, chain, profile", moves: "check only" },
   // Groups: which. No keys (not `setup`, a group's setup code), and not
   // where a group they made has its Worker (script, account, database): a site they move to mustn't take a download's
   // word for what it may update or delete in their Cloudflare account.
   groups: { columns: "id, name, about, created_at, origin, remote_id, host_name, joined_at, role, here_anyone, "
-    + "identity, closed_at, closed_by, rules, off_home, labels", where: groupJoinedSql() },
+    + "identity, closed_at, closed_by, rules, off_home, labels", where: groupJoinedSql(), moves: true },
   friend_links: { columns: "connection_id, person_name" },
   users: { columns: "id, name" },
 };

@@ -20,18 +20,16 @@
 //   POST /_admin/import/move/identity/…   movein.js
 //   POST /_admin/import/move/verify       {about, after}: checks the next lists in the download -> {next}
 import { MAX_LIST_NAME } from "../friends/audiences.js";
-import { POST_KEY_RE } from "../../public/static/activity.js";
-import { SERVABLE_TYPES } from "../../public/static/import/schema.js";
 import { SECTIONS } from "../../public/static/import/select.js";
-import { TABLES } from "./export.js";
-import { insertStatements, literal } from "./importer.js";
+import { MOVING_SETTINGS, TABLES } from "./export.js";
+import { checkedValue, insertRows } from "./uploads.js";
 import { HASH_RE } from "../base/media.js";
 import { mediaStore } from "../base/objects.js";
 import { DATABASE } from "../base/migrate.js";
 import { siteOrigin } from "../signed/sites.js";
 import { headerMe } from "../owner/ownerheader.js";
-import { htmlResponse, isId, json, now, pageData, readJson, Refusal } from "../base/util.js";
-import { recountShared } from "../posts/share.js";
+import { htmlResponse, isId, json, pageData, readJson, Refusal } from "../base/util.js";
+import { FRIENDS_CAN_SEE, recountShared } from "../posts/share.js";
 import { writesCheck } from "./importer.js";
 import { movePage } from "../views/import.js";
 import { handleMoveIdentity, identityStatements, moveIn, sentOk, verifyLists } from "./movein.js";
@@ -42,33 +40,20 @@ import { MAX_GROUP_LABELS, readLabels } from "../../public/static/labels.js";
 import { logError } from "../base/errors.js";
 import { signingSetUp } from "../owner/owner.js";
 
-/** The tables that move, in the order they go in. */
-export const MOVED = ["settings", "albums", "posts", "media", "facebook_people", "facebook_post_tags", "facebook_comments",
-  "facebook_reactions", "facebook_tagged_photos"];
-// And with the identity: its signed posts and their lists, what the owner sent to friends' posts, their friends, and
-// the browser keys behind it all (checked before they're taken: movein.js).
-const SIGNED = ["items", "item_photos", "item_guests", "item_uninvited", "lists", "list_pages", "sent", "connections", "known_delegations",
-  "friend_lists", "friend_list_members", "likes", "liked", "diary_keys", "groups"];
-// Only to check the download by: the identities of everyone who wrote in it, learnt again here as they're met.
-const CHECK_ONLY = ["identities"];
-/** The tables a download brings. */
-const ALL = [...MOVED, ...SIGNED, ...CHECK_ONLY];
-// Only the owner's choices move from settings; the rest of it is the site's own keys, which the download hasn't got.
-const SETTINGS = ["sections", "friends_see", "profile_hash", "cover_hash", "birthday", "diary_check"];
+/** The tables that move (export.js TABLES says which). */
+const MOVED = Object.keys(TABLES).filter((t) => TABLES[t].moves === true);
+/** The tables a download brings: those, and what's only here to check them by (who wrote in it, learnt again as they're met). */
+const ALL = Object.keys(TABLES).filter((t) => TABLES[t].moves);
 // A site that has anything in these isn't new: moving would mix two sites together, and its rows would be replaced.
-const IN_USE = [...MOVED.filter((t) => t !== "settings"), "connections", "groups", "items", "lists", "sent"];
+const IN_USE = ["albums", "posts", "media", "facebook_people", "facebook_post_tags", "facebook_comments", "facebook_reactions",
+  "facebook_tagged_photos", "connections", "groups", "items", "lists", "sent"];
 // Checked again in the same transaction as the move itself, so nothing made in the meantime (in another tab) is lost.
 // (A chain of EXISTS, not one UNION: SQLite limits the terms in a compound SELECT.)
 const STILL_NEW = `SELECT CASE WHEN ${IN_USE.map((t) => `EXISTS (SELECT 1 FROM ${t})`).join(" OR ")} THEN json('not new') END`;
-const MAX_TEXT = 1_000_000; // the Facebook archive's own text (its posts can be long)
 const MAX_NAME = 100;
-const MAX_ID = 1e12; // as the Facebook import's ids (importer.js): room to spare, far inside JavaScript's safe integers
-// Times that are in the past by nature: none may be later than now (a comment dated 2099 would use up a friend's
-// allowance for good, limits counting what's recent), here or in the Facebook import (importer.js). A start, an end or a poll's closing time may be ahead.
-export const PAST_RE = /^(created|edited|replaced|voted|changed|cancelled|closed|taken)_at$|^last_modified$/;
 // Longest text a column may hold: as afterwrd lets it be written. Posts written here are checked as rows (rows()).
 // Looked up when used, not when this file starts: limits read from other files as it starts could be found before
-// they're set, if a change elsewhere altered the order files start in, and silently fall back to MAX_TEXT.
+// they're set, if a change elsewhere altered the order files start in, and silently fall back to the longest any text may be (uploads.js).
 const longest = (column) => ({ "connections.name": MAX_NAME, "friend_lists.name": MAX_LIST_NAME,
   "items.audience_label": MAX_LIST_NAME, "groups.name": MAX_GROUP_NAME, "groups.about": MAX_GROUP_ABOUT, "groups.rules": MAX_GROUP_RULES,
   "groups.host_name": MAX_NAME, "groups.labels": 1000,
@@ -103,7 +88,7 @@ export async function handleMove(request, env, url, owner) {
     }
     // How much it will write today (importer.js writesCheck): any table a download can bring.
     if (path === "/size") {
-      return json(await writesCheck(env, Object.fromEntries([...MOVED, ...SIGNED, ...CHECK_ONLY].map((t) => [t, true])), body));
+      return json(await writesCheck(env, Object.fromEntries(ALL.map((t) => [t, true])), body));
     }
     if (path === "/start") return json(await start(env, url, body.about));
     if (path === "/rows") return json(await rows(env, url, body));
@@ -116,6 +101,7 @@ export async function handleMove(request, env, url, owner) {
   return new Response("Not found", { status: 404 });
 }
 
+/** @type {(message: string) => never} */
 const refuse = (message) => { throw new Refusal(message); };
 
 /** Whether `about` (the download's site/about.json) can come here; returns where it's from. */
@@ -194,41 +180,31 @@ async function rows(env, url, { table, rows: list }) {
   }
   const info = await tableInfo(env, table);
   const names = info.map((c) => c.name);
-  const tuples = list.map((row) => {
+  const values = list.map((row) => {
     if (!row || typeof row !== "object" || Object.keys(row).some((k) => !names.includes(k))) {
       refuse(`The download's ${table} don't match this site's: is it from the same version of afterwrd?`);
     }
-    return `(${info.map((c) => literal(checked(env, table, c, row[c.name] ?? null))).join(", ")})`;
+    return info.map((column) => checked(env, table, column, row[column.name]));
   });
-  await env.DB.batch(insertStatements(`${table}_move`, names, tuples).map((s) => env.DB.prepare(s)));
+  await insertRows(env, `${table}_move`, names, values);
   return { ok: true };
 }
 
-/** A value from the download, if it suits its column; anything else stops the move. */
-function checked(env, table, { name, type, required, key }, value) {
+/** A value from the download, if it suits its column (uploads.js) and RULES; anything else stops the move. */
+function checked(env, table, { name, type, required, key }, given) {
   const bad = () => refuse(`The download has something unexpected in ${table}.${name}, so nothing was moved.`);
-  if (value === null) return required || key ? bad() : null;
-  if (type.startsWith("INTEGER")) {
-    if (!Number.isSafeInteger(value)) bad();
-    if ((name === "id" || name.endsWith("_id")) && (value < 1 || value > MAX_ID)) bad();
-    if (PAST_RE.test(name) && (value < 0 || value > now() + 600)) bad();
-  } else if (type.startsWith("REAL")) {
-    if (typeof value !== "number" || !Number.isFinite(value)) bad();
-  } else if (typeof value !== "string" || value.length > (longest(`${table}.${name}`) ?? MAX_TEXT)) bad();
-  const ok = RULES[`${table}.${name}`]?.(value, env) ?? true;
-  return ok ? value : bad();
+  const value = checkedValue({ table, name, type, required: required || key, longest: longest(`${table}.${name}`) }, given, bad);
+  const rule = RULES[`${table}.${name}`];
+  return value === null || !rule || rule(value, env) ? value : bad();
 }
 
 const isOrigin = (v, env) => siteOrigin(v, env) === v;
 const parsed = (v) => { try { return JSON.parse(v); } catch { return undefined; } };
 
-// Values that end up in addresses, links or code paths that trust them: the same shapes afterwrd itself makes.
+// Values that end up in addresses, links or code paths that trust them: the same shapes afterwrd itself makes. (The
+// photos' and Facebook posts' own are in uploads.js, with the import's.)
 const RULES = {
-  "settings.key": (v) => SETTINGS.includes(v),
-  "media.hash": (v) => HASH_RE.test(v),
-  "media.thumb_hash": (v) => HASH_RE.test(v),
-  "media.type": (v) => SERVABLE_TYPES.has(v),
-  "posts.key": (v) => POST_KEY_RE.test(v),
+  "settings.key": (v) => MOVING_SETTINGS.includes(v),
   // Only the Facebook import makes posts rows, and it replaces its own by this value: a row with another would never be replaced.
   "posts.source": (v) => v === "facebook",
   "media.source": (v) => v === "facebook" || v === "afterwrd",
@@ -259,7 +235,7 @@ const RULES = {
 /** The settings that moved must hold what afterwrd would put there. */
 function settingOk({ key, value }) {
   if (key === "sections") return Array.isArray(parsed(value)) && parsed(value).every((s) => SECTIONS.includes(s));
-  if (key === "friends_see") return Array.isArray(parsed(value)) && parsed(value).every((s) => s === "posts" || s === "photos");
+  if (key === "friends_see") return Array.isArray(parsed(value)) && parsed(value).every((s) => FRIENDS_CAN_SEE.includes(s));
   // The owner's birthday choice (birthdays.js): their signed say-so is made again on the new site.
   if (key === "birthday") {
     const b = parsed(value);
@@ -291,9 +267,9 @@ async function finish(env, url, about) {
 
   // One transaction: if anything doesn't fit (a row the tables refuse), none of it happened.
   const statements = [];
-  for (const table of ALL.filter((t) => !CHECK_ONLY.includes(t))) {
+  for (const table of MOVED) {
     const names = (await tableInfo(env, table)).map((c) => c.name);
-    statements.push(table === "settings" ? `DELETE FROM settings WHERE key IN (${SETTINGS.map(literal).join(", ")})` : `DELETE FROM ${table}`);
+    statements.push(table === "settings" ? `DELETE FROM settings WHERE ${TABLES.settings.where}` : `DELETE FROM ${table}`);
     statements.push(`INSERT INTO ${table} (${names.join(", ")}) SELECT ${names.join(", ")} FROM ${table}_move`);
   }
   // Only if every list was checked as it now is (movein.js); the identity becomes this site's.

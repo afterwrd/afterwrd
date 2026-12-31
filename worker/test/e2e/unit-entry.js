@@ -9,6 +9,7 @@
 export { parseMedia, signedLink } from "../../src/move/facebookfriends.js";
 export { callSite, siteOrigin } from "../../src/signed/sites.js";
 export { busyText, busyUntil, isBehind, isDuplicate } from "../../src/signed/calls.js";
+export { checkedValue } from "../../src/move/uploads.js";
 export { cleanEvent, icsFile, readEventForm } from "../../src/posts/calendar.js";
 export { cloudflareReader, cloudflareWriter } from "../../src/update/cloudflareapi.js";
 export { findWorker, loadRelease } from "../../src/update/deploy.js";

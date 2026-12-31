@@ -2,7 +2,7 @@
 // for Cloudflare's runtime) into $OUT/bundle.mjs. (Friends' signed posts and comments are checked against their
 // signatures and lists: lists.mjs, and between real sites in feed.mjs.)
 import { pathToFileURL } from "node:url";
-const { linkify, photoDelete, callSite, busyText, busyUntil, isBehind, isDuplicate, cleanEvent, icsFile, loadRelease, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, cloudflareReader, cloudflareWriter, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient, noteAddress, selfHosted, ownSecrets, D1_BINDING, databaseToKeep, GROUP_SECRETS, releaseMetadata, SITE_BINDINGS, SITE_SECRETS, workerKind, ID_PATTERN, idOrNull, isId } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+const { linkify, photoDelete, checkedValue, TABLES, callSite, busyText, busyUntil, isBehind, isDuplicate, cleanEvent, icsFile, loadRelease, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, cloudflareReader, cloudflareWriter, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient, noteAddress, selfHosted, ownSecrets, D1_BINDING, databaseToKeep, GROUP_SECRETS, releaseMetadata, SITE_BINDINGS, SITE_SECRETS, workerKind, ID_PATTERN, idOrNull, isId } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 const B = "https://bob.example";
 const A = "https://ann.example";
 const hash = "a".repeat(64);
@@ -243,4 +243,34 @@ noteAddress("https://afterwrd.ann.workers.dev/_admin");
 check("…but not once asked for at its workers.dev address", !selfHosted({ HOSTING: "self" }));
 check("a site updating itself carries only its own secrets", JSON.stringify(ownSecrets({ SETUP_CODE: "s", OUTBOX_KEY: "k", HOSTING: "self",
   UPDATE_TOKEN: "t", ALLOW_LOCAL_SITES: "1" })) === JSON.stringify({ SETUP_CODE: "s", OUTBOX_KEY: "k" }));
+// A value in the rows an import or a move sends (uploads.js): one check for both, before it can reach a table.
+{
+  const takes = (table, name, type, value, more = {}) => {
+    try { checkedValue({ table, name, type, required: false, ...more }, value, () => { throw new Error("refused"); }); return true; } catch { return false; }
+  };
+  const later = Math.floor(Date.now() / 1000) + 86400;
+  check("an uploaded number has to be one, whole", takes("posts", "id", "INTEGER", 5) && !takes("posts", "id", "INTEGER", "5")
+    && !takes("media", "width", "INTEGER", "<b>") && !takes("media", "width", "INTEGER", 1.5) && !takes("media", "width", "INTEGER", [5]));
+  check("…an id from 1 to a million million", !takes("posts", "id", "INTEGER", 0) && !takes("media", "post_id", "INTEGER", -1)
+    && takes("posts", "id", "INTEGER", 1e12) && !takes("posts", "id", "INTEGER", 1e12 + 1));
+  check("…and a time that's been, not still to come", takes("posts", "created_at", "INTEGER", later - 2 * 86400) && !takes("posts", "created_at", "INTEGER", later)
+    && !takes("posts", "created_at", "INTEGER", -1) && takes("items", "starts_at", "INTEGER", later));
+  check("uploaded text has to be text, no longer than it may be", takes("posts", "text", "TEXT", "words") && !takes("posts", "text", "TEXT", 5)
+    && !takes("posts", "text", "TEXT", { a: 1 }) && takes("groups", "name", "TEXT", "x".repeat(10), { longest: 10 }) && !takes("groups", "name", "TEXT", "x".repeat(11), { longest: 10 }));
+  check("…and nothing at all only where that's allowed", takes("posts", "text", "TEXT", null) && takes("posts", "text", "TEXT", undefined)
+    && !takes("posts", "text", "TEXT", null, { required: true }));
+  check("a photo's file and kind, and a post's address, have to look like ones", takes("media", "hash", "TEXT", hash) && !takes("media", "hash", "TEXT", `${hash}'`)
+    && !takes("media", "thumb_hash", "TEXT", "../x") && takes("media", "type", "TEXT", "image/jpeg") && !takes("media", "type", "TEXT", "text/html")
+    && !takes("posts", "key", "TEXT", "post-1-zz"));
+}
+// What a download carries, and what a site it moves to takes in (export.js TABLES).
+{
+  const moves = (as) => Object.keys(TABLES).filter((t) => TABLES[t].moves === as).sort().join(" ");
+  check("a move takes these tables, and no others", moves(true) === "albums connections diary_keys facebook_comments facebook_people facebook_post_tags "
+    + "facebook_reactions facebook_tagged_photos friend_list_members friend_lists groups item_guests item_photos item_uninvited items known_delegations "
+    + "liked likes list_pages lists media posts sent settings", moves(true));
+  check("…the identities only to check by, and never the site's own identity, users or friend links", moves("check only") === "identities"
+    && moves(undefined) === "friend_links own_identity users");
+  check("…and of the settings, only the owner's choices", TABLES.settings.where === "key IN ('sections', 'friends_see', 'profile_hash', 'cover_hash', 'birthday', 'diary_check')");
+}
 process.exit(failed ? 1 : 0);

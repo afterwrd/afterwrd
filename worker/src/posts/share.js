@@ -125,6 +125,9 @@ export async function ownerActor(env, site, name) {
   return { type: "Person", id: actorId(site), name, icon: await pick(pictures.profile), image: await pick(pictures.cover) };
 }
 
+/** Of the Facebook download's sections, those friends' sites can be shown, if the owner says so. */
+export const FRIENDS_CAN_SEE = ["posts", "photos"];
+
 /**
  * What friends may see of the Facebook download: "posts", "photos", both or neither, as the owner chose (on Memories, or
  * when importing; the friends_see setting), and only of what's published here at all.
@@ -137,7 +140,7 @@ export async function friendsSee(db) {
   ]);
   const list = (rows) => { try { const v = JSON.parse(String(rows.results[0]?.value ?? "[]")); return Array.isArray(v) ? v : []; } catch { return []; } };
   const here = list(published);
-  return list(chosen).filter((s) => (s === "posts" || s === "photos") && here.includes(s));
+  return list(chosen).filter((s) => FRIENDS_CAN_SEE.includes(s) && here.includes(s));
 }
 
 /** A photo or video for a friend's site (`friend`: their connection's id), or with a `long` link for any of them. */
