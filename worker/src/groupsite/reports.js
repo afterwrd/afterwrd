@@ -30,7 +30,7 @@ import { keepNotice } from "../copies/notices.js";
 import { DAY, htmlResponse, isId, json, now, randomToken, sha256Hex } from "../base/util.js";
 import { messagePage } from "../views/pages.js";
 import { recordOf } from "../../public/static/records.js";
-import { fromB64url } from "../../public/static/signed.js";
+import { decode, fromB64url } from "../../public/static/signed.js";
 import { getSetting, SETTING } from "../base/settings.js";
 import { MAX_REPORT_NOTE, MAX_REPORT_WORD } from "../base/limits.js";
 import { ownPerson } from "../owner/owner.js";
@@ -140,7 +140,7 @@ export async function takeReport(env, { reporter, reporterName, body, refuse }) 
 function parseSent(sent) {
   try {
     const record = recordOf(sent);
-    const content = sent.content ? JSON.parse(new TextDecoder().decode(fromB64url(sent.content))) : null;
+    const content = sent.content ? decode(fromB64url(sent.content)) : null;
     return record ? { record, content } : null;
   } catch {
     return null;

@@ -21,6 +21,7 @@
 // grant has no database access), and migrations may change anything (migrate.js), so once the new version has
 // changed the database the old one can't run on it: then the new version is kept, and Home says what happened.
 // The time of every switch is kept for a later, owner-chosen restore.
+import { decode } from "../../public/static/signed.js";
 import { vault } from "../base/objects.js";
 import pkg from "../../package.json";
 import { OAUTH_VALUE_RE } from "./cloudflare.js";
@@ -287,7 +288,7 @@ export async function chooseRelease(env, origin, list, failed = [], { noWait = f
     const length = Number(response?.headers?.get("Content-Length") ?? 0);
     const manifest = response?.ok && length < 2_000_000 ? new Uint8Array(await response.arrayBuffer()) : null;
     if (!manifest || manifest.length > 2_000_000 || (await sha256Hex(manifest)) !== signed.manifestSha256) continue; // not what was signed
-    const fixes = (() => { try { return JSON.parse(new TextDecoder().decode(manifest)).security_fix === version; } catch { return false; } })();
+    const fixes = decode(manifest)?.security_fix === version;
     const after = signed.signedAt + waitFor(fixes, early);
     if (noWait || now() >= after) return { ready: { version, manifestSha256: signed.manifestSha256, after }, waiting };
     waiting ??= { version, after };

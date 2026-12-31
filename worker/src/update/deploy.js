@@ -6,6 +6,7 @@
 // and site file with its SHA-256, and each file is published under its hash. Every file is checked against
 // its hash before it's used, so a release can't be swapped piecemeal; the manifest itself is checked against the hash
 // signed with afterwrd's own key (releases.js), by every caller: updates, groups and install.afterwrd.app.
+import { decode } from "../../public/static/signed.js";
 import { randomToken, sha256Hex, toBase64 } from "../base/util.js";
 import { standIn } from "../base/testing.js";
 import pkg from "../../package.json";
@@ -62,7 +63,8 @@ export async function loadRelease(base, manifestSha256 = null) {
   if (manifestSha256 && (await sha256Hex(bytes)) !== manifestSha256) {
     throw new Error("The release doesn't match the fingerprint it should have, so nothing was installed.");
   }
-  const manifest = JSON.parse(new TextDecoder().decode(bytes));
+  const manifest = decode(bytes);
+  if (!manifest) throw new Error("The release's manifest isn't readable, so nothing was installed.");
   return {
     manifest,
     async file(hash) {

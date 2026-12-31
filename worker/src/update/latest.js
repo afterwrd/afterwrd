@@ -2,6 +2,7 @@
 // manifest on GitHub; whether this site is behind it (the dot on the owner's picture, "Update available"), whether a
 // security fix is waiting (Home), and which of the owner's groups run an older version than the site. Read by the
 // Update page (update.js), automatic updates (auto.js), friends' checks and every owner page's header.
+import { decode } from "../../public/static/signed.js";
 import pkg from "../../package.json";
 import { autoState, FIX_SETTLED_SECONDS, listForward } from "./autostate.js";
 import { signedList } from "./releases.js";
@@ -47,8 +48,8 @@ async function manifestAt(address) {
   if (!response.ok) throw new Error(`GitHub said ${response.status}`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   const sha256 = await sha256Hex(bytes);
-  let manifest;
-  try { manifest = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error("a release's manifest isn't readable"); }
+  const manifest = decode(bytes);
+  if (!manifest) throw new Error("a release's manifest isn't readable");
   if (!TAG_RE.test(`v${manifest?.version}`)) throw new Error("a release has an unexpected version");
   return { manifest, sha256 };
 }

@@ -3,7 +3,7 @@
 // site may bring (security review 2026-12 3m-2), and forgetPeople lets go of those no longer needed. Learning an
 // identity itself is identities.js's.
 import { parseIdentity } from "./identitychain.js";
-import { fingerprintOf, fromB64url } from "../../public/static/signed.js";
+import { decode, fingerprintOf, fromB64url } from "../../public/static/signed.js";
 import { checkProfile, keepNewerProfile } from "./profiles.js";
 import { isId, now } from "../base/util.js";
 import { recordTrouble } from "./recordcheck.js";
@@ -31,7 +31,7 @@ export function signersIn(value) {
     if (!v || typeof v !== "object" || depth > 8) return;
     if (typeof v.record === "string" && typeof v.sig === "string") {
       try {
-        const author = JSON.parse(new TextDecoder().decode(fromB64url(v.record)))?.author;
+        const author = decode(fromB64url(v.record))?.author;
         if (typeof author === "string") {
           if (!out.has(author)) out.set(author, []);
           const mine = out.get(author);

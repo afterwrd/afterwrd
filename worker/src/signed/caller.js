@@ -3,6 +3,7 @@
 // a friend's site (friendCalling), any site with a reason to (siteCalling), and one whose identity is known here already
 // (knownCalling). None says anything to a caller it can't confirm that a stranger wouldn't be told. Making calls is
 // calls.js's; the signature itself, signedcalls.js's.
+import { decode } from "../../public/static/signed.js";
 import { checkCall } from "./signedcalls.js";
 import { identityState } from "./identities.js";
 import { hostingKeyFor, knownHostingKey } from "./callerkeys.js";
@@ -110,8 +111,6 @@ export async function bodyBytes(request, limit = 64 * 1024) {
 
 /** JSON from a call's body (bytes); {} if it isn't an object. */
 export function bodyJson(bytes) {
-  try {
-    const data = JSON.parse(new TextDecoder().decode(bytes ?? new Uint8Array()));
-    return data && typeof data === "object" && !Array.isArray(data) ? data : {};
-  } catch { return {}; }
+  const data = decode(bytes ?? new Uint8Array());
+  return data && typeof data === "object" && !Array.isArray(data) ? data : {};
 }

@@ -17,6 +17,7 @@
 //
 // Imports neither side of friends' checks: the site checked (checkgrant.js: tokens handed out, what it's told) and the
 // checking site (friendchecks.js) both use it. The owner's buttons are checkadmin.js's.
+import { decode } from "../../public/static/signed.js";
 import pkg from "../../package.json";
 import { FIX_SETTLED_SECONDS } from "./autostate.js";
 import { cloudflareReader } from "./cloudflareapi.js";
@@ -189,7 +190,7 @@ async function compare({ env, here, fetcher, signed, result, problems }, files, 
   const releases = standIn(env, here, "RELEASES_URL", `https://github.com/${REPO}/releases/download`);
   const response = await fetcher(`${releases}/v${version}/manifest.json`, { headers: { "User-Agent": "afterwrd" } });
   const bytes = response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
-  let manifest = bytes ? (() => { try { return JSON.parse(new TextDecoder().decode(bytes)); } catch { return null; } })() : null;
+  let manifest = bytes ? decode(bytes) : null;
   if (manifest && signed) {
     const entry = signed.releases.get(version);
     if (!entry) {

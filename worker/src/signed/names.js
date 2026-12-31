@@ -8,7 +8,7 @@
 //   stranger, the owner's friends as "your friend" instead (Ste, 21 Nov);
 // - counts split by who the owner knows: "12 people answered, 4 you know".
 // All of it is worked out here, from `connections` and `identities`, with no calls.
-import { fromB64url } from "../../public/static/signed.js";
+import { decode, fromB64url } from "../../public/static/signed.js";
 import { friendSql } from "../copies/predicates.js";
 
 // Letters from other alphabets, and digits and signs, that look like Latin letters in most fonts. A short list of the
@@ -37,7 +37,7 @@ export function fold(name) {
 function profileName(profile) {
   try {
     const p = JSON.parse(String(profile));
-    const said = JSON.parse(new TextDecoder().decode(fromB64url(p.bytes)));
+    const said = decode(fromB64url(p.bytes));
     return typeof said.name === "string" ? said.name.slice(0, 100) : null;
   } catch { return null; }
 }
@@ -132,7 +132,8 @@ export async function namesFor(db, people) {
   ]);
   const names = new Map();
   for (const r of others.results) {
-    try { const p = JSON.parse(String(r.profile)); const said = JSON.parse(new TextDecoder().decode(fromB64url(p.bytes))); if (typeof said.name === "string") names.set(String(r.person), said.name.slice(0, 100)); } catch {}
+    const name = profileName(r.profile);
+    if (name !== null) names.set(String(r.person), name);
   }
   for (const r of friends.results) names.set(String(r.person), String(r.name));
   return names;

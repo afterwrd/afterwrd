@@ -13,6 +13,7 @@
 // codes (findings.js). Friends' sites, in signed calls (friendcalls.js):
 //   POST /_p/check-soon     {type: "CheckSoon"}: their site was just updated; please check it soon
 // The owner's buttons (stop checking, put a finding away) are checkadmin.js's.
+import { decode } from "../../public/static/signed.js";
 import pkg from "../../package.json";
 import { OAUTH_VALUE_RE } from "./cloudflare.js";
 import { cloudflareReader, cloudflareWriter } from "./cloudflareapi.js";
@@ -307,7 +308,7 @@ export async function friendCheckStep(env, origin, body) {
     const bytes = response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
     if (!bytes || bytes.length > 2_000_000 || (await sha256Hex(bytes)) !== signed.manifestSha256) return { problems: ["Couldn't download the release to check its site files against."] };
     // Every one: this step's own request has room (the manifest's download, and one call a file, of the 50).
-    return { problems: await siteFiles(site, JSON.parse(new TextDecoder().decode(bytes)), fetch, FILES_AT_MOST) };
+    return { problems: await siteFiles(site, decode(bytes), fetch, FILES_AT_MOST) };
   }
   throw new Error("Unknown step.");
 }
