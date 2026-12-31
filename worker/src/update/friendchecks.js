@@ -14,7 +14,8 @@
 //   POST /_p/check-soon     {type: "CheckSoon"}: their site was just updated; please check it soon
 // The owner's buttons (stop checking, put a finding away) are checkadmin.js's.
 import pkg from "../../package.json";
-import { OAUTH_VALUE_RE, cloudflareReader } from "./cloudflare.js";
+import { OAUTH_VALUE_RE } from "./cloudflare.js";
+import { cloudflareReader, cloudflareWriter } from "./cloudflareapi.js";
 import { backgroundToken } from "./autoconnect.js";
 import { releasesBase, whichWorker } from "./deploy.js";
 import { step } from "./selfcall.js";
@@ -280,8 +281,9 @@ export async function friendCheckStep(env, origin, body) {
     if (!release) throw new Error("That isn't a signed release.");
     const own = await backgroundToken(env, origin);
     if (!own) throw new Error("Automatic updates are off, so there's no way to work it out.");
-    const { account } = await whichWorker(env, own, origin);
-    return workOut(env.DB, own, account, releasesBase(env, origin), body.version, release);
+    const cf = cloudflareWriter(own, env, origin);
+    const { account } = await whichWorker(cf, env, origin);
+    return workOut(env.DB, cf, account, releasesBase(env, origin), body.version, release);
   }
   // With the fingerprints this site has seen Cloudflare give each release in its own account (fingerprints.js).
   const list = await withKept(env.DB, signed);
@@ -321,10 +323,10 @@ async function uploadsSince(token, env, origin, list, account, script, since) {
   if (!etags.length) return { checked: 0, unknown: [], none: true };
   const known = new Set(etags.flatMap((r) => [...r.etags]));
   const from = Math.max(since, Math.min(...etags.map((r) => r.signedAt)));
-  const { getJSON } = cloudflareReader(token, env, origin);
+  const { get } = cloudflareReader(token, env, origin);
   const at = `/accounts/${account}/workers/scripts/${script}`;
   const when = (t) => Math.floor(Date.parse(t ?? "") / 1000) || 0;
-  const listed = (await getJSON(`${at}/versions?per_page=100`)).result;
+  const listed = await get(`${at}/versions?per_page=100`);
   const all = (Array.isArray(listed) ? listed : listed?.items ?? [])
     .map((v) => ({ id: v?.id, number: v?.number, at: when(v?.metadata?.created_on) }))
     .filter((v) => typeof v.id === "string" && /^[0-9a-f-]{36}$/.test(v.id));
@@ -333,7 +335,7 @@ async function uploadsSince(token, env, origin, list, account, script, since) {
   const hidden = all.length >= 100 && all.every((v) => !v.at || v.at > from);
   let more = hidden;
   const deployed = new Map();
-  for (const d of (await getJSON(`${at}/deployments`)).result?.deployments ?? []) {
+  for (const d of (await get(`${at}/deployments`))?.deployments ?? []) {
     if (when(d?.created_on) && when(d.created_on) <= from) continue;
     for (const v of d?.versions ?? []) if (typeof v?.version_id === "string" && /^[0-9a-f-]{36}$/.test(v.version_id)) deployed.set(v.version_id, when(d.created_on));
   }
@@ -348,7 +350,7 @@ async function uploadsSince(token, env, origin, list, account, script, since) {
   const upTo = more && !hidden && left - 1 > from ? left - 1 : null;
   const unknown = [];
   for (const [id, v] of ordered.slice(0, VERSIONS_MAX)) {
-    const resources = (await getJSON(`${at}/versions/${encodeURIComponent(id)}`)).result?.resources;
+    const resources = (await get(`${at}/versions/${encodeURIComponent(id)}`))?.resources;
     // Its code must be a signed release's, and every request must go through it first: Cloudflare's fingerprint of
     // the code doesn't cover the site's files, or whether they're sent without the code checking them.
     if (!known.has(resources?.script?.etag)) unknown.push({ number: Number(v.number) || null, at: v.at, live: v.live });

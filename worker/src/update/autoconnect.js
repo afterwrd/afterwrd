@@ -10,7 +10,8 @@
 import { vault } from "../base/objects.js";
 import { connectFlow, SETUP_DONE } from "./connectflow.js";
 import { lastingGrant } from "./lastinggrant.js";
-import { api, testApi, whichWorker } from "./deploy.js";
+import { cloudflareWriter } from "./cloudflareapi.js";
+import { whichWorker, workerAt } from "./deploy.js";
 import { checkGrant } from "./checkgrant.js";
 import { json, now, randomHex, readJson } from "../base/util.js";
 import { logError } from "../base/errors.js";
@@ -67,15 +68,17 @@ export async function handleAutoConnect(request, env, url) {
 
 async function turnOn(env, url, data) {
   grant.check(data);
-  testApi(env, url.origin);
-  const { account, script } = await whichWorker(env, data.access_token, url.origin);
+  const worker = await whichWorker(cloudflareWriter(data.access_token, env, url.origin), env, url.origin);
   // A random time each day, so sites don't all ask GitHub and Cloudflare at once.
   const cron = `${Math.floor(Math.random() * 60)} ${Math.floor(Math.random() * 24)} * * *`;
-  await api(data.access_token, `/accounts/${account}/workers/scripts/${script}/schedules`, { method: "PUT", body: JSON.stringify([{ cron }]) });
+  await setSchedule(worker, [{ cron }]);
   await grant.keep(env, data);
   await vault(env).keepSecret("auto_key", randomHex()); // a new key each time they're turned on
-  await saveState(env.DB, { on: true, origin: url.origin, account, script, cron, since: now(), refreshedAt: now(), problem: null, offPending: null });
+  await saveState(env.DB, { on: true, origin: url.origin, account: worker.account, script: worker.script, cron, since: now(), refreshedAt: now(), problem: null, offPending: null });
 }
+
+/** The Worker's cron triggers: the daily run's, or none. */
+const setSchedule = ({ cf, at }, crons) => cf.send("PUT", `${at}/schedules`, crons);
 
 /** POST /_admin/update/auto-off: clears the schedule (if the grant still works) and forgets the grant. */
 export async function turnOff(env, url) {
@@ -89,13 +92,11 @@ export async function turnOff(env, url) {
 }
 
 export async function finishTurningOff(env, origin) {
-  const url = { origin };
   const state = await autoState(env.DB);
-  testApi(env, url.origin);
   try {
-    const token = await accessToken(env, url.origin);
+    const token = await accessToken(env, origin);
     if (token && state.account && state.script) {
-      await api(token, `/accounts/${state.account}/workers/scripts/${state.script}/schedules`, { method: "PUT", body: "[]" });
+      await setSchedule(workerAt(cloudflareWriter(token, env, origin), state.account, state.script), []);
     }
   } catch (error) {
     logError("Turning off automatic updates: couldn't clear the schedule", error);
@@ -111,7 +112,6 @@ export async function finishTurningOff(env, origin) {
  */
 export async function backgroundToken(env, origin) {
   if (!(await autoState(env.DB)).on) return null;
-  testApi(env, origin);
   return accessToken(env, origin);
 }
 

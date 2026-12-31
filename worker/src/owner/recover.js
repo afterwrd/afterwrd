@@ -16,9 +16,9 @@
 // the cookie they're given), which is why the proof has to be a change, not a read.
 import { createDeviceLink, DEVICE_LINK_SECONDS, signedOutStatements } from "./devices.js";
 import { releaseLock, takeLock } from "../update/autostate.js";
-import { cloudflareReader } from "../update/cloudflare.js";
+import { cloudflareWriter } from "../update/cloudflareapi.js";
 import { connectFlow } from "../update/connectflow.js";
-import { switchTo, useApiBase } from "../update/deploy.js";
+import { liveVersion, switchTo, workerAt } from "../update/deploy.js";
 import { DAY, htmlResponse, json, now, sha256Hex } from "../base/util.js";
 import { recoverPage } from "../views/pages.js";
 import { getSetting, removeSetting, SETTING, setSetting } from "../base/settings.js";
@@ -98,26 +98,24 @@ async function finish(request, env, url, body) {
  * the version answering now (alone); and the token must be able to make that version live again, which needs the
  * right to change Workers (read-only access, or an account member who may only look, is refused).
  */
-export async function cantChangeThisSite(token, env, origin, fetcher = fetch) {
+export async function cantChangeThisSite(token, env, origin) {
   // (On this computer wrangler may not say which version it is, so a test can.)
   const running = env.VERSION?.id || standIn(env, origin, "TEST_VERSION_ID", null);
   if (!running) return "This site can't say which version of it is running, so it can't be matched with your Cloudflare account.";
-  const { getJSON } = cloudflareReader(token, env, origin, fetcher);
+  const cf = cloudflareWriter(token, env, origin);
   const [script, name] = new URL(origin).hostname.split(".");
   // (On this computer a test says what the stand-in account's name is.)
   const expected = standIn(env, origin, "TEST_SUBDOMAIN", name);
-  for (const account of ((await getJSON("/accounts")).result ?? []).slice(0, MOST_ACCOUNTS)) {
+  for (const account of (await cf.get("/accounts") ?? []).slice(0, MOST_ACCOUNTS)) {
     if (typeof account?.id !== "string" || !/^[0-9a-f]{32}$/.test(account.id)) continue;
-    const subdomain = (await getJSON(`/accounts/${account.id}/workers/subdomain`).catch(() => ({}))).result?.subdomain;
+    const subdomain = (await cf.get(`/accounts/${account.id}/workers/subdomain`).catch(() => null))?.subdomain;
     if (!expected || subdomain !== expected) continue;
-    const at = `/accounts/${account.id}/workers/scripts/${encodeURIComponent(script)}/deployments`;
-    const serving = (await getJSON(at).catch(() => ({}))).result?.deployments?.[0]?.versions ?? [];
-    if (serving.length !== 1 || serving[0]?.version_id !== running || serving[0]?.percentage !== 100) {
+    const worker = workerAt(cf, account.id, script);
+    if (await liveVersion(worker).catch(() => null) !== running) {
       return "That Cloudflare account isn't serving this version of your site just now. If it's just been updated, try again in a few minutes.";
     }
-    useApiBase(standIn(env, origin, "CLOUDFLARE_API_URL", null));
     try {
-      await switchTo(token, account.id, script, running);
+      await switchTo(worker, running);
     } catch (error) {
       if ([401, 403].includes(error.status)) {
         return "That Cloudflare sign-in can look at your site but not change it, so it can't be used to get in. Sign in as the account's owner, or someone who can change its Workers.";

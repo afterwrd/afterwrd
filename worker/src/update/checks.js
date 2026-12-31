@@ -19,7 +19,7 @@
 // checking site (friendchecks.js) both use it. The owner's buttons are checkadmin.js's.
 import pkg from "../../package.json";
 import { FIX_SETTLED_SECONDS } from "./autostate.js";
-import { cloudflareReader } from "./cloudflare.js";
+import { cloudflareReader } from "./cloudflareapi.js";
 import { D1_BINDING, SITE_BINDINGS, SITE_SECRETS } from "./deploy.js";
 import { siteOrigin } from "../signed/sites.js";
 import { isLaterVersion } from "../base/version.js";
@@ -110,9 +110,9 @@ export async function checkSite(token, site, env, here, { latest = {}, signed = 
 }
 
 /**
- * What a check's steps share: Cloudflare's reader (call, getJSON), the site, the signed list, the result so far, and
+ * What a check's steps share: Cloudflare's reader (call, get), the site, the signed list, the result so far, and
  * the problems found so far, in words. `at` is the Worker's address in Cloudflare's API, once it's found.
- * @typedef {{ call: (path: string) => Promise<Response>, getJSON: (path: string) => Promise<any>, env: any, here: string,
+ * @typedef {{ call: (path: string) => Promise<Response>, get: (path: string) => Promise<any>, env: any, here: string,
  *   fetcher: typeof fetch, site: string, script: string, signed: any, result: CheckResult, problems: string[], at?: string }} Look
  */
 
@@ -121,11 +121,11 @@ export async function checkSite(token, site, env, here, { latest = {}, signed = 
  * Workers, or why there's nothing to check ("missing", "several").
  * @param {Look} look @returns {Promise<{ account: string, worker: any, others: any[] } | "missing" | "several">}
  */
-async function findWorker({ getJSON, script }) {
+async function findWorker({ get, script }) {
   const found = [];
-  for (const account of ((await getJSON("/accounts")).result ?? []).slice(0, 5)) {
+  for (const account of (await get("/accounts") ?? []).slice(0, 5)) {
     if (typeof account?.id !== "string" || !/^[0-9a-f]{32}$/.test(account.id)) continue;
-    const workers = (await getJSON(`/accounts/${account.id}/workers/scripts`)).result ?? [];
+    const workers = await get(`/accounts/${account.id}/workers/scripts`) ?? [];
     const worker = workers.find((w) => w?.id === script);
     if (worker) found.push({ account: account.id, worker, others: workers.filter((w) => typeof w?.id === "string" && w.id !== script) });
   }
@@ -133,13 +133,12 @@ async function findWorker({ getJSON, script }) {
 }
 
 /** The account allowed must be the one at the site's address: its workers.dev name is the address's. @param {Look} look @param {string} account */
-async function tieAccount({ getJSON, env, here, site, result, problems }, account) {
+async function tieAccount({ get, env, here, site, result, problems }, account) {
   result.accountId = account; // for the automatic check's next step; not kept
-  const read = await getJSON(`/accounts/${account}/workers/subdomain`).then((d) => d, () => null);
-  const name = read?.result?.subdomain;
+  const name = (await get(`/accounts/${account}/workers/subdomain`).catch(() => null))?.subdomain;
   // (On this computer a test says what the stand-in account's name is.)
   const expected = standIn(env, here, "TEST_SUBDOMAIN", new URL(site).hostname.split(".")[1]);
-  if (!read || typeof name !== "string") {
+  if (typeof name !== "string") {
     result.tieFailed = true;
     problems.push("Couldn't confirm the Cloudflare account that was allowed is the one at the site's address: Cloudflare wouldn't say its workers.dev name.");
   } else if (name !== expected) {
@@ -149,9 +148,9 @@ async function tieAccount({ getJSON, env, here, site, result, problems }, accoun
 }
 
 /** Its workers.dev address must be switched on, or this Worker isn't the one answering there. @param {Look} look */
-async function addressOn({ getJSON, at, problems }) {
+async function addressOn({ get, at, problems }) {
   try {
-    if (!(await getJSON(`${at}/subdomain`)).result?.enabled) problems.push("Its workers.dev address is switched off, so this Worker isn't the one answering there.");
+    if (!(await get(`${at}/subdomain`))?.enabled) problems.push("Its workers.dev address is switched off, so this Worker isn't the one answering there.");
   } catch {
     problems.push("Couldn't see whether its workers.dev address is switched on.");
   }
@@ -225,9 +224,9 @@ async function compare({ env, here, fetcher, signed, result, problems }, files, 
 }
 
 /** Where its requests and logs go: nowhere but Cloudflare, as afterwrd sets it. @param {Look} look */
-async function readLogging({ getJSON, at, problems }) {
+async function readLogging({ get, at, problems }) {
   try {
-    const settings = (await getJSON(`${at}/script-settings`)).result ?? {};
+    const settings = (await get(`${at}/script-settings`)) ?? {};
     if ((settings.tail_consumers ?? []).length) problems.push("Its requests are copied to another Worker (a tail Worker). afterwrd never sets one.");
     if (settings.logpush) problems.push("Its requests are sent out with Logpush. afterwrd never turns that on.");
     if ((settings.observability?.logs?.destinations ?? []).length) problems.push("Its logs are sent to another destination. afterwrd never sets one.");
@@ -242,9 +241,9 @@ async function readLogging({ getJSON, at, problems }) {
  * request through its code, and the release's compatibility settings. Throws if Cloudflare won't say (the caller notes it).
  * @param {Look} look @param {{ account: string, others: any[] }} found @param {any} manifest
  */
-async function readServing({ getJSON, fetcher, site, script, signed, at, result, problems }, { account, others }, manifest) {
+async function readServing({ get, fetcher, site, script, signed, at, result, problems }, { account, others }, manifest) {
   const version = result.version;
-  const deployments = (await getJSON(`${at}/deployments`)).result?.deployments ?? [];
+  const deployments = (await get(`${at}/deployments`))?.deployments ?? [];
   const serving = deployments[0]?.versions ?? [];
   if (serving.length !== 1 || serving[0].percentage !== 100) {
     problems.push("More than one version of it is serving visitors, so the code checked may not be the code everyone gets.");
@@ -254,7 +253,7 @@ async function readServing({ getJSON, fetcher, site, script, signed, at, result,
   // Cloudflare says which version of this Worker is serving. A Worker of the same name in another account, or one
   // in an account that isn't the one at that address, won't match.
   const said = await fetcher(`${site}/_version`, { redirect: "manual" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const detail = (await getJSON(`${at}/versions/${encodeURIComponent(serving[0].version_id)}`)).result ?? {};
+  const detail = (await get(`${at}/versions/${encodeURIComponent(serving[0].version_id)}`)) ?? {};
   result.liveVersion = text(serving[0].version_id, 64);
   // Cloudflare hands over the newest upload's code, which needn't be what's serving (an upload can sit there unused
   // over something else that's live). So what's serving is told by its fingerprint: it must be the signed etag of
@@ -293,7 +292,7 @@ async function readServing({ getJSON, fetcher, site, script, signed, at, result,
   const wired = storageElsewhere(own, script);
   if (wired.length) problems.push(`Its storage is wired to another Worker, which would see and could change everything it keeps: ${wired.slice(0, 4).join(", ")}. afterwrd never does that.`);
   if (missing.length) problems.push(`It's missing parts afterwrd needs: ${missing.join(", ")}.`);
-  await neighbours({ getJSON, script, result, problems }, account, others, own);
+  await neighbours({ get, script, result, problems }, account, others, own);
   const runtime = detail.resources?.script_runtime ?? {};
   // Every request goes through its code first (run_worker_first), which checks each file it sends against the
   // release (static.js). Otherwise Cloudflare could hand out changed files, its sign-in page's scripts included,
@@ -314,9 +313,9 @@ async function readServing({ getJSON, fetcher, site, script, signed, at, result,
  * to one of its objects (Durable Objects), which hold its database and its secrets. Another Worker can bind those by
  * naming this one (`script_name`); Cloudflare lists the binding with the objects' namespace either way. (Groups bind
  * only their own objects, by class alone.) `own` is the site's own bindings.
- * @param {Pick<Look, "getJSON" | "script" | "result" | "problems">} look @param {string} account @param {any[]} others @param {any[]} own
+ * @param {Pick<Look, "get" | "script" | "result" | "problems">} look @param {string} account @param {any[]} others @param {any[]} own
  */
-async function neighbours({ getJSON, script, result, problems }, account, others, own) {
+async function neighbours({ get, script, result, problems }, account, others, own) {
   const database = own.find((b) => b?.type === "d1" && b?.name === "DB");
   const databaseId = database?.id ?? database?.database_id;
   const namespaces = new Set(own.filter((b) => b?.type === "durable_object_namespace" && typeof b.namespace_id === "string").map((b) => b.namespace_id));
@@ -329,9 +328,9 @@ async function neighbours({ getJSON, script, result, problems }, account, others
   const unread = [];
   for (const other of others.slice(0, OTHER_WORKERS)) {
     try {
-      const live = ((await getJSON(`/accounts/${account}/workers/scripts/${encodeURIComponent(other.id)}/deployments`)).result?.deployments ?? [])[0]?.versions ?? [];
+      const live = ((await get(`/accounts/${account}/workers/scripts/${encodeURIComponent(other.id)}/deployments`))?.deployments ?? [])[0]?.versions ?? [];
       for (const v of live) {
-        const bindings = (await getJSON(`/accounts/${account}/workers/scripts/${encodeURIComponent(other.id)}/versions/${encodeURIComponent(v.version_id)}`)).result?.resources?.bindings ?? [];
+        const bindings = (await get(`/accounts/${account}/workers/scripts/${encodeURIComponent(other.id)}/versions/${encodeURIComponent(v.version_id)}`))?.resources?.bindings ?? [];
         if (bindings.some(reaches)) { sharing.push(text(other.id, 60)); break; }
       }
     } catch {

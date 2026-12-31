@@ -187,7 +187,8 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `autostate.js`: what automatic updates keep, the one-run-at-a-time lock, and how long a release waits.
 - `selfcall.js`: a long job's steps as requests to this site's own address, and the key they carry.
 - `switch.js`: making a new version live carefully, and the health checks it waits on.
-- `deploy.js`: installing or updating a Worker through Cloudflare's API; recognising afterwrd's Workers.
+- `cloudflareapi.js`: calling Cloudflare's API: a client that only reads, and one that can change things too.
+- `deploy.js`: installing or updating a Worker; recognising afterwrd's Workers.
 - `cloudflare.js`: Cloudflare's sign-in (OAuth with PKCE): the link to its Allow page, and swapping a code for a token.
 - `connectflow.js`: connecting to Cloudflare, one flow for every way of doing it, with the guards all of them need.
 - `hourtoken.js`: the owner's Connect: an hour's token, in a cookie, for updating and groups.

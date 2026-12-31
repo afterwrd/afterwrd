@@ -24,7 +24,8 @@
 import { vault } from "../base/objects.js";
 import pkg from "../../package.json";
 import { OAUTH_VALUE_RE } from "./cloudflare.js";
-import { api, FILES_AT_ONCE, isGroupWorker, liveVersion, loadRelease, ownSecrets, releasesBase, stageVersion, testApi, uploadAssets, whichWorker, workerKind } from "./deploy.js";
+import { cloudflareWriter } from "./cloudflareapi.js";
+import { FILES_AT_ONCE, isGroupWorker, liveVersion, loadRelease, ownSecrets, releasesBase, stageVersion, uploadAssets, whichWorker, workerAt, workerKind, workerSettings } from "./deploy.js";
 import { checkNewer, ensureSchema } from "../base/migrate.js";
 import { releaseKey, signedList } from "./releases.js";
 import { askFriendsToCheckSoon } from "./checkgrant.js";
@@ -107,7 +108,6 @@ async function runOnce(env, state, ownerAsked = false) {
   const origin = state.origin;
   // The steps carry the vault's key and a working token, so they only ever go to this site's own address.
   if (!ownAddress(env, origin, state.script)) throw new Error("The site's address on record isn't its workers.dev address. Turn automatic updates off and on again.");
-  testApi(env, origin);
   await finishSwitch(env, origin, state);
   const list = await signedList(env, origin);
   if (!list && releaseKey(env, origin)) {
@@ -118,7 +118,7 @@ async function runOnce(env, state, ownerAsked = false) {
   // A signed list never goes backwards: an older one, put back by someone with the repository, isn't believed.
   if (list && !(await listForward(env.DB, list, state))) throw new Error("The list of signed releases went backwards, so nothing was installed.");
   // The owner pressing "Install it now" doesn't wait the days out, and may try a release that didn't take before.
-  const choice = await chooseRelease(env, origin, list, ownerAsked ? [] : state.failed ?? [], fetch, { noWait: ownerAsked, early: Boolean(state.early) });
+  const choice = await chooseRelease(env, origin, list, ownerAsked ? [] : state.failed ?? [], { noWait: ownerAsked, early: Boolean(state.early) });
   const stillOn = async () => {
     if (!(await autoState(env.DB)).on) throw Object.assign(new Error("Turned off while running."), { off: true });
   };
@@ -131,7 +131,7 @@ async function runOnce(env, state, ownerAsked = false) {
   if (choice.ready) {
     const token = await accessToken(env, origin);
     if (!token) throw new Error("Cloudflare no longer allows background access. Turn automatic updates on again from the Update page.");
-    const { account, script } = await whichWorker(env, token, origin);
+    const { account, script } = await whichWorker(cloudflareWriter(token, env, origin), env, origin);
     const common = { token, account, script, version: choice.ready.version, manifestSha256: choice.ready.manifestSha256 };
     await progress(env, `Copying afterwrd ${choice.ready.version} to your account…`);
     const jwt = await uploadAll(() => step(env, origin, { step: "assets", ...common }));
@@ -186,8 +186,7 @@ async function finishSwitch(env, origin, state) {
   await saveState(env.DB, { switching: null });
   const token = await accessToken(env, origin);
   if (!token) return;
-  const { account, script } = await whichWorker(env, token, origin);
-  const live = await liveVersion(token, account, script);
+  const live = await liveVersion(await whichWorker(cloudflareWriter(token, env, origin), env, origin));
   if (live !== was.versionId) return; // it never went live, or was already put back
   const check = healthCheck(env, origin);
   for (let i = 0; i < 5; i++) {
@@ -274,7 +273,7 @@ async function progress(env, line) {
  * The newest release in the signed list that's newer than this site, hasn't failed here, and has been out long
  * enough: {ready: {version, manifestSha256}}, and/or, if one is signed but still waiting, {waiting: {version, after}}.
  */
-export async function chooseRelease(env, origin, list, failed = [], fetcher = fetch, { noWait = false, early = false } = {}) {
+export async function chooseRelease(env, origin, list, failed = [], { noWait = false, early = false } = {}) {
   if (!releaseKey(env, origin)) return { waiting: { unsigned: true } };
   if (!list) return { waiting: null };
   let waiting = null;
@@ -284,7 +283,7 @@ export async function chooseRelease(env, origin, list, failed = [], fetcher = fe
     .slice(0, 5);
   for (const [version, signed] of candidates) {
     if (signed.signedAt > now() + 300) continue; // from the future: something's wrong
-    const response = await fetcher(`${releasesBase(env, origin)}/v${version}/manifest.json`, { headers: { "User-Agent": "afterwrd" } }).catch(() => null);
+    const response = await fetch(`${releasesBase(env, origin)}/v${version}/manifest.json`, { headers: { "User-Agent": "afterwrd" } }).catch(() => null);
     const length = Number(response?.headers?.get("Content-Length") ?? 0);
     const manifest = response?.ok && length < 2_000_000 ? new Uint8Array(await response.arrayBuffer()) : null;
     if (!manifest || manifest.length > 2_000_000 || (await sha256Hex(manifest)) !== signed.manifestSha256) continue; // not what was signed
@@ -302,7 +301,6 @@ export async function chooseRelease(env, origin, list, failed = [], fetcher = fe
 export async function handleAutoStep(request, env, url) {
   if (request.method !== "POST" || url.pathname !== "/_auto/step") return new Response("Not found", { status: 404 });
   if (!(await stepCaller(request, env))) return new Response("Not found", { status: 404 });
-  testApi(env, url.origin);
   const body = await readJson(request);
   try {
     // "Install it now", from the vault's alarm (startRunNow): the run, waited for by the vault, not the owner's page.
@@ -325,12 +323,13 @@ export async function handleAutoStep(request, env, url) {
     if (!/^[0-9a-f]{32}$/.test(body.account ?? "") || body.script !== url.hostname.split(".")[0] && !testingHere(env, url.origin)) {
       throw new Error("Not this site's Worker.");
     }
+    const worker = workerAt(cloudflareWriter(body.token, env, url.origin), body.account, body.script);
     if (body.step === "switch") {
       if (typeof body.versionId !== "string" || !/^[0-9a-f-]{36}$/.test(body.versionId)) throw new Error("Unknown version.");
       // Noted first, so a switch cut off halfway (the request ended, say) is finished or undone by the next run.
       await saveState(env.DB, { switching: { versionId: body.versionId, previous: env.VERSION?.id ?? null, at: now() } });
-      const switched = await switchCarefully(env, url.origin, body.token, body.account, body.script, body.versionId, healthCheck(env, url.origin), env.VERSION?.id,
-        { migrated: () => checkNewer(env) });
+      const switched = await switchCarefully(env, url.origin, worker, body.versionId,
+        { check: healthCheck(env, url.origin), runningAs: env.VERSION?.id, migrated: () => checkNewer(env) });
       await saveState(env.DB, { switching: null });
       return json(switched);
     }
@@ -339,14 +338,14 @@ export async function handleAutoStep(request, env, url) {
     }
     // The manifest must be the one that was signed (the run checked the signature): every file is checked against it.
     const release = await loadRelease(`${releasesBase(env, url.origin)}/v${body.version}`, body.manifestSha256);
-    if (body.step === "assets") return json({ jwt: await uploadAssets(body.token, body.account, body.script, release, { most: FILES_AT_ONCE }) });
+    if (body.step === "assets") return json({ jwt: await uploadAssets(worker, release, { most: FILES_AT_ONCE }) });
     if (body.step === "stage") {
-      const settings = await api(body.token, `/accounts/${body.account}/workers/scripts/${body.script}/settings`);
+      const settings = await workerSettings(worker);
       if (!workerKind(settings)) throw new Error("This Worker doesn't look like afterwrd.");
       try {
-        const versionId = await stageVersion(body.token, body.account, body.script, release, { jwt: body.jwt, settings, own: ownSecrets(env) });
+        const versionId = await stageVersion(worker, release, { jwt: body.jwt, settings, own: ownSecrets(env) });
         // The fingerprint Cloudflare gave the release's code, for friends' checks (fingerprints.js).
-        await noteOwnUpload(env.DB, body.token, body.account, body.script, versionId, body.version);
+        await noteOwnUpload(env.DB, worker, versionId, body.version);
         return json({ versionId });
       } catch (error) {
         if (error.needsHand) return json({ needsHand: true });
@@ -365,13 +364,14 @@ async function groupStep(env, origin, body) {
   if (!group || !/^[0-9a-f]{32}$/.test(group.account)) throw new Error("That group is up to date, or couldn't be reached.");
   if (!/^[0-9a-f]{64}$/.test(body.manifestSha256 ?? "")) throw new Error("Groups only get a signed release.");
   const release = await loadRelease(`${releasesBase(env, origin)}/v${VERSION}`, body.manifestSha256);
-  if (body.step === "group-assets") return { jwt: await uploadAssets(body.token, group.account, group.script, release, { most: FILES_AT_ONCE }) };
-  const settings = await api(body.token, `/accounts/${group.account}/workers/scripts/${group.script}/settings`);
+  const worker = workerAt(cloudflareWriter(body.token, env, origin), group.account, group.script);
+  if (body.step === "group-assets") return { jwt: await uploadAssets(worker, release, { most: FILES_AT_ONCE }) };
+  const settings = await workerSettings(worker);
   if (!isGroupWorker(settings, group)) throw new Error("That Worker isn't the group's any more.");
   if (body.step === "group-stage") {
     try {
-      const versionId = await stageVersion(body.token, group.account, group.script, release, { jwt: body.jwt, databaseId: group.database, settings });
-      await noteOwnUpload(env.DB, body.token, group.account, group.script, versionId, VERSION);
+      const versionId = await stageVersion(worker, release, { jwt: body.jwt, databaseId: group.database, settings });
+      await noteOwnUpload(env.DB, worker, versionId, VERSION);
       return { versionId };
     } catch (error) {
       if (error.needsHand) return { needsHand: true };
@@ -380,8 +380,7 @@ async function groupStep(env, origin, body) {
   }
   if (body.step === "group-switch") {
     if (typeof body.versionId !== "string" || !/^[0-9a-f-]{36}$/.test(body.versionId)) throw new Error("Unknown version.");
-    const { check, migrated } = groupHealthCheck(group);
-    return switchCarefully(env, origin, body.token, group.account, group.script, body.versionId, check, null, { migrated });
+    return switchCarefully(env, origin, worker, body.versionId, groupHealthCheck(group));
   }
   throw new Error("Unknown step.");
 }

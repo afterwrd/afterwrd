@@ -17,7 +17,8 @@
 // Updating groups to this site's version is on the Update page (update.js), with the same connection.
 import pkg from "../../package.json";
 import { tokenFor } from "../update/hourtoken.js";
-import { api, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, uploadAssets, whereAmI, workerSettings } from "../update/deploy.js";
+import { cloudflareWriter } from "../update/cloudflareapi.js";
+import { deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, turnOnAddress, uploadAssets, whereAmI, workerAt, workerSettings } from "../update/deploy.js";
 import { forgetGroup, groupGoneHere } from "./membership.js";
 import { callFriend } from "../signed/calls.js";
 import { MAX_GROUP_ABOUT, MAX_GROUP_NAME } from "../base/limits.js";
@@ -40,13 +41,13 @@ function scriptName(own, name, n) {
   return `${own}-${slug}`.slice(0, 63 - suffix.length).replace(/-+$/, "") + suffix;
 }
 
-async function databaseNamed(token, account, name) {
-  return (await api(token, `/accounts/${account}/d1/database?name=${encodeURIComponent(name)}`)).find((d) => d.name === name) ?? null;
+async function databaseNamed(cf, account, name) {
+  return (await cf.get(`/accounts/${account}/d1/database?name=${encodeURIComponent(name)}`)).find((d) => d.name === name) ?? null;
 }
 
 /** Whether nothing in the account has this name yet: no Worker, and no database (which would hold someone's data). */
-async function isFree(token, account, script) {
-  return !(await workerSettings(token, account, script)) && !(await databaseNamed(token, account, script));
+async function isFree(worker) {
+  return !(await workerSettings(worker)) && !(await databaseNamed(worker.cf, worker.account, worker.script));
 }
 
 /**
@@ -95,17 +96,17 @@ async function claimStartedGroup(request, env, url, body) {
 }
 
 /** Where this site's Worker is (its name and workers.dev subdomain), and the owner's Cloudflare connection. */
-function onCloudflare(request, url) {
+function onCloudflare(request, env, url) {
   const { script: own, domain } = whereAmI(url);
-  return { own, domain, token: tokenFor(request) };
+  return { own, domain, cf: cloudflareWriter(tokenFor(request), env, url.origin) };
 }
 
-/** The account and Worker name `/check` gave, as the later steps are sent them back: only ever a name of this site's. */
-function checkedTarget(body, own) {
+/** The Worker `/check` gave (its account and name), as the later steps are sent it back: only ever a name of this site's. */
+function checkedTarget(cf, body, own) {
   if (!ACCOUNT_RE.test(body.account ?? "") || !SCRIPT_RE.test(body.script ?? "") || !body.script.startsWith(`${own}-`)) {
     throw new Refusal("Unexpected details.");
   }
-  return { account: body.account, script: body.script };
+  return workerAt(cf, body.account, body.script);
 }
 
 /** This site's own release, only as signed with afterwrd's own key (latest.js signedManifest). */
@@ -113,29 +114,28 @@ const release = async (env, url) => loadRelease(GROUP_RELEASE, await signedManif
 
 /** POST /_groups/create/check {name} -> {account, script, address}: the account, and a free name for the Worker. */
 async function checkGroupName(request, env, url, body) {
-  const { own, domain, token } = onCloudflare(request, url);
+  const { own, domain, cf } = onCloudflare(request, env, url);
   const name = typeof body.name === "string" ? body.name.trim() : "";
   if (!name) throw new Refusal("Give the group a name.");
   await signedManifest(env, url.origin, pkg.version); // said before anything's made, if it isn't signed
-  const { account } = await findWorker(token, url.hostname);
+  const { account } = await findWorker(cf, url.hostname);
   // Before anything's made: the token must be able to manage databases too.
   try {
-    await api(token, `/accounts/${account}/d1/database?per_page=1`);
+    await cf.get(`/accounts/${account}/d1/database?per_page=1`);
   } catch {
     throw new Refusal("That Cloudflare connection can't make databases, which a group needs. Connect Cloudflare again, and Allow everything it asks.");
   }
   for (let n = 1; n <= 9; n++) {
     const script = scriptName(own, name, n);
-    if (await isFree(token, account, script)) return json({ account, script, address: `${script}.${domain}` });
+    if (await isFree(workerAt(cf, account, script))) return json({ account, script, address: `${script}.${domain}` });
   }
   throw new Refusal("Couldn't find a free name for the group's Worker. Try a different group name.");
 }
 
 /** POST /_groups/create/assets {account, script} -> {jwt}: the release's site files, uploaded for the Worker. */
 async function uploadGroupAssets(request, env, url, body) {
-  const { own, token } = onCloudflare(request, url);
-  const { account, script } = checkedTarget(body, own);
-  return json({ jwt: await uploadAssets(token, account, script, await release(env, url), { most: FILES_AT_ONCE }) });
+  const { own, cf } = onCloudflare(request, env, url);
+  return json({ jwt: await uploadAssets(checkedTarget(cf, body, own), await release(env, url), { most: FILES_AT_ONCE }) });
 }
 
 /**
@@ -143,23 +143,21 @@ async function uploadGroupAssets(request, env, url, body) {
  * GROUP_KEY secret, and its workers.dev address; and a row here, waiting to claim it.
  */
 async function deployGroup(request, env, url, body) {
-  const { own, domain, token } = onCloudflare(request, url);
-  const { account, script } = checkedTarget(body, own);
+  const { own, domain, cf } = onCloudflare(request, env, url);
+  const worker = checkedTarget(cf, body, own);
+  const { account, script } = worker;
   const name = typeof body.name === "string" ? body.name.trim().slice(0, MAX_GROUP_NAME) : "";
   if (!name) throw new Refusal("Give the group a name.");
   // Checked again here, so a group never lands on someone else's Worker or database.
-  if (!(await isFree(token, account, script))) throw new Refusal("That name has just been taken. Start again.");
-  const database = await api(token, `/accounts/${account}/d1/database`, { method: "POST", body: JSON.stringify({ name: script }) });
+  if (!(await isFree(worker))) throw new Refusal("That name has just been taken. Start again.");
+  const database = await cf.send("POST", `/accounts/${account}/d1/database`, { name: script });
   const setup = randomToken();
   // Noted here straight away, so that if anything after this fails, the group can still be deleted from Groups.
   const id = await waitingRow(env.DB, { origin: `https://${script}.${domain}`, setup, name, about: body.about,
     script, account, database: database.uuid });
-  await deployVersion(token, account, script, await release(env, url),
+  await deployVersion(worker, await release(env, url),
     { jwt: body.jwt, databaseId: database.uuid, settings: {}, secrets: { GROUP_KEY: setup } });
-  // A Worker made through the API isn't on its workers.dev address until it's switched on.
-  await api(token, `/accounts/${account}/workers/scripts/${script}/subdomain`, {
-    method: "POST", body: JSON.stringify({ enabled: true, previews_enabled: false }),
-  });
+  await turnOnAddress(worker);
   return json({ id });
 }
 
@@ -200,17 +198,18 @@ async function removeGroupSite(request, env, url, group) {
     throw new Refusal(group.identity ? "Close the group first: its site can be deleted 30 days after." : "This group isn't set up: finish setting it up first, then close it.");
   }
   if (group.script) {
-    const token = tokenFor(request);
+    const cf = cloudflareWriter(tokenFor(request), env, url.origin);
     if (!ACCOUNT_RE.test(group.account ?? "") || !group.database) throw new Refusal("Unexpected details.");
     // Check the token can do it before anything's emptied.
-    const settings = await workerSettings(token, group.account, group.script);
+    const worker = workerAt(cf, group.account, group.script);
+    const settings = await workerSettings(worker);
     if (group.joined_at) await askToEnd(env, url, group);
     if (isGroupWorker(settings, group)) {
       // force: a Worker with stored data (its photos, its notes waiting) is only deleted with it.
-      await api(token, `/accounts/${group.account}/workers/scripts/${group.script}?force=true`, { method: "DELETE" });
+      await cf.send("DELETE", `${worker.at}?force=true`);
     }
     try {
-      await api(token, `/accounts/${group.account}/d1/database/${group.database}`, { method: "DELETE" });
+      await cf.send("DELETE", `/accounts/${group.account}/d1/database/${group.database}`);
     } catch (error) {
       if (error.status !== 404) throw error; // already gone (a deletion that stopped halfway, tried again)
     }

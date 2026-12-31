@@ -1,10 +1,10 @@
-// The installer's steps (central/index.js POST /step/<name>), one request each, with the person's hour of Cloudflare
-// token: for installing, accounts, name (a workers.dev name, for a new account), check, assets, deploy, ready; for
-// putting a site back as released (/repair), sites, repaircheck, assets, repair, ready; and finish, which index.js
+// The installer's steps (central/index.js POST /step/<name>), one request each, given Cloudflare's API with the person's
+// hour of token (`cf`: src/update/cloudflareapi.js). For installing: accounts, name (a workers.dev name, for a new
+// account), check, assets, deploy, ready; for putting a site back as released (/repair), sites, repaircheck, assets, repair, ready; and finish, which index.js
 // answers itself (it drops the token). What either installs is the newest release signed with afterwrd's own key.
 import pkg from "../package.json";
-import { api, databaseToKeep, deployVersion, FILES_AT_ONCE, GROUP_SECRETS, loadRelease, SITE_SECRETS,
-  uploadAssets, workerKind, workerSettings } from "../src/update/deploy.js";
+import { databaseToKeep, deployVersion, FILES_AT_ONCE, GROUP_SECRETS, loadRelease, SITE_SECRETS,
+  turnOnAddress, uploadAssets, workerAt, workerKind, workerSettings } from "../src/update/deploy.js";
 import { signedList } from "../src/update/releases.js";
 import { randomHex } from "../src/base/util.js";
 import { isLaterVersion, VERSION_RE } from "../src/base/version.js";
@@ -29,9 +29,9 @@ const siteName = (name) => {
 const releases = ({ testing, env }) => (testing && env.RELEASES_ROOT) || `https://github.com/${REPO}/releases`;
 
 /** The account's workers.dev name (the part between a site's name and workers.dev), or null if it hasn't one yet. */
-async function workersDev(token, account) {
+async function workersDev(cf, account) {
   try {
-    const name = (await api(token, `/accounts/${account}/workers/subdomain`))?.subdomain;
+    const name = (await cf.get(`/accounts/${account}/workers/subdomain`))?.subdomain;
     if (typeof name !== "string" || !name) throw new Error("Cloudflare gave an unexpected answer about this account's workers.dev name.");
     return name;
   } catch (error) {
@@ -42,26 +42,26 @@ async function workersDev(token, account) {
   }
 }
 
-async function ownAccount(token, id) {
+async function ownAccount(cf, id) {
   accountId(id);
-  if (!(await api(token, "/accounts")).some((a) => a.id === id)) throw new Error("That account isn't one you allowed.");
+  if (!(await cf.get("/accounts")).some((a) => a.id === id)) throw new Error("That account isn't one you allowed.");
   return id;
 }
 
 export const STEPS = {
   // The accounts the person allowed, and whether each has a workers.dev name yet.
-  async accounts(token) {
-    const list = (await api(token, "/accounts")).slice(0, 10);
-    return { accounts: await Promise.all(list.map(async (a) => ({ id: a.id, name: String(a.name ?? "").slice(0, 100), domain: await workersDev(token, a.id) }))) };
+  async accounts(cf) {
+    const list = (await cf.get("/accounts")).slice(0, 10);
+    return { accounts: await Promise.all(list.map(async (a) => ({ id: a.id, name: String(a.name ?? "").slice(0, 100), domain: await workersDev(cf, a.id) }))) };
   },
 
   // A brand-new account's workers.dev name, which every site in it lives under.
-  async name(token, { account, domain }) {
-    await ownAccount(token, account);
+  async name(cf, { account, domain }) {
+    await ownAccount(cf, account);
     const clean = String(domain ?? "").trim().toLowerCase();
     if (!NAME_RE.test(clean)) throw new Error("That name can use lowercase letters, numbers and hyphens (not at the start or end).");
-    if (await workersDev(token, account)) throw new Error("This account already has a workers.dev name.");
-    await api(token, `/accounts/${account}/workers/subdomain`, { method: "PUT", body: JSON.stringify({ subdomain: clean }) })
+    if (await workersDev(cf, account)) throw new Error("This account already has a workers.dev name.");
+    await cf.send("PUT", `/accounts/${account}/workers/subdomain`, { subdomain: clean })
       .catch((error) => { throw new Error(`Cloudflare wouldn't give you afterwrd.${clean}.workers.dev `
         + `(${error.message.replace(/^Cloudflare said: /, "").replace(/\.$/, "")}). Someone may have it already: try another, perhaps with a number on the end.`); });
     return { domain: clean };
@@ -69,12 +69,12 @@ export const STEPS = {
 
   // Everything that would stop the install, before anything is uploaded; and which release it'll be. The site is
   // called afterwrd unless that's taken in this account, when the page asks for another name (`taken` says why).
-  async check(token, { account, name }, here) {
-    await ownAccount(token, account);
+  async check(cf, { account, name }, here) {
+    await ownAccount(cf, account);
     const site = siteName(name);
-    const domain = await workersDev(token, account);
+    const domain = await workersDev(cf, account);
     if (!domain) throw new Error("This account needs a workers.dev name first.");
-    if (await workerSettings(token, account, site)) {
+    if (await workerSettings(workerAt(cf, account, site))) {
       return { taken: `There's already a site called "${site}" in this Cloudflare account. Choose another name for this one. `
         + "(If it's left over from an earlier try and you don't need it, you could instead delete it in Cloudflare, under "
         + "Workers & Pages, and keep this name.)" };
@@ -84,22 +84,22 @@ export const STEPS = {
 
   // A few files at a time (jwt null: the page asks again for the rest), so a new site's every file never takes one
   // request over the 50 calls Cloudflare allows: each is a download from GitHub, two or three calls with its redirects.
-  async assets(token, { account, name, version }, here) {
-    await ownAccount(token, account);
-    return { jwt: await uploadAssets(token, account, siteName(name), await release(here, version), { most: FILES_AT_ONCE }) };
+  async assets(cf, { account, name, version }, here) {
+    await ownAccount(cf, account);
+    return { jwt: await uploadAssets(workerAt(cf, account, siteName(name)), await release(here, version), { most: FILES_AT_ONCE }) };
   },
 
-  async deploy(token, { account, name, version, jwt }, here) {
-    await ownAccount(token, account);
+  async deploy(cf, { account, name, version, jwt }, here) {
+    await ownAccount(cf, account);
     const site = siteName(name);
-    const domain = await workersDev(token, account);
+    const domain = await workersDev(cf, account);
     if (!domain) throw new Error("This account needs a workers.dev name first.");
-    if (await workerSettings(token, account, site)) throw new Error(`There's already a Worker called "${site}" in this Cloudflare account.`);
+    const worker = workerAt(cf, account, site);
+    if (await workerSettings(worker)) throw new Error(`There's already a Worker called "${site}" in this Cloudflare account.`);
     if (typeof jwt !== "string" || !jwt) throw new Error("The site files weren't uploaded. Try again.");
     const setupCode = randomHex(24);
-    await deployVersion(token, account, site, await release(here, version), { jwt, settings: {}, secrets: { SETUP_CODE: setupCode } });
-    // A Worker made through the API isn't on its workers.dev address until it's switched on.
-    await api(token, `/accounts/${account}/workers/scripts/${site}/subdomain`, { method: "POST", body: JSON.stringify({ enabled: true, previews_enabled: false }) });
+    await deployVersion(worker, await release(here, version), { jwt, settings: {}, secrets: { SETUP_CODE: setupCode } });
+    await turnOnAddress(worker);
     const address = siteAddress(here, site, domain);
     return { site: address, next: `${address}/_auth/setup?code=${setupCode}` };
   },
@@ -107,9 +107,9 @@ export const STEPS = {
   // Whether the new site is answering yet. A new workers.dev address shows Cloudflare's "There is nothing here yet"
   // for a while, so any answer won't do: only afterwrd's own, its version at /_version. Asked from here, where the
   // answer can be read (the page can't read another site's), at the address worked out here, not one the page sends.
-  async ready(token, { account, name }, here) {
-    await ownAccount(token, account);
-    const domain = await workersDev(token, account);
+  async ready(cf, { account, name }, here) {
+    await ownAccount(cf, account);
+    const domain = await workersDev(cf, account);
     if (!domain) return { ready: false };
     const response = await fetch(`${siteAddress(here, siteName(name), domain)}/_version`, { redirect: "manual", cache: "no-store" }).catch(() => null);
     const answer = response?.ok ? await response.json().catch(() => null) : null;
@@ -119,16 +119,16 @@ export const STEPS = {
   // --- putting a site back as released (repairPage) ---
 
   // The afterwrd sites (and groups' sites) in the accounts allowed, each with its address, to choose from.
-  async sites(token, _body, here) {
+  async sites(cf, _body, here) {
     const found = [];
     let looked = 0;
-    for (const a of (await api(token, "/accounts")).slice(0, 10)) {
-      const domain = await workersDev(token, a.id);
+    for (const a of (await cf.get("/accounts")).slice(0, 10)) {
+      const domain = await workersDev(cf, a.id);
       if (!domain) continue;
-      const scripts = await api(token, `/accounts/${a.id}/workers/scripts`).catch(() => []);
+      const scripts = await cf.get(`/accounts/${a.id}/workers/scripts`).catch(() => []);
       for (const script of (Array.isArray(scripts) ? scripts : []).map((x) => String(x?.id ?? "")).filter((x) => NAME_RE.test(x))) {
         if (++looked > SITES_LOOKED) break;
-        const kind = workerKind(await workerSettings(token, a.id, script).catch(() => null));
+        const kind = workerKind(await workerSettings(workerAt(cf, a.id, script)).catch(() => null));
         if (kind) found.push({ account: a.id, script, group: kind === "group", site: siteAddress(here, script, domain), accountName: String(a.name ?? "").slice(0, 100) });
       }
     }
@@ -136,11 +136,11 @@ export const STEPS = {
   },
 
   // That it's an afterwrd site, and which release it'll get: the newest signed one.
-  async repaircheck(token, { account, name }, here) {
-    await ownAccount(token, account);
+  async repaircheck(cf, { account, name }, here) {
+    await ownAccount(cf, account);
     const script = siteName(name);
-    if (!workerKind(await workerSettings(token, account, script))) throw new Error("That Worker doesn't look like an afterwrd site, so it can't be put back.");
-    const domain = await workersDev(token, account);
+    if (!workerKind(await workerSettings(workerAt(cf, account, script)))) throw new Error("That Worker doesn't look like an afterwrd site, so it can't be put back.");
+    const domain = await workersDev(cf, account);
     return { version: await latestVersion(here), site: siteAddress(here, script, domain) };
   },
 
@@ -152,14 +152,15 @@ export const STEPS = {
   // is a group's site (`group`): planted on a person's site, it would make it a group's Worker, so the Worker's own
   // secrets can't be what says so (security review 2026-12 J2). Logs sent elsewhere stop it: afterwrd never sets that,
   // and a repair can't be sure of undoing it, so the owner is told what to remove.
-  async repair(token, { account, name, version, jwt, group = false }, here) {
-    await ownAccount(token, account);
+  async repair(cf, { account, name, version, jwt, group = false }, here) {
+    await ownAccount(cf, account);
     const script = siteName(name);
-    const settings = await workerSettings(token, account, script);
+    const worker = workerAt(cf, account, script);
+    const settings = await workerSettings(worker);
     const kind = workerKind(settings);
     if (!kind) throw new Error("That Worker doesn't look like an afterwrd site, so it wasn't changed.");
     if (typeof jwt !== "string" || !jwt) throw new Error("The site files weren't uploaded. Try again.");
-    const logging = (await api(token, `/accounts/${account}/workers/scripts/${script}/script-settings`)) ?? {};
+    const logging = (await cf.get(`${worker.at}/script-settings`)) ?? {};
     const elsewhere = [(logging.tail_consumers ?? []).length && "a tail Worker", logging.logpush && "Logpush",
       (logging.observability?.logs?.destinations ?? []).length && "a log destination"].filter(Boolean);
     if (elsewhere.length) {
@@ -169,14 +170,14 @@ export const STEPS = {
     const planted = settings.bindings.filter((b) => b.type === "secret_text" && !keep.has(b.name)).map((b) => String(b.name));
     const now_ = planted.slice(0, SECRETS_AT_ONCE);
     for (const secret of now_) {
-      await api(token, `/accounts/${account}/workers/scripts/${script}/secrets/${encodeURIComponent(secret)}`, { method: "DELETE" });
+      await cf.send("DELETE", `${worker.at}/secrets/${encodeURIComponent(secret)}`);
     }
     if (planted.length > now_.length) return { ok: false, more: true, removed: now_ };
     const fresh = randomHex();
     // A group's site keeps its D1 database: it's how its owner's site knows the Worker is still the group's (deploy.js
     // isGroupWorker). A person's site has no use for one (TRANSITION(every site on 3.0.0): if it has one, it's left behind).
     const databaseId = group === true || kind === "group" ? databaseToKeep(settings) : null;
-    await deployVersion(token, account, script, await release(here, version), { jwt, databaseId,
+    await deployVersion(worker, await release(here, version), { jwt, databaseId,
       settings: { ...settings, bindings: settings.bindings.filter((b) => !planted.includes(b.name)) }, secrets: { OUTBOX_KEY: fresh } });
     return { ok: true, removed: now_ };
   },

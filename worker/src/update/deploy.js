@@ -10,45 +10,18 @@ import { randomToken, sha256Hex, toBase64 } from "../base/util.js";
 import { standIn } from "../base/testing.js";
 import pkg from "../../package.json";
 
-export const API = "https://api.cloudflare.com/client/v4";
-
-// Where the API calls below go: Cloudflare's, except when the installer at install.afterwrd.app is being tested on
-// this computer against a stand-in (central/index.js sets it per request, and only for a localhost address).
-let apiBase = API;
-export const useApiBase = (base) => { apiBase = base || API; };
-
-// Cloudflare's API stumbles now and then for a minute or so (a 5xx, often a 504 with no answer in it): a read is asked
-// once more after a moment. Changes aren't, as one that timed out may still have happened.
-const RETRY_MS = 1000;
-
-export async function api(token, path, init = {}) {
-  const headers = { Authorization: `Bearer ${token}` };
-  if (typeof init.body === "string") headers["Content-Type"] = "application/json";
-  const once = async () => {
-    const response = await fetch(`${apiBase}${path}`, { ...init, headers });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || data.success === false) {
-      const said = data.errors?.map((e) => e.message).join("; ");
-      throw Object.assign(new Error(said ? `Cloudflare said: ${said}`
-        : response.status >= 500 ? `Cloudflare didn't answer properly (HTTP ${response.status}).` : `Cloudflare said: HTTP ${response.status}`),
-      { status: response.status });
-    }
-    return data.result;
-  };
-  if (init.method && init.method !== "GET") return once();
-  try {
-    return await once();
-  } catch (error) {
-    if (error.status && error.status < 500) throw error;
-    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
-    return once();
-  }
-}
+/**
+ * One Worker in an account, and the token's client it's reached with (cloudflareapi.js): what everything here that
+ * looks at or changes a Worker is given. `at`: its address in Cloudflare's API.
+ * @param {import("./cloudflareapi.js").CloudflareWriter} cf @param {string} account @param {string} script
+ */
+export const workerAt = (cf, account, script) => ({ cf, account, script, at: `/accounts/${account}/workers/scripts/${script}` });
+/** @typedef {ReturnType<typeof workerAt>} WorkerAt */
 
 /** A Worker's settings, or null only when Cloudflare says there's no such Worker (any other failure is thrown). */
-export async function workerSettings(token, account, script) {
+export async function workerSettings(/** @type {WorkerAt} */ { cf, at }) {
   try {
-    return await api(token, `/accounts/${account}/workers/scripts/${script}/settings`);
+    return await cf.get(`${at}/settings`);
   } catch (error) {
     if (error.status === 404) return null;
     throw error;
@@ -56,20 +29,20 @@ export async function workerSettings(token, account, script) {
 }
 
 /**
- * The account (of those the token can see) whose Worker serves `hostname` (<script>.<name>.workers.dev), and that
- * Worker's settings: the account whose workers.dev name is <name>, with a Worker called <script>. The name of the
- * Worker alone isn't enough: every install's is called afterwrd, so someone who allows two accounts (a test one,
- * say) can have one in each, and updating the wrong one would leave their own site as it was.
+ * The Worker that serves `hostname` (<script>.<name>.workers.dev): the one called <script>, in the account (of those the
+ * token can see) whose workers.dev name is <name>. The name of the Worker alone isn't enough: every install's is called
+ * afterwrd, so someone who allows two accounts (a test one, say) can have one in each, and updating the wrong one would
+ * leave their own site as it was.
+ * @param {import("./cloudflareapi.js").CloudflareWriter} cf @param {string} hostname
  */
-export async function findWorker(token, hostname) {
+export async function findWorker(cf, hostname) {
   const [script, name, ...rest] = String(hostname).split(".");
   if (!script || !name || rest.join(".") !== "workers.dev") throw new Error("This works from your site's workers.dev address.");
-  const get = (path) => fetch(`${apiBase}${path}`, { headers: { Authorization: `Bearer ${token}` } });
-  for (const account of (await api(token, "/accounts")).slice(0, 20)) {
-    const own = await get(`/accounts/${account.id}/workers/subdomain`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    if (own?.result?.subdomain !== name) continue;
-    const response = await get(`/accounts/${account.id}/workers/scripts/${script}/settings`);
-    if (response.ok) return { account: account.id, settings: (await response.json()).result };
+  for (const account of (await cf.get("/accounts")).slice(0, 20)) {
+    const own = await cf.get(`/accounts/${account.id}/workers/subdomain`).catch(() => null);
+    if (own?.subdomain !== name) continue;
+    const worker = workerAt(cf, account.id, script);
+    if (await workerSettings(worker).catch(() => null)) return worker;
   }
   throw new Error(`Couldn't find this site's Worker (${script} at ${name}.workers.dev) in the Cloudflare account you allowed. `
     + "When Cloudflare asks, allow the account this site is in.");
@@ -110,13 +83,11 @@ export const FILES_AT_ONCE = 8;
  * file is a download from GitHub, two or three of a request's 50 calls with the redirects, and a new site has every
  * file to upload.
  */
-export async function uploadAssets(token, account, script, release, { most = Infinity } = {}) {
+export async function uploadAssets(/** @type {WorkerAt} */ { cf, account, at }, release, { most = Infinity } = {}) {
   const { manifest } = release;
   const byHash = new Map(manifest.assets.map((a) => [a.hash, a]));
-  const session = await api(token, `/accounts/${account}/workers/scripts/${script}/assets-upload-session`, {
-    method: "POST",
-    body: JSON.stringify({ manifest: Object.fromEntries(manifest.assets.map((a) => [a.path, { hash: a.hash, size: a.size }])) }),
-  });
+  const session = await cf.send("POST", `${at}/assets-upload-session`,
+    { manifest: Object.fromEntries(manifest.assets.map((a) => [a.path, { hash: a.hash, size: a.size }])) });
   let jwt = session.jwt;
   let done = 0;
   for (const bucket of session.buckets ?? []) {
@@ -127,7 +98,7 @@ export async function uploadAssets(token, account, script, release, { most = Inf
       const asset = byHash.get(hash);
       form.append(hash, new File([toBase64(await release.file(asset.sha256))], hash, { type: asset.type }));
     }
-    const uploaded = await api(session.jwt, `/accounts/${account}/workers/assets/upload?base64=true`, { method: "POST", body: form });
+    const uploaded = await cf.send("POST", `/accounts/${account}/workers/assets/upload?base64=true`, form, { as: session.jwt });
     jwt = uploaded?.jwt ?? jwt;
   }
   return jwt;
@@ -197,39 +168,42 @@ export function whereAmI(url) {
 export const isGroupWorker = (settings, group) => Boolean(settings && group.database && existingDatabase(settings) === group.database);
 
 /**
- * Uploads the release's code as a new version of `script`. A fresh install gets `secrets` (the setup code); an
+ * Uploads the release's code as the Worker's new version, live at once. A fresh install gets `secrets` (the setup code); an
  * update keeps the Worker's existing secrets. The photo store's class is only created if the Worker hasn't got
  * it yet, so photos already stored are untouched.
  */
-export async function deployVersion(token, account, script, release, options) {
+export async function deployVersion(/** @type {WorkerAt} */ { cf, at }, release, options) {
   const { metadata } = releaseMetadata(release, options);
-  await api(token, `/accounts/${account}/workers/scripts/${script}`, { method: "PUT", body: await releaseForm(release, metadata) });
+  await cf.send("PUT", at, await releaseForm(release, metadata));
 }
 
 /**
- * Uploads the release's code as a new version of `script` WITHOUT making it live (Cloudflare's Worker versions), and
+ * Uploads the release's code as a new version of the Worker WITHOUT making it live (Cloudflare's Worker versions), and
  * returns its id: nothing runs it, and the database isn't touched, until switchTo() makes it live. Refuses a release
  * that adds a Durable Object class (a new store), which Cloudflare only accepts as a direct deploy (`needsHand`).
  */
-export async function stageVersion(token, account, script, release, options) {
+export async function stageVersion(/** @type {WorkerAt} */ { cf, at }, release, options) {
   const { metadata, newClasses } = releaseMetadata(release, options);
   if (newClasses.length) throw Object.assign(new Error("This release adds a new kind of store, so it has to be installed by hand."), { needsHand: true });
-  const result = await api(token, `/accounts/${account}/workers/scripts/${script}/versions`, { method: "POST", body: await releaseForm(release, metadata) });
+  const result = await cf.send("POST", `${at}/versions`, await releaseForm(release, metadata));
   if (typeof result?.id !== "string") throw new Error("Cloudflare didn't say which version it made.");
   return result.id;
 }
 
-/** The one version serving all of `script`'s visitors, or null if it's more than one (or none). */
-export async function liveVersion(token, account, script) {
-  const serving = (await api(token, `/accounts/${account}/workers/scripts/${script}/deployments`))?.deployments?.[0]?.versions ?? [];
+/** The one version serving all of the Worker's visitors, or null if it's more than one (or none). */
+export async function liveVersion(/** @type {WorkerAt} */ { cf, at }) {
+  const serving = (await cf.get(`${at}/deployments`))?.deployments?.[0]?.versions ?? [];
   return serving.length === 1 && serving[0].percentage === 100 && typeof serving[0].version_id === "string" ? serving[0].version_id : null;
 }
 
-/** Makes version `id` of `script` serve everyone. */
-export async function switchTo(token, account, script, id) {
-  await api(token, `/accounts/${account}/workers/scripts/${script}/deployments`, {
-    method: "POST", body: JSON.stringify({ strategy: "percentage", versions: [{ version_id: id, percentage: 100 }] }),
-  });
+/** Makes the Worker's version `id` serve everyone. */
+export async function switchTo(/** @type {WorkerAt} */ { cf, at }, id) {
+  await cf.send("POST", `${at}/deployments`, { strategy: "percentage", versions: [{ version_id: id, percentage: 100 }] });
+}
+
+/** Puts a Worker just made on its workers.dev address: one made through the API isn't until it's switched on. */
+export async function turnOnAddress(/** @type {WorkerAt} */ { cf, at }) {
+  await cf.send("POST", `${at}/subdomain`, { enabled: true, previews_enabled: false });
 }
 
 /**
@@ -320,19 +294,13 @@ export function releasesBase(env, origin) {
   return standIn(env, origin, "RELEASES_URL", `https://github.com/${pkg.afterwrd.releases}/releases/download`);
 }
 
-/** This site's Worker: its account (found the way the Update page finds it) and name. */
-export async function whichWorker(env, token, origin) {
+/** This site's Worker, found the way the Update page finds it. @param {import("./cloudflareapi.js").CloudflareWriter} cf */
+export async function whichWorker(cf, env, origin) {
   // On this computer there's no workers.dev address to go by: the test says which Worker the stand-in has.
   const testWorker = standIn(env, origin, "TEST_WORKER", null);
   if (testWorker) {
     const [account, script] = testWorker.split(":");
-    return { account, script };
+    return workerAt(cf, account, script);
   }
-  const { hostname } = new URL(origin);
-  return { account: (await findWorker(token, hostname)).account, script: hostname.split(".")[0] };
-}
-
-// Cloudflare's API, or a stand-in when testing on this computer.
-export function testApi(env, origin) {
-  useApiBase(standIn(env, origin, "CLOUDFLARE_API_URL", null));
+  return findWorker(cf, new URL(origin).hostname);
 }

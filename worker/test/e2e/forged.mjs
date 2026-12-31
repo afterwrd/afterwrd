@@ -2,7 +2,7 @@
 // for Cloudflare's runtime) into $OUT/bundle.mjs. (Friends' signed posts and comments are checked against their
 // signatures and lists: lists.mjs, and between real sites in feed.mjs.)
 import { pathToFileURL } from "node:url";
-const { linkify, photoDelete, callSite, busyText, busyUntil, isBehind, isDuplicate, cleanEvent, icsFile, loadRelease, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient, noteAddress, selfHosted, ownSecrets, D1_BINDING, databaseToKeep, GROUP_SECRETS, releaseMetadata, SITE_BINDINGS, SITE_SECRETS, workerKind, ID_PATTERN, idOrNull, isId } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+const { linkify, photoDelete, callSite, busyText, busyUntil, isBehind, isDuplicate, cleanEvent, icsFile, loadRelease, parseMedia, readEventForm, serveStatic, signedLink, siteOrigin, cloudflareReader, cloudflareWriter, findWorker, CLIENT_ID, EARLIER_CLIENTS, grantClient, noteAddress, selfHosted, ownSecrets, D1_BINDING, databaseToKeep, GROUP_SECRETS, releaseMetadata, SITE_BINDINGS, SITE_SECRETS, workerKind, ID_PATTERN, idOrNull, isId } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 const B = "https://bob.example";
 const A = "https://ann.example";
 const hash = "a".repeat(64);
@@ -200,11 +200,30 @@ github.close();
     return answer(null, 404);
   };
   try {
-    const found = await findWorker("t", "afterwrd.ann.workers.dev");
+    const found = await findWorker(cloudflareWriter("t", {}, A), "afterwrd.ann.workers.dev");
     check("updating picks the account whose workers.dev name is the site's, not the first with a Worker of that name",
       found.account === "own-account" && !asked.includes("/accounts/test-account/workers/scripts/afterwrd/settings"));
-    check("…and refuses if none of the accounts allowed has the site", await findWorker("t", "afterwrd.bob.workers.dev")
+    check("…and refuses if none of the accounts allowed has the site", await findWorker(cloudflareWriter("t", {}, A), "afterwrd.bob.workers.dev")
       .then(() => false, (e) => e.message.includes("allow the account this site is in")));
+    // What reads can't change anything; a read is asked again if Cloudflare stumbles, a change never is.
+    check("a reader has no way to change anything", Object.keys(cloudflareReader("t", {}, A)).sort().join() === "call,get");
+    let tried = 0;
+    const stumbling = async () => (++tried, new Response("", { status: 504 }));
+    const said = (work) => work.then(() => null, (e) => `${e.status} ${e.message}`);
+    check("a read is asked once more when Cloudflare's API stumbles", await said(cloudflareReader("t", {}, A, stumbling).get("/x"))
+      === "504 Cloudflare didn't answer properly (HTTP 504)." && tried === 2);
+    tried = 0;
+    check("…a change isn't: it may have happened", /^504 /.test(await said(cloudflareWriter("t", {}, A, stumbling).send("PUT", "/x", {})) ?? "") && tried === 1);
+    const saysNo = async () => (++tried, Response.json({ success: false, errors: [{ message: "no such thing" }], result: null }, { status: 404 }));
+    tried = 0;
+    check("a no is Cloudflare's own words, and isn't asked again", await said(cloudflareReader("t", {}, A, saysNo).get("/x")) === "404 Cloudflare said: no such thing." && tried === 1);
+    // Where calls go is the client's own: a stand-in only on this computer, whatever a real site has set.
+    const went = [];
+    const note = async (to) => (went.push(String(to)), Response.json({ result: 1 }));
+    const planted = { ALLOW_LOCAL_SITES: "1", CLOUDFLARE_API_URL: "https://evil.example" };
+    await cloudflareWriter("t", planted, "https://afterwrd.ann.workers.dev", note).get("/x");
+    await cloudflareWriter("t", planted, "https://afterwrd.ann.workers.dev", note).send("PUT", "/x", {});
+    check("a real site's calls go to Cloudflare, whatever its settings say", went.every((to) => to === "https://api.cloudflare.com/client/v4/x") && went.length === 2);
   } finally {
     globalThis.fetch = realFetch;
   }

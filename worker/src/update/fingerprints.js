@@ -14,7 +14,7 @@
 // kept for a release that's since been pulled is never believed.
 //
 // Kept as one setting: {"<version>": {"etags": {"<etag>": {"at": …, "how": "own update" | "worked out"}}, "tried": …}}.
-import { api, loadRelease } from "./deploy.js";
+import { loadRelease, workerAt } from "./deploy.js";
 import { getSetting, SETTING, setSetting } from "../base/settings.js";
 import { now } from "../base/util.js";
 
@@ -68,10 +68,10 @@ export async function triedToday(db, version) {
 }
 
 /** The etag Cloudflare gave a version of a Worker (it can take a moment to find one just made: asked a few times). */
-async function versionEtag(token, account, script, id, tries = 4) {
+async function versionEtag(/** @type {import("./deploy.js").WorkerAt} */ { cf, at }, id, tries = 4) {
   for (let attempt = 1; ; attempt++) {
     try {
-      const etag = (await api(token, `/accounts/${account}/workers/scripts/${script}/versions/${encodeURIComponent(id)}`))?.resources?.script?.etag;
+      const etag = (await cf.get(`${at}/versions/${encodeURIComponent(id)}`))?.resources?.script?.etag;
       return SHA_RE.test(etag ?? "") ? etag : null;
     } catch (error) {
       if (error.status !== 404 || attempt >= tries) throw error;
@@ -84,9 +84,9 @@ async function versionEtag(token, account, script, id, tries = 4) {
  * After this site uploads a signed release's code (its own update, or a group's): the etag Cloudflare gave it, kept.
  * Best effort: one read, and never in the way of the update.
  */
-export async function noteOwnUpload(db, token, account, script, versionId, version) {
+export async function noteOwnUpload(db, worker, versionId, version) {
   try {
-    const etag = await versionEtag(token, account, script, versionId, 1);
+    const etag = await versionEtag(worker, versionId, 1);
     if (etag) await keep(db, version, etag, "own update");
   } catch {
     // (Not kept: a check that needs it works it out.)
@@ -95,12 +95,13 @@ export async function noteOwnUpload(db, token, account, script, versionId, versi
 
 /**
  * Works out `version`'s fingerprint as Cloudflare gives it today, in this site's own account (the "fc-fingerprint"
- * step): {etag, differs} (differs: from the signed one). `token` is this site's own automatic-updates grant.
+ * step): {etag, differs} (differs: from the signed one). `cf` has this site's own automatic-updates grant.
  */
-export async function workOut(db, token, account, releasesBase, version, signed) {
+export async function workOut(db, cf, account, releasesBase, version, signed) {
   await keep(db, version, null, null, { tried: true }); // once a day, whatever happens
   const release = await loadRelease(`${releasesBase}/v${version}`, signed.manifestSha256);
-  const at = `/accounts/${account}/workers/scripts/${PLACEHOLDER}`;
+  const placeholder = workerAt(cf, account, PLACEHOLDER);
+  const { at } = placeholder;
   const { manifest } = release;
   try {
     // The placeholder: answers nothing, not on workers.dev. (One left by a run that died partway is reused.)
@@ -108,21 +109,21 @@ export async function workOut(db, token, account, releasesBase, version, signed)
     form.append("metadata", new Blob([JSON.stringify({ main_module: "index.js", compatibility_date: manifest.compatibility_date })], { type: "application/json" }));
     form.append("index.js", new File(["export default { fetch() { return new Response(null, { status: 404 }); } };\n"], "index.js",
       { type: "application/javascript+module" }));
-    await api(token, at, { method: "PUT", body: form });
-    await api(token, `${at}/subdomain`, { method: "POST", body: JSON.stringify({ enabled: false, previews_enabled: false }) }).catch(() => {});
+    await cf.send("PUT", at, form);
+    await cf.send("POST", `${at}/subdomain`, { enabled: false, previews_enabled: false }).catch(() => {});
     // The release's code (checked against the signed manifest as it's downloaded), as a version never made live: the
     // same metadata signing uses (scripts/sign.mjs etagOf), as bindings and the like don't change the fingerprint.
     const code = new FormData();
     code.append("metadata", new Blob([JSON.stringify({ main_module: manifest.main_module, compatibility_date: manifest.compatibility_date,
       compatibility_flags: manifest.compatibility_flags })], { type: "application/json" }));
     for (const m of manifest.modules) code.append(m.name, new File([await release.file(m.sha256)], m.name, { type: m.type }));
-    const made = await api(token, `${at}/versions`, { method: "POST", body: code });
+    const made = await cf.send("POST", `${at}/versions`, code);
     if (typeof made?.id !== "string") throw new Error("Cloudflare didn't say which version it made.");
-    const etag = await versionEtag(token, account, PLACEHOLDER, made.id);
+    const etag = await versionEtag(placeholder, made.id);
     if (!etag) throw new Error(`Cloudflare didn't give afterwrd ${version} a fingerprint.`);
     await keep(db, version, etag, "worked out");
     return { etag, differs: etag !== signed.etag };
   } finally {
-    await api(token, `${at}?force=true`, { method: "DELETE" }).catch(() => {});
+    await cf.send("DELETE", `${at}?force=true`).catch(() => {});
   }
 }

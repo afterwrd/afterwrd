@@ -24,7 +24,8 @@
 import pkg from "../../package.json";
 import { connectedToken, tokenFor } from "./hourtoken.js";
 import { noteOwnUpload } from "./fingerprints.js";
-import { api, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, ownSecrets, stageVersion, uploadAssets, workerKind } from "./deploy.js";
+import { cloudflareWriter } from "./cloudflareapi.js";
+import { deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, ownSecrets, stageVersion, uploadAssets, workerAt, workerKind, workerSettings } from "./deploy.js";
 import { recovering } from "../owner/recover.js";
 import { chooseRelease, startRunNow } from "./auto.js";
 import { backgroundToken, turnOff } from "./autoconnect.js";
@@ -100,28 +101,29 @@ export async function handleUpdate(request, env, url, owner) {
     const pinned = await signedManifest(env, url.origin, body.tag.slice(1));
     if (!url.hostname.endsWith(".workers.dev")) throw new Error("Updating works from the site's workers.dev address.");
     const script = url.hostname.split(".")[0];
-    const { token } = await updateToken(request, env, url);
+    const cf = cloudflareWriter(await updateToken(request, env, url), env, url.origin);
     if (path !== "/check" && !/^[0-9a-f]{32}$/.test(body.account ?? "")) throw new Error("Unknown Cloudflare account.");
     const release = () => loadRelease(`https://github.com/${REPO}/releases/download/${body.tag}`, pinned);
-    if (path === "/check") return json({ account: (await findWorker(token, url.hostname)).account });
-    if (path === "/assets") return json({ jwt: await uploadAssets(token, body.account, script, await release(), { most: FILES_AT_ONCE }) });
+    if (path === "/check") return json({ account: (await findWorker(cf, url.hostname)).account });
+    const worker = workerAt(cf, body.account, script);
+    if (path === "/assets") return json({ jwt: await uploadAssets(worker, await release(), { most: FILES_AT_ONCE }) });
     if (path === "/deploy") {
-      const settings = await api(token, `/accounts/${body.account}/workers/scripts/${script}/settings`);
+      const settings = await workerSettings(worker);
       if (!workerKind(settings)) throw new Error("This Worker doesn't look like afterwrd, so it wasn't updated.");
       const loaded = await release();
       // Staged, then switched by this (the old) version, which puts itself back if the new one doesn't answer
       // healthily (switch.js switchCarefully). A release that adds a new kind of store can't be staged: deployed directly.
       let versionId;
       try {
-        versionId = await stageVersion(token, body.account, script, loaded, { jwt: body.jwt, settings, own: ownSecrets(env) });
-        await noteOwnUpload(env.DB, token, body.account, script, versionId, body.tag.slice(1)); // for friends' checks (fingerprints.js)
+        versionId = await stageVersion(worker, loaded, { jwt: body.jwt, settings, own: ownSecrets(env) });
+        await noteOwnUpload(env.DB, worker, versionId, body.tag.slice(1)); // for friends' checks (fingerprints.js)
       } catch (error) {
         if (!error.needsHand) throw error;
-        await deployVersion(token, body.account, script, loaded, { jwt: body.jwt, settings, own: ownSecrets(env) });
+        await deployVersion(worker, loaded, { jwt: body.jwt, settings, own: ownSecrets(env) });
         return json({ ok: true });
       }
-      const switched = await switchCarefully(env, url.origin, token, body.account, script, versionId, healthCheck(env, url.origin), env.VERSION?.id,
-        { migrated: () => checkNewer(env) });
+      const switched = await switchCarefully(env, url.origin, worker, versionId,
+        { check: healthCheck(env, url.origin), runningAs: env.VERSION?.id, migrated: () => checkNewer(env) });
       if (switched.result === "kept") {
         throw new Error(`afterwrd ${body.tag.slice(1)} had already updated this site's database when it failed its checks, so it was kept:`
           + " the older version can't run on it. Please tell whoever looks after afterwrd.");
@@ -144,10 +146,10 @@ export async function handleUpdate(request, env, url, owner) {
  */
 async function updateToken(request, env, url) {
   try {
-    return { token: tokenFor(request), background: false };
+    return tokenFor(request);
   } catch (error) {
     const background = await backgroundToken(env, url.origin);
-    if (background) return { token: background, background: true };
+    if (background) return background;
     throw error;
   }
 }
@@ -203,7 +205,7 @@ async function autoData(env, url, latest) {
   const list = await signedList(env, url.origin);
   if (!list || !(await listForward(env.DB, list, state))) return { ...data, next: { version: github, unsigned: true } };
   // The newest signed release (what "Install it now" installs), and when it'd install itself.
-  const pick = (await chooseRelease(env, url.origin, list, [], fetch, { noWait: true, early: Boolean(state.early) })).ready;
+  const pick = (await chooseRelease(env, url.origin, list, [], { noWait: true, early: Boolean(state.early) })).ready;
   if (!pick) return { ...data, next: { version: github, unsigned: true } };
   data.next = { version: pick.version, after: pick.after, failed: (state.failed ?? []).includes(pick.version),
     // GitHub's newest isn't signed (yet), but an older one, still newer than this site, is.
@@ -225,26 +227,26 @@ async function updateProblem(db) {
 async function updateGroup(request, env, path, body) {
   try {
     const url = new URL(request.url);
-    const { token } = await updateToken(request, env, url);
+    const token = await updateToken(request, env, url);
     const group = (await groupsBehind(env.DB)).find((g) => g.id === Number(body.group));
     if (!group || !/^[0-9a-f]{32}$/.test(group.account)) throw new Error("That group is already up to date, or couldn't be reached.");
     const release = await loadRelease(`${releasesBase(env, url.origin)}/v${VERSION}`, await signedManifest(env, url.origin, VERSION));
-    if (path === "/group-assets") return json({ jwt: await uploadAssets(token, group.account, group.script, release, { most: FILES_AT_ONCE }) });
-    const settings = await api(token, `/accounts/${group.account}/workers/scripts/${group.script}/settings`);
+    const worker = workerAt(cloudflareWriter(token, env, url.origin), group.account, group.script);
+    if (path === "/group-assets") return json({ jwt: await uploadAssets(worker, release, { most: FILES_AT_ONCE }) });
+    const settings = await workerSettings(worker);
     if (!isGroupWorker(settings, group)) throw new Error("That Worker isn't the group's any more, so it wasn't updated.");
     // Staged, then switched, and put back if the group doesn't answer healthily, as the automatic update does it (auto.js
     // groupStep). A release that adds a new kind of store can't be staged: deployed directly.
     let versionId;
     try {
-      versionId = await stageVersion(token, group.account, group.script, release, { jwt: body.jwt, databaseId: group.database, settings });
-      await noteOwnUpload(env.DB, token, group.account, group.script, versionId, VERSION);
+      versionId = await stageVersion(worker, release, { jwt: body.jwt, databaseId: group.database, settings });
+      await noteOwnUpload(env.DB, worker, versionId, VERSION);
     } catch (error) {
       if (!error.needsHand) throw error;
-      await deployVersion(token, group.account, group.script, release, { jwt: body.jwt, databaseId: group.database, settings });
+      await deployVersion(worker, release, { jwt: body.jwt, databaseId: group.database, settings });
       return json({ ok: true });
     }
-    const { check, migrated } = groupHealthCheck(group);
-    const switched = await switchCarefully(env, url.origin, token, group.account, group.script, versionId, check, null, { migrated });
+    const switched = await switchCarefully(env, url.origin, worker, versionId, groupHealthCheck(group));
     if (switched.result === "kept") {
       throw new Error(`afterwrd ${VERSION} had already updated ${group.name}'s database when it failed its checks, so it was kept:`
         + " the older version can't run on it. Please tell whoever looks after afterwrd.");

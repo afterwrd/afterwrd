@@ -19,7 +19,7 @@
 // get. Revoking in Cloudflare doesn't end a token already given, so the hour is the real limit: "Check your install"
 // (afterwrd.app/check/) and a friend's check (src/update/checks.js) are the second key.
 import { authorizeLink, exchangeCode, fromHere, OAUTH_VALUE_RE, pkce, SCOPES, tokenSeconds } from "../src/update/cloudflare.js";
-import { useApiBase } from "../src/update/deploy.js";
+import { cloudflareWriter } from "../src/update/cloudflareapi.js";
 import { readCookie, withCookie } from "../src/base/util.js";
 import { installPage, repairPage } from "./pages.js";
 import { forSite, sitePage } from "./site.js";
@@ -41,8 +41,6 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const testing = testingHere(env, url.origin);
-    // When testing on this computer only: stand-ins for Cloudflare's API and GitHub's releases.
-    useApiBase(testing ? env.CLOUDFLARE_API_URL : null);
     const here = { url, env, testing, home: testing ? url.origin : HOME };
     let response;
     try {
@@ -92,7 +90,7 @@ async function route(request, here) {
     const token = readCookie(request, TOKEN);
     if (!token || !OAUTH_VALUE_RE.test(token)) return Response.json({ error: "Your Cloudflare connection has ended. Connect again." }, { status: 401 });
     const body = await request.json().catch(() => ({}));
-    return Response.json(await STEPS[step](token, body, here));
+    return Response.json(await STEPS[step](cloudflareWriter(token, here.env, url.origin), body, here));
   }
   return new Response("Not found", { status: 404 });
 }

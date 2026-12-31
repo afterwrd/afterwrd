@@ -4,7 +4,7 @@
 // added to a real site, say by someone with access to its account, can't point it at an address of their choosing.
 //
 // Stand-ins (standIn, testingHere): each replaces one real thing, only on this computer.
-//   CLOUDFLARE_API_URL     Cloudflare's API            (update/cloudflare.js, deploy.js through useApiBase, recover.js)
+//   CLOUDFLARE_API_URL     Cloudflare's API            (update/cloudflareapi.js)
 //   OAUTH_TOKEN_URL        Cloudflare's sign-in tokens (update/cloudflare.js, lastinggrant.js)
 //   RELEASES_URL           GitHub's release downloads  (update/deploy.js releasesBase, checks.js, friendchecks.js, update.js)
 //   SIGNATURES_URL         the signed list of releases (update/releases.js; without it, a test reads no list)

@@ -15,21 +15,21 @@ const HEALTH_EVERY_MS = 6000;
 /**
  * Makes `versionId` live, waits for `check` to find it healthy, and puts the old version back if it doesn't, unless
  * `migrated()` says the new version has already changed the database, which the old one couldn't run on (migrate.js).
- * Run by the version that's live now. {result: "done" | "unhealthy" | "no-answer" | "kept", previous, at}.
+ * Run by the version that's live now (`runningAs`, its id, when it's the site's own switch). {result: "done" | "unhealthy" | "no-answer" | "kept", previous, at}.
  */
-export async function switchCarefully(env, origin, token, account, script, versionId, check, runningAs = null, { migrated = null } = {}) {
+export async function switchCarefully(env, origin, /** @type {import("./deploy.js").WorkerAt} */ worker, versionId, { check, runningAs = null, migrated = null }) {
   // On this computer a test may wait less (and only there: a setting alone can't change a real site's patience).
   const testWait = testNumber(env, origin, "TEST_HEALTH_MS");
   const waitMs = testWait ?? HEALTH_MS;
   const everyMs = testWait ? 200 : HEALTH_EVERY_MS;
-  const previous = await liveVersion(token, account, script);
+  const previous = await liveVersion(worker);
   if (!previous) throw new Error("More than one version is serving visitors, so nothing was changed.");
   // Run by the live version itself (the site's own switch): Cloudflare's idea of what's live must agree, or putting
   // "the old version" back could put something else back.
   if (runningAs && previous !== runningAs && !testingHere(env, origin)) throw new Error("Cloudflare's live version isn't this one, so nothing was changed.");
   if (previous === versionId) return { result: "done", previous, at: now() };
   const at = now();
-  await switchTo(token, account, script, versionId);
+  await switchTo(worker, versionId);
   let errors = 0;
   for (const end = Date.now() + waitMs; Date.now() < end;) {
     await new Promise((resolve) => setTimeout(resolve, everyMs));
@@ -38,7 +38,7 @@ export async function switchCarefully(env, origin, token, account, script, versi
     if (answer.answered >= 500) errors++;
   }
   if (migrated && await migrated()) return { result: "kept", previous, at };
-  await switchTo(token, account, script, previous);
+  await switchTo(worker, previous);
   return { result: errors ? "unhealthy" : "no-answer", previous, at };
 }
 
