@@ -2,6 +2,7 @@
 // Each photo is redrawn here as a JPEG of at most 2560px a side, which also drops what phones hide inside photos
 // (where it was taken, the device), plus a thumbnail. Both go up by their SHA-256 through the import's file
 // endpoints; the caller then saves the post or album with the details this returns.
+import { answered, postJson } from "./post.js";
 import { hex } from "./signed.js";
 
 const MAX_SIDE = 2560;
@@ -22,18 +23,6 @@ async function sha256(blob) {
   return hex(new Uint8Array(digest));
 }
 
-/** Said when the site can't be reached at all (fetch itself fails: no signal, no Wi-Fi). As ui/inplace.js OFFLINE. */
-const OFFLINE = "You're not connected just now, so that hasn't been sent. Try again once you're back online.";
-
-export async function call(path, body, { method = "POST", type = "application/json" } = {}) {
-  const response = await fetch(path, {
-    method, headers: { "Content-Type": type }, body: type === "application/json" ? JSON.stringify(body) : body,
-  }).catch(() => { throw new Error(OFFLINE); });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `The site said ${response.status}. Try again.`);
-  return data;
-}
-
 /** Prepares and uploads `files`, reporting progress through `say`; returns each photo's details for saving. */
 export async function uploadPhotos(files, say) {
   const photos = [];
@@ -51,10 +40,10 @@ export async function uploadPhotos(files, say) {
     photos.push({ full, thumb, hash: await sha256(full.blob), thumbHash: await sha256(thumb.blob) });
   }
   const blobs = new Map(photos.flatMap((p) => [[p.hash, p.full.blob], [p.thumbHash, p.thumb.blob]]));
-  const { missing } = await call("/_admin/import/missing", { hashes: [...blobs.keys()] });
+  const { missing } = await postJson("/_admin/import/missing", { hashes: [...blobs.keys()] });
   for (const [n, hash] of missing.entries()) {
     say(`Uploading ${n + 1} of ${missing.length}…`);
-    await call(`/_admin/import/files/${hash}`, blobs.get(hash), { method: "PUT", type: "image/jpeg" });
+    await answered(fetch(`/_admin/import/files/${hash}`, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: blobs.get(hash) }));
   }
   return photos.map((p) => ({ hash: p.hash, thumb_hash: p.thumbHash, width: p.full.width, height: p.full.height, size: p.full.blob.size }));
 }

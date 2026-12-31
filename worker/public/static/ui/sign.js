@@ -10,6 +10,7 @@
 import { audienceOf, makeRecord, pickedMentions } from "../records.js";
 import { b64url } from "../signed.js";
 import { CANT_SIGN, signingKey } from "../browserkey.js";
+import { answered, postJson } from "../post.js";
 
 // One date of a repeating event (data-sign-date) has a list of its own: its first answer saw nothing there
 // (data-sign-seen-n empty).
@@ -35,9 +36,7 @@ async function signEvent(form, body, key) {
   ask.set("item", d.signItem ?? "");
   // A signed group's event: for everyone in it, so nobody is picked.
   if (d.signGroup) ask.set("group", d.signGroup);
-  const res = await fetch("/_admin/events/read", { method: "POST", body: ask });
-  const got = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(got.error ?? "That didn't work. Try again.");
+  const got = await answered(fetch("/_admin/events/read", { method: "POST", body: ask }));
   let audience = null;
   let salt = null;
   if (got.guests) {
@@ -60,9 +59,7 @@ async function signEvent(form, body, key) {
  */
 async function roleAt(d) {
   if (!d.signGroup || (d.sign !== "remove" && d.sign !== "calloff")) return {};
-  const res = await fetch(`/_groups/${d.signGroup}/point`, { method: "POST" });
-  const got = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(got.error ?? "That didn't work. Try again.");
+  const got = await postJson(`/_groups/${d.signGroup}/point`);
   return got.role_at ? { role_at: got.role_at } : {};
 }
 
@@ -108,14 +105,14 @@ document.addEventListener("submit", async (e) => {
       if (!key) throw new Error(CANT_SIGN);
       const button = form.querySelector("button");
       if (button) button.disabled = true;
-      const { made, guests, salt } = /** @type {any} */ (await signEvent(form, new FormData(form), key));
-      // A signed group's (data-sign-to) goes to the group, through the owner's own site.
-      const res = await fetch(form.dataset.signTo || "/_admin/items", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sent: made.sent, guests, salt }) });
-      const answer = await res.json().catch(() => ({}));
-      if (button) button.disabled = false;
-      if (!res.ok) throw new Error(answer.error ?? "That didn't work. Try again.");
-      location.href = answer.go ?? `/posts/${answer.id}`;
+      try {
+        const { made, guests, salt } = /** @type {any} */ (await signEvent(form, new FormData(form), key));
+        // A signed group's (data-sign-to) goes to the group, through the owner's own site.
+        const answer = await postJson(form.dataset.signTo || "/_admin/items", { sent: made.sent, guests, salt });
+        location.href = answer.go ?? `/posts/${answer.id}`;
+      } finally {
+        if (button) button.disabled = false;
+      }
       return;
     }
     // The button pressed is part of what's said (an answer's going, maybe or no), and form.submit() leaves it out.

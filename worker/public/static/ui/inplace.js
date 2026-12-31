@@ -1,4 +1,5 @@
 import { restoreDrafts } from "./drafts.js";
+import { OFFLINE } from "../post.js";
 import { signForm } from "./sign.js";
 
 // The things you do while reading (a comment, changing or deleting one, answering a poll or an event, editing or
@@ -8,8 +9,6 @@ import { signForm } from "./sign.js";
 // from the page named in data-region instead (the post's own page, or a friend's posts, as their site has it now). data-inplace="remove" takes that part away
 // (a deleted post, a notice put away), unless it's the post this page is about: then the site's answer is followed.
 // Without scripts, the forms send themselves and the page reloads, as before.
-// The same words as the composer's (upload.js OFFLINE).
-const OFFLINE = "You're not connected just now, so that hasn't been sent. Try again once you're back online.";
 // Said when one's done, for anything that wants to know (the tests do).
 const finished = (sent) => document.dispatchEvent(new CustomEvent("afterwrd-inplace", { detail: { sent } }));
 /** A note under what was pressed (a menu's Delete: under its menu, which has closed), or none, without words. */

@@ -11,6 +11,7 @@
 //
 // Imported by any page that shows a locked entry, it opens them all (openAll); the Diary page adds setting up, unlocking
 // and locking (data-diary-*).
+import { postJson } from "./post.js";
 import { b64url, concat, fromB64url, sha256, tagged, tidyRecoveryCode, recoveryKey, utf8 } from "./signed.js";
 
 const DB_NAME = "afterwrd-diary";
@@ -60,10 +61,7 @@ async function unwrap(lockKey, wrapped) {
     return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) }, lockKey, bytes.slice(12)));
   } catch { return null; }
 }
-const send = async (body) => {
-  const res = await fetch("/_admin/diary/keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Your site didn't keep it. Try again.");
-};
+const send = (body) => postJson("/_admin/diary/keys", body);
 
 /** A passkey's own secret (PRF), asking the owner for it (face, fingerprint or PIN): {credential, secret}, or null. */
 async function passkeySecret(credentials) {

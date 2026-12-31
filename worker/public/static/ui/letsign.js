@@ -4,15 +4,13 @@
 // A page with a [data-browser-sign] box (Home, Your devices) shows it only while this browser can't sign; its button
 // does the asking.
 import { passkeySigns } from "../passkey.js";
+import { postJson } from "../post.js";
 import { fingerprintOf, fromB64url, signAs } from "../signed.js";
 import { keyAllowed, newBrowserKey, signingKey } from "../browserkey.js";
 
 /** @param {string} path @param {any} body */
 async function keysApi(path, body) {
-  const response = await fetch(`/_admin/keys${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "That didn't work. Try again.");
-  return data;
+  return postJson(`/_admin/keys${path}`, body);
 }
 
 /** Makes this browser a key and has one of the owner's passkeys let it sign for them (one prompt). */

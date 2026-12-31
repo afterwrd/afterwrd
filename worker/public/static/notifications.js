@@ -5,18 +5,13 @@
 // Also, on Home, once afterwrd is opened from the home screen: one offer to turn them on (data-offer), until they're on,
 // blocked, or "Not now" on this device.
 import { fromB64url } from "./signed.js";
+import { postJson } from "./post.js";
 
 const LATER = "afterwrd-notify-later";
 
 const installed = matchMedia("(display-mode: standalone)").matches || /** @type {any} */ (navigator).standalone === true;
 const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const supported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-async function post(path, body) {
-  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "That didn't work. Try again.");
-  return data;
-}
 const deviceName = () => {
   const ua = navigator.userAgent;
   const kind = /iPhone/.test(ua) ? "iPhone" : apple ? "iPad" : /Android/.test(ua) ? "Android" : /Mac/.test(ua) ? "Mac"
@@ -27,17 +22,17 @@ const deviceName = () => {
 async function stateOf(registration) {
   const subscription = await registration.pushManager.getSubscription();
   // The site may have forgotten this device (its notifications stopped reaching it): then it's off, and can be asked again.
-  return subscription ? post("/_push/devices/state", { endpoint: subscription.endpoint }) : { on: false };
+  return subscription ? postJson("/_push/devices/state", { endpoint: subscription.endpoint }) : { on: false };
 }
 /** Turns them on for this device (asking for permission: straight from a tap, as some phones only ask then). */
 async function turnOn(registration, key) {
   let subscription = await registration.pushManager.getSubscription();
-  if (subscription && !(await post("/_push/devices/state", { endpoint: subscription.endpoint })).on) {
+  if (subscription && !(await postJson("/_push/devices/state", { endpoint: subscription.endpoint })).on) {
     await subscription.unsubscribe(); // made for a key this site no longer has, or forgotten: start again
     subscription = null;
   }
   subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(key) });
-  await post("/_push/devices", { ...subscription.toJSON(), name: deviceName(), preview: true });
+  await postJson("/_push/devices", { ...subscription.toJSON(), name: deviceName(), preview: true });
 }
 
 /** Home's offer: shown only in the home-screen app, where they're not on, not blocked, and not put off on this device. */
@@ -119,7 +114,7 @@ async function notifications(box) {
     problem.textContent = "";
     const subscription = await registration.pushManager.getSubscription();
     if (subscription) {
-      await post("/_push/devices/forget", { endpoint: subscription.endpoint }).catch(() => {});
+      await postJson("/_push/devices/forget", { endpoint: subscription.endpoint }).catch(() => {});
       await subscription.unsubscribe().catch(() => {});
     }
     await show();
@@ -128,7 +123,7 @@ async function notifications(box) {
     problem.textContent = "";
     const subscription = await registration.pushManager.getSubscription();
     try {
-      await post("/_push/devices/preview", { endpoint: subscription?.endpoint, preview: preview.checked });
+      await postJson("/_push/devices/preview", { endpoint: subscription?.endpoint, preview: preview.checked });
     } catch (err) {
       problem.textContent = err.message;
       await show();
@@ -138,7 +133,7 @@ async function notifications(box) {
     problem.textContent = "";
     const subscription = await registration.pushManager.getSubscription();
     try {
-      await post("/_push/devices/mentions", { endpoint: subscription?.endpoint, mentions: mentions.checked });
+      await postJson("/_push/devices/mentions", { endpoint: subscription?.endpoint, mentions: mentions.checked });
     } catch (err) {
       problem.textContent = err.message;
       await show();

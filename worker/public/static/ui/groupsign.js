@@ -5,14 +5,8 @@
 // data-ask (a question to ask first). Then the page opens again, or where the site says.
 import { makeRecord } from "../records.js";
 import { CANT_SIGN, signingKey } from "../browserkey.js";
+import { postJson } from "../post.js";
 import { askFirst } from "./confirm.js";
-
-async function post(path, body) {
-  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "That didn't work. Try again.");
-  return data;
-}
 
 document.addEventListener("click", async (e) => {
   const button = /** @type {HTMLButtonElement | null} */ (/** @type {HTMLElement} */ (e.target).closest?.("button[data-group-record]"));
@@ -27,12 +21,12 @@ document.addEventListener("click", async (e) => {
     if (!key) throw new Error(CANT_SIGN);
     const kind = d.groupRecord;
     const joining = kind === "join";
-    const at = await post(joining ? "/_groups/join/point" : `/_groups/${d.group}/point`, joining ? { link: d.link } : {});
+    const at = await postJson(joining ? "/_groups/join/point" : `/_groups/${d.group}/point`, joining ? { link: d.link } : {});
     const fields = { kind, author: key.person, host: at.host, item: at.item, seen: at.seen ?? null, prev: at.prev ?? null,
       ...(d.about && { about: d.about }), ...(at.role_at && ["approve", "remove", "role"].includes(kind) && { role_at: at.role_at }) };
     const made = await makeRecord(fields, kind === "role" ? { role: d.role } : joining ? { name: at.name } : undefined, key);
     // data-clear: "Remove and clear up", everything they wrote goes too (docs/safety-plan.md 3.4).
-    const done = await post(joining ? "/_groups/join" : `/_groups/${d.group}/records`, { sent: made.sent, ...(joining && { link: d.link }), ...(d.clear && { clear: true }) });
+    const done = await postJson(joining ? "/_groups/join" : `/_groups/${d.group}/records`, { sent: made.sent, ...(joining && { link: d.link }), ...(d.clear && { clear: true }) });
     if (joining) location.assign(`/groups/${done.id}`);
     else if (done.go) location.assign(done.go);
     else location.reload();

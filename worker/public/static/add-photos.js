@@ -1,6 +1,7 @@
 // The Add photos page (src/posts/photos.js): photos into a new or existing album, or one photo as the profile picture or
 // cover.
-import { call, picker, uploadPhotos } from "./upload.js";
+import { postJson } from "./post.js";
+import { picker, uploadPhotos } from "./upload.js";
 
 const form = /** @type {HTMLFormElement} */ (document.getElementById("add"));
 const role = form.dataset.role || null;
@@ -32,7 +33,7 @@ form.addEventListener("submit", async (event) => {
   try {
     const photos = await uploadPhotos(picked.map((p) => p.file), (message) => { status.textContent = message; });
     status.textContent = "Saving…";
-    const { href } = await call("/_admin/photos", {
+    const { href } = await postJson("/_admin/photos", {
       album: albums?.value, name: albumName?.value, description: /** @type {HTMLTextAreaElement | null} */ (form.querySelector("textarea[name=description]"))?.value,
       role, photos,
     });

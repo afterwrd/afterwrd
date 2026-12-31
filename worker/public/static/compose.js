@@ -2,7 +2,8 @@
 // poll (the text is its question; src/posts/polls.js), then the post is signed here and saved (src/posts/items.js). In a group
 // (data-host), the form says where it goes and how many photos it takes (src/base/limits.js), and the post is hosted by the
 // group (src/groups/groupcopies.js).
-import { call, picker, uploadPhotos } from "./upload.js";
+import { postJson } from "./post.js";
+import { picker, uploadPhotos } from "./upload.js";
 import { MAX_LABEL, MAX_LABELS, readLabels } from "./labels.js";
 
 const form = /** @type {HTMLFormElement} */ (document.getElementById("composer"));
@@ -256,9 +257,9 @@ async function postOne(text, files, say, { question, labels, audience }) {
       ...(here && { here: true }), ...(TO && { to: TO.person }), ...(labels.length && { labels }), ...(ALBUM && { album: ALBUM }) }, key);
   if (HOST) {
     // The photos were uploaded to this site; it sends the group links to them (files), and lets them go afterwards.
-    await call(ACTION, { sent: made.sent, photos: madePhotos.map((m) => m.sent), files: photos.map((p) => ({ ...Object.fromEntries(fields.map((f) => [f, p[f]])) })) });
+    await postJson(ACTION, { sent: made.sent, photos: madePhotos.map((m) => m.sent), files: photos.map((p) => ({ ...Object.fromEntries(fields.map((f) => [f, p[f]])) })) });
   } else {
-    const posted = await call("/_admin/items", { sent: made.sent, photos: madePhotos.map((m) => m.sent),
+    const posted = await postJson("/_admin/items", { sent: made.sent, photos: madePhotos.map((m) => m.sent),
       ...(audience && { guests: audience.people ? audience.ids : choices.friends.filter((f) => audience.ids.includes(f.id)).map((f) => f.id), salt,
         list: audience.list, save: audience.save }) });
     // Written to a friend from their page: on to the post, on the owner's own site, where it now is.
