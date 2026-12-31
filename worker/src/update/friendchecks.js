@@ -15,7 +15,8 @@
 // The owner's buttons (stop checking, put a finding away) are checkadmin.js's.
 import pkg from "../../package.json";
 import { CODE_RE, cloudflareReader } from "./cloudflare.js";
-import { autoState, backgroundToken, listForward, releasesBase, step, whichWorker } from "./auto.js";
+import { backgroundToken, releasesBase, step, whichWorker } from "./auto.js";
+import { autoState, listForward } from "./autostate.js";
 import { triedToday, withKept, workOut } from "./fingerprints.js";
 import { findingCodes, verdictOf } from "./findings.js";
 import { checkSite, filesThroughCode, siteFiles, siteIn, storageElsewhere } from "./checks.js";

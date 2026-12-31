@@ -18,7 +18,7 @@
 // Imports neither side of friends' checks: the site checked (checkgrant.js: tokens handed out, what it's told) and the
 // checking site (friendchecks.js) both use it. The owner's buttons are checkadmin.js's.
 import pkg from "../../package.json";
-import { FIX_SETTLED_SECONDS } from "./auto.js";
+import { FIX_SETTLED_SECONDS } from "./autostate.js";
 import { cloudflareReader } from "./cloudflare.js";
 import { D1_BINDING, SITE_BINDINGS, SITE_SECRETS } from "./deploy.js";
 import { siteOrigin } from "../signed/sites.js";

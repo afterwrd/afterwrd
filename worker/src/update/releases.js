@@ -84,7 +84,7 @@ export async function signedList(env, origin) {
   }
   return {
     seq: list.seq,
-    // Which list this is: the signatures are Ed25519, so the same list always has the same ones (auto.js listForward).
+    // Which list this is: the signatures are Ed25519, so the same list always has the same ones (autostate.js listForward).
     hash: await sha256Hex(`${list.signature} ${list.signature2 ?? ""}`),
     releases: new Map(list.releases.map((r) => [r.version, { manifestSha256: r.manifest_sha256, signedAt: Math.floor(Date.parse(r.signed_at) / 1000),
       // Only when the second signature covers it.

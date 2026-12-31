@@ -13,7 +13,7 @@ import { identitySummary } from "../owner/keyroutes.js";
 import { recoveredHere } from "../owner/recover.js";
 import { newPushDevices, pushKey } from "../owner/push.js";
 import { securityFixWaiting } from "../update/update.js";
-import { autoState } from "../update/auto.js";
+import { autoState } from "../update/autostate.js";
 import { checkAttempts, checkGrant, lastFailure } from "../update/checkgrant.js";
 import { friendCheckAlerts } from "../update/friendchecks.js";
 import { selfHosted } from "../base/hosting.js";

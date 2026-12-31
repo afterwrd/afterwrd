@@ -16,7 +16,7 @@
 // the cookie they're given), which is why the proof has to be a change, not a read.
 import { createDeviceLink, DEVICE_LINK_SECONDS, signedOutStatements } from "./devices.js";
 import { macOf, macOk } from "./challenge.js";
-import { releaseLock, takeLock } from "../update/auto.js";
+import { releaseLock, takeLock } from "../update/autostate.js";
 import { cloudflareReader } from "../update/cloudflare.js";
 import { allowLink, allowPage, CODE_RE, donePage, exchangeCode } from "../update/cloudflare.js";
 import { switchTo, useApiBase } from "../update/deploy.js";

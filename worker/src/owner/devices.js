@@ -78,7 +78,7 @@ export async function cancelDeviceLinks(env, owner) {
  * The statements that sign every device out, for a batch: signing out everywhere (below), getting back in through
  * Cloudflare (recover.js finish) and that recovery's new passkey (recover.js recoveryDone). Always: every session goes,
  * and notifications go off on every device (whoever has a lost one shouldn't keep seeing events on its lock screen).
- * `early`: "Get updates first" goes off too (auto.js setEarly), as a session someone else had could have turned it on;
+ * `early`: "Get updates first" goes off too (autostate.js setEarly), as a session someone else had could have turned it on;
  * the new passkey's step leaves it, as nothing has signed in since the recovery began. `delegations`: no browser may
  * sign for the owner here any more (browserkeys.js) until it signs in again; a recovery's first step leaves them, and
  * says why (recover.js finish).

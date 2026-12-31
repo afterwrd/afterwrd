@@ -26,7 +26,8 @@ import { connectedToken, tokenFor } from "./cloudflare.js";
 import { noteOwnUpload } from "./fingerprints.js";
 import { api, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, ownSecrets, stageVersion, uploadAssets, workerKind } from "./deploy.js";
 import { recovering } from "../owner/recover.js";
-import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, laterAuto, listForward, releasesBase, runningSince, setEarly, startRunNow, turnOff } from "./auto.js";
+import { backgroundToken, chooseRelease, releasesBase, startRunNow, turnOff } from "./auto.js";
+import { autoState, FIX_SETTLED_SECONDS, laterAuto, listForward, runningSince, setEarly } from "./autostate.js";
 import { groupHealthCheck, healthCheck, switchCarefully } from "./switch.js";
 import { checkNewer, PROBLEM_KEY } from "../base/migrate.js";
 import { releaseKey, signedList } from "./releases.js";
@@ -400,7 +401,7 @@ export async function knownLatest(db) {
  * The release that fixed a security problem, if this site is older than it, for a notice on Home; else null. With
  * automatic updates on, only once they've had their chance to install it (auto.js FIX_SETTLED_SECONDS) and haven't:
  * before then there's nothing for the owner to do.
- * @param {D1Database} db @param {{ on?: boolean }} [auto] automatic updates' state (auto.js autoState)
+ * @param {D1Database} db @param {{ on?: boolean }} [auto] automatic updates' state (autostate.js autoState)
  */
 export async function securityFixWaiting(db, auto = {}) {
   const latest = (await knownRelease(db)).latest;

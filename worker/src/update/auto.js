@@ -37,23 +37,16 @@ import { askFriendsToCheckSoon, checkGrant } from "./checkgrant.js";
 import { friendCheckStep } from "./friendchecks.js";
 import { noteOwnUpload } from "./fingerprints.js";
 import { groupsBehind } from "./update.js";
-import { DAY, HOUR, htmlResponse, json, now, randomHex, readCookie, sameSecret, sha256Hex, withCookie, readJson } from "../base/util.js";
+import { DAY, htmlResponse, json, now, randomHex, readCookie, sameSecret, sha256Hex, withCookie, readJson } from "../base/util.js";
 import { isLaterVersion, VERSION_RE } from "../base/version.js";
-import { getSetting, SETTING } from "../base/settings.js";
 import { logError } from "../base/errors.js";
 import { standIn, testingHere, testNumber } from "../base/testing.js";
 import { groupHealthCheck, healthCheck, switchCarefully } from "./switch.js";
+import { autoState, listForward, LOCK_SECONDS, releaseLock, runningSince, saveState, SETTINGS_KEY, takeLock, waitFor } from "./autostate.js";
 
 const VERSION = pkg.version;
 const REPO = pkg.afterwrd.releases;
 export const AUTO_SCOPES = "offline_access workers-scripts.edit";
-const WAIT_SECONDS = 3 * DAY; // a release has been out this long before sites take it by themselves…
-const SECURITY_WAIT_SECONDS = DAY; // …or this long, if it fixes a security problem
-// A security fix signed this long ago has had its chance: its wait, then a day for each site's daily run (at its own
-// random time) to come round. Before then a site without it isn't behind, so nothing says so: not its own Home while
-// automatic updates are on, nor a friend's check (checks.js).
-export const FIX_SETTLED_SECONDS = SECURITY_WAIT_SECONDS + DAY + HOUR;
-const LOCK_SECONDS = 360; // one run at a time (a run takes at most about four minutes; one cut off frees itself after this)
 const KEEP_FRESH_SECONDS = 6 * DAY; // the grant is used at least this often, even with nothing to install
 const TRIES = 2; // a release that fails this many times isn't tried again by itself
 const HICCUPS = 3; // runs in a row that Cloudflare didn't answer properly before it's shown as a problem
@@ -72,36 +65,6 @@ async function uploadAll(ask) {
 
 /** Where a new site's setup ends, after its permissions, allowed or not (views/pages.js setupDonePage). */
 export const SETUP_DONE = "/_admin/setup/done";
-const SETTINGS_KEY = SETTING.autoUpdate;
-
-// --- what's kept --------------------------------------------------------------------------------------------------
-
-/** What the Update page and Home show, and what the run needs: {on, origin, cron, since, last, waiting, failed}. */
-export async function autoState(db) {
-  const raw = await getSetting(db, SETTINGS_KEY).catch(() => null);
-  const state = raw ? JSON.parse(raw) : {};
-  return { on: false, failed: [], ...state };
-}
-
-/**
- * Whether a signed list may be taken: never one older than the newest this site has seen, nor a different list with the
- * same `seq` (security review 2026-12 I1: a list signed from an older checkout had the same `seq` as one already out,
- * so it could undo a pull or drop a release). A newer one is noted. `state` is autoState's.
- * @param {D1Database} db @param {{ seq: number, hash: string }} list @param {any} state
- */
-export async function listForward(db, list, state) {
-  const seen = state.listSeq ?? 0;
-  if (list.seq < seen || (list.seq === seen && state.listHash && state.listHash !== list.hash)) return false;
-  if (list.seq > seen || state.listHash !== list.hash) await saveState(db, { listSeq: list.seq, listHash: list.hash });
-  return true;
-}
-
-// Merged in one statement (JSON merge patch: a null removes that field), so writes from a run, its steps and the
-// owner's page can't undo each other.
-export async function saveState(db, change) {
-  await db.prepare(`INSERT INTO settings (key, value) VALUES (?1, json_patch('{}', ?2))
-    ON CONFLICT(key) DO UPDATE SET value = json_patch(settings.value, ?2)`).bind(SETTINGS_KEY, JSON.stringify(change)).run();
-}
 
 // --- turning it on and off ----------------------------------------------------------------------------------------
 
@@ -199,33 +162,7 @@ async function finishTurningOff(env, origin) {
   await saveState(env.DB, { on: false, waiting: null, problem: null, offPending: null });
 }
 
-/** "Not now" on Home's offer. */
-export const laterAuto = (env) => saveState(env.DB, { later: now() });
-
 // --- the daily run ------------------------------------------------------------------------------------------------
-
-/** When a run that's still going started (seconds), or null: for "already running" on the Update page. */
-export async function runningSince(db) {
-  const raw = await getSetting(db, SETTING.autoLock).catch(() => null);
-  const since = Number.parseInt(String(raw), 10); // the lock is "<time>:<run>"
-  return Number.isFinite(since) && since > now() - LOCK_SECONDS ? since : null;
-}
-
-/**
- * The lock one run at a time takes ("<time>:<run>"), if there isn't a fresh one: its run id, or null. Getting back in
- * through Cloudflare (recover.js) takes it too, as that makes a version live as well.
- */
-export async function takeLock(db) {
-  const run = randomHex().slice(0, 16);
-  const taken = await db.prepare(`INSERT INTO settings (key, value) VALUES ('auto_lock', ?1)
-    ON CONFLICT(key) DO UPDATE SET value = ?1 WHERE CAST(settings.value AS INTEGER) < ?2`).bind(`${now()}:${run}`, now() - LOCK_SECONDS).run();
-  return taken.meta?.changes ? run : null;
-}
-
-/** Lets go of the lock, if it's still `run`'s. */
-export async function releaseLock(db, run) {
-  await db.prepare("DELETE FROM settings WHERE key = 'auto_lock' AND value LIKE ?").bind(`%:${run}`).run();
-}
 
 /**
  * The Worker's cron trigger, and "Install it now" on the Update page ({now: true}: no waiting the days out). False if
@@ -464,17 +401,6 @@ export async function chooseRelease(env, origin, list, failed = [], fetcher = fe
     waiting ??= { version, after };
   }
   return { waiting };
-}
-
-/**
- * How long a signed release waits before sites take it: none for a site whose owner chose to get updates first (for
- * people helping to test afterwrd: setEarly), so a problem shows there before it reaches everyone else.
- */
-const waitFor = (fixes, early) => (early ? 0 : fixes ? SECURITY_WAIT_SECONDS : WAIT_SECONDS);
-
-/** "Get updates first" on the Update page: on or off. */
-export async function setEarly(env, on) {
-  await saveState(env.DB, { early: on ? true : null });
 }
 
 /**
