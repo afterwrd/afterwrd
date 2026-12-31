@@ -1052,6 +1052,17 @@ check("…and another can't be started until it's in effect", keyAgain.status ==
 const groupPublished = await (await fetch(`${G}/.well-known/afterwrd`)).json().catch(() => ({}));
 check("…the group publishes it", groupPublished.chain?.length === 2);
 
+// What else a group holds, so its emptying (below) has it to empty: an album, a like, and something raised with its admins.
+await call(G, "/_group/albums", asCat, { title: "Summer" });
+await cat.goto(`${C}/groups/${catAgain}`);
+await Promise.all([settled(cat, { timeout: 30_000 }), cat.click(`#gi-${bobPost} .like-form button`)]);
+await call(G, "/_p/report", asCat, { item: bobPost, about: bobPost, reason: "spam", named: true });
+// The tables on the group's site with anything in them.
+const tablesHeld = () => siteSql(stateG, "SELECT name FROM sqlite_master WHERE type = 'table'").map((r) => r.name)
+  .filter((t) => !/^(sqlite_|_)/.test(t) && n(stateG, `"${t}"`) > 0);
+const heldBefore = tablesHeld();
+check("the group holds an album, a like and a report too", ["group_albums", "likes", "reports", "items", "identities", "media"].every((t) => heldBefore.includes(t)), heldBefore.join(", "));
+
 // Closing (step 6e): Ann's browser key signs `close` on the members list. Everyone's told; for 30 days (10 seconds
 // here) it's read-only, but for people deleting what they wrote; then it goes, and Ann deletes its site.
 check("Ann can't delete the group's site before closing it", (await post(ann, `/_groups/${annGroup}/delete`, {})).status === 400);
@@ -1079,6 +1090,12 @@ await cat.goto(`${C}/groups/${catAgain}`);
 check("30 days (here, seconds) on, it's gone for Cat", (await text(cat)).includes("closed, and gone"), (await text(cat)).slice(0, 300));
 check("…and the group's site has emptied itself", (await call(G, "/_p/items", asCat)).status === 410
   && n(stateG, "groups") + n(stateG, "items") + n(stateG, "lists") + n(stateG, "list_pages") + n(stateG, "media") + n(stateG, "group_members") === 0);
+// Everything but what groupstate.js says stays (and today's counts of calls, which carry on after).
+const heldAfter = tablesHeld().filter((t) => !["settings", "own_identity", "identity_seen", "identities", "d1_migrations", "usage", "allowances"].includes(t));
+check("…of everything, whichever tables there are", heldAfter.length === 0, heldAfter.join(", "));
+check("…but its owner's identity, without which its own doesn't read", siteSql(stateG, "SELECT person FROM identities").map((r) => r.person).join() === annPerson);
+const goneSays = await (await fetch(`${G}/.well-known/afterwrd`)).json().catch(() => ({}));
+check("…so it still says who it is, and whose", goneSays.chain?.length === 2 && goneSays.settled === 1 && goneSays.owner?.length > 0, JSON.stringify(goneSays).slice(0, 200));
 await Promise.all([cat.waitForNavigation(), cat.click('form[action$="/forget"] button')]);
 check("Cat takes it off her list, keeping her own record of what she signed there", n(stateC, "groups") === 0
   && n(stateC, "sent WHERE kind = 'comment'") > 0 && n(stateC, "copies WHERE group_id IS NOT NULL") === 0);

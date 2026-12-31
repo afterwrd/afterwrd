@@ -4,6 +4,8 @@
 import { actorId, groupId, iso } from "../../public/static/activity.js";
 import { groupLabels, ownerQuery } from "./groupmembers.js";
 import { closingOf, memberSql, memberWaitingSql } from "../copies/predicates.js";
+import { groupOwnerOf } from "../signed/identitychain.js";
+import { ownIdentity } from "../owner/owner.js";
 import { MAX_ALBUMS, MAX_GROUP_PHOTOS } from "../base/limits.js";
 import { hasSetting, SETTING, setSetting } from "../base/settings.js";
 import { removeUnusedFiles } from "../posts/photofiles.js";
@@ -84,21 +86,29 @@ export const pinnedQuery = (db, group) => db.prepare(`SELECT i.id FROM json_each
 
 // --- closed and gone --------------------------------------------------------------------------------------------------
 
+// What an emptied group keeps, so a table added later goes with the rest unless it's put here: its settings (the closed
+// mark, its own keys), its own identity and when its documents were first seen (still served: owner/wellknown.js), and
+// the list of migrations its database has had (migrate.js).
+const STAYS = new Set(["settings", "own_identity", "identity_seen", "d1_migrations"]);
+
 /**
- * Empties a closed group, once its 30 days are up: its posts, photos, lists, members and links all go. Only the closed
- * mark stays (so it can't be claimed again), until its owner's site deletes its Worker.
+ * Empties a closed group, once its 30 days are up: its posts, photos, albums, likes, lists, members, links and reports,
+ * and everything else but STAYS and its owner's identity (public, and its own doesn't read without it). The closed mark
+ * stays, so it can't be claimed again, until its owner's site deletes its Worker.
  */
 export async function empty(env) {
   const db = env.DB;
   if (await hasSetting(db, SETTING.groupClosed)) return;
-  const { results: photos } = await db.prepare("SELECT hash, thumb_hash FROM media WHERE item_id IS NOT NULL").all();
+  const [{ results: photos }, { results: tables }, own] = await Promise.all([
+    db.prepare("SELECT hash, thumb_hash FROM media").all(),
+    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all(),
+    ownIdentity(db),
+  ]);
+  // (Not SQLite's own tables, or the runtime's, whose names start with _.)
+  const going = tables.map((t) => String(t.name)).filter((name) => !STAYS.has(name) && name !== "identities" && !/^(sqlite_|_)/.test(name));
   await db.batch([
-    ...["group_links", "group_members", "groups",
-      "items", "item_photos", "lists", "list_pages", "checkpoints", "authored", "here_log",
-      // What was raised with its admins (copies of what was said, names, notes), the day's caps, and who was removed:
-      // all of it goes with the group (reports.js).
-      "reports", "report_caps", "group_removed"].map((table) => db.prepare(`DELETE FROM ${table}`)),
-    db.prepare("DELETE FROM media WHERE item_id IS NOT NULL"),
+    ...going.map((name) => db.prepare(`DELETE FROM "${name}"`)),
+    db.prepare("DELETE FROM identities WHERE person IS NOT ?").bind(own ? groupOwnerOf(own.chain) : null),
     setSetting(db, SETTING.groupClosed, "1"),
   ]);
   await removeUnusedFiles(env, photos.flatMap((f) => [f.hash, f.thumb_hash]));
