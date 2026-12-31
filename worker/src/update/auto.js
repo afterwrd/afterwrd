@@ -23,7 +23,7 @@
 // The time of every switch is kept for a later, owner-chosen restore.
 import { vault } from "../base/objects.js";
 import pkg from "../../package.json";
-import { CODE_RE } from "./cloudflare.js";
+import { OAUTH_VALUE_RE } from "./cloudflare.js";
 import { api, FILES_AT_ONCE, isGroupWorker, liveVersion, loadRelease, ownSecrets, releasesBase, stageVersion, testApi, uploadAssets, whichWorker, workerKind } from "./deploy.js";
 import { checkNewer, ensureSchema } from "../base/migrate.js";
 import { releaseKey, signedList } from "./releases.js";
@@ -320,7 +320,7 @@ export async function handleAutoStep(request, env, url) {
       if (list && !(await listForward(env.DB, list, state))) throw new Error("The list of signed releases went backwards.");
       return json(await runGroups(env, url.origin, list, body.now === true ? GROUPS_NOW : GROUPS_PER_RUN));
     }
-    if (typeof body.token !== "string" || !CODE_RE.test(body.token)) throw new Error("No token.");
+    if (typeof body.token !== "string" || !OAUTH_VALUE_RE.test(body.token)) throw new Error("No token.");
     if (body.step?.startsWith("group-")) return json(await groupStep(env, url.origin, body));
     if (!/^[0-9a-f]{32}$/.test(body.account ?? "") || body.script !== url.hostname.split(".")[0] && !testingHere(env, url.origin)) {
       throw new Error("Not this site's Worker.");

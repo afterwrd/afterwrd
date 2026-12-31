@@ -18,7 +18,8 @@
 //   POST /_p/checked        {type: "Checked", site, version}: it passed
 import { vault } from "../base/objects.js";
 import pkg from "../../package.json";
-import { allowLink, allowPage, CLIENT_ID, CODE_RE, donePage, exchangeCode, oneRefresh, refreshGrant } from "./cloudflare.js";
+import { allowLink, CLIENT_ID, OAUTH_VALUE_RE, exchangeCode, oneRefresh, refreshGrant } from "./cloudflare.js";
+import { allowPage, donePage } from "../views/cloudflare.js";
 import { SETUP_DONE } from "./autoconnect.js";
 import { TOLD } from "./findings.js";
 import { callFriend } from "../signed/calls.js";
@@ -65,7 +66,7 @@ export async function handleChecksConnect(request, env, url) {
     const body = await readJson(request);
     if (!state || !verifier) return withCookie(json({ error: "This has expired. Start again from your Update page." }, 400), clear);
     if (body.state !== state) return withCookie(json({ error: "That isn't what this site started. Start again." }, 400), clear);
-    if (typeof body.code !== "string" || !CODE_RE.test(body.code)) return withCookie(json({ error: "Cloudflare didn't send a code." }, 400), clear);
+    if (typeof body.code !== "string" || !OAUTH_VALUE_RE.test(body.code)) return withCookie(json({ error: "Cloudflare didn't send a code." }, 400), clear);
     try {
       await letOn(env, await exchangeCode(env, body.code, verifier, url.origin));
     } catch (error) {
@@ -77,7 +78,7 @@ export async function handleChecksConnect(request, env, url) {
 }
 
 async function letOn(env, data) {
-  if (typeof data.refresh_token !== "string" || !CODE_RE.test(data.refresh_token)) {
+  if (typeof data.refresh_token !== "string" || !OAUTH_VALUE_RE.test(data.refresh_token)) {
     throw new Error("Cloudflare didn't give background access, so friends' sites still can't check yours by themselves. Try again, and leave Background Access ticked.");
   }
   // Only ever the read-only grant: anything broader isn't kept, as it would be handed to friends' sites.

@@ -18,7 +18,7 @@
 // signed and every file checked against that manifest (src/update/deploy.js), so GitHub alone can't choose what new sites
 // get. Revoking in Cloudflare doesn't end a token already given, so the hour is the real limit: "Check your install"
 // (afterwrd.app/check/) and a friend's check (src/update/checks.js) are the second key.
-import { CLIENT_ID, CODE_RE, exchangeCode, pkce, SCOPES } from "../src/update/cloudflare.js";
+import { CLIENT_ID, OAUTH_VALUE_RE, exchangeCode, pkce, SCOPES } from "../src/update/cloudflare.js";
 import { useApiBase } from "../src/update/deploy.js";
 import { readCookie, withCookie } from "../src/base/util.js";
 import { installPage, repairPage } from "./pages.js";
@@ -91,7 +91,7 @@ async function route(request, here) {
     if (request.headers.get("Origin") !== url.origin) return Response.json({ error: "Request from another site" }, { status: 403 });
     if (step === "finish") return withCookie(Response.json({ ok: true }), clear(TOKEN, "Strict"));
     const token = readCookie(request, TOKEN);
-    if (!token || !CODE_RE.test(token)) return Response.json({ error: "Your Cloudflare connection has ended. Connect again." }, { status: 401 });
+    if (!token || !OAUTH_VALUE_RE.test(token)) return Response.json({ error: "Your Cloudflare connection has ended. Connect again." }, { status: 401 });
     const body = await request.json().catch(() => ({}));
     return Response.json(await STEPS[step](token, body, here));
   }
@@ -130,7 +130,7 @@ async function done(request, { url, env, home }) {
   }
   if (!state || !verifier || url.searchParams.get("state") !== state) return back("expired");
   const code = url.searchParams.get("code") ?? "";
-  if (!CODE_RE.test(code)) return back("failed");
+  if (!OAUTH_VALUE_RE.test(code)) return back("failed");
   let data;
   try {
     data = await exchangeCode(env, code, verifier, url.origin, `${home}/done`);

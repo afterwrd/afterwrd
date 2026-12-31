@@ -1,14 +1,15 @@
 // Turning automatic updates on and off (the owner, signed in), and the background grant they run on:
 //   GET  /_cloudflare/auto-start      (?then=checks: straight on to letting friends' sites check it, friendchecks.js)
 //                                     a PKCE secret in a short cookie, and the page before Cloudflare's, which asks for
-//                                     `offline_access workers-scripts.edit` only (cloudflare.js allowLink, allowPage)
+//                                     `offline_access workers-scripts.edit` only (cloudflare.js allowLink; views/cloudflare.js allowPage)
 //   GET  /_cloudflare/auto-done       back through the relay: posts the code to…
 //   POST /_cloudflare/auto-finish     swaps it for a refresh token (kept in the outbox's vault, never in the site's
 //                                     database), sets the Worker's daily schedule, and turns automatic updates on
 //   POST /_admin/update/auto-off      clears the schedule and forgets the refresh token (Revoke in Cloudflare too)
 // accessToken is the grant's short-lived token, for the run (auto.js) and for updating by hand (backgroundToken).
 import { vault } from "../base/objects.js";
-import { allowLink, allowPage, CLIENT_ID, CODE_RE, donePage, exchangeCode, oneRefresh, refreshGrant } from "./cloudflare.js";
+import { allowLink, CLIENT_ID, OAUTH_VALUE_RE, exchangeCode, oneRefresh, refreshGrant } from "./cloudflare.js";
+import { allowPage, donePage } from "../views/cloudflare.js";
 import { api, testApi, whichWorker } from "./deploy.js";
 import { checkGrant } from "./checkgrant.js";
 import { htmlResponse, json, now, randomHex, readCookie, readJson, withCookie } from "../base/util.js";
@@ -47,7 +48,7 @@ export async function handleAutoConnect(request, env, url) {
     const body = await readJson(request);
     if (!state || !verifier) return withCookie(json({ error: "This has expired. Start again from your Update page." }, 400), clear);
     if (body.state !== state) return withCookie(json({ error: "That isn't what this site started. Start again." }, 400), clear);
-    if (typeof body.code !== "string" || !CODE_RE.test(body.code)) return withCookie(json({ error: "Cloudflare didn't send a code." }, 400), clear);
+    if (typeof body.code !== "string" || !OAUTH_VALUE_RE.test(body.code)) return withCookie(json({ error: "Cloudflare didn't send a code." }, 400), clear);
     try {
       const data = await exchangeCode(env, body.code, verifier, url.origin);
       await turnOn(env, url, data);
@@ -66,7 +67,7 @@ export async function handleAutoConnect(request, env, url) {
 }
 
 async function turnOn(env, url, data) {
-  if (typeof data.refresh_token !== "string" || !CODE_RE.test(data.refresh_token)) {
+  if (typeof data.refresh_token !== "string" || !OAUTH_VALUE_RE.test(data.refresh_token)) {
     throw new Error("Cloudflare didn't give background access, so automatic updates are still off. Try again, and leave Background Access ticked.");
   }
   // Only ever the narrow grant (Workers Editor and Background Access): anything broader isn't kept, so a tampered relay

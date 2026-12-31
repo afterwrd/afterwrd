@@ -18,7 +18,8 @@ import { createDeviceLink, DEVICE_LINK_SECONDS, signedOutStatements } from "./de
 import { macOf, macOk } from "./challenge.js";
 import { releaseLock, takeLock } from "../update/autostate.js";
 import { cloudflareReader } from "../update/cloudflare.js";
-import { allowLink, allowPage, CODE_RE, donePage, exchangeCode } from "../update/cloudflare.js";
+import { allowLink, OAUTH_VALUE_RE, exchangeCode } from "../update/cloudflare.js";
+import { allowPage, donePage } from "../views/cloudflare.js";
 import { switchTo, useApiBase } from "../update/deploy.js";
 import { DAY, htmlResponse, json, now, readCookie, sha256Hex, withCookie } from "../base/util.js";
 import { recoverPage } from "../views/pages.js";
@@ -62,7 +63,7 @@ async function finish(request, env, url, body) {
   const fail = (error, status = 400) => withCookie(json({ error }, status), CLEAR);
   if (!state || !verifier || !mac || !(await macOk(env, `recover.${state}.${verifier}`, mac))) return fail("This has expired. Start again from the sign-in page.");
   if (typeof body.state !== "string" || body.state !== state) return fail("That isn't the one this page started. Start again from the sign-in page.");
-  if (typeof body.code !== "string" || !CODE_RE.test(body.code)) return fail("Cloudflare didn't send a code.");
+  if (typeof body.code !== "string" || !OAUTH_VALUE_RE.test(body.code)) return fail("Cloudflare didn't send a code.");
   const owner = await env.DB.prepare("SELECT id FROM users LIMIT 1").first();
   if (!owner) return fail("This site hasn't been set up yet: use the setup link from the installer.", 409);
   // The code swapped for a token first: anyone can start this, so nothing's written, and the update lock isn't taken,

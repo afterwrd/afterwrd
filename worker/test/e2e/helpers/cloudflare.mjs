@@ -60,7 +60,7 @@ export function backThroughRelay(allow, answer) {
 
 /**
  * On from wherever `go` takes `page` (a click, or a goto, that lands on the site's own page before Cloudflare's:
- * cloudflare.js allowPage) to Cloudflare's Allow page, stood in for: presses "Continue to Cloudflare" and waits.
+ * views/cloudflare.js allowPage) to Cloudflare's Allow page, stood in for: presses "Continue to Cloudflare" and waits.
  * @param {import("puppeteer-core").Page} page @param {() => Promise<unknown>} go
  */
 export async function continueToCloudflare(page, go) {

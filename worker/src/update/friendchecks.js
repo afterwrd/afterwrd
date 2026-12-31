@@ -14,7 +14,7 @@
 //   POST /_p/check-soon     {type: "CheckSoon"}: their site was just updated; please check it soon
 // The owner's buttons (stop checking, put a finding away) are checkadmin.js's.
 import pkg from "../../package.json";
-import { CODE_RE, cloudflareReader } from "./cloudflare.js";
+import { OAUTH_VALUE_RE, cloudflareReader } from "./cloudflare.js";
 import { backgroundToken } from "./autoconnect.js";
 import { releasesBase, whichWorker } from "./deploy.js";
 import { step } from "./selfcall.js";
@@ -117,7 +117,7 @@ async function checkFriend(env, origin, friend, list) {
     // only ever "busy" is one that can't be checked.
     return refused(error.message, { off: error.status === 409 || error.status === 404, ...(error.status === 429 && { busy: true }) });
   }
-  if (typeof token !== "string" || !CODE_RE.test(token)) return refused("It didn't hand over a token.");
+  if (typeof token !== "string" || !OAUTH_VALUE_RE.test(token)) return refused("It didn't hand over a token.");
   const since = await lastComplete(env.DB, friend.id);
   let result;
   // Releases whose fingerprint this check worked out again and found Cloudflare now gives differently.
@@ -288,11 +288,11 @@ export async function friendCheckStep(env, origin, body) {
   const site = siteIn(body.site, env, origin);
   if (!site) throw new Error("That isn't an afterwrd site's address.");
   if (body.step === "fc-site") {
-    if (typeof body.token !== "string" || !CODE_RE.test(body.token)) throw new Error("No token.");
+    if (typeof body.token !== "string" || !OAUTH_VALUE_RE.test(body.token)) throw new Error("No token.");
     return { result: await checkSite(body.token, site, env, origin, { latest: await knownLatest(env.DB), signed: list, tie: true, files: false }) };
   }
   if (body.step === "fc-versions") {
-    if (typeof body.token !== "string" || !CODE_RE.test(body.token) || !/^[0-9a-f]{32}$/.test(body.account ?? "")
+    if (typeof body.token !== "string" || !OAUTH_VALUE_RE.test(body.token) || !/^[0-9a-f]{32}$/.test(body.account ?? "")
       || !/^[a-z0-9-]{1,63}$/.test(body.script ?? "")) throw new Error("Unknown Worker.");
     return uploadsSince(body.token, env, origin, list, body.account, body.script, Number(body.since) || 0);
   }

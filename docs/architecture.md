@@ -243,6 +243,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `devices.js`: Your devices.
 - `checks.js`: how a friend's check of a site is shown.
 - `update.js`: the Update page.
+- `cloudflare.js`: the site's own pages before and after Cloudflare's Allow page.
 - `import.js`, `export.js`: the import, move and download pages.
 - `help.js`: Help, on every site and on afterwrd.app.
 - `pages.js`: the only pages for people who aren't signed in.
