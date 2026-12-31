@@ -13,22 +13,40 @@ __BRAND__
 <h1>Install afterwrd</h1>
 <p id="invited" class="meta" hidden>A friend invited you: once your site is ready, it'll ask if you'd like to be friends.</p>
 
-<section id="start"__START_HIDDEN__>
-  <p>Your own afterwrd site, in your own free Cloudflare account. It takes a few minutes, and works on a phone.</p>
-  <h2>1. A Cloudflare account</h2>
-  <p class="meta">Make one first, and stay signed in on this browser. It only needs an email address (no card).
-  Confirm your email when Cloudflare's message comes, then come back here. If you use Cloudflare for other things,
-  make a separate account for afterwrd.</p>
-  <a class="button secondary" href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">Make a free Cloudflare account</a>
-  <h2>2. Install</h2>
-  <p class="meta">Cloudflare will ask you to <b>Allow</b> afterwrd to set up your site, which takes a few minutes.
-  afterwrd's access runs out by itself, and nothing is kept.</p>
-  <a class="button" id="connect" href="/connect">Connect Cloudflare and install</a>
+<div id="start"__START_HIDDEN__>
+<section id="ask">
+  <p>Your own afterwrd site, free. It takes a few minutes, and works on a phone.</p>
+  <h2>Do you have a Cloudflare account?</h2>
+  <p>Cloudflare is the company that will run your site for you. An account is free, and there's no card to add.</p>
+  <button id="need">No, I need one</button>
+  <button id="have" class="secondary">Yes, I have one</button>
+  <p class="meta">Use Cloudflare for other things already? Make a separate account for afterwrd.</p>
+</section>
+
+<section id="make" hidden>
+  <p class="meta">Step 1 of 2</p>
+  <h2>Make your Cloudflare account</h2>
+  <p>Cloudflare opens in a new tab. Sign up with an email address, or with Apple or Google.</p>
+  <p class="callout"><b>When you see Cloudflare's own dashboard, you're done there.</b> It won't bring you back, and you don't
+  need anything on it. Come back to this page yourself, or open <b>install.afterwrd.app</b>.</p>
+  <p class="meta">If Cloudflare emails you to confirm your address, do that before you come back.</p>
+  <a class="button" id="sign-up" href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">Go to Cloudflare</a>
+  <p><button type="button" class="linkish" id="made">I've made my account</button></p>
+</section>
+
+<section id="link" hidden>
+  <p class="meta" id="second" hidden>Step 2 of 2</p>
+  <h2 id="link-title">Connect your account</h2>
+  <p id="again-words" hidden>If you ended up on Cloudflare's dashboard, that's fine: your account's ready, and this is the last thing to do with it.</p>
+  <p>Cloudflare will ask if afterwrd may set up your site. Press <b>Allow</b>, and the rest happens here.</p>
+  <a class="button" id="connect" href="/connect">Connect and install</a>
+  <p><button type="button" class="linkish" id="not-yet">I still need to make an account</button></p>
   <details class="meta more"><summary>What does it allow?</summary>
   <p>Until its access runs out (an hour at most), afterwrd can make and change Workers (the small programs websites run on) and databases in your
-  Cloudflare account. It uses that only to put your site there.
+  Cloudflare account. It uses that only to put your site there, and nothing is kept.
   <a href="https://afterwrd.app/how-it-works/#install">More about installing</a>.</p></details>
 </section>
+</div>
 
 <section id="choose" hidden>
   <h2>Which Cloudflare account?</h2>
@@ -97,6 +115,30 @@ __COMMON_SCRIPT__
     else localStorage.removeItem(KEPT);
   } catch {}
   if (invite) $("invited").hidden = false;
+  // Where they've got to, kept in this browser for a day: Cloudflare leaves someone who's just signed up on its own
+  // dashboard, with nothing to say they were on their way here, so this page has to be ready to carry on whenever they're
+  // back, in the same tab or a new one. "link": they've been sent to sign up, or to connect, so Connect is next.
+  const STAGE = "afterwrd-install-stage";
+  const keepStage = (stage) => { try { localStorage.setItem(STAGE, JSON.stringify({ stage, at: Date.now() })); } catch {} };
+  const showStage = (stage, { back = false } = {}) => {
+    for (const id of ["ask", "make", "link"]) $(id).hidden = id !== stage;
+    $("second").hidden = !back;
+    $("again-words").hidden = !back;
+    $("link-title").textContent = back ? "Got your account? Now connect it" : "Connect your account";
+  };
+  $("need").addEventListener("click", () => showStage("make"));
+  $("not-yet").addEventListener("click", () => showStage("make"));
+  $("have").addEventListener("click", () => showStage("link"));
+  $("made").addEventListener("click", () => { keepStage("link"); showStage("link", { back: true }); });
+  // The page changes behind Cloudflare's tab, so it's already on the next step when they look at it again.
+  $("sign-up").addEventListener("click", () => { keepStage("link"); setTimeout(() => showStage("link", { back: true }), 400); });
+  $("connect").addEventListener("click", () => keepStage("link"));
+  try {
+    const kept = JSON.parse(localStorage.getItem(STAGE) || "null");
+    if (kept?.stage === "link" && Date.now() - kept.at < 86400000) showStage("link", { back: true });
+    else if (brought.has("new")) showStage("make"); // from afterwrd.app's "make an account"
+  } catch {}
+
   // An address to suggest, from the name the friend invited them by ("Bob Smith" → "bob-smith").
   // Names are tidied as they're typed, so "Sam Taylor" becomes sam-taylor rather than an error: accents
   // dropped, anything else that isn't a letter or number turned into a hyphen. A hyphen can end the box while typing
@@ -220,7 +262,7 @@ __COMMON_SCRIPT__
       const handOn = new URLSearchParams({ name: ownerName });
       if (invite) handOn.set("invite", invite);
       $("continue").href = next + "#" + handOn.toString();
-      try { localStorage.removeItem(KEPT); } catch {}
+      try { localStorage.removeItem(KEPT); localStorage.removeItem(STAGE); } catch {}
       if (!started) {
         // Not through yet after all that: don't send them to an error page. The button (whose address carries the
         // setup code, so it's kept on this page) and what to do if it shows an error.

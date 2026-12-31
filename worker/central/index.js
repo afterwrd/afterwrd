@@ -105,8 +105,9 @@ async function connect(request, { home, url }) {
   if (!fromHere(request, ["same-site"])) return new Response("Start from install.afterwrd.app.", { status: 403 });
   const { verifier, state, challenge } = await pkce();
   const auth = authorizeLink({ to: `${home}/done`, scope: SCOPES, state, challenge });
-  // Lax, so it comes back with the browser from Cloudflare.
-  return withCookie(Response.redirect(auth.toString(), 302), `${START}=${state}.${verifier}.${purpose}; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax`);
+  // Lax, so it comes back with the browser from Cloudflare. An hour: someone may make their account, and confirm their
+  // email, on the way.
+  return withCookie(Response.redirect(auth.toString(), 302), `${START}=${state}.${verifier}.${purpose}; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax`);
 }
 
 async function done(request, { url, env, home }) {

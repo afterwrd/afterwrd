@@ -43,6 +43,7 @@ const STYLES = `<style>
   #error { color: #ff8070; }
   #error:empty { display: none; }
   .ready { border-top: 1px solid var(--border); margin-top: 18px; padding-top: 8px; }
+  .callout { background: var(--raised); border-left: 4px solid var(--accent); border-radius: 12px; padding: 12px 16px; margin: 14px 0; }
   .foot { margin-top: 22px; }
   details.more { margin-top: 10px; }
   details.more summary { cursor: pointer; }

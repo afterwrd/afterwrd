@@ -180,7 +180,31 @@ await new Promise((r) => site.listen(8797, "127.0.0.1", r));
 
 // --- a person installing ------------------------------------------------------------------------------------------
 const browser = await launch();
-async function install(code, { person = "Ann Example", domains = [], account = null, invite = null, rename = null, start = BASE } = {}) {
+/** Someone with no Cloudflare account: sent to make one, and left on Cloudflare's dashboard, as it leaves people. */
+async function signUp(page) {
+  const at = () => page.$$eval("#start > section:not([hidden])", (l) => l.map((s) => s.id).join());
+  const words = () => page.$eval("#start", (s) => /** @type {HTMLElement} */ (s).innerText.replace(/\s+/g, " "));
+  await page.setViewport({ width: 390, height: 780 });
+  check("the installer asks one thing first: is there a Cloudflare account?", await at() === "ask", await at());
+  await page.screenshot({ path: `${process.env.OUT}/install-1-ask.png` });
+  await page.click("#need");
+  check("without one, it says before they go that Cloudflare won't bring them back, and where to come", await at() === "make"
+    && (await words()).includes("Come back to this page yourself, or open install.afterwrd.app"), await words());
+  await page.screenshot({ path: `${process.env.OUT}/install-2-make.png` });
+  // Cloudflare's own tab isn't opened here (it would be the real one): only what this page does behind it.
+  await page.$eval("#sign-up", (a) => { a.addEventListener("click", (e) => e.preventDefault(), { once: true }); });
+  await page.click("#sign-up");
+  await page.waitForSelector("#link:not([hidden])", { timeout: 3000 });
+  check("…and behind Cloudflare's tab it's already on the next step", await at() === "link" && (await words()).includes("Got your account? Now connect it"), await words());
+  await page.goto("about:blank");
+  await page.goto(BASE);
+  check("opened again later, it carries on from there, and says the dashboard was fine", await at() === "link" && (await words()).includes("your account's ready"), await words());
+  await page.screenshot({ path: `${process.env.OUT}/install-3-connect.png` });
+  await page.click("#not-yet");
+  check("…with a way back if they haven't made one yet", await at() === "make");
+  await page.click("#made");
+}
+async function install(code, { person = "Ann Example", domains = [], account = null, invite = null, rename = null, start = BASE, isNew = false } = {}) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
@@ -210,6 +234,8 @@ async function install(code, { person = "Ann Example", domains = [], account = n
   if (start === BASE) {
     await page.goto(invite ? `${BASE}/#${new URLSearchParams(invite)}` : BASE);
     before = await page.$eval("main", (m) => m.textContent.replace(/\s+/g, " "));
+    if (isNew) await signUp(page);
+    else await page.click("#have");
     await Promise.all([page.waitForFunction(() => document.title === "Allow stand-in"), page.click("#connect")]);
   } else {
     // afterwrd.app's Install button, which goes straight to Connect: a page on another port is the same site.
@@ -264,9 +290,9 @@ async function install(code, { person = "Ann Example", domains = [], account = n
 
 // A brand-new account: no workers.dev name yet. The address made from their name is taken, so they type another
 // (as a name would be typed: capitals, spaces, an accent).
-const fresh = await install("fresh", { person: "Ann Example", domains: ["Ann Exämple 2 "] });
+const fresh = await install("fresh", { person: "Ann Example", domains: ["Ann Exämple 2 "], isNew: true });
 check("the page says what's needed, phone included, and asks no names before connecting", fresh.before.includes("works on a phone")
-  && fresh.before.includes("Make a free Cloudflare account") && fresh.before.includes("Confirm your email") && !fresh.before.includes("site's name"));
+  && fresh.before.includes("Do you have a Cloudflare account?") && fresh.before.includes("no card to add") && !fresh.before.includes("site's name"));
 check("Connect goes straight to Cloudflare, asking for what installing needs, coming back here", fresh.allow.pathname === "/oauth2/auth"
   && fresh.allow.searchParams.get("redirect_uri") === `${BASE}/done` && fresh.allow.searchParams.get("scope") === "workers-scripts.admin d1.write account-settings.read");
 const swap = exchanges.at(-1);
@@ -354,6 +380,7 @@ signing.releases = realSigning;
 const sitePath = (path) => fetch(`${BASE}${path}`, { headers: { "X-Test-Site": "1" }, redirect: "manual" });
 const home = await sitePath("/");
 const homeText = await home.text();
+check("its \"I need an account\" goes to the installer's own page for that, not straight to Cloudflare", homeText.includes('href="https://install.afterwrd.app/#new"') && !homeText.includes("dash.cloudflare.com/sign-up"));
 check("afterwrd.app's install page names the newest signed release and its fingerprint", home.status === 200
   && homeText.includes("9.9.9") && homeText.includes(signing.releases[0].manifest_sha256.slice(0, 12)) && !/__[A-Z_]+__/.test(homeText), `${home.status}`);
 check("…and runs no scripts at all", !/script-src/.test(home.headers.get("content-security-policy") ?? "x") && /default-src 'none'/.test(home.headers.get("content-security-policy") ?? ""));
