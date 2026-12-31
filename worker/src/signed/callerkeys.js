@@ -59,7 +59,8 @@ export async function hostingKeyFor(env, person, from, { again = false, verifies
   if (known) return known;
   if (learnLater) {
     // Learnt only if the call checks with it; the caller asks again a few seconds later (friendship.js askToBeFriends).
-    if (!later(fetchIdentity(env, from, { signed }).catch(() => null))) await fetchIdentity(env, from, { signed }).catch(() => null);
+    const learn = fetchIdentity(env, from, { signed }).catch(() => null);
+    if (!later(learn)) await learn;
     return null;
   }
   const fetched = await fetchIdentity(env, from, { signed });

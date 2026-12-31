@@ -374,6 +374,14 @@ served.set(FRAN, { chain: franAgain, settled: 3 });
 st = await identities.fetchIdentity(r4, FRAN);
 check("a different version served by Fran's own site replaces the one a reader had", st?.current.seq === 2 && (await sameAs(r4, franAgain)));
 
+// --- An identity learnt after the answer (connect.js ask) ---------------------------------------------------------------
+// With no request to hand it to, it's awaited: fetched once, not twice.
+const r8 = reader();
+fetched = [];
+const learntLater = await callerkeys.hostingKeyFor(r8, fran.id, FRAN, { learnLater: true });
+check("an identity to learn after the answer is fetched once, and kept", learntLater === null && fetched.filter((o) => o === FRAN).length === 1
+  && (await keptChain(r8)).length > 0, `fetched ${fetched}`);
+
 // --- Fetching again on a call that doesn't check (security review 2026-12 3m-3) -----------------------------------------
 // A stranger naming a friend in calls nobody signed made this site write two rows and fetch the friend's address every
 // 10 minutes, outside every allowance. Now nothing is written for it, and the whole site has a daily budget.
