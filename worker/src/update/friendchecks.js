@@ -7,7 +7,7 @@
 // or stop being checked: refusing, again and again, shows too.
 //
 // runFriendChecks(), after the daily automatic-update run, has each part of a check done by a request to its own
-// address (auto.js step(), so each gets the free plan's 50 outside calls): "fc-site" (the code and setup: checks.js
+// address (selfcall.js step(), so each gets the free plan's 50 outside calls): "fc-site" (the code and setup: checks.js
 // checkSite), "fc-versions" (every upload since the last check), "fc-files" (the site files). It needs automatic
 // updates on (their schedule and the steps' key). What it found is kept (friend_checks) and their site is told, as
 // codes (findings.js). Friends' sites, in signed calls (friendcalls.js):
@@ -15,7 +15,9 @@
 // The owner's buttons (stop checking, put a finding away) are checkadmin.js's.
 import pkg from "../../package.json";
 import { CODE_RE, cloudflareReader } from "./cloudflare.js";
-import { backgroundToken, releasesBase, step, whichWorker } from "./auto.js";
+import { backgroundToken } from "./auto.js";
+import { releasesBase, whichWorker } from "./deploy.js";
+import { step } from "./selfcall.js";
 import { autoState, listForward } from "./autostate.js";
 import { triedToday, withKept, workOut } from "./fingerprints.js";
 import { findingCodes, verdictOf } from "./findings.js";

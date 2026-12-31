@@ -30,22 +30,22 @@
 import { vault } from "../base/objects.js";
 import pkg from "../../package.json";
 import { allowLink, allowPage, CLIENT_ID, exchangeCode, oneRefresh, refreshGrant, CODE_RE, donePage } from "./cloudflare.js";
-import { FILES_AT_ONCE, findWorker, isGroupWorker, liveVersion, loadRelease, ownSecrets, stageVersion, uploadAssets, useApiBase, workerKind, api } from "./deploy.js";
+import { api, FILES_AT_ONCE, isGroupWorker, liveVersion, loadRelease, ownSecrets, releasesBase, stageVersion, uploadAssets, useApiBase, whichWorker, workerKind } from "./deploy.js";
 import { checkNewer, ensureSchema } from "../base/migrate.js";
 import { releaseKey, signedList } from "./releases.js";
 import { askFriendsToCheckSoon, checkGrant } from "./checkgrant.js";
 import { friendCheckStep } from "./friendchecks.js";
 import { noteOwnUpload } from "./fingerprints.js";
 import { groupsBehind } from "./update.js";
-import { DAY, htmlResponse, json, now, randomHex, readCookie, sameSecret, sha256Hex, withCookie, readJson } from "../base/util.js";
+import { DAY, htmlResponse, json, now, randomHex, readCookie, sha256Hex, withCookie, readJson } from "../base/util.js";
 import { isLaterVersion, VERSION_RE } from "../base/version.js";
 import { logError } from "../base/errors.js";
 import { standIn, testingHere, testNumber } from "../base/testing.js";
 import { groupHealthCheck, healthCheck, switchCarefully } from "./switch.js";
 import { autoState, listForward, LOCK_SECONDS, releaseLock, runningSince, saveState, SETTINGS_KEY, takeLock, waitFor } from "./autostate.js";
+import { step, stepCaller } from "./selfcall.js";
 
 const VERSION = pkg.version;
-const REPO = pkg.afterwrd.releases;
 export const AUTO_SCOPES = "offline_access workers-scripts.edit";
 const KEEP_FRESH_SECONDS = 6 * DAY; // the grant is used at least this often, even with nothing to install
 const TRIES = 2; // a release that fails this many times isn't tried again by itself
@@ -440,30 +440,12 @@ async function refreshAuto(env, origin) {
   return got.access;
 }
 
-/** Has the site's own address do one step (handleAutoStep), with the vault's key; throws with its message if it fails. */
-export async function step(env, origin, body) {
-  const key = await vault(env).secret("auto_key");
-  if (!key) throw new Error("The key for automatic updates is missing. Turn them off and on again.");
-  const response = await fetch(`${origin}/_auto/step`, {
-    method: "POST", redirect: "manual",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw Object.assign(new Error(data.error || `The ${body.step} step failed (${response.status}).`), { passing: data.passing === true || response.status >= 500 });
-  }
-  return data;
-}
-
 // --- the steps, each a request of its own -------------------------------------------------------------------------
 
 /** POST /_auto/step, from the site's own run only (the vault's key). */
 export async function handleAutoStep(request, env, url) {
   if (request.method !== "POST" || url.pathname !== "/_auto/step") return new Response("Not found", { status: 404 });
-  const given = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get("Authorization") ?? "")?.[1];
-  if (!given) return new Response("Not found", { status: 404 }); // without even asking the vault
-  const key = await vault(env).secret("auto_key");
-  if (!key || !(await sameSecret(given, key))) return new Response("Not found", { status: 404 });
+  if (!(await stepCaller(request, env))) return new Response("Not found", { status: 404 });
   testApi(env, url.origin);
   const body = await readJson(request);
   try {
@@ -561,22 +543,6 @@ function ownAddress(env, origin, script) {
   } catch {
     return false;
   }
-}
-
-/** This site's Worker: its account (found the way the Update page finds it) and name. */
-export async function whichWorker(env, token, origin) {
-  // On this computer there's no workers.dev address to go by: the test says which Worker the stand-in has.
-  const testWorker = standIn(env, origin, "TEST_WORKER", null);
-  if (testWorker) {
-    const [account, script] = testWorker.split(":");
-    return { account, script };
-  }
-  const { hostname } = new URL(origin);
-  return { account: (await findWorker(token, hostname)).account, script: hostname.split(".")[0] };
-}
-
-export function releasesBase(env, origin) {
-  return standIn(env, origin, "RELEASES_URL", `https://github.com/${REPO}/releases/download`);
 }
 
 // Cloudflare's API, or a stand-in when testing on this computer.

@@ -7,6 +7,8 @@
 // its hash before it's used, so a release can't be swapped piecemeal; the manifest itself is checked against the hash
 // signed with afterwrd's own key (releases.js), by every caller: updates, groups and install.afterwrd.app.
 import { randomToken, sha256Hex, toBase64 } from "../base/util.js";
+import { standIn } from "../base/testing.js";
+import pkg from "../../package.json";
 
 export const API = "https://api.cloudflare.com/client/v4";
 
@@ -311,4 +313,21 @@ async function downloadWithRetries(url, tries) {
     tries.spare--;
     await new Promise((resolve) => setTimeout(resolve, TRY_AGAIN_MS[attempt]));
   }
+}
+
+/** Where releases are downloaded from: GitHub (or a stand-in when testing on this computer). */
+export function releasesBase(env, origin) {
+  return standIn(env, origin, "RELEASES_URL", `https://github.com/${pkg.afterwrd.releases}/releases/download`);
+}
+
+/** This site's Worker: its account (found the way the Update page finds it) and name. */
+export async function whichWorker(env, token, origin) {
+  // On this computer there's no workers.dev address to go by: the test says which Worker the stand-in has.
+  const testWorker = standIn(env, origin, "TEST_WORKER", null);
+  if (testWorker) {
+    const [account, script] = testWorker.split(":");
+    return { account, script };
+  }
+  const { hostname } = new URL(origin);
+  return { account: (await findWorker(token, hostname)).account, script: hostname.split(".")[0] };
 }

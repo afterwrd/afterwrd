@@ -183,6 +183,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `update.js`: the Update page's work: installing a newer release over this one.
 - `auto.js`: automatic updates, for the site and its groups, put back if they don't work.
 - `autostate.js`: what automatic updates keep, the one-run-at-a-time lock, and how long a release waits.
+- `selfcall.js`: a long job's steps as requests to this site's own address, and the key they carry.
 - `switch.js`: making a new version live carefully, and the health checks it waits on.
 - `deploy.js`: installing or updating a Worker through Cloudflare's API; recognising afterwrd's Workers.
 - `cloudflare.js`: Cloudflare's sign-in (OAuth with PKCE) and the tokens it gives.
