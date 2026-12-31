@@ -182,6 +182,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 **`update/`: the code itself.** Releases, updating, installing and checks.
 - `update.js`: the Update page's work: installing a newer release over this one.
 - `auto.js`: automatic updates, for the site and its groups, put back if they don't work.
+- `autoconnect.js`: turning automatic updates on and off, and the background grant they run on.
 - `autostate.js`: what automatic updates keep, the one-run-at-a-time lock, and how long a release waits.
 - `selfcall.js`: a long job's steps as requests to this site's own address, and the key they carry.
 - `switch.js`: making a new version live carefully, and the health checks it waits on.

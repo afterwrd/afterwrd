@@ -19,7 +19,7 @@
 import { vault } from "../base/objects.js";
 import pkg from "../../package.json";
 import { allowLink, allowPage, CLIENT_ID, CODE_RE, donePage, exchangeCode, oneRefresh, refreshGrant } from "./cloudflare.js";
-import { SETUP_DONE } from "./auto.js";
+import { SETUP_DONE } from "./autoconnect.js";
 import { TOLD } from "./findings.js";
 import { callFriend } from "../signed/calls.js";
 import { onCloudflare } from "../base/hosting.js";
@@ -48,7 +48,7 @@ export async function handleChecksConnect(request, env, url) {
     const from = request.headers.get("Sec-Fetch-Site");
     if (from && from !== "same-origin" && from !== "none") return json({ error: "Start from your own site." }, 403);
     const { verifier, state, link } = await allowLink(`${url.origin}/_cloudflare/checks-done`, CHECK_SCOPES);
-    // Straight after automatic updates (auto.js), whose page said what both are: on to Cloudflare. During a new site's
+    // Straight after automatic updates (autoconnect.js), whose page said what both are: on to Cloudflare. During a new site's
     // setup it ends at SETUP_DONE, allowed or not.
     const setup = url.searchParams.get("setup") === "1";
     const cookie = `${START_COOKIE}=${state}.${verifier}${setup ? ".setup" : ""}; Path=/_cloudflare; Max-Age=${START_SECONDS}; HttpOnly; Secure; SameSite=Lax`;

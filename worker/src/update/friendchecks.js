@@ -15,7 +15,7 @@
 // The owner's buttons (stop checking, put a finding away) are checkadmin.js's.
 import pkg from "../../package.json";
 import { CODE_RE, cloudflareReader } from "./cloudflare.js";
-import { backgroundToken } from "./auto.js";
+import { backgroundToken } from "./autoconnect.js";
 import { releasesBase, whichWorker } from "./deploy.js";
 import { step } from "./selfcall.js";
 import { autoState, listForward } from "./autostate.js";

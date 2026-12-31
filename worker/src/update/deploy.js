@@ -331,3 +331,8 @@ export async function whichWorker(env, token, origin) {
   const { hostname } = new URL(origin);
   return { account: (await findWorker(token, hostname)).account, script: hostname.split(".")[0] };
 }
+
+// Cloudflare's API, or a stand-in when testing on this computer.
+export function testApi(env, origin) {
+  useApiBase(standIn(env, origin, "CLOUDFLARE_API_URL", null));
+}

@@ -293,7 +293,7 @@ export async function oneRefresh(db, name, refresh) {
 }
 
 /**
- * A lasting grant's refresh token swapped for a new access token: automatic updates' (auto.js) and friends' checks'
+ * A lasting grant's refresh token swapped for a new access token: automatic updates' (autoconnect.js) and friends' checks'
  * (checkgrant.js), each one at a time (oneRefresh). `client` is the app noted when it was given (grantClient). Returns
  * { access, refresh, scope, expiresIn } (`refresh`, the new refresh token, is to be kept first: the old one may not
  * work again; null if Cloudflare gave none), or { refused } if Cloudflare didn't give one (`refused`: it said no to the

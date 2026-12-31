@@ -33,7 +33,8 @@ import { countRequest } from "./base/limits.js";
 import { chargeRequest, OverAllowance } from "./base/allowances.js";
 import { handleLive } from "./base/live.js";
 import { handlePush } from "./owner/push.js";
-import { handleAutoConnect, handleAutoStep, runAuto } from "./update/auto.js";
+import { handleAutoStep, runAuto } from "./update/auto.js";
+import { handleAutoConnect } from "./update/autoconnect.js";
 import { autoState } from "./update/autostate.js";
 import { health } from "./update/switch.js";
 import { handleChecksConnect } from "./update/checkgrant.js";
@@ -258,7 +259,7 @@ async function ownerRoute(request, env, url, user, work) {
   }
   if (url.pathname === "/_admin" || url.pathname.startsWith("/_admin/")) return handleAdmin(request, env, url, user);
   // Connecting to Cloudflare, for updating and groups (an hour's token in a cookie; cloudflare.js).
-  // Background access for automatic updates is a Connect of its own (auto.js).
+  // Background access for automatic updates is a Connect of its own (autoconnect.js).
   if (url.pathname.startsWith("/_cloudflare/auto-")) return (await handleAutoConnect(request, env, url)) ?? new Response("Not found", { status: 404 });
   // So is the read-only access friends' sites check this one with (friendchecks.js).
   if (url.pathname.startsWith("/_cloudflare/checks-")) return (await handleChecksConnect(request, env, url)) ?? new Response("Not found", { status: 404 });
