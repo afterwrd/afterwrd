@@ -15,7 +15,7 @@
 //                            `role` making them admin (with their `join`), so readers needn't ask for the members list
 //   GET  /_p/items/<id>/dates/<date>   one date's list of a repeating event (its answers and calling off),
 //                            with what /_p/items/<id> sends with it
-//   POST /_p/records/check   what became of the member's records here (sentchecks.js answerCheck)
+//   POST /_p/records/check   what became of the member's records here (hostedanswers.js answerCheck)
 //   POST /_p/report          {item, about, reason, note?, named}: a member telling the admins about a post or comment
 //                            here (reports.js); the owner and admins are sent a note (never whoever wrote it). What
 //                            became of it is asked unsigned (app.js)
@@ -44,11 +44,12 @@ import { kindPlan, takeRefusalSaid, wordsRefused } from "../posts/itemkinds.js";
 import { refreshDate, refreshItem, sentRecord } from "../posts/itemlist.js";
 import { ALBUM_RE, MAX_GROUP_PHOTOS, rateWindow } from "../base/limits.js";
 import { dateList } from "../signed/lists.js";
-import { mineSince } from "../friends/sentchecks.js";
+import { mineSince } from "../signed/hostedanswers.js";
 import { outbox } from "../base/objects.js";
 import { DATE_RE, says, WITH_CONTENT, recordOf } from "../../public/static/records.js";
 import { fingerprintOf } from "../../public/static/signed.js";
-import { answerFrom, checkRecords, listAnswer } from "../signed/hostroutes.js";
+import { checkRecords, listAnswer } from "../signed/hostroutes.js";
+import { answerFrom } from "../base/routes.js";
 import { answered, cleanText, ID_PATTERN, idOrNull, isId, json, now, readJson } from "../base/util.js";
 import { selfHosted } from "../base/hosting.js";
 import { ownUsage } from "../base/allowances.js";
@@ -81,7 +82,7 @@ const KINDS = new Set(["comment", "edit", "delete", "vote", "answer", "end", "ch
  * @typedef {{ env: Env, url: URL, db: D1Database, caller: import("../signed/hostroutes.js").Caller, member: any, group: any, self: any, body: any, shut: boolean }} MemberCall
  */
 
-/** @type {import("../signed/hostroutes.js").Routes<MemberCall>} */
+/** @type {import("../base/routes.js").Routes<MemberCall>} */
 const GROUP_ROUTES = [
   ["POST", "/_p/items", async (c) => answered(c.shut ? { error: "This group has closed.", status: 409 } : await newPost(c.env, c.url, c.self, c.group, c.member, c.body))],
   ["POST", "/_p/records", async (c) => answered(await memberRecord(c.env, c.url, c.self, c.member, c.body, { shut: c.shut }))],

@@ -1,7 +1,7 @@
 // Notes between friends' sites about signed posts (docs/signed-conversations.md, section 6), so a
 // friend's site hears of something new without asking every site in turn. Each is a "fat note": it carries what it's
 // about, signed, so the site it reaches checks it there and then and needn't call back.
-//   POST /_p/notes   a signed call from a friend's site (calls.js friendCalling), one of:
+//   POST /_p/notes   a signed call from a friend's site (caller.js friendCalling), one of:
 //     {v: 2, kind: "item", item, delegations}
 //         a new post of its owner's, exactly as /_p/items?since sends it (friendhost.js itemForCaller), with links to
 //         its photos for this friend. Kept in `copies` at once; a notice for the live bar; and, if its record mentions
@@ -24,7 +24,7 @@
 // A group's site sends notes to the same address, about its members' posts: groups/groupnotesin.js receiveGroupNote.
 import { entryNote, entryOnList } from "../signed/listentry.js";
 import { isBlocked } from "../friends/blocks.js";
-import { bodyJson, friendCalling } from "../signed/calls.js";
+import { bodyJson, friendCalling } from "../signed/caller.js";
 import { signedGroup } from "../groups/groupjoin.js";
 import { receiveGroupNote } from "../groups/groupnotesin.js";
 import { itemForCaller } from "../friends/friendhost.js";

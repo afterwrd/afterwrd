@@ -1,10 +1,10 @@
 // The host's side of signed posts as a person's site and a group's both answer it (friends/friendhost.js,
 // groupsite/groupposts.js): each is a table of routes over named route functions, given who's calling once their site's
 // signature and standing have checked. Who may call, and what they may see, stays each side's own: a friend is checked
-// by calls.js friendCalling and sees only what's for them (friendhost.js mayCallerSee); a group's member by
+// by caller.js friendCalling and sees only what's for them (friendhost.js mayCallerSee); a group's member by
 // groupmembers.js signedMember, and sees all of it. What's the same is here.
 import { delegationsFor, entryRecords, peopleFor } from "./listhost.js";
-import { answerCheck } from "../friends/sentchecks.js";
+import { answerCheck } from "./hostedanswers.js";
 import { json } from "../base/util.js";
 
 /**
@@ -12,27 +12,6 @@ import { json } from "../base/util.js";
  * row in the group's members), `name`, and `mayRead(item)`: whether they may see that post or photo here.
  * @typedef {{ person: string, id: number, name: string, mayRead: (item: string) => Promise<boolean> }} Caller
  */
-
-/**
- * A route table: [method, path (exact) or a RegExp (its match is passed on), answer], tried in order.
- * @template C
- * @typedef {[string, string | RegExp, (ctx: C, match: RegExpExecArray | null) => Promise<Response>][]} Routes
- */
-
-/**
- * The answer to a request from `table`, or a 404.
- * @template C
- * @param {Routes<C>} table @param {Request} request @param {URL} url @param {C} ctx
- */
-export function answerFrom(table, request, url, ctx) {
-  for (const [method, path, answer] of table) {
-    if (method !== request.method) continue;
-    if (typeof path === "string" ? path === url.pathname : path.test(url.pathname)) {
-      return answer(ctx, typeof path === "string" ? null : path.exec(url.pathname));
-    }
-  }
-  return Promise.resolve(json({ error: "Not found." }, 404));
-}
 
 /**
  * A post's (or photo's, or one date's) list as a reader is sent it (GET /_p/items/<id>; listhost.js readList's answer):
@@ -55,7 +34,7 @@ export async function listAnswer(db, list, { item = null, keys = [], people = []
 }
 
 /**
- * POST /_p/records/check: what became of the caller's records here (sentchecks.js answerCheck), as far as they may see.
+ * POST /_p/records/check: what became of the caller's records here (hostedanswers.js answerCheck), as far as they may see.
  * `rolesOf`: in a group, what shows those who removed something are admins.
  * @param {Env} env @param {Caller} caller @param {any} body
  * @param {{ host: string, rolesOf?: (people: string[]) => Promise<Record<string, any>> }} where

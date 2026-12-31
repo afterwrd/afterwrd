@@ -27,7 +27,7 @@ import { PUBLIC_APP, PUBLIC_FONT, PUBLIC_SIGNING, serveStatic, strangeWorker } f
 import { redrawn } from "./redrawn.js";
 import { onwardPage, onwardTab } from "./tabswitch.js";
 import { htmlResponse, json } from "./base/util.js";
-import { bodyBytes } from "./signed/calls.js";
+import { bodyBytes } from "./signed/caller.js";
 import { callFor, cloudflareOnlyCall, GROUP_CALLS, SITE_CALLS } from "./calltable.js";
 import { countRequest } from "./base/limits.js";
 import { chargeRequest, OverAllowance } from "./base/allowances.js";

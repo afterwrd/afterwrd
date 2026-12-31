@@ -76,7 +76,7 @@ JSON replies also carry `Content-Type: application/json` and `Cache-Control: no-
 exception is `GET /.well-known/afterwrd`, which is public: `Cache-Control: public, max-age=60` and
 `Access-Control-Allow-Origin: *`. No other reply allows cross-origin reads.
 
-Source: `src/signed/calls.js` `callFriend`, `bodyBytes`; `src/signed/sites.js` `callSite`, `readLimited`; `src/app.js` `route`,
+Source: `src/signed/calls.js` `callFriend`; `src/signed/caller.js` `bodyBytes`; `src/signed/sites.js` `callSite`, `readLimited`; `src/app.js` `route`,
 `handle`; `src/signed/identities.js` `fetchIdentity`, `handleIdentity`; `src/base/outbox.js`.
 
 ### 2.2 Site addresses
@@ -216,7 +216,7 @@ They look up `Afterwrd-From` among the sites they know first, and only then chec
 
 | Receiver path | Who it accepts | Refused with |
 |---|---|---|
-| Friends' calls (`src/signed/calls.js` `friendCalling`): `/_p/items…`, `/_p/records…`, `/_p/report`, `/_p/notes`, the calls in `src/friends/friendcalls.js` | A connected friend at `Afterwrd-From`, signing as the identity tied to that connection (it's tied at the first signed call if it wasn't already). Also a friend calling from the new address their identity is moving to, once that move is in effect here. | `401 {"error": "Not connected."}`. This is the same for a stranger, an unsigned call and a call signed by anyone else, so nobody can learn who the owner is friends with (the `409`s below come before the signature is checked). `403` if the owner hasn't approved the friend yet (except `POST /_p/disconnect`). `409 {"error": "Not moved here yet.", "moving": true}` for a move not yet in effect here. `410 {"error": "Moved.", "moved": "<new address>"}` once this site's owner has moved away; this is sent before any check. |
+| Friends' calls (`src/signed/caller.js` `friendCalling`): `/_p/items…`, `/_p/records…`, `/_p/report`, `/_p/notes`, the calls in `src/friends/friendcalls.js` | A connected friend at `Afterwrd-From`, signing as the identity tied to that connection (it's tied at the first signed call if it wasn't already). Also a friend calling from the new address their identity is moving to, once that move is in effect here. | `401 {"error": "Not connected."}`. This is the same for a stranger, an unsigned call and a call signed by anyone else, so nobody can learn who the owner is friends with (the `409`s below come before the signature is checked). `403` if the owner hasn't approved the friend yet (except `POST /_p/disconnect`). `409 {"error": "Not moved here yet.", "moving": true}` for a move not yet in effect here. `410 {"error": "Moved.", "moved": "<new address>"}` once this site's owner has moved away; this is sent before any check. |
 | Sites not yet known (`siteCalling`): asking to be friends, claiming a group and sending its identity, joining by invite link | Any identity whose address in effect is `Afterwrd-From`. Used only after the call has earned a fetch: a working link, a reason to ask, or a matching record. | Each handler's own answer: `400` or `403` when asking to be friends, `401` when joining a group. |
 | Mention receipts (`knownCalling`): `POST /_p/mention` | An identity the receiver already holds, whose address in effect is `Afterwrd-From`. Nothing is fetched, so a stranger's call can't make the receiver reach out. | A quiet `202`, whatever happens. |
 | A group's site (`src/groupsite/groupmembers.js` `signedMember`) | A member at `Afterwrd-From` who joined with an identity, signing as that identity. | `401 {"error": "Not a member of this group."}` |
@@ -225,7 +225,7 @@ They look up `Afterwrd-From` among the sites they know first, and only then chec
 > Note: the profile is deliberately narrow. A general RFC 9421 library that orders parameters differently, uses
 > another label, adds `expires` or `nonce`, or sends two signatures will be refused.
 
-Source: `src/signed/signedcalls.js` `signCall`, `checkCall`; `src/signed/calls.js` `friendCalling`, `siteCalling`, `knownCalling`;
+Source: `src/signed/signedcalls.js` `signCall`, `checkCall`; `src/signed/caller.js` `friendCalling`, `siteCalling`, `knownCalling`;
 `src/signed/identities.js` `hostingKeyFor`, `knownHostingKey`, `fetchIdentity`; `src/base/later.js`; `src/groupsite/groupmembers.js` `signedMember`, `callMember`;
 `src/groups/groupjoin.js` `signedGroup`.
 
@@ -1151,7 +1151,7 @@ check):
 If the old site doesn't answer, nothing is brought over: it must stay up, on 2.11.0 or later, until it's done.
 
 Source: `src/owner/keys.js` `moveRequest`, `moveCheck`, `changeStart`; `src/owner/owner.js` `ownMove`, `ownOrigin`; `src/move/movein.js` `start`, `finish`,
-`fetchMove`, `answerNewSite`, `verifyLists`, `identityStatements`; `src/signed/identitychain.js` `moveOf`; `src/signed/calls.js` `friendCalling`;
+`fetchMove`, `answerNewSite`, `verifyLists`, `identityStatements`; `src/signed/identitychain.js` `moveOf`; `src/signed/caller.js` `friendCalling`;
 `src/friends/friendcopies.js`.
 
 ### 4.14 A group's identity
@@ -2501,7 +2501,7 @@ A calling site reads these answers as follows (`src/friends/friendcopies.js` `no
 this site (its copies of their posts are dropped at once); 403 means their owner has not approved yet; 409, 410 and 429
 mean their site is there; anything else, or no answer, means it is away.
 
-Source: `src/signed/calls.js` `friendCalling`, `switchConnection`; `src/friends/friendcopies.js` `noteAnswer`, `pullItems`.
+Source: `src/signed/caller.js` `friendCalling`; `src/friends/newaddress.js` `switchConnection`; `src/friends/friendcopies.js` `noteAnswer`, `pullItems`.
 
 ### 8.2 Making friends with a Connect link
 
@@ -2568,7 +2568,7 @@ identity A just fetched, and only the profile inside it is checked.
 > address. Each binds the connection to that identity, and every later call is checked against it.
 
 Source: `src/friends/connect.js` `handleConnectLink`, `accept`, `signedName`, `handshake`, `makeFriendLink`, `parseLink`;
-`src/signed/calls.js` `siteCalling`.
+`src/signed/caller.js` `siteCalling`.
 
 ### 8.3 Asking without a link: `POST /_connect/ask`
 
@@ -2912,7 +2912,7 @@ friend isn't asked.
 Opening a thread (8.8) also settles records: the writer compares the checked list with its `sent` table, and a record
 the host gave a receipt for, at a point the reader was shown, that isn't in the list, counts as `missing`.
 
-Source: `src/friends/sentchecks.js` `answerCheck`, `mineSince`, `checkSentRound`, `checkHost`, `checkMarker`, `removersAt`,
+Source: `src/signed/hostedanswers.js` `answerCheck`, `mineSince`, `checkSentRound`, `checkHost`, `checkMarker`, `removersAt`,
 `settle`, `compareThread`, `compareMine`; `src/friends/friendhost.js` `handleFriendItems`.
 
 ### 8.12 Photos and videos: links to files
@@ -3097,7 +3097,7 @@ A site that has moved answers `410`, and one part-way through a move answers `40
 
 The sender reads only the status. 2xx means delivered. Retries are described in 9.6.
 
-Source: `src/copies/notes.js` `receiveNotes`; `src/groups/groupjoin.js` `signedGroup`; `src/signed/calls.js` `friendCalling`; `src/app.js`.
+Source: `src/copies/notes.js` `receiveNotes`; `src/groups/groupjoin.js` `signedGroup`; `src/signed/caller.js` `friendCalling`; `src/app.js`.
 
 ### 9.2 Notes from a friend's site
 
@@ -3266,7 +3266,7 @@ the owner gets a notice saying the host isn't showing them what it told the writ
 reached, it is asked again next time. After 2 days it is left unchecked.
 
 Source: `src/copies/receipts.js` `queueReceipts`, `receiptFor`, `sendReceipt`, `receiveReceipt`, `checkReceipts`,
-`checkGroupReceipts`; `src/signed/calls.js` `knownCalling`.
+`checkGroupReceipts`; `src/signed/caller.js` `knownCalling`.
 
 ### 9.5 Mentions and @here on the wire
 

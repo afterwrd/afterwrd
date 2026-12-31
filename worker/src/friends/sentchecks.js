@@ -4,22 +4,13 @@
 // a week, weekly for three months, then monthly, while they're friends or members. Anything removed, or gone with
 // nothing signed saying why, is told in Notifications; a delete or leave the host hasn't taken is sent again at each
 // round, and said on Home until it's taken. And anything signed as the owner that their site never sent (T6: a stolen
-// key used elsewhere) is said on Home.
-//
-// A host answers (friendhost.js, groupposts.js):
-//   POST /_p/records/check   {points: [{fp, list}…]} -> {results: [{fp, state, marker?}…], delegations, people, roles}:
-//                            what became of each of the caller's records here, from the host's index (authored) and one
-//                            page row of the list each. state: there, deleted, removed (each with the signed `marker` that
-//                            did it), gone (the post's been deleted, or the caller can't see it any more), or missing. A
-//                            group's `roles` prove its admins who removed something (their join and the owner's role).
-// and each `GET /_p/items?since` also gives `mine`: the caller's records taken there since (mineSince).
-// (`/_p/check-*` and `/_p/checked` are the checks of a site's code: checks.js, friendchecks.js.)
+// key used elsewhere) is said on Home. What a host answers when it's asked is signed/hostedanswers.js's.
 import { rateWindow } from "../base/limits.js";
 import { callFriend, isDuplicate } from "../signed/calls.js";
-import { delegationsFor, peopleFor } from "../signed/listhost.js";
+import { MAX_POINTS } from "../signed/hostedanswers.js";
 import { identityState } from "../signed/identities.js";
 import { learnPeopleIn, signersIn } from "../signed/peoplebrought.js";
-import { listOf, PAGE, parseListId } from "../signed/lists.js";
+import { listOf, parseListId } from "../signed/lists.js";
 import { checkRecord } from "../signed/recordcheck.js";
 import { checkRoles } from "../groupsite/memberrules.js";
 import { contentOf, parseRecord, recordOf } from "../../public/static/records.js";
@@ -35,12 +26,10 @@ import { attempt } from "../base/errors.js";
 import { sourceByHost } from "../copies/sources.js";
 import { localTestSite } from "../base/testing.js";
 
-const MAX_POINTS = 200; // in one check (section 9)
 const SITES_A_ROUND = 10;
 const RESENDS_A_SITE = 20;
 const RETRY_DAYS = 30; // a delete or leave the host hasn't taken is sent again for this long
 const GRACE = 300; // a record of the owner's taken this recently may not be in `sent` yet (it's written after the answer)
-const MINE_OVERLAP = 600; // `mine` reaches this far back before `since`, so a record taken just before isn't missed
 
 /** SQL: a `sent` row the host has taken, as far as this site knows (what an owner's next record there may follow). */
 export const TAKEN_SQL = "(state IS NULL OR state NOT IN ('unsure', 'waiting', 'stopped'))";
@@ -90,85 +79,6 @@ export async function keepSent(env, { record, sent, list = null, receipt = null,
 /** What a Refusal should say when a delete or leave didn't go through, and is kept to send again. */
 export const willRetry = (record) => (record.kind === "delete" || record.kind === "leave"
   ? " Your site will keep asking, and Home says so until it's taken." : "");
-
-// ---- The host's side ----
-
-/**
- * The answer to `POST /_p/records/check` from `person` (the caller's owner): what became of each of their records
- * here. `mayRead(item)`: whether they may still see that item (a friend uninvited from an event may not). `rolesOf(people)`:
- * in a group, what shows those who removed something are admins (grouphost.js roleProofs).
- */
-/** @param {any} env @param {string} person @param {any} body @param {{ host: string, mayRead?: (item: string) => Promise<boolean>, rolesOf?: (people: string[]) => Promise<Record<string, any>> }} options */
-export async function answerCheck(env, person, body, { host, mayRead = async (_item) => true, rolesOf = async (_people) => ({}) }) {
-  const db = env.DB;
-  // More than a check may ask is refused, not cut short, so the asker never takes part of an answer for all of it.
-  if (Array.isArray(body?.points) && body.points.length > MAX_POINTS) return { error: `At most ${MAX_POINTS} at a time.`, status: 413 };
-  const points = (Array.isArray(body?.points) ? body.points : [])
-    .filter((p) => isId(p?.fp) && typeof p.list === "string" && (isId(p.list) || parseListId(p.list)));
-  if (!points.length) return { results: [], delegations: {}, people: {} };
-  const [indexRows, listRows] = await db.batch([
-    db.prepare("SELECT fp, author, list, n FROM authored WHERE fp IN (SELECT value FROM json_each(?))").bind(JSON.stringify(points.map((p) => p.fp))),
-    db.prepare("SELECT id, deleted_at FROM lists WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify([...new Set(points.map((p) => p.list))])),
-  ]);
-  const index = new Map(indexRows.results.map((r) => [String(r.fp), r]));
-  const lists = new Map(listRows.results.map((r) => [String(r.id), r]));
-  // The page rows needed: each record's, and each marker's.
-  const pages = new Map(); // "list\npage" -> entries
-  const pageOf = async (list, n) => {
-    const key = `${list}\n${Math.floor((n - 1) / PAGE)}`;
-    if (!pages.has(key)) {
-      const row = await db.prepare("SELECT entries FROM list_pages WHERE list = ? AND page = ?").bind(list, Math.floor((n - 1) / PAGE)).first();
-      pages.set(key, row ? JSON.parse(String(row.entries)) : []);
-    }
-    return pages.get(key);
-  };
-  const results = [];
-  const markers = [];
-  for (const p of points) {
-    const l = lists.get(p.list);
-    const i = index.get(p.fp);
-    const item = parseListId(p.list)?.item ?? p.list;
-    if (!l) { results.push({ fp: p.fp, state: "missing" }); continue; }
-    if (l.deleted_at || !(await mayRead(item))) { results.push({ fp: p.fp, state: "gone" }); continue; }
-    // Not here, somewhere else, or someone else's: missing, as far as the caller's told.
-    if (!i || String(i.list) !== p.list || (i.author !== null && String(i.author) !== person)) { results.push({ fp: p.fp, state: "missing" }); continue; }
-    const entry = (await pageOf(p.list, Number(i.n))).find((e) => e.n === Number(i.n));
-    if (!entry || entry.fp !== p.fp) { results.push({ fp: p.fp, state: "missing" }); continue; }
-    if (entry.sent) { results.push({ fp: p.fp, state: i.author === null ? "missing" : "there" }); continue; }
-    // Emptied: by the delete or removal its entry names.
-    const by = Number.isSafeInteger(entry.by_n) ? (await pageOf(p.list, entry.by_n)).find((e) => e.n === entry.by_n && e.fp === entry.by) : null;
-    const record = by?.sent ? recordOf(by.sent) : null;
-    if (!record || (record.kind !== "delete" && record.kind !== "remove") || record.about !== p.fp) { results.push({ fp: p.fp, state: "missing" }); continue; }
-    results.push({ fp: p.fp, state: record.kind === "delete" ? "deleted" : "removed", marker: { sent: by.sent, taken: by.taken } });
-    markers.push(record);
-  }
-  const removers = [...new Set(markers.filter((r) => r.kind === "remove" && r.author !== host).map((r) => r.author))];
-  const roles = removers.length ? await rolesOf(removers) : {};
-  const roleKeys = Object.values(roles).flatMap((p) => [p.join, p.role]).map((x) => recordOf(x)?.key);
-  return { results, delegations: await delegationsFor(db, [...markers.map((r) => r.key), ...roleKeys].filter(Boolean)),
-    people: await peopleFor(db, [...new Set(markers.map((r) => r.author).filter((a) => a !== host))]), roles };
-}
-
-/** The caller's records taken here since `since` (this site's clock), for a pull's `mine` (T6). */
-export async function mineSince(db, person, since) {
-  const { results } = await db.prepare("SELECT fp, list, n, taken FROM authored WHERE author = ? AND taken >= ? ORDER BY taken LIMIT 200")
-    .bind(person, Math.max(0, since - MINE_OVERLAP)).all();
-  // Each as signed (not its words), from its list's page, with the delegations behind them: their site believes
-  // nothing it can't check.
-  const pages = new Map();
-  const records = [];
-  for (const r of results) {
-    const where = `${r.list}:${Math.floor((Number(r.n) - 1) / PAGE)}`;
-    if (!pages.has(where)) {
-      const row = await db.prepare("SELECT entries FROM list_pages WHERE list = ? AND page = ?").bind(String(r.list), Math.floor((Number(r.n) - 1) / PAGE)).first();
-      pages.set(where, row ? JSON.parse(String(row.entries)) : []);
-    }
-    const sent = pages.get(where).find((e) => e.fp === String(r.fp))?.sent;
-    records.push({ fp: String(r.fp), list: String(r.list), taken: Number(r.taken), ...(sent && { sent: { record: sent.record, sig: sent.sig } }) });
-  }
-  const keys = records.map((r) => (r.sent ? recordOf(r.sent)?.key : null)).filter(Boolean);
-  return { now: now(), records, delegations: await delegationsFor(db, keys) };
-}
 
 // ---- The writer's side: checking ----
 

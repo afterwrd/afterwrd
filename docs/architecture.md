@@ -59,6 +59,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `static.js`: the files in `public/`, each checked against the release before it's sent.
 - `live.js`: what's changed since an open page loaded (`/_live`).
 - `sqlite.js`: the site's database, in its own object's SQLite, with D1's interface.
+- `routes.js`: a table of routes over named functions (`answerFrom`).
 - `migrate.js`: brings the database up to date; knows a database too old or too new for this version.
 - `statements.js`: how a migration file is split into statements.
 - `settings.js`: the `settings` table, with every key the site uses named once.
@@ -85,9 +86,11 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `listhost.js`: the host's side: taking a record onto a list, reading a list back, where a reader's next ask starts
   (`pageEnd`), and the identities and delegations sent so a reader can check what it's given.
 - `listentry.js`: a note's entry with the host's receipt: built by `entryNote`, checked by `entryOnList`.
-- `hostroutes.js`: what a person's site and a group's answer alike on `/_p/`: route tables, a post's list, sent checks.
+- `hostroutes.js`: what a person's site and a group's answer alike on `/_p/`: a post's list, and what became of a writer's records.
+- `hostedanswers.js`: what a host tells a writer about their own records there (the checks `sentchecks.js` asks for).
 - `signedcalls.js`: signing and checking a call between sites with the caller's hosting key.
-- `calls.js`: making and answering signed calls about the owner (who's calling, busy answers, retries).
+- `calls.js`: making signed calls about the owner to other sites, and what their errors mean (busy, behind, a duplicate).
+- `caller.js`: answering them: who's calling (a friend's site, any site with a reason to, one known here already).
 - `sites.js`: other sites' addresses, reading what they answer, and the few unsigned calls.
 - `names.js`: names as the owner here knows people, and for those who wrote on the owner's items (`namesFor`).
 
@@ -134,6 +137,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `friendhost.js`: what this site tells friends' sites about the owner's signed posts.
 - `friendcopies.js`: friends' signed posts as this site keeps and checks them, and reads them for pages.
 - `friends.js`: a friend's row here: finding a friend by id, and remembering their picture.
+- `newaddress.js`: a friend whose site has moved, called at its new address from then on.
 - `friendpull.js`: pulling a friend's site: their newest posts, older ones, photo links and pictures renewed.
 - `audiences.js`: the owner's friend lists, for choosing who sees a post.
 - `blocks.js`: blocking, by key.
@@ -256,6 +260,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `worker/central/`: afterwrd.app and the installer (its own Worker; imports a few files from `src/`).
 - `worker/selfhost/`: running sites on a server of your own (its README says how).
 - `worker/public/static/`: the browser's scripts and styles: `ui/` for every page (from `data-` attributes),
+  `pages/` for scripts only one page loads (the ones moved out of `views/` so far; a new one goes there),
   `import/` and `export/` for those pages, `app/` for the home-screen app, and libraries such as `signed.js`,
   `records.js` and `activity.js` that the Worker imports too.
 - `worker/migrations/`: the database's changes, starting from `0000_baseline.sql`.
@@ -329,7 +334,7 @@ stay in each table.
 **What stays different, and why:**
 
 - **Who may call.** A friend is someone the owner approved and hasn't blocked, and sees only what's for them
-  (`signed/calls.js` `friendCalling`, `friends/friendhost.js` `mayCallerSee`). A group's member is on its signed members
+  (`signed/caller.js` `friendCalling`, `friends/friendhost.js` `mayCallerSee`). A group's member is on its signed members
   list (`groupsite/groupmembers.js` `signedMember`). The two answer different questions, so they stay apart.
 - **Who's in charge.** A friend's posts are theirs alone: only they change their events. A group has an owner, and
   admins named in the owner's signed `role` records (`groupsite/memberrules.js` `checkRoles`), who may remove comments
@@ -544,6 +549,9 @@ Whether this browser may sign now (it has a key, the site allowed it, its 30 day
 place, `signingKey()` in `browserkey.js`; a caller that must sign throws `CANT_SIGN` (beside it) on `null`. Don't test
 the key's `person` and `expires` again.
 
+A script that asks the site for something uses `post.js` (`postJson`, or `answered` round any other `fetch`): the site's
+own words if it refused, and one message (`OFFLINE`) if it couldn't be reached.
+
 The extras:
 
 - **`main.js`** imports each part in order (its header lists them). `nav.js` loads it as a module and preloads each
@@ -637,7 +645,7 @@ already taken, which counts as sent), `isBehind` (the site is on an older afterw
 friend's or group's site, or stored in an entry) is read with `recordOf(sent)` in `public/static/records.js`: it parses
 and checks, and gives `null` for anything that isn't one (nothing, a number, text that isn't base64), so no caller
 guards it again; `entryRecords(entries)` in `listhost.js` is the records of a list's entries. A request's JSON body is
-`readJson(request)` in `util.js` (an object, else `{}`), and a call's body bytes are `bodyJson(bytes)` in `calls.js`.
+`readJson(request)` in `util.js` (an object, else `{}`), and a call's body bytes are `bodyJson(bytes)` in `caller.js`.
 Don't write `parseRecord(fromB64url(…))`, or `request.json().catch(…)`, out again.
 
 **Which rules judge a list is chosen once** (`makeRules` in `memberrules.js`). A list whose id is the host's own is a group's

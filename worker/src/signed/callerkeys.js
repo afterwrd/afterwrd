@@ -1,4 +1,4 @@
-// The hosting key a caller signs its call with (calls.js and the calls that check a caller): from what this site knows,
+// The hosting key a caller signs its call with (caller.js and the calls that check a caller): from what this site knows,
 // or by fetching the caller's identity from the address the call came from, within limits on how often (mayRefetch).
 import { now } from "../base/util.js";
 import { later } from "../base/later.js";

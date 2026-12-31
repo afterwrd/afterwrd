@@ -91,7 +91,7 @@ async function refreshMembers(env, group, cached) {
  * @returns {Promise<import("../base/util.js").Answer>}
  */
 export async function receiveIntroduction(env, url, peer, body) {
-  // (`peer`: the friend's connection, from their signed call: calls.js friendCalling.)
+  // (`peer`: the friend's connection, from their signed call: caller.js friendCalling.)
   const db = env.DB;
   const origin = siteOrigin(body?.origin, env);
   if (!origin || origin === url.origin || origin === peer.origin) return [{ error: "That isn't someone to be introduced to." }, 400];

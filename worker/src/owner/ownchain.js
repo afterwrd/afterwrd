@@ -41,7 +41,7 @@ export async function appendDocument(env, own, entry) {
   const [updated] = await env.DB.batch([
     env.DB.prepare("UPDATE own_identity SET chain = ? WHERE id = 1 AND json_array_length(chain) = ?").bind(stored, own.chain.length),
     env.DB.prepare("INSERT OR IGNORE INTO identity_seen (fp, first_seen) VALUES (?, ?)").bind(fp, at),
-    // Where the owner is moving (or has moved), kept beside it so friends' calls can be told cheaply (calls.js).
+    // Where the owner is moving (or has moved), kept beside it so friends' calls can be told cheaply (caller.js).
     env.DB.prepare("UPDATE own_identity SET moving_to = ?, moving_at = ? WHERE id = 1 AND json_array_length(chain) = ?")
       .bind(move?.to ?? null, move?.at ?? null, chain.length),
   ]);

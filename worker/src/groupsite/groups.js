@@ -53,7 +53,7 @@ import { groupNewKey, setGroupIdentity } from "./groupidentity.js";
 import { callMember, groupOwner, groupSelf, identityAgain, signedMember, signedMembers, takeJoin, takeMemberRecord, waitingAnswer } from "./groupmembers.js";
 import { outbox } from "../base/objects.js";
 import { leaveIt, raised } from "./reports.js";
-import { bodyBytes, bodyJson, siteCalling } from "../signed/calls.js";
+import { bodyBytes, bodyJson, siteCalling } from "../signed/caller.js";
 import { hasSetting, SETTING } from "../base/settings.js";
 import { closingOf, memberSql, memberWaitingSql } from "../copies/predicates.js";
 import { logError } from "../base/errors.js";

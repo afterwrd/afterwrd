@@ -35,10 +35,11 @@ import { cleanName, htmlResponse, json, now, pageData, randomToken, readJson, Re
 import { headerMe } from "../owner/ownerheader.js";
 import { confirmPage, connectionsMessage, connectionsPage, togetherPage } from "../views/connections.js";
 import { rateWindow } from "../base/limits.js";
-import { bodyBytes, bodyJson, siteCalling } from "../signed/calls.js";
+import { bodyBytes, bodyJson, siteCalling } from "../signed/caller.js";
 import { ownerName, ownProfile } from "../owner/owner.js";
 import { friendAskingSql } from "../copies/predicates.js";
 import { takeLog } from "../base/counted.js";
+import { answerFrom } from "../base/routes.js";
 import { dismissIntroduction, introduceTogether, introducible, introducing, MAX_NOTE, reasonFor, TOGETHER_MAX } from "./introductions.js";
 import { askToBeFriends, decideRequest, handshake, linkToFacebook, removeFriend, renameFriend, signedName } from "./friendship.js";
 
@@ -157,98 +158,116 @@ async function ask(request, env, url) {
 
 // --- the owner's side ---------------------------------------------------------------------------------------------
 
-export async function handleConnections(request, env, url, owner) {
-  const db = env.DB;
-  const me = await headerMe(db, owner); // for the header (views/nav.js ownerHeader)
-  const path = url.pathname.slice("/_admin/connections".length);
-  if (request.method === "GET" && path === "") {
-    return htmlResponse(connectionsPage(pageData(env, { me })));
-  }
-  if (path === "/new") {
-    const link = url.searchParams.get("link") ?? "";
-    if (request.method === "GET") {
-      const target = parseLink(link, url, env);
-      if (target.error) return htmlResponse(connectionsMessage({ message: target.error, me }), 400);
-      try {
-        const info = await callSite(target.origin, `/_connect/${target.token}/info`);
-        return htmlResponse(confirmPage(pageData(env, { name: cleanName(info.name, "A friend"), origin: target.origin, me })));
-      } catch (error) {
-        return htmlResponse(connectionsMessage({ message: error.message, me }), 400);
-      }
-    }
-    if (request.method === "POST") return answerJson(async () => ({ ok: true, ...await addFriendByLink(env, url.origin, link) }));
-  }
-  if (request.method === "POST" && path === "/link") return json(await makeFriendLink(env, url.origin));
+/**
+ * What the owner's routes are given. `me`: for the header of the pages (views/nav.js ownerHeader), looked up when asked.
+ * @typedef {{ request: Request, env: any, url: URL, me: () => Promise<any> }} Ctx
+ */
+
+/** @type {import("../base/routes.js").Routes<Ctx>} */
+const ROUTES = [
+  ["GET", at(""), async ({ env, me }) => htmlResponse(connectionsPage(pageData(env, { me: await me() })))],
+  // A friend link, pasted: whose it is, then adding them.
+  ["GET", at("/new"), confirmLink],
+  ["POST", at("/new"), ({ env, url }) => answerJson(async () => ({ ok: true, ...await addFriendByLink(env, url.origin, url.searchParams.get("link") ?? "") }))],
+  ["POST", at("/link"), async ({ env, url }) => json(await makeFriendLink(env, url.origin))],
   // An invitation for someone in the Facebook download: a friend link for them alone, and a message to send.
-  if (request.method === "POST" && path === "/invite") {
-    const body = await readJson(request);
-    return answerJson(() => inviteFromFacebook(env, url.origin, String(body.name ?? "")));
-  }
-  // Someone asked to be friends: approve or decline. From Home's line (?back=home) it goes back to Home, from a
-  // group's members to there (?back=<path>); otherwise to Friends.
-  const decide = /^\/(\d+)\/(approve|decline)$/.exec(path);
-  if (request.method === "POST" && decide) {
-    await decideRequest(env, url.origin, Number(decide[1]), decide[2] === "approve");
-    const back = url.searchParams.get("back");
-    return Response.redirect(`${url.origin}${back === "home" ? "/" : back ? safeNext(back, url) : "/friend"}`, 303);
-  }
-  // A friend's new signed name, which the owner chooses to call them by (names.js: until then, the name they approved).
-  const rename = /^\/(\d+)\/rename$/.exec(path);
-  if (request.method === "POST" && rename) {
-    const form = await request.formData().catch(() => new FormData());
-    await renameFriend(env, Number(rename[1]), String(form.get("name") ?? ""));
-    return Response.redirect(`${url.origin}/friend/${Number(rename[1])}`, 303);
-  }
+  ["POST", at("/invite"), async ({ request, env, url }) => {
+    const { name } = await readJson(request);
+    return answerJson(() => inviteFromFacebook(env, url.origin, String(name ?? "")));
+  }],
+  ["POST", at("/(\\d+)/(approve|decline)"), decide],
+  ["POST", at("/(\\d+)/rename"), rename],
   // Asking someone to be friends without a link: someone in one of the owner's groups, or someone a friend introduced.
-  if (request.method === "POST" && path === "/ask") {
-    const form = await request.formData().catch(() => new FormData());
-    const back = backPath(form, url, "/friend");
-    try {
-      const asked = await askToBeFriends(env, url.origin, { origin: form.get("origin"), group: form.get("group"),
-        through: form.get("through"), name: form.get("name"), person: form.get("person") });
-      // A request from an invite is decided on Friends, which warns if the name isn't the one invited.
-      return Response.redirect(`${url.origin}${asked.decideOnFriends ? "/friend" : back}`, 303);
-    } catch (error) {
-      if (error instanceof Refusal) return htmlResponse(messagePage(error.message, { href: back, label: "Go back" }), error.status);
-      throw error;
-    }
-  }
+  ["POST", at("/ask"), askSomeone],
   // Introducing several friends to each other at once: the page, then one friend's site told about the rest per call.
-  if (path === "/together") {
-    if (request.method === "GET") {
-      const friends = await introducible(env, url.origin);
-      return htmlResponse(togetherPage(pageData(env, { friends, max: TOGETHER_MAX, maxNote: MAX_NOTE, me })));
-    }
-    if (request.method !== "POST") return new Response("Not found", { status: 404 });
+  ["GET", at("/together"), async ({ env, url, me }) => htmlResponse(togetherPage(pageData(env,
+    { friends: await introducible(env, url.origin), max: TOGETHER_MAX, maxNote: MAX_NOTE, me: await me() })))],
+  ["POST", at("/together"), async ({ request, env, url }) => {
     const body = await readJson(request);
-    return answerJson(async () => {
-      await introduceTogether(env, url.origin, body);
-      return { ok: true };
-    });
-  }
+    return answerJson(async () => (await introduceTogether(env, url.origin, body), { ok: true }));
+  }],
   // Introducing a friend to another friend: each of their sites is told about the other.
-  const introduce = /^\/(\d+)\/introduce$/.exec(path);
-  if (introduce) return introducing(request, env, Number(introduce[1]), me);
-  const dismiss = /^\/introductions\/(\d+)\/dismiss$/.exec(path);
-  if (request.method === "POST" && dismiss) {
-    await dismissIntroduction(env, Number(dismiss[1]));
-    return Response.redirect(`${url.origin}${url.searchParams.get("back") === "home" ? "/" : "/friend"}`, 303);
+  ["GET", at("/(\\d+)/introduce"), async ({ request, env, me }, [, id]) => introducing(request, env, Number(id), await me())],
+  ["POST", at("/(\\d+)/introduce"), async ({ request, env, me }, [, id]) => introducing(request, env, Number(id), await me())],
+  ["POST", at("/introductions/(\\d+)/dismiss"), async ({ env, url }, [, id]) => {
+    await dismissIntroduction(env, Number(id));
+    return seeOther(url, url.searchParams.get("back") === "home" ? "/" : "/friend");
+  }],
+  ["POST", at("/(\\d+)/facebook"), whoTheyAre],
+  // From Remove friend, on their page or on Friends: back to Friends.
+  ["POST", at("/(\\d+)/disconnect"), async ({ env, url }, [, id]) => {
+    await removeFriend(env, url.origin, Number(id));
+    return seeOther(url, "/friend");
+  }],
+];
+
+/** A path under /_admin/connections, as a pattern. */
+function at(path) {
+  return new RegExp(`^/_admin/connections${path}$`);
+}
+const seeOther = (url, path) => Response.redirect(`${url.origin}${path}`, 303);
+
+/** The owner's connections: /_admin/connections and everything below it. */
+export function handleConnections(request, env, url, owner) {
+  return answerFrom(ROUTES, request, url, { request, env, url, me: () => headerMe(env.DB, owner) },
+    () => new Response("Not found", { status: 404 }));
+}
+
+/** A friend link opened on this site: whose it is, and a button to add them. @param {Ctx} ctx */
+async function confirmLink({ env, url, me }) {
+  const sorry = async (message) => htmlResponse(connectionsMessage({ message, me: await me() }), 400);
+  const target = parseLink(url.searchParams.get("link") ?? "", url, env);
+  if (target.error) return sorry(target.error);
+  try {
+    const info = await callSite(target.origin, `/_connect/${target.token}/info`);
+    return htmlResponse(confirmPage(pageData(env, { name: cleanName(info.name, "A friend"), origin: target.origin, me: await me() })));
+  } catch (error) {
+    return sorry(error.message);
   }
-  // Which person in the owner's Facebook download a friend is (a form from Friends); kept by name.
-  const facebook = /^\/(\d+)\/facebook$/.exec(path);
-  if (request.method === "POST" && facebook) {
-    const form = await request.formData().catch(() => new FormData());
-    await linkToFacebook(env, Number(facebook[1]), { unlink: Boolean(form.get("unlink")), none: Boolean(form.get("none")),
-      name: String(form.get("name") ?? "") });
-    return Response.redirect(`${url.origin}/friend`, 303);
+}
+
+/**
+ * Someone asked to be friends: approve or decline. From Home's line (?back=home) it goes back to Home, from a group's
+ * members to there (?back=<path>); otherwise to Friends.
+ * @param {Ctx} ctx @param {string[]} match
+ */
+async function decide({ env, url }, [, id, answer]) {
+  await decideRequest(env, url.origin, Number(id), answer === "approve");
+  const back = url.searchParams.get("back");
+  return seeOther(url, back === "home" ? "/" : back ? safeNext(back, url) : "/friend");
+}
+
+/**
+ * A friend's new signed name, which the owner chooses to call them by (names.js: until then, the name they approved).
+ * @param {Ctx} ctx @param {string[]} match
+ */
+async function rename({ request, env, url }, [, id]) {
+  const form = await request.formData().catch(() => new FormData());
+  await renameFriend(env, Number(id), String(form.get("name") ?? ""));
+  return seeOther(url, `/friend/${Number(id)}`);
+}
+
+/** Asking `origin` to be friends (askToBeFriends), back to the page it was asked from. @param {Ctx} ctx */
+async function askSomeone({ request, env, url }) {
+  const form = await request.formData().catch(() => new FormData());
+  const back = backPath(form, url, "/friend");
+  try {
+    const asked = await askToBeFriends(env, url.origin, { origin: form.get("origin"), group: form.get("group"),
+      through: form.get("through"), name: form.get("name"), person: form.get("person") });
+    // A request from an invite is decided on Friends, which warns if the name isn't the one invited.
+    return seeOther(url, asked.decideOnFriends ? "/friend" : back);
+  } catch (error) {
+    if (error instanceof Refusal) return htmlResponse(messagePage(error.message, { href: back, label: "Go back" }), error.status);
+    throw error;
   }
-  const disconnect = /^\/(\d+)\/disconnect$/.exec(path);
-  if (request.method === "POST" && disconnect) {
-    await removeFriend(env, url.origin, Number(disconnect[1]));
-    // From Remove friend, on their page or on Friends: back to Friends.
-    return Response.redirect(`${url.origin}/friend`, 303);
-  }
-  return new Response("Not found", { status: 404 });
+}
+
+/** Which person in the owner's Facebook download a friend is (a form from Friends); kept by name. @param {Ctx} ctx @param {string[]} match */
+async function whoTheyAre({ request, env, url }, [, id]) {
+  const form = await request.formData().catch(() => new FormData());
+  await linkToFacebook(env, Number(id), { unlink: Boolean(form.get("unlink")), none: Boolean(form.get("none")),
+    name: String(form.get("name") ?? "") });
+  return seeOther(url, "/friend");
 }
 
 /** An action's result as JSON, or {error} with its status if it said no. */

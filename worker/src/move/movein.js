@@ -23,7 +23,7 @@ import { checkProfile } from "../signed/profiles.js";
 import { confirmFrom, fetchServed, identityState, learnIdentity, noteSeen, parseChain, readChain, seenTimes } from "../signed/identities.js";
 import { hostingKey } from "../owner/hostingkey.js";
 import { proofFrom } from "../owner/ownchain.js";
-import { bodyBytes, bodyJson } from "../signed/calls.js";
+import { bodyBytes, bodyJson } from "../signed/caller.js";
 import { checkCall, signCall } from "../signed/signedcalls.js";
 import { recordOf } from "../../public/static/records.js";
 import { readChallenge, spendChallenge, withChallenge } from "../owner/challenge.js";

@@ -5,7 +5,8 @@
 // trimSource); how a friend's site last answered is kept on their row (noteAnswer).
 import { checkBirthday, keepFriendBirthday } from "../posts/birthdays.js";
 import { rateWindow } from "../base/limits.js";
-import { busyUntil, callFriend, friendPerson, switchConnection } from "../signed/calls.js";
+import { busyUntil, callFriend, friendPerson } from "../signed/calls.js";
+import { switchConnection } from "./newaddress.js";
 import { checkProfile, keepNewerProfile } from "../signed/profiles.js";
 import { fetchIdentity, identityState } from "../signed/identities.js";
 import { checkReceiptsFrom } from "../copies/receipts.js";
@@ -31,7 +32,7 @@ const FOLLOW_SECONDS = 14 * 86400;
 
 /**
  * Notes how a friend's site just answered (`error`: what callFriend threw, if anything) on `connection` itself, and
- * returns the statement that keeps it. 401 means their site doesn't know this one (calls.js friendCalling): they
+ * returns the statement that keeps it. 401 means their site doesn't know this one (caller.js friendCalling): they
  * removed the owner here. 403 means their owner hasn't approved the owner here yet: their site is there, so it isn't
  * missing (waitingFor). Any other error (or none reaching it: status 0) is their site not answering.
  * @param {D1Database} db
@@ -72,7 +73,7 @@ export async function pullItems(env, from, connection, options = {}) {
  * What this site does when a friend's site couldn't be asked (`error`: what callFriend threw; status 0 for not even
  * that far), in this order:
  * - 401, this site moved here in the last fortnight: their site hasn't followed yet (it waits its own 7 days from when
- *   it heard: calls.js). "Not yet", as a 409, not having been removed.
+ *   it heard: caller.js). "Not yet", as a 409, not having been removed.
  * - 401, the first after answering: maybe only for now (their site looks this one up again when its signature doesn't
  *   check with the key it knows, after answering: callerkeys.js hostingKeyFor). Asked again in AGAIN_SECONDS, keeping
  *   their posts.
@@ -176,7 +177,7 @@ async function followMove(env, connection, person) {
 
 /** Asks every friend's site not asked in the last hour (in the background, from Home). */
 export async function pullFriends(env, from) {
-  if ((await ownMove(env.DB, from))?.done) return; // moved away: this site only says where (calls.js)
+  if ((await ownMove(env.DB, from))?.done) return; // moved away: this site only says where (caller.js)
   const { results } = await env.DB.prepare(`SELECT * FROM connections WHERE ${friendSql()}
     AND COALESCE(items_checked_at, 0) < ? ORDER BY COALESCE(items_checked_at, 0) LIMIT 40`).bind(now() - rateWindow(PULL_SECONDS)).all();
   await Promise.all(results.map((c) => attempt(env, "Pulling a friend's posts", pullItems(env, from, c))));

@@ -11,7 +11,8 @@
 // owner is friends with. The writer's identity is
 // fetched from their own address only once that much has checked.
 import { isBlocked } from "../friends/blocks.js";
-import { bodyJson, callFriend, knownCalling } from "../signed/calls.js";
+import { callFriend } from "../signed/calls.js";
+import { bodyJson, knownCalling } from "../signed/caller.js";
 import { readThread } from "./readthread.js";
 import { checkProfile } from "../signed/profiles.js";
 import { identityState } from "../signed/identities.js";

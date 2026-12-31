@@ -115,7 +115,7 @@ export async function learnIdentity(env, chain, { owner = null, from = null } = 
     return kept && kept.state;
   }
   // A change of address (waiting or done) is kept beside it: friends' sites switch to the new address when it's in
-  // effect here (calls.js), and Home says they're moving meanwhile.
+  // effect here (caller.js), and Home says they're moving meanwhile.
   const move = moveOf(state);
   // Its address is only its own claim until this site fetches it from there (fetchIdentity, origin_checked_at): a new
   // address forgets the last check (security review 2026-11 H1).

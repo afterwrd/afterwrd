@@ -177,7 +177,7 @@ async function homeNotices(ctx) {
     identityChange: identitySummary(env).then((identity) => identity?.pending ?? null),
     // The owner has moved away (owner.js ownMove): this site only says where now.
     moved: ownMove(db, ctx.url.origin).then((move) => (move?.done ? move : null)),
-    // Friends moving, or moved and not yet followed here (identities.js, calls.js).
+    // Friends moving, or moved and not yet followed here (identities.js, caller.js).
     friendsMoving: all(db, `SELECT c.name, i.moving_to, i.moving_at FROM connections c JOIN identities i ON i.person = c.identity
       WHERE ${friendSql("c")} AND i.moving_to IS NOT NULL AND i.moving_to != c.origin ORDER BY i.moving_at LIMIT 5`)
       .then((rows) => rows.map((r) => ({ name: String(r.name), moving_to: String(r.moving_to), moving_at: Number(r.moving_at),

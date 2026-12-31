@@ -1,5 +1,5 @@
 // What this site tells friends' sites about the owner's signed posts (docs/signed-conversations.md),
-// only in signed calls from friends' sites (calls.js friendCalling):
+// only in signed calls from friends' sites (caller.js friendCalling):
 //   GET  /_p/items?since=<t>   the owner's posts changed since `t` (this site's clock), oldest change first, up to 50:
 //                              each with its first record as signed, its words now, how many comments it has, its photos
 //                              (with links to their files for this friend, as before), where its list is up to, and the
@@ -7,7 +7,7 @@
 //                              is, so a friend's site can tell when to read it again. "Nothing new" reads a row or three.
 //   GET  /_p/items/<id>        one post's whole list, with the signed head, and the delegations, identity chains and
 //                              signed profiles of everyone in it, so a reader can check comments from people it doesn't know.
-//   POST /_p/records/check     what became of the caller's owner's records here (sentchecks.js answerCheck)
+//   POST /_p/records/check     what became of the caller's owner's records here (hostedanswers.js answerCheck)
 //   POST /_p/records           {sent, delegation, profile?}: the calling site's owner's own signed record (a comment, an
 //                              edit, a delete) on one of the owner's posts, with the delegation behind it, and their signed
 //                              name (kept, to name them to others in the thread). Answers with the receipt.
@@ -17,8 +17,9 @@
 //                              unsigned: app.js, reports.js handleReportCheck.)
 // (And POST /_p/notes, a friend's site telling this one about something new: notes.js.)
 import { isBlocked } from "./blocks.js";
-import { bodyJson, friendCalling } from "../signed/calls.js";
-import { answerFrom, checkRecords, listAnswer } from "../signed/hostroutes.js";
+import { bodyJson, friendCalling } from "../signed/caller.js";
+import { checkRecords, listAnswer } from "../signed/hostroutes.js";
+import { answerFrom } from "../base/routes.js";
 import { DAILY_RECORDS_SAID, delegationsFor, gonePage, listEntries, overDailyRecords, pageEnd, readList, signingKeyOf } from "../signed/listhost.js";
 import { checkProfile, keepNewerProfile } from "../signed/profiles.js";
 import { identityState } from "../signed/identities.js";
@@ -31,7 +32,7 @@ import { recordOf } from "../../public/static/records.js";
 
 import { ID_PATTERN, isId, json, now } from "../base/util.js";
 import { noticeOwn } from "../copies/notices.js";
-import { mineSince } from "./sentchecks.js";
+import { mineSince } from "../signed/hostedanswers.js";
 import { illegalMayBuzz, takeReport } from "../groupsite/reports.js";
 import { notifyLater } from "../owner/push.js";
 import { ownHost, ownSummary } from "../owner/owner.js";
@@ -86,12 +87,12 @@ export async function mayCallerSee(db, id, connectionId) {
 }
 
 /**
- * A friend's call to /_p/…, once their site's signature has checked (calls.js friendCalling): who they are, and that
+ * A friend's call to /_p/…, once their site's signature has checked (caller.js friendCalling): who they are, and that
  * they see only what's for them.
  * @typedef {{ env: Env, url: URL, db: D1Database, caller: import("../signed/hostroutes.js").Caller & { connection: any }, body: any, work: any }} FriendCall
  */
 
-/** @type {import("../signed/hostroutes.js").Routes<FriendCall>} */
+/** @type {import("../base/routes.js").Routes<FriendCall>} */
 const FRIEND_ROUTES = [
   ["GET", "/_p/items", (c) => (c.url.searchParams.has("before") ? postsBefore(c) : postsSince(c))],
   ["GET", ITEM_CALL_RE, readOne],
@@ -178,7 +179,7 @@ async function readOne({ env, url, db, caller }, match) {
 }
 
 /**
- * POST /_p/records/check: what became of the caller's owner's records here (sentchecks.js answerCheck).
+ * POST /_p/records/check: what became of the caller's owner's records here (hostedanswers.js answerCheck).
  * @param {FriendCall} c
  */
 async function checkMine({ env, caller, body }) {

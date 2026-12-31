@@ -31,7 +31,7 @@ const NOTE_RETRY_SECONDS = [60, 300, 1800, 7200, 21600, 43200, 86400];
 const DONE = Number.MAX_SAFE_INTEGER; // a fat note's `due` once everyone's had it (only retries may be left)
 
 
-const NOTE_BYTES = 64 * 1024; // what a site takes in a POST (calls.js bodyBytes)
+const NOTE_BYTES = 64 * 1024; // what a site takes in a POST (caller.js bodyBytes)
 const byteLength = (text) => new TextEncoder().encode(text).length;
 
 /**
@@ -76,7 +76,7 @@ export async function prepareNotes(env, calls, group) {
       if (!body) return { known: true };
       const url = `${friend.origin}/_p/notes`;
       let text = JSON.stringify(body);
-      // Over what a site takes (calls.js bodyBytes), a new post goes without its edits and changes (its first words);
+      // Over what a site takes (caller.js bodyBytes), a new post goes without its edits and changes (its first words);
       // their next pull brings the rest. Anything still too big isn't sent at all: it would only be refused.
       if (byteLength(text) > NOTE_BYTES && body.kind === "item" && Array.isArray(body.item?.records)) {
         body = { ...body, item: { ...body.item, records: [] } };
@@ -356,7 +356,7 @@ export class Outbox extends DurableObject {
             if (!response.ok) throw Object.assign(new Error(`answered ${response.status}`), { status: response.status });
             delivered = true;
           } catch (error) {
-            // Not reached, busy, or moving here and not there yet (409: calls.js friendCalling): tried again later.
+            // Not reached, busy, or moving here and not there yet (409: caller.js friendCalling): tried again later.
             // Anything else won't change by asking again.
             const status = /** @type {any} */ (error).status;
             again = status === 0 || status >= 500 || status === 429 || status === 409 || status === undefined;

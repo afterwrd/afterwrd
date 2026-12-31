@@ -1,5 +1,5 @@
 // What a friend's site may ask of this one besides posts (friendhost.js) and notes (notes.js), always in a signed call
-// (calls.js friendCalling: the calling site's identity, which must be a friend's). Sent here by calltable.js:
+// (caller.js friendCalling: the calling site's identity, which must be a friend's). Sent here by calltable.js:
 //   POST /_p/disconnect           they've removed the owner here, or withdrawn their request, or declined this one's
 //   POST /_p/introduce            {origin, name, content?}: their owner introduces the owner here to someone
 //                                 (connect.js); either can then ask the other to be friends
@@ -17,7 +17,7 @@
 //   GET  /_p/photos/<sha256>        posts (docs/signed-conversations.md)
 // Check calls only ever come from sites on Cloudflare (hosting.js), so one from a self-hosted friend can only be made
 // up: it gets nothing, as if there were no such call.
-import { bodyBytes, bodyJson, friendCalling } from "../signed/calls.js";
+import { bodyBytes, bodyJson, friendCalling } from "../signed/caller.js";
 import { onCloudflare } from "../base/hosting.js";
 import { CONTEXT, tidy } from "../../public/static/activity.js";
 import { shareAlbum, shareAlbums, sharePhoto, sharePost, sharePosts } from "../posts/share.js";

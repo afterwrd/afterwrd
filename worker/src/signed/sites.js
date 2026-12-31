@@ -1,6 +1,6 @@
 // Helpers for talking to other sites: their addresses, reading what a site answers (`fetchAnswer`, for every call to
 // another site), and unsigned calls (for what isn't about anyone: a friend link's name, a group's invite link and ping).
-// Calls between friends' sites are signed (calls.js), and are answered and read the same way.
+// Calls between friends' sites are signed (calls.js), and their answers are read the same way.
 import { testingHere } from "../base/testing.js";
 const TIMEOUT_MS = 8000;
 const MAX_REPLY = 2_000_000;
