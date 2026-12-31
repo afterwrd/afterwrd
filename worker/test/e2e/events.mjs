@@ -189,6 +189,11 @@ check("Bob comments on it; Ann's site keeps it", siteSql(stateA, `SELECT comment
 const ics = await bob.evaluate((p) => fetch(p).then(async (r) => [r.headers.get("content-type"), await r.text()]), `/friend/${annOnBob}/posts/${key}/event.ics`);
 check("…and can add it to his own calendar", ics[0]?.startsWith("text/calendar") && ics[1].includes("SUMMARY:Picnic") && ics[1].includes("LOCATION:The park"));
 await bob.goto(`${B}/friend/${annOnBob}/posts/${key}`);
+// The same form outside any part that can be drawn again (data-region) is sent the ordinary way, its button still said.
+await bob.$eval(".event form.answers", (f) => document.querySelector("main").append(f));
+await Promise.all([bob.waitForNavigation({ timeout: 15_000 }), bob.click('main > form.answers button[value="no"]')]);
+check("an answer sent the ordinary way, not in place, still says which button was pressed", answerOf(key, stateB) === "no", String(answerOf(key, stateB)));
+await bob.goto(`${B}/friend/${annOnBob}/posts/${key}`);
 await Promise.all([settled(bob), bob.click('.event .answers button[value="going"]')]);
 
 await ann.goto(`${A}/posts/${key}`);

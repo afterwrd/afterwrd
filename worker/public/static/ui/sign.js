@@ -93,6 +93,18 @@ export async function signForm(form, body) {
   return fields;
 }
 
+/**
+ * Signs `form` and sends it the ordinary way, as if its button (`submitter`) had just been pressed: the button is part
+ * of what's said (an answer's going, maybe or no), and form.submit() leaves it out. Throws why it can't be signed.
+ * @param {HTMLFormElement} form @param {HTMLButtonElement | null} submitter
+ */
+export async function submitSigned(form, submitter) {
+  const fields = Object.entries(await signForm(form, new FormData(form, submitter)));
+  if (submitter?.name) fields.push([submitter.name, submitter.value]);
+  for (const [name, value] of fields) form.append(Object.assign(document.createElement("input"), { type: "hidden", name, value }));
+  form.submit();
+}
+
 // Signed forms that aren't sent in place: signed, then sent as forms are. A new event goes to the site as a new post
 // does (compose.js), then its page opens.
 document.addEventListener("submit", async (e) => {
@@ -115,14 +127,7 @@ document.addEventListener("submit", async (e) => {
       }
       return;
     }
-    // The button pressed is part of what's said (an answer's going, maybe or no), and form.submit() leaves it out.
-    const submitter = /** @type {HTMLButtonElement | null} */ (/** @type {SubmitEvent} */ (e).submitter);
-    const body = new FormData(form, submitter);
-    for (const [name, value] of Object.entries(await signForm(form, body))) {
-      form.append(Object.assign(document.createElement("input"), { type: "hidden", name, value }));
-    }
-    if (submitter?.name) form.append(Object.assign(document.createElement("input"), { type: "hidden", name: submitter.name, value: submitter.value }));
-    form.submit();
+    await submitSigned(form, /** @type {HTMLButtonElement | null} */ (/** @type {SubmitEvent} */ (e).submitter));
   } catch (err) {
     const note = Object.assign(document.createElement("p"), { className: "form-error", textContent: err.message });
     note.setAttribute("role", "alert");

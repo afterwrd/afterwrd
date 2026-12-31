@@ -1,6 +1,6 @@
 import { restoreDrafts } from "./drafts.js";
 import { OFFLINE } from "../post.js";
-import { signForm } from "./sign.js";
+import { signForm, submitSigned } from "./sign.js";
 
 // The things you do while reading (a comment, changing or deleting one, answering a poll or an event, editing or
 // deleting a post, putting a notice away) happen where you are: no new page, so nothing jumps. A form marked
@@ -125,10 +125,7 @@ document.addEventListener("submit", async (e) => {
     if (!form.dataset.sign) return;
     e.preventDefault();
     try {
-      for (const [name, value] of Object.entries(await signForm(form, new FormData(form)))) {
-        form.append(Object.assign(document.createElement("input"), { type: "hidden", name, value }));
-      }
-      form.submit();
+      await submitSigned(form, submitter);
     } catch (err) { sayUnder(form, err.message); }
     return;
   }
