@@ -33,6 +33,7 @@ import { ownHost, ownIdentity, ownProfile } from "../owner/owner.js";
 import { friendSql } from "../copies/predicates.js";
 import { attempt } from "../base/errors.js";
 import { sourceByHost } from "../copies/sources.js";
+import { localTestSite } from "../base/testing.js";
 
 const MAX_POINTS = 200; // in one check (section 9)
 const SITES_A_ROUND = 10;
@@ -51,7 +52,7 @@ export const lastSent = async (db, list) => (await db.prepare(`SELECT fp FROM se
  * A "day" of the schedule: shorter only on local test sites (TEST_SENT_SECONDS), so a test can see rounds go by, and
  * in a squeezed scale test (limits.js rateWindow), so its day has a day's checks.
  */
-const dayOf = (env) => (env.ALLOW_LOCAL_SITES && Number(env.TEST_SENT_SECONDS) > 0 ? Number(env.TEST_SENT_SECONDS) : rateWindow(86400));
+const dayOf = (env) => (localTestSite(env) && Number(env.TEST_SENT_SECONDS) > 0 ? Number(env.TEST_SENT_SECONDS) : rateWindow(86400));
 /** How often a round of checks may run: hourly, or as often as a day lets. */
 const roundOf = (env) => Math.min(rateWindow(3600), dayOf(env));
 

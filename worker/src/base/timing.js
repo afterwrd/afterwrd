@@ -143,7 +143,7 @@ const patched = new WeakSet();
  * @param {string} name
  */
 export function scaleTest(object, env, name) {
-  // Two settings, as cloudflare.js testingHere asks for ALLOW_LOCAL_SITES: the scale test runs self-hosted only, so a
+  // Two settings, as testing.js testingHere asks for more than ALLOW_LOCAL_SITES: the scale test runs self-hosted only, so a
   // single variable added to a site on Cloudflare can't switch this on.
   if (!env.TEST_SCALE || env.HOSTING !== "self") return;
   squeezeFrom(env);

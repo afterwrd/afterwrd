@@ -1,6 +1,7 @@
 // Helpers for talking to other sites: their addresses, reading what a site answers (`fetchAnswer`, for every call to
 // another site), and unsigned calls (for what isn't about anyone: a friend link's name, a group's invite link and ping).
 // Calls between friends' sites are signed (calls.js), and are answered and read the same way.
+import { testingHere } from "../base/testing.js";
 const TIMEOUT_MS = 8000;
 const MAX_REPLY = 2_000_000;
 
@@ -13,11 +14,11 @@ export function callError(message, status, more = {}) {
   return Object.assign(new Error(message), { status, ...more });
 }
 
-/** An https site address as an origin, or null. http on this computer only when testing (ALLOW_LOCAL_SITES). */
+/** An https site address as an origin, or null. http on this computer only when testing (testing.js testingHere). */
 export function siteOrigin(text, env) {
   try {
     const url = new URL(String(text));
-    const local = env?.ALLOW_LOCAL_SITES === "1" && url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
+    const local = url.protocol === "http:" && testingHere(env, url.origin);
     // No trailing dot: "https://you.example." is the same site as "https://you.example", but wouldn't compare equal.
     if ((url.protocol === "https:" || local) && !url.username && !url.password && !url.hostname.endsWith(".")) return url.origin;
   } catch {}

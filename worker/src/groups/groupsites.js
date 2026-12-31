@@ -28,6 +28,7 @@ import { GROUP_RELEASE, signedManifest } from "../update/update.js";
 import { ownerName } from "../owner/owner.js";
 import { text, unexpected } from "./groupparse.js";
 import { GROUP_TIMEOUT } from "../copies/sources.js";
+import { localTestSite } from "../base/testing.js";
 
 const SCRIPT_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const ACCOUNT_RE = /^[0-9a-f]{32}$/;
@@ -53,7 +54,7 @@ async function isFree(token, account, script) {
  * made there with a command (selfhost/), which gave the owner its address and setup code; or, when testing, one on
  * this computer. Nowhere else: on Cloudflare, this site makes the group's Worker itself (the steps below).
  */
-const mayAddLocalGroup = (env, origin) => (env.ALLOW_LOCAL_SITES === "1" && origin?.startsWith("http://"))
+const mayAddLocalGroup = (env, origin) => (localTestSite(env) && origin?.startsWith("http://"))
   || (selfHosted(env) && origin?.startsWith("https://"));
 
 /** POST /_groups/create/local {origin, setup, name, about} -> {id}: a group's site already running, waiting to be claimed. */

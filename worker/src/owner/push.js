@@ -15,12 +15,12 @@
 // Each device is listed in Your devices (devices.js), where it can be turned off from anywhere; Home mentions a new one
 // for 14 days, as it does a new passkey. A device goes when the passkey that was signed in when it said yes is
 // removed, when that session signs out, and on "Sign out everywhere".
-import { testingHere } from "../update/cloudflare.js";
 import { fromBase64Url, htmlResponse, json, now, Refusal, readJson } from "../base/util.js";
 import { messagePage } from "../views/pages.js";
 import { makeVapidKeys, pushEndpoint, sendPush } from "./webpush.js";
 import { getSetting, SETTING, setSettingIfNone } from "../base/settings.js";
 import { logError } from "../base/errors.js";
+import { testingHere } from "../base/testing.js";
 
 // The site's signing key pair. In settings, which Download everything leaves out (export.js names what it takes).
 const KEY = SETTING.pushVapid;

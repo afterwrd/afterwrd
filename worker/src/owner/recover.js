@@ -18,11 +18,12 @@ import { createDeviceLink, DEVICE_LINK_SECONDS, signedOutStatements } from "./de
 import { macOf, macOk } from "./challenge.js";
 import { releaseLock, takeLock } from "../update/auto.js";
 import { cloudflareReader } from "../update/cloudflare.js";
-import { allowLink, allowPage, CODE_RE, donePage, exchangeCode, testingHere } from "../update/cloudflare.js";
+import { allowLink, allowPage, CODE_RE, donePage, exchangeCode } from "../update/cloudflare.js";
 import { switchTo, useApiBase } from "../update/deploy.js";
 import { DAY, htmlResponse, json, now, readCookie, sha256Hex, withCookie } from "../base/util.js";
 import { recoverPage } from "../views/pages.js";
 import { getSetting, removeSetting, SETTING, setSetting } from "../base/settings.js";
+import { standIn } from "../base/testing.js";
 
 const COOKIE = "__Host-recover";
 const COOKIE_SECONDS = 600;
@@ -109,12 +110,12 @@ async function finish(request, env, url, body) {
  */
 export async function cantChangeThisSite(token, env, origin, fetcher = fetch) {
   // (On this computer wrangler may not say which version it is, so a test can.)
-  const running = env.VERSION?.id || (testingHere(env, origin) && env.TEST_VERSION_ID) || null;
+  const running = env.VERSION?.id || standIn(env, origin, "TEST_VERSION_ID", null);
   if (!running) return "This site can't say which version of it is running, so it can't be matched with your Cloudflare account.";
   const { getJSON } = cloudflareReader(token, env, origin, fetcher);
   const [script, name] = new URL(origin).hostname.split(".");
   // (On this computer a test says what the stand-in account's name is.)
-  const expected = testingHere(env, origin) && env.TEST_SUBDOMAIN ? env.TEST_SUBDOMAIN : name;
+  const expected = standIn(env, origin, "TEST_SUBDOMAIN", name);
   for (const account of ((await getJSON("/accounts")).result ?? []).slice(0, MOST_ACCOUNTS)) {
     if (typeof account?.id !== "string" || !/^[0-9a-f]{32}$/.test(account.id)) continue;
     const subdomain = (await getJSON(`/accounts/${account.id}/workers/subdomain`).catch(() => ({}))).result?.subdomain;
@@ -124,7 +125,7 @@ export async function cantChangeThisSite(token, env, origin, fetcher = fetch) {
     if (serving.length !== 1 || serving[0]?.version_id !== running || serving[0]?.percentage !== 100) {
       return "That Cloudflare account isn't serving this version of your site just now. If it's just been updated, try again in a few minutes.";
     }
-    useApiBase(testingHere(env, origin) && env.CLOUDFLARE_API_URL ? env.CLOUDFLARE_API_URL : null);
+    useApiBase(standIn(env, origin, "CLOUDFLARE_API_URL", null));
     try {
       await switchTo(token, account.id, script, running);
     } catch (error) {

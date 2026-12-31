@@ -9,7 +9,6 @@
 import { withWork } from "./base/later.js";
 import { contentSecurityPolicy, newNonce, withNonce } from "./base/nonce.js";
 import { handleIdentity } from "./owner/wellknown.js";
-import { testSlowSeconds } from "./signed/identitychain.js";
 import { handleAdmin } from "./owner/admin.js";
 import { renderArchive } from "./pages/routes.js";
 import { currentUser } from "./owner/session.js";
@@ -17,7 +16,6 @@ import { handleAuth } from "./owner/auth.js";
 import { handleCloudflare } from "./update/cloudflare.js";
 import { handleConnectLink } from "./friends/connect.js";
 import { handleGroupApi, handleJoinLink } from "./groupsite/groups.js";
-import { testCloseSeconds } from "./copies/predicates.js";
 import { HASH_RE } from "./base/media.js";
 import { mediaStore } from "./base/objects.js";
 import { handleGroupActions, handleMember } from "./groups/membership.js";
@@ -31,7 +29,7 @@ import { onwardPage, onwardTab } from "./tabswitch.js";
 import { htmlResponse, json } from "./base/util.js";
 import { bodyBytes } from "./signed/calls.js";
 import { callFor, cloudflareOnlyCall, GROUP_CALLS, SITE_CALLS } from "./calltable.js";
-import { countRequest, testLimits } from "./base/limits.js";
+import { countRequest } from "./base/limits.js";
 import { chargeRequest, OverAllowance } from "./base/allowances.js";
 import { handleLive } from "./base/live.js";
 import { handlePush } from "./owner/push.js";
@@ -41,6 +39,7 @@ import { runFriendChecks } from "./update/friendchecks.js";
 import { noteAddress, selfHosted } from "./base/hosting.js";
 import { measure, measured, showTiming, timingHeader } from "./base/timing.js";
 import { signingSetUp } from "./owner/owner.js";
+import { applyTestSettings, localTestSite } from "./base/testing.js";
 
 export const HEADERS = {
   // Scripts only from this site's files, plus (set per answer in handle) the page's own, which carry its nonce
@@ -77,9 +76,7 @@ const SIGNING_NOT_NEEDED = /^\/(_admin\/(keys|import\/move|export|update)|_cloud
 export const handle = (request, env, work) => measure(async () => {
   noteAddress(request.url); // (hosting.js selfHosted)
   env = measured(env);
-  if (env.ALLOW_LOCAL_SITES && env.TEST_SLOW_SECONDS) testSlowSeconds(Number(env.TEST_SLOW_SECONDS));
-  if (env.ALLOW_LOCAL_SITES && env.TEST_CLOSE_SECONDS) testCloseSeconds(Number(env.TEST_CLOSE_SECONDS));
-  testLimits(env);
+  applyTestSettings(env); // (testing.js)
   countRequest(); // today's usage (limits.js), for the busy-account warning
   const nonce = newNonce(); // for this answer's page, if it's one (nonce.js)
   let response;
@@ -121,7 +118,7 @@ export async function daily(env) {
   await runAuto(env).then(async () => {
     const { on, origin } = await autoState(env.DB);
     // (On this computer a test can have every friend checked at once.)
-    if (on && origin) await runFriendChecks(env, origin, { everyone: Boolean(env.ALLOW_LOCAL_SITES && env.TEST_CHECK_EVERYONE) });
+    if (on && origin) await runFriendChecks(env, origin, { everyone: localTestSite(env) && Boolean(env.TEST_CHECK_EVERYONE) });
   }).catch(async (error) => {
     logError("Daily run", error);
     await keepError(env, "the daily run", error);
@@ -168,8 +165,8 @@ async function route(request, env, work) {
   const stranger = strangeWorker(request, url);
   if (stranger) return stranger;
   await ensureSchema(env);
-  // Only on a test site (ALLOW_LOCAL_SITES): something going wrong on purpose, to test what's kept of it (errors.js).
-  if (env.ALLOW_LOCAL_SITES && url.pathname === "/_test/fail") throw new Error("Test failure asking https://bob.example/_p/items for sam@example.com");
+  // Only on a local test site (testing.js): something going wrong on purpose, to test what's kept of it (errors.js).
+  if (localTestSite(env) && url.pathname === "/_test/fail") throw new Error("Test failure asking https://bob.example/_p/items for sam@example.com");
   // On a newer version's database, only which version this is, an update's own steps (they only use settings), and the
   // stylesheet and fonts for the page saying so.
   if (url.pathname !== "/_version" && !/^\/(_auto|static)\//.test(url.pathname) && await databaseIsNewer(env)) return beingUpdated(request);

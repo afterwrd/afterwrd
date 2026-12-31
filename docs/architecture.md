@@ -66,6 +66,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `outbox.js`: the Durable Object class: the site's database object, and notes waiting to go to other sites.
 - `media.js`: photos and videos, stored by their SHA-256 in Durable Objects.
 - `limits.js`: limits that go by time, and shared caps.
+- `testing.js`: every test hook (stand-ins for Cloudflare and GitHub, shorter times, smaller limits), listed in its header; no hook is read anywhere else.
 - `allowances.js`: what other sites may ask of this one in a day.
 - `counted.js`: "count, then write, in one statement" for the log tables.
 - `timing.js`: how long a request waited on the database and other sites, for the owner's browser tools.

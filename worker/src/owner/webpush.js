@@ -17,7 +17,7 @@ const PUSH_HOSTS = [/^web\.push\.apple\.com$/, /^fcm\.googleapis\.com$/, /^updat
 
 /**
  * A device's push address if it's at a known push service (https, standard port), or null. `local` (only for a site
- * being tested on this computer: cloudflare.js testingHere) also allows http here, for a stand-in push service.
+ * being tested on this computer: testing.js testingHere) also allows http here, for a stand-in push service.
  */
 export function pushEndpoint(text, { local = false } = {}) {
   try {

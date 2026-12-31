@@ -19,12 +19,13 @@
 // checking site (friendchecks.js) both use it. The owner's buttons are checkadmin.js's.
 import pkg from "../../package.json";
 import { FIX_SETTLED_SECONDS } from "./auto.js";
-import { cloudflareReader, testingHere } from "./cloudflare.js";
+import { cloudflareReader } from "./cloudflare.js";
 import { D1_BINDING, SITE_BINDINGS, SITE_SECRETS } from "./deploy.js";
 import { siteOrigin } from "../signed/sites.js";
 import { isLaterVersion } from "../base/version.js";
 import { isPublicStatic } from "../base/static.js";
 import { now, sha256Hex } from "../base/util.js";
+import { standIn, testingHere } from "../base/testing.js";
 
 const REPO = pkg.afterwrd.releases;
 const WORKERS_DEV = /^[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/;
@@ -137,7 +138,7 @@ async function tieAccount({ getJSON, env, here, site, result, problems }, accoun
   const read = await getJSON(`/accounts/${account}/workers/subdomain`).then((d) => d, () => null);
   const name = read?.result?.subdomain;
   // (On this computer a test says what the stand-in account's name is.)
-  const expected = testingHere(env, here) && env.TEST_SUBDOMAIN ? env.TEST_SUBDOMAIN : new URL(site).hostname.split(".")[1];
+  const expected = standIn(env, here, "TEST_SUBDOMAIN", new URL(site).hostname.split(".")[1]);
   if (!read || typeof name !== "string") {
     result.tieFailed = true;
     problems.push("Couldn't confirm the Cloudflare account that was allowed is the one at the site's address: Cloudflare wouldn't say its workers.dev name.");
@@ -186,7 +187,7 @@ async function compare({ env, here, fetcher, signed, result, problems }, files, 
     result.code = "unknown";
     return null;
   }
-  const releases = (testingHere(env, here) && env.RELEASES_URL) || `https://github.com/${REPO}/releases/download`;
+  const releases = standIn(env, here, "RELEASES_URL", `https://github.com/${REPO}/releases/download`);
   const response = await fetcher(`${releases}/v${version}/manifest.json`, { headers: { "User-Agent": "afterwrd" } });
   const bytes = response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
   let manifest = bytes ? (() => { try { return JSON.parse(new TextDecoder().decode(bytes)); } catch { return null; } })() : null;

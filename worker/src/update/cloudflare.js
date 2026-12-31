@@ -22,6 +22,7 @@ import { nonce } from "../base/nonce.js";
 import pkg from "../../package.json";
 import { escape, fromBase64Url, htmlResponse, json, randomToken, readCookie, sha256, toBase64Url, withCookie, readJson } from "../base/util.js";
 import { API } from "./deploy.js";
+import { standIn } from "../base/testing.js";
 
 // The sign-in app ("OAuth client") afterwrd asks Cloudflare through. Earlier ones (package.json cloudflareClientsBefore,
 // oldest first) keep working for what they were given: a lasting permission is renewed with the app that was allowed
@@ -106,19 +107,6 @@ async function finish(request, env, body) {
 }
 
 /**
- * Whether test stand-ins may be used: ALLOW_LOCAL_SITES set AND this site running on this computer. A setting alone
- * isn't enough, so one added to a real site (say, by someone with access to the account) can't send Connect's codes,
- * or a check's, to an address of their choosing.
- */
-export function testingHere(env, origin) {
-  try {
-    return env?.ALLOW_LOCAL_SITES === "1" && ["localhost", "127.0.0.1"].includes(new URL(origin).hostname);
-  } catch {
-    return false;
-  }
-}
-
-/**
  * Cloudflare's Allow page, asking for `scope`, with a fresh PKCE secret: { verifier, state, link }. Built here, so
  * afterwrd.app's relay, which Cloudflare sends the browser back through, never sees the challenge on the way out, and
  * only ever passes on a code it can't use (security review 2026-11 M11). `state` says where the relay sends the browser
@@ -151,7 +139,7 @@ export async function pkce() {
 /** Swaps Cloudflare's one-time code for the token (sending the PKCE secret); throws with a message to show. */
 export async function exchangeCode(env, code, verifier, origin, redirectUri = RELAY) {
   // When testing on this computer, a stand-in for Cloudflare's token endpoint.
-  const endpoint = testingHere(env, origin) && env.OAUTH_TOKEN_URL ? env.OAUTH_TOKEN_URL : TOKEN_ENDPOINT;
+  const endpoint = standIn(env, origin, "OAUTH_TOKEN_URL", TOKEN_ENDPOINT);
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -314,7 +302,7 @@ export async function oneRefresh(db, name, refresh) {
  * @returns {Promise<{ access?: string, refresh?: string | null, scope?: unknown, expiresIn?: unknown, refused?: boolean }>}
  */
 export async function refreshGrant(env, origin, refresh, client) {
-  const endpoint = testingHere(env, origin) && env.OAUTH_TOKEN_URL ? env.OAUTH_TOKEN_URL : TOKEN_ENDPOINT;
+  const endpoint = standIn(env, origin, "OAUTH_TOKEN_URL", TOKEN_ENDPOINT);
   const response = await fetch(endpoint, {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: grantClient(client) }),
@@ -334,7 +322,7 @@ export async function refreshGrant(env, origin, refresh, client) {
  * @param {string} token @param {any} env @param {string} here @param {typeof fetch} [fetcher]
  */
 export function cloudflareReader(token, env, here, fetcher = fetch) {
-  const base = (testingHere(env, here) && env.CLOUDFLARE_API_URL) || API;
+  const base = standIn(env, here, "CLOUDFLARE_API_URL", API);
   /** @param {string} path */
   const call = (path) => fetcher(base + path, { headers: { Authorization: `Bearer ${token}` } });
   // Asked once more after a moment if Cloudflare's API stumbles (a 5xx, or no answer): it does now and then, for a

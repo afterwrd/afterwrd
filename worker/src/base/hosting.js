@@ -6,6 +6,7 @@
 // groups as Workers, and friends' checks, both ways. A check reads what Cloudflare says about a site, and nothing
 // outside someone's own server can say what runs on it. So a self-hosted site can't be checked; and it can't check
 // others, as Cloudflare's answers only ever come back to a workers.dev address (installer/connect.html).
+import { testingHere } from "./testing.js";
 
 /**
  * Whether this site runs on its owner's own server rather than on Cloudflare: HOSTING "self", which the server's own
@@ -40,7 +41,7 @@ export function onCloudflare(origin, env) {
     return false;
   }
   if (url.protocol === "https:" && url.hostname.endsWith(".workers.dev")) return true;
-  const testing = env.ALLOW_LOCAL_SITES === "1" && ["localhost", "127.0.0.1"].includes(url.hostname);
+  const testing = testingHere(env, url.origin);
   return testing && !(env.TEST_SELF_HOSTED ?? "").split(/\s+/).includes(url.origin);
 }
 

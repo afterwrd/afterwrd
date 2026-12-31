@@ -16,9 +16,9 @@
 // still checks that; a site that knows `signature2` insists on it from that list on, so nobody can serve
 // the list with the etags taken out.
 import pkg from "../../package.json";
-import { testingHere } from "./cloudflare.js";
 import { fromBase64, sha256Hex } from "../base/util.js";
 import { VERSION_RE } from "../base/version.js";
+import { standIn, testingHere, testNumber } from "../base/testing.js";
 
 const REPO = pkg.afterwrd.releases;
 const SHA_RE = /^[0-9a-f]{64}$/;
@@ -41,12 +41,12 @@ const signedText2 = ({ seq, releases }) =>
 
 /** Where the list comes from: the repository's main branch (or a stand-in when testing on this computer). */
 function signaturesBase(env, origin) {
-  return testingHere(env, origin) && env.SIGNATURES_URL ? env.SIGNATURES_URL : `https://raw.githubusercontent.com/${REPO}/main/signatures`;
+  return standIn(env, origin, "SIGNATURES_URL", `https://raw.githubusercontent.com/${REPO}/main/signatures`);
 }
 
 /** The public key releases are checked against: package.json's, or a test key when testing on this computer. */
 export function releaseKey(env, origin) {
-  const key = testingHere(env, origin) && env.TEST_RELEASE_KEY ? env.TEST_RELEASE_KEY : pkg.afterwrd.releaseKey;
+  const key = standIn(env, origin, "TEST_RELEASE_KEY", pkg.afterwrd.releaseKey);
   return typeof key === "string" && KEY_RE.test(key) ? key : null;
 }
 
@@ -71,7 +71,7 @@ export async function signedList(env, origin) {
     if (!VERSION_RE.test(r?.version ?? "") || !SHA_RE.test(r?.manifest_sha256 ?? "") || !DATE_RE.test(r?.signed_at ?? "")) return null;
     if (r.etag !== undefined && !SHA_RE.test(r.etag)) return null;
   }
-  const from = testingHere(env, origin) && Number(env.TEST_SIGNATURE2_FROM) > 0 ? Number(env.TEST_SIGNATURE2_FROM) : SIGNATURE2_FROM;
+  const from = testNumber(env, origin, "TEST_SIGNATURE2_FROM") ?? SIGNATURE2_FROM;
   const second = list.seq >= from || list.signature2 !== undefined;
   if (second && !SIG_RE.test(list.signature2 ?? "")) return null;
   try {

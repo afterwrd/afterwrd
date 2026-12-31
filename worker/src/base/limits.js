@@ -66,12 +66,11 @@ export const MAX_ALBUM_TITLE = 100;
 export const ALBUM_RE = /^[A-Za-z0-9_-]{16}$/;
 
 /**
- * Local test sites only (app.js, with ALLOW_LOCAL_SITES): smaller limits (TEST_LIMITS, as "calls=40,records=3") and a
+ * Local test sites only (testing.js applyTestSettings, its only caller): smaller limits (TEST_LIMITS, as "calls=40,records=3") and a
  * shorter day (TEST_DAY_SECONDS), so a test can reach them and see a day end.
  * @param {Record<string, any>} env
  */
 export function testLimits(env) {
-  if (!env?.ALLOW_LOCAL_SITES) return;
   for (const pair of String(env.TEST_LIMITS ?? "").split(",")) {
     const [name, value] = pair.split("=");
     if (name in LIMITS && Number.isSafeInteger(Number(value)) && Number(value) > 0) LIMITS[name] = Number(value);

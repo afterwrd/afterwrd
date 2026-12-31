@@ -22,7 +22,7 @@
 // Releases come from the GitHub repository in package.json (afterwrd.releases). Every file is checked against
 // the release's manifest; as with installing, trust rests on that repository.
 import pkg from "../../package.json";
-import { connectedToken, testingHere, tokenFor } from "./cloudflare.js";
+import { connectedToken, tokenFor } from "./cloudflare.js";
 import { noteOwnUpload } from "./fingerprints.js";
 import { api, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, ownSecrets, stageVersion, uploadAssets, workerKind } from "./deploy.js";
 import { recovering } from "../owner/recover.js";
@@ -39,6 +39,7 @@ import { checkingFriends, friendCheckResults } from "./friendchecks.js";
 import { friendVersions } from "./friendversions.js";
 import { getSetting, SETTING, setSetting } from "../base/settings.js";
 import { groupJoinedSql } from "../copies/predicates.js";
+import { standIn } from "../base/testing.js";
 
 const VERSION = pkg.version;
 const REPO = pkg.afterwrd.releases;
@@ -309,8 +310,8 @@ async function latestRelease(env, origin) {
     const list = await currentList(env, origin);
     if (!list) throw new Error("couldn't read the list of signed releases");
     // (On this computer, a test's stand-in for GitHub's releases.)
-    const standIn = testingHere(env, origin) && env.RELEASES_URL;
-    const base = standIn || `https://github.com/${REPO}/releases/download`;
+    const testReleases = standIn(env, origin, "RELEASES_URL", null);
+    const base = testReleases || `https://github.com/${REPO}/releases/download`;
     // The newest release the signed list names, whatever GitHub calls its latest: GitHub alone can't hold a site back
     // from a fix by pointing "latest" at an older release (security review 2026-11 L18). Its latest is asked for only to
     // say that something newer is out and waiting for its signature.
@@ -318,7 +319,7 @@ async function latestRelease(env, origin) {
     if (!best) throw new Error("no signed release yet");
     const found = await signedRelease(list, best, base);
     if (!found) throw new Error("the newest signed release isn't on GitHub as signed");
-    const newest = (await manifestAt(standIn ? `${standIn}/latest/manifest.json` : `https://github.com/${REPO}/releases/latest/download/manifest.json`)
+    const newest = (await manifestAt(testReleases ? `${testReleases}/latest/manifest.json` : `https://github.com/${REPO}/releases/latest/download/manifest.json`)
       .catch(() => null))?.manifest;
     const unsigned = newest && TAG_RE.test(`v${newest.version}`) && isLaterVersion(newest.version, best) && !list.releases.has(newest.version) ? newest.version : null;
     const { version, notes, security_fix: fix } = found;

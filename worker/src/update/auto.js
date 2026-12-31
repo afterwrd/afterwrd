@@ -29,7 +29,7 @@
 // The time of every switch is kept for a later, owner-chosen restore.
 import { vault } from "../base/objects.js";
 import pkg from "../../package.json";
-import { allowLink, allowPage, CLIENT_ID, exchangeCode, oneRefresh, refreshGrant, testingHere, CODE_RE, donePage } from "./cloudflare.js";
+import { allowLink, allowPage, CLIENT_ID, exchangeCode, oneRefresh, refreshGrant, CODE_RE, donePage } from "./cloudflare.js";
 import { FILES_AT_ONCE, findWorker, isGroupWorker, liveVersion, loadRelease, ownSecrets, stageVersion, switchTo, uploadAssets, useApiBase, workerKind, api } from "./deploy.js";
 import { checkNewer, databaseTooOld, ensureSchema } from "../base/migrate.js";
 import { releaseKey, signedList } from "./releases.js";
@@ -41,6 +41,7 @@ import { DAY, HOUR, htmlResponse, json, now, randomHex, readCookie, sameSecret, 
 import { isLaterVersion, VERSION_RE } from "../base/version.js";
 import { getSetting, SETTING } from "../base/settings.js";
 import { logError } from "../base/errors.js";
+import { standIn, testingHere, testNumber } from "../base/testing.js";
 
 const VERSION = pkg.version;
 const REPO = pkg.afterwrd.releases;
@@ -425,7 +426,7 @@ async function groupsByNewVersion(env, origin, version, ownerAsked) {
       return "Your groups follow at the next daily look.";
     }
     // The old version answered: Cloudflare is still switching. (On this computer the code never changes, so not long.)
-    await new Promise((resolve) => setTimeout(resolve, testingHere(env, origin) && Number(env.TEST_HEALTH_MS) > 0 ? 100 : 3000));
+    await new Promise((resolve) => setTimeout(resolve, testNumber(env, origin, "TEST_HEALTH_MS") ? 100 : 3000));
   }
   return "Your groups follow at the next daily look.";
 }
@@ -549,7 +550,7 @@ export async function handleAutoStep(request, env, url) {
       // Asked by the version before this one, just after it switched to this one. If Cloudflare sent the request to
       // the old version instead, it says so, and the run asks again.
       // (On this computer the code never changes, so a test says which Worker it's standing in for instead.)
-      if (body.version !== VERSION && !(testingHere(env, url.origin) && env.TEST_WORKER)) return json({ notYet: true });
+      if (body.version !== VERSION && !standIn(env, url.origin, "TEST_WORKER", null)) return json({ notYet: true });
       const state = await autoState(env.DB);
       if (!state.on) return json({ told: [] });
       const list = await signedList(env, url.origin);
@@ -629,9 +630,9 @@ async function groupStep(env, origin, body) {
  */
 export async function switchCarefully(env, origin, token, account, script, versionId, check, runningAs = null, { migrated = null } = {}) {
   // On this computer a test may wait less (and only there: a setting alone can't change a real site's patience).
-  const testing = testingHere(env, origin);
-  const waitMs = testing && Number(env.TEST_HEALTH_MS) > 0 ? Number(env.TEST_HEALTH_MS) : HEALTH_MS;
-  const everyMs = testing && Number(env.TEST_HEALTH_MS) > 0 ? 200 : HEALTH_EVERY_MS;
+  const testWait = testNumber(env, origin, "TEST_HEALTH_MS");
+  const waitMs = testWait ?? HEALTH_MS;
+  const everyMs = testWait ? 200 : HEALTH_EVERY_MS;
   const previous = await liveVersion(token, account, script);
   if (!previous) throw new Error("More than one version is serving visitors, so nothing was changed.");
   // Run by the live version itself (the site's own switch): Cloudflare's idea of what's live must agree, or putting
@@ -678,7 +679,7 @@ export function groupHealthCheck(group) {
 
 /** The site's own health, as a switch sees it: is `versionId` answering, migrations done, typical reads working? */
 export function healthCheck(env, origin) {
-  const address = testingHere(env, origin) && env.TEST_HEALTH_URL ? env.TEST_HEALTH_URL : `${origin}/_version?health=1`;
+  const address = standIn(env, origin, "TEST_HEALTH_URL", `${origin}/_version?health=1`);
   return async (versionId) => {
     const r = await fetch(`${address}${address.includes("?") ? "&" : "?"}t=${Date.now()}`, { redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(10_000) });
     const answer = r.ok ? await r.json().catch(() => null) : null;
@@ -717,8 +718,9 @@ function ownAddress(env, origin, script) {
 /** This site's Worker: its account (found the way the Update page finds it) and name. */
 export async function whichWorker(env, token, origin) {
   // On this computer there's no workers.dev address to go by: the test says which Worker the stand-in has.
-  if (testingHere(env, origin) && env.TEST_WORKER) {
-    const [account, script] = env.TEST_WORKER.split(":");
+  const testWorker = standIn(env, origin, "TEST_WORKER", null);
+  if (testWorker) {
+    const [account, script] = testWorker.split(":");
     return { account, script };
   }
   const { hostname } = new URL(origin);
@@ -726,12 +728,12 @@ export async function whichWorker(env, token, origin) {
 }
 
 export function releasesBase(env, origin) {
-  return (testingHere(env, origin) && env.RELEASES_URL) || `https://github.com/${REPO}/releases/download`;
+  return standIn(env, origin, "RELEASES_URL", `https://github.com/${REPO}/releases/download`);
 }
 
 // Cloudflare's API, or a stand-in when testing on this computer.
 function testApi(env, origin) {
-  useApiBase(testingHere(env, origin) && env.CLOUDFLARE_API_URL ? env.CLOUDFLARE_API_URL : null);
+  useApiBase(standIn(env, origin, "CLOUDFLARE_API_URL", null));
 }
 
 const plain = (error) => String(error?.message ?? error).slice(0, 300);

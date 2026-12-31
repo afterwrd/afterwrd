@@ -14,7 +14,7 @@
 //   POST /_p/check-soon     {type: "CheckSoon"}: their site was just updated; please check it soon
 // The owner's buttons (stop checking, put a finding away) are checkadmin.js's.
 import pkg from "../../package.json";
-import { CODE_RE, cloudflareReader, testingHere } from "./cloudflare.js";
+import { CODE_RE, cloudflareReader } from "./cloudflare.js";
 import { autoState, backgroundToken, listForward, releasesBase, step, whichWorker } from "./auto.js";
 import { triedToday, withKept, workOut } from "./fingerprints.js";
 import { findingCodes, verdictOf } from "./findings.js";
@@ -27,6 +27,7 @@ import { DAY, now, sha256Hex } from "../base/util.js";
 import { jsonSetting, patchSetting, SETTING } from "../base/settings.js";
 import { friendSql } from "../copies/predicates.js";
 import { logError } from "../base/errors.js";
+import { standIn } from "../base/testing.js";
 
 const CHECKING_KEY = SETTING.friendChecking; // settings: {off}
 const CHECKS_PER_WEEK = 3; // regular checks this site makes of its friends' sites (so each site gets about as many)
@@ -296,7 +297,7 @@ export async function friendCheckStep(env, origin, body) {
     if (!VERSION_RE.test(body.version ?? "")) throw new Error("Unknown release.");
     const signed = list.releases.get(body.version);
     if (!signed) return { problems: [] }; // the site step has already said it isn't signed
-    const releases = (testingHere(env, origin) && env.RELEASES_URL) || `https://github.com/${pkg.afterwrd.releases}/releases/download`;
+    const releases = standIn(env, origin, "RELEASES_URL", `https://github.com/${pkg.afterwrd.releases}/releases/download`);
     const response = await fetch(`${releases}/v${body.version}/manifest.json`, { headers: { "User-Agent": "afterwrd" } });
     const bytes = response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
     if (!bytes || bytes.length > 2_000_000 || (await sha256Hex(bytes)) !== signed.manifestSha256) return { problems: ["Couldn't download the release to check its site files against."] };

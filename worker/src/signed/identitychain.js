@@ -40,7 +40,7 @@ import { checkAs, decode, fingerprintOf, fromB64url, statementsChallenge } from 
 import { isId } from "../base/util.js";
 
 export let SLOW_SECONDS = 7 * 86400;
-/** Local test sites only (app.js, with ALLOW_LOCAL_SITES and TEST_SLOW_SECONDS): a shorter wait, so a test can see one end. */
+/** Local test sites only (testing.js, TEST_SLOW_SECONDS): a shorter wait, so a test can see one end. */
 export function testSlowSeconds(seconds) {
   if (Number.isSafeInteger(seconds) && seconds > 0) SLOW_SECONDS = seconds;
 }

@@ -18,12 +18,13 @@
 // signed and every file checked against that manifest (src/update/deploy.js), so GitHub alone can't choose what new sites
 // get. Revoking in Cloudflare doesn't end a token already given, so the hour is the real limit: "Check your install"
 // (afterwrd.app/check/) and a friend's check (src/update/checks.js) are the second key.
-import { CLIENT_ID, CODE_RE, exchangeCode, pkce, SCOPES, testingHere } from "../src/update/cloudflare.js";
+import { CLIENT_ID, CODE_RE, exchangeCode, pkce, SCOPES } from "../src/update/cloudflare.js";
 import { useApiBase } from "../src/update/deploy.js";
 import { readCookie, withCookie } from "../src/base/util.js";
 import { installPage, repairPage } from "./pages.js";
 import { forSite, sitePage } from "./site.js";
 import { newestSigned, STEPS } from "./steps.js";
+import { testingHere } from "../src/base/testing.js";
 
 const HOME = "https://install.afterwrd.app";
 const AUTHORIZE = "https://dash.cloudflare.com/oauth2/auth";
