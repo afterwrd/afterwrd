@@ -75,21 +75,31 @@ async function finish(request, env, url, body) {
     await releaseLock(env.DB, run);
   }
   if (why) return fail(why, 403);
-  const link = await createDeviceLink(env, url, owner.id, DEVICE_LINK_SECONDS);
+  const link = await startRecovery(env, url.origin, owner.id);
+  return connect.cleared(json({ back: new URL(link).pathname }));
+}
+
+/**
+ * Getting back in starts, once whoever asks has shown the site is theirs (their Cloudflare account, above; on a server of
+ * their own, its command line: servertools.js): a link that makes a passkey, which then replaces all the others
+ * (recoveryDone).
+ * Every device is signed out and its notifications turned off: whoever has a lost one shouldn't stay in, or keep seeing
+ * events on its lock screen. Older device links go, and so does "Get updates first" (a session no one knew about could
+ * have turned it on). Until this link is used or runs out, the older passkeys can't sign in, so someone with a lost
+ * device can't get back in and cancel it. The browser keys (`delegations`) stay until the new passkey is made
+ * (recoveryDone), and that is safe: a key only signs in the browser, and everything it signs reaches this site through a
+ * signed-in page (/_admin: likes, comments, posts, the profile, the birthday, groups), so with every session gone a lost
+ * phone's key has nothing to send it with. (Traced in the December 2026 review, 3h2-3.)
+ */
+export async function startRecovery(env, origin, ownerId) {
+  const link = await createDeviceLink(env, { origin }, ownerId, DEVICE_LINK_SECONDS);
   const hash = await sha256Hex(new URL(link).pathname.split("/").pop() ?? "");
-  // Every device is signed out and its notifications turned off: whoever has a lost one shouldn't stay in, or keep
-  // seeing events on its lock screen. Older device links go, and so does "Get updates first" (a session no one knew
-  // about could have turned it on). Until this link is used or runs out, the older passkeys can't sign in, so someone
-  // with a lost device can't get back in and cancel it. The browser keys (`delegations`) stay until the new passkey is
-  // made (recoveryDone), and that is safe: a key only signs in the browser, and everything it signs reaches this site
-  // through a signed-in page (/_admin: likes, comments, posts, the profile, the birthday, groups), so with every session
-  // gone a lost phone's key has nothing to send it with. (Traced in the December 2026 review, 3h2-3.)
   await env.DB.batch([
-    ...signedOutStatements(env.DB, owner.id, { delegations: false }),
-    env.DB.prepare("DELETE FROM device_links WHERE user_id = ? AND used_at IS NULL AND token_hash != ?").bind(owner.id, hash),
+    ...signedOutStatements(env.DB, ownerId, { delegations: false }),
+    env.DB.prepare("DELETE FROM device_links WHERE user_id = ? AND used_at IS NULL AND token_hash != ?").bind(ownerId, hash),
     setSetting(env.DB, SETTING.recovering, JSON.stringify({ link: hash, at: now(), until: now() + DEVICE_LINK_SECONDS })),
   ]);
-  return connect.cleared(json({ back: new URL(link).pathname }));
+  return link;
 }
 
 /**

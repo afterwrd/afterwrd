@@ -21,6 +21,7 @@ import { groupNoteFor } from "../groupsite/groupnotes.js";
 import { signCall } from "../signed/signedcalls.js";
 import { tellGroupsAfter } from "../groups/membership.js";
 import { ownHost, ownOrigin } from "../owner/owner.js";
+import { SERVER_TOOLS } from "../owner/servertools.js";
 import { friendSql, memberSql } from "../copies/predicates.js";
 import { logError } from "./errors.js";
 
@@ -176,6 +177,18 @@ export class Outbox extends DurableObject {
     if (!this.isSite()) throw new Error("Only the site's own object has its database.");
     await this.ready();
     return runBatches(this.ctx.storage, batches);
+  }
+
+  /**
+   * In the "site" object: one of the owner's commands on a server of their own (servertools.js), for the site at `origin`.
+   * @param {string} key @param {string} tool @param {string} origin @param {any} asked
+   */
+  async serverTool(key, tool, origin, asked) {
+    this.allowed(key);
+    if (!this.isSite()) throw new Error("Only the site's own object has its database.");
+    if (!Object.hasOwn(SERVER_TOOLS, tool)) throw new Error("No such command.");
+    await this.ready();
+    return SERVER_TOOLS[tool](this.env, origin, asked ?? {});
   }
 
   /**

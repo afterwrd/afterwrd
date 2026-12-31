@@ -109,6 +109,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `owner.js`: who the owner is, as this site keeps it: the readers every request leans on.
 - `ownerheader.js`: the owner as the header on their own pages shows them (`headerMe`), for every owner page.
 - `recover.js`: getting back in without a passkey, through the Cloudflare account.
+- `servertools.js`: the owner's commands on a server of their own (a device link, getting back in), run by the site itself.
 - `push.js`: notifications on the owner's phones and computers, for events and mentions only.
 - `webpush.js`: Web Push itself: sending to a device's push service.
 - `buzz.js`: how many mentions may reach the owner's phones.
@@ -634,7 +635,8 @@ never with a pattern written out again; a longer pattern with an id in it is bui
 `toHex`'s twin.)
 Which version is newer, and what a version looks like, is [`src/base/version.js`](../worker/src/base/version.js) (also imported by
 `central/` and `scripts/release.mjs`). The check of the site's own key is `objects.js` `checkKey`. Files in
-`selfhost/` are copied, not bundled, so they can't import any of this.
+`selfhost/` are copied, not bundled, so they can't import any of this: what the server's commands do is done by the site
+(`owner/servertools.js`).
 
 A call to another site (`callFriend`, signed, in `calls.js`; `callSite`, unsigned, in `sites.js`) has its answer read in
 one place, `fetchAnswer` in `sites.js`, which throws an error with the `status` the site answered (0: no answer). What an

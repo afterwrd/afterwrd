@@ -827,6 +827,13 @@ let siteSchema = [];
   let noKey = null;
   try { box.keepSecret(undefined, "auto_refresh", "theirs"); } catch (error) { noKey = error.message; }
   check("…nor changes anything for a call with none", noKey === "Not allowed." && box.secret("the-site-key", "auto_refresh") === "secret token");
+  // The owner's commands on a server of their own (servertools.js) give a way in, so they need it too, and the site's own object.
+  const site = new Outbox({ id: { name: "site" }, storage: { sql } }, { OUTBOX_KEY: "the-site-key" });
+  const command = (object, key, tool = "recover") => object.serverTool(key, tool, "https://ann.example", {}).then(() => "answered", (error) => error.message);
+  check("a server's owner and recover commands are refused without the site's key", await command(site, undefined) === "Not allowed."
+    && await command(site, "") === "Not allowed." && await command(site, "someone-else", "owner") === "Not allowed.");
+  check("…and, with it, anywhere but the site's own object, or for anything else", (await command(box, "the-site-key")).startsWith("Only the site's own")
+    && await command(site, "the-site-key", "constructor") === "No such command.");
   // The site's own calls carry it, through objectNamed.
   const seen = [];
   const env = { OUTBOX_KEY: "the-site-key", OUTBOX: { idFromName: (n) => n, get: () => ({ secret: (...args) => { seen.push(args); return "ok"; }, fetch: () => "fetched" }) } };

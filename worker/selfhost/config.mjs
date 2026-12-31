@@ -71,10 +71,9 @@ export function writeConfig(build, sites, { router = null, tools = null, elsewhe
   }
   const people = routed.filter((s) => !s.group);
   if (tools && people.length) {
-    services.push(`(name = "tools", worker = ${worker(meta, [esm("tools.js"), esm("siteclient.js")], [
-      `(name = "SITES", json = ${text(JSON.stringify(Object.fromEntries(people.map((s) => [s.host, [`D_${s.id}`, `S_${s.id}`, s.vars?.OUTBOX_KEY ?? ""]]))))})`,
-      ...people.map((s) => `(name = "D_${s.id}", durableObjectNamespace = (className = "Outbox", serviceName = "site-${s.id}"))`),
-      ...people.map((s) => `(name = "S_${s.id}", service = "site-${s.id}")`)])})`);
+    services.push(`(name = "tools", worker = ${worker(meta, [esm("tools.js")], [
+      `(name = "SITES", json = ${text(JSON.stringify(Object.fromEntries(people.map((s) => [s.host, [`D_${s.id}`, s.vars?.OUTBOX_KEY ?? ""]]))))})`,
+      ...people.map((s) => `(name = "D_${s.id}", durableObjectNamespace = (className = "Outbox", serviceName = "site-${s.id}"))`)])})`);
     sockets.push(`(name = "tools", address = ${text(tools)}, http = (), service = "tools")`);
   }
 
