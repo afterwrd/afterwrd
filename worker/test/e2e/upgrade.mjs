@@ -5,10 +5,10 @@
 // Before: Ann and Bob, friends; Ann's post with a photo, and Bob's comment on it from his site; a group Ann runs, with
 // Bob in it and his post there with a photo; Ann's diary with an entry; a Facebook post in Ann's database.
 // After: the databases, which had every migration folded into the baseline (src/base/migrate.js), are taken as they are and
-// brought up to date (the baseline isn't run on them); every group's pinned posts and albums are lists; the Facebook
-// post stayed; signing in again works (a new browser, the same passkeys); everything made before shows, photos load,
+// brought up to date from what each had (the baseline isn't run on one from before it); every group's pinned posts and
+// albums are lists; the Facebook post stayed; signing in again works (a new browser, the same passkeys); everything made before shows, photos load,
 // and both of them can carry on: a new comment across sites, and a new post in the group, each seen by the other.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import {
   A, B, befriend, checks, G, launch, letInto, newOwner, settled, setUpDiary, signedGroupPost, siteSql, startSignedGroup, text, waitFor,
 } from "./helpers.mjs";
@@ -17,6 +17,9 @@ const [stage, fixtures, stateA, stateB, stateG] = process.argv.slice(2);
 const SAVED = `${process.env.OUT}/upgrade-saved.json`;
 const { check, finish } = checks(stage);
 const errors = [];
+/** The migrations a site's database lists as run, in order. */
+const migrationsOf = (state) => siteSql(state, "SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name);
+const BASELINE = "0000_baseline.sql";
 const browser = await launch();
 /** Opens a post's comments and writes one, as a person would. */
 const comment = async (page, card, words) => {
@@ -64,17 +67,22 @@ if (stage === "before") {
   // Their passkeys, for the browser after the update; and what's here, to compare.
   const passkeys = async (page) => (await page.authenticator.cdp.send("WebAuthn.getCredentials", { authenticatorId: page.authenticator.authenticatorId })).credentials;
   writeFileSync(SAVED, JSON.stringify({ ann: await passkeys(ann), bob: await passkeys(bob), annGroup, bobGroup,
+    migrations: [stateA, stateB, stateG].map(migrationsOf),
     items: { A: siteSql(stateA, "SELECT COUNT(*) AS n FROM items")[0].n, G: siteSql(stateG, "SELECT COUNT(*) AS n FROM items")[0].n } }));
   check("all made on the older release", siteSql(stateG, "SELECT COUNT(*) AS n FROM items WHERE type = 'post'")[0].n === 1);
 } else {
   const was = JSON.parse(readFileSync(SAVED, "utf8"));
-  const names = (state) => siteSql(state, "SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name);
-  const migrated = (state) => names(state).includes("0089_check_codes.sql");
+  const sites = [stateA, stateB, stateG];
+  // This code's migrations after the baseline, by their files. The older release had some of them (before 3.0.0, the 87
+  // the baseline stands for; since then, the baseline itself): each site goes on from what it had, whatever that was.
+  const ours = readdirSync(new URL("../../migrations/", import.meta.url)).filter((name) => name.endsWith(".sql") && name !== BASELINE).sort();
   // The sites run their migrations on the first request each gets.
   for (const site of [A, B, G]) await fetch(`${site}/_version`).catch(() => null);
-  check("the update's migrations ran on both people's sites and the group's", await waitFor(() => migrated(stateA) && migrated(stateB) && migrated(stateG)));
-  check("…on from the 87 they had, without the baseline", [stateA, stateB, stateG].every((s) => names(s).length === 89 && !names(s).includes("0000_baseline.sql")),
-    [stateA, stateB, stateG].map((s) => names(s).length).join());
+  check("the update's migrations ran on both people's sites and the group's",
+    await waitFor(() => sites.every((s) => { const has = migrationsOf(s); return ours.every((name) => has.includes(name)); })));
+  check("…on from the ones each had, and nothing else (not the baseline, on a site from before it)", sites.every((s, i) =>
+    migrationsOf(s).join() === [...was.migrations[i], ...ours.filter((name) => !was.migrations[i].includes(name))].join()),
+    sites.map((s, i) => `${was.migrations[i].length} to ${migrationsOf(s).length}`).join());
   check("every group's pinned posts and albums are lists", [stateA, stateB, stateG].every((s) => siteSql(s, "SELECT COUNT(*) AS n FROM groups WHERE pinned IS NULL OR albums IS NULL")[0].n === 0)
     && siteSql(stateB, "SELECT COUNT(*) AS n FROM groups")[0].n === 1);
   check("Ann's Facebook post stays", siteSql(stateA, "SELECT group_concat(source) AS s FROM posts")[0].s === "facebook", siteSql(stateA, "SELECT group_concat(source) AS s FROM posts")[0].s);
