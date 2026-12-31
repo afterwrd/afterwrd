@@ -715,6 +715,21 @@ let siteSchema = [];
   raw.prepare("UPDATE learning SET n = 9 WHERE host = ?").run(FRIEND);
   await learnCat();
   check("…but with one of its 10 left today, does", count(`SELECT COUNT(*) AS n FROM identities WHERE person = '${cat.id}'`) === 1);
+  // Two answers from one friend at once, with room for one new person between them, each bringing someone else.
+  const BUSY = "B".repeat(43);
+  raw.prepare("INSERT INTO learnt_by (host, n) VALUES (?, 309)").run(BUSY);
+  raw.prepare("INSERT INTO learning (host, day, n) VALUES (?, ?, 9)").run(BUSY, today);
+  const news = [];
+  for (const who of [await person("https://dee.example"), await person("https://eli.example")]) {
+    const made = await makeRecord({ kind: "comment", author: who.id, host: ann.id, item: "i".repeat(43), seen: null, prev: null }, { text: "hi" }, who.browser);
+    news.push({ who, sent: await stamped(made.sent, real) });
+  }
+  await Promise.all(news.map(({ who, sent }) => learnPeopleIn(env, { [who.id]: { chain: who.chain } }, signersIn({ items: [{ sent, taken: real }] }),
+    { delegations: { [who.browser.publicKey]: delegations.get(who.browser.publicKey) }, by: BUSY, kind: "friend" })));
+  check("two answers from a friend at once can't both use its last place", news.filter(({ who }) =>
+    count(`SELECT COUNT(*) AS n FROM identities WHERE person = '${who.id}'`) === 1).length <= 1);
+  check("…and what neither used is given back", count(`SELECT n FROM learning WHERE host = '${BUSY}'`) === count(`SELECT n FROM learnt_by WHERE host = '${BUSY}'`) - 300
+    && count(`SELECT n FROM learning WHERE host = '${BUSY}'`) === 9 + count(`SELECT COUNT(*) AS n FROM identity_hosts WHERE host = '${BUSY}'`));
   // Cat (running a group) signs a delegation for Bob's browser key as hers, and names herself the writer of a record
   // "signed" with it, which doesn't check: Bob's key isn't kept as Cat's.
   const forBob = encode({ v: 2, kind: "delegation", person: cat.id, key: bob.browser.publicKey, origin: cat.origin, expires: NOW + 30 * DAY });

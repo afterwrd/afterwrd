@@ -71,11 +71,12 @@ export async function learnPeopleIn(env, people, signers, { delegations = null, 
     db.prepare("SELECT n FROM learning WHERE host = ? AND day = ?").bind(by, day).first(),
     db.prepare("SELECT n FROM learnt_by WHERE host = ?").bind(by).first(),
   ]);
-  const used = Number(today?.n ?? 0);
-  const before = Number(ever?.n ?? 0) - used;
-  const room = Math.min(MAX_NEW, Math.min(NEW_PER_DAY, Math.max(FIRST[kind] - before, AFTER[kind])) - used);
+  // How many more `by` may bring, when it has brought `used` today and `inAll` ever (today's included).
+  const leftAfter = (used, inAll) => Math.min(NEW_PER_DAY - used, Math.max(FIRST[kind] - inAll, AFTER[kind] - used));
+  const room = Math.min(MAX_NEW, leftAfter(Number(today?.n ?? 0), Number(ever?.n ?? 0)));
+  // Who can be learnt: checked first, so what nobody signed writes nothing, and only then is their room taken.
+  const found = [];
   let fresh = 0;
-  const learnt = [], brought = [];
   for (const [p, info] of asked) {
     const chain = parseChain(info?.chain);
     if (!chain) continue;
@@ -84,6 +85,12 @@ export async function learnPeopleIn(env, people, signers, { delegations = null, 
       if (fresh >= room || !(await wroteHere(env, chain, p, signers.get(p) ?? [], delegations))) continue;
       fresh++;
     }
+    found.push({ p, info, chain, isNew });
+  }
+  let taken = fresh ? await takeRoom(db, by, day, fresh, leftAfter) : 0;
+  const learnt = [], brought = [];
+  for (const { p, info, chain, isNew } of found) {
+    if (isNew && taken-- <= 0) continue;
     const state = await learnIdentity(env, chain);
     if (!state || state.id !== p) continue;
     learnt.push(p);
@@ -98,13 +105,27 @@ export async function learnPeopleIn(env, people, signers, { delegations = null, 
     ...(learnt.length ? [db.prepare("INSERT OR IGNORE INTO identity_hosts (person, host) SELECT value, ? FROM json_each(?)").bind(by, JSON.stringify(learnt))] : []),
     ...(brought.length ? [db.prepare(`UPDATE identities SET brought_at = ? WHERE brought_at IS NULL
       AND person IN (SELECT value FROM json_each(?))`).bind(now(), JSON.stringify(brought))] : []),
-    ...(fresh ? [
-      db.prepare(`INSERT INTO learning (host, day, n) VALUES (?, ?, ?) ON CONFLICT(host, day) DO UPDATE SET n = n + excluded.n`).bind(by, day, fresh),
-      db.prepare(`INSERT INTO learnt_by (host, n) VALUES (?, ?) ON CONFLICT(host) DO UPDATE SET n = n + excluded.n`).bind(by, fresh),
-      db.prepare("DELETE FROM learning WHERE day < ?").bind(day - 1),
-    ] : []),
+    ...(fresh ? [db.prepare("DELETE FROM learning WHERE day < ?").bind(day - 1)] : []),
   ]);
   return names;
+}
+
+/**
+ * Takes room for up to `want` new people from `by`'s quotas, and says how many it got. Added to the counts first, in one
+ * go, then whatever turns out to be over is given back: so two answers from `by` handled at once each count what the
+ * other took, and can't both use the same room.
+ * @param {D1Database} db @param {string} by @param {number} day @param {number} want
+ * @param {(used: number, inAll: number) => number} leftAfter
+ */
+async function takeRoom(db, by, day, want, leftAfter) {
+  const add = async (n) => (await db.batch([
+    db.prepare("INSERT INTO learning (host, day, n) VALUES (?, ?, ?) ON CONFLICT(host, day) DO UPDATE SET n = n + excluded.n RETURNING n").bind(by, day, n),
+    db.prepare("INSERT INTO learnt_by (host, n) VALUES (?, ?) ON CONFLICT(host) DO UPDATE SET n = n + excluded.n RETURNING n").bind(by, n),
+  ])).map((r) => Number(/** @type {any} */ (r.results[0]).n));
+  const [used, inAll] = await add(want);
+  const got = Math.max(0, Math.min(want, leftAfter(used - want, inAll - want)));
+  if (got < want) await add(got - want);
+  return got;
 }
 
 const FORGET_AFTER = 30 * 86400;
