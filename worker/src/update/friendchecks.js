@@ -25,7 +25,7 @@ import { checkSite, filesThroughCode, siteFiles, siteIn, storageElsewhere } from
 import { callFriend } from "../signed/calls.js";
 import { signedList } from "./releases.js";
 import { onCloudflare } from "../base/hosting.js";
-import { knownLatest } from "./update.js";
+import { knownLatest } from "./latest.js";
 import { DAY, now, sha256Hex } from "../base/util.js";
 import { jsonSetting, patchSetting, SETTING } from "../base/settings.js";
 import { friendSql } from "../copies/predicates.js";

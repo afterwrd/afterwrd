@@ -24,7 +24,7 @@ import { MAX_GROUP_ABOUT, MAX_GROUP_NAME } from "../base/limits.js";
 import { siteOrigin } from "../signed/sites.js";
 import { cleanName, cleanText, json, now, randomToken, readJson, Refusal } from "../base/util.js";
 import { selfHosted } from "../base/hosting.js";
-import { GROUP_RELEASE, signedManifest } from "../update/update.js";
+import { GROUP_RELEASE, signedManifest } from "../update/latest.js";
 import { ownerName } from "../owner/owner.js";
 import { text, unexpected } from "./groupparse.js";
 import { GROUP_TIMEOUT } from "../copies/sources.js";
@@ -108,7 +108,7 @@ function checkedTarget(body, own) {
   return { account: body.account, script: body.script };
 }
 
-/** This site's own release, only as signed with afterwrd's own key (update.js signedManifest). */
+/** This site's own release, only as signed with afterwrd's own key (latest.js signedManifest). */
 const release = async (env, url) => loadRelease(GROUP_RELEASE, await signedManifest(env, url.origin, pkg.version));
 
 /** POST /_groups/create/check {name} -> {account, script, address}: the account, and a free name for the Worker. */

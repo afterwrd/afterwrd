@@ -30,7 +30,7 @@ import { releaseKey, signedList } from "./releases.js";
 import { askFriendsToCheckSoon } from "./checkgrant.js";
 import { friendCheckStep } from "./friendchecks.js";
 import { noteOwnUpload } from "./fingerprints.js";
-import { groupsBehind } from "./update.js";
+import { groupsBehind } from "./latest.js";
 import { DAY, json, now, sha256Hex, readJson } from "../base/util.js";
 import { isLaterVersion, VERSION_RE } from "../base/version.js";
 import { logError } from "../base/errors.js";

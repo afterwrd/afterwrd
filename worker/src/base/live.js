@@ -7,7 +7,7 @@
 // anything from the second the page was made counts: at worst, offering something the page already shows.
 // update is the newer afterwrd release that's out, if any (update.js), for the mark on the Update button.
 import { newCount } from "../pages/notifications.js";
-import { waitingRelease } from "../update/update.js";
+import { waitingRelease } from "../update/latest.js";
 import { isId, json, now } from "./util.js";
 import { friendAskingSql, friendSql } from "../copies/predicates.js";
 

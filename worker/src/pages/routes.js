@@ -10,7 +10,7 @@ import { audienceChoices } from "../friends/audiences.js";
 import { connectedToken } from "../update/cloudflare.js";
 import { newCount } from "./notifications.js";
 import { profilePictures } from "../owner/owner.js";
-import { waitingRelease } from "../update/update.js";
+import { waitingRelease } from "../update/latest.js";
 import { ID_PATTERN, now, pageData } from "../base/util.js";
 import { Problem, all, first } from "./data.js";
 import * as archiveViews from "../views/facebook.js";
