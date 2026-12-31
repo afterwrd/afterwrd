@@ -2,6 +2,7 @@
 // poll (the text is its question; src/posts/polls.js), then the post is signed here and saved (src/posts/items.js). In a group
 // (data-host), the form says where it goes and how many photos it takes (src/base/limits.js), and the post is hosted by the
 // group (src/groups/groupcopies.js).
+import { DRAFT } from "./browserkey.js";
 import { postJson } from "./post.js";
 import { picker, uploadPhotos } from "./upload.js";
 import { MAX_LABEL, MAX_LABELS, readLabels } from "./labels.js";
@@ -62,7 +63,7 @@ function audienceChanged() {
   // in a box that posts to friends. (The diary's own composer keeps none.)
   const box = /** @type {HTMLTextAreaElement} */ (form.text);
   if (choice.value === "me" && box.dataset.draft) {
-    try { localStorage.removeItem(`afterwrd-draft:${box.dataset.draft}`); } catch {}
+    try { localStorage.removeItem(DRAFT + box.dataset.draft); } catch {}
     box.dataset.noDraft = box.dataset.draft;
     delete box.dataset.draft;
   } else if (choice.value !== "me" && box.dataset.noDraft) {

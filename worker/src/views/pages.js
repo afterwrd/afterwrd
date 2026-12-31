@@ -151,16 +151,12 @@ ${recoverCommand ? html`<details class="small" id="recover"><summary>Lost your d
 Every device is signed out, and you make a new passkey here.</p></details>`
   : html`<p class="small"><a href="/_auth/recover">Lost your device?</a></p>`}
 ${dataScript("next", next)}`, `
-  // Words kept on this device while they were being written (ui/drafts.js) go once it's signed out, however that happened:
-  // Sign out here, from another device, or the session running out. This may be a shared phone or computer.
-  try { Object.keys(localStorage).filter((k) => k.startsWith("afterwrd-draft:")).forEach((k) => localStorage.removeItem(k)); } catch {}
   const next = JSON.parse(document.getElementById("next").textContent);
-  // Signed out: this browser's key goes too (a shared computer keeps nothing that signs). Signing in makes a new one,
-  // which the same passkey prompt lets sign for the owner for 30 days (browserkeys.js). A browser that can't make one
-  // (no Ed25519) still signs in, just without it.
-  signing().then(([, keys]) => keys.forgetKey()).catch(() => {});
-  // …and so does the unlocked diary key (diary.js): its locked copies stay with the site.
-  try { indexedDB.deleteDatabase("afterwrd-diary"); } catch {}
+  // Signed out, however that happened (Sign out here, from another device, or the session running out): what this
+  // browser kept goes, as it may be shared: its key, the words being written, the unlocked diary key (browserkey.js).
+  // Signing in makes a new key, which the same passkey prompt lets sign for the owner for 30 days (browserkeys.js). A
+  // browser that can't make one (no Ed25519) still signs in, just without it.
+  signing().then(([, keys]) => keys.forgetEverything()).catch(() => {});
   run(document.getElementById("go"), async () => {
     let made = null;
     try { made = await (await signing())[1].newBrowserKey(); } catch {}

@@ -66,7 +66,17 @@ export async function keyAllowed(key, person, expires) {
   try { await use("readwrite", (s) => s.put({ ...key, person, expires }, ID)); } catch {}
 }
 
-/** Forgets this browser's key: on signing out, so a shared computer keeps nothing that signs. */
-export async function forgetKey() {
+// What else a signed-in browser keeps, named here so that signing out clears all of it whatever the scripts that use it
+// are called: the words being written (ui/drafts.js), and the unlocked diary key (diary.js).
+export const DRAFT = "afterwrd-draft:"; // the start of each one's name in localStorage
+export const DIARY_DB = "afterwrd-diary";
+
+/**
+ * Forgets everything this browser kept for the owner: once it's signed out, however that happened, a shared phone or
+ * computer keeps nothing that signs or can be read. Each goes whether or not the others could.
+ */
+export async function forgetEverything() {
+  try { Object.keys(localStorage).filter((k) => k.startsWith(DRAFT)).forEach((k) => localStorage.removeItem(k)); } catch {}
+  try { indexedDB.deleteDatabase(DIARY_DB); } catch {}
   try { await use("readwrite", (s) => s.delete(ID)); } catch {}
 }

@@ -3,7 +3,8 @@
 // they're sent, so losing signal, the app being closed, or a tap elsewhere doesn't lose them: they're back in the
 // box next time. Kept for a week at most, and all gone on Sign out (this may be a shared phone or computer).
 // Whatever sends them calls afterwrdSent(box) once the site has them: compose.js, and "in place" below.
-const DRAFT = "afterwrd-draft:";
+import { DRAFT } from "../browserkey.js";
+
 const WEEK = 7 * 24 * 3600 * 1000;
 const drafts = {
   get(key) { try { return JSON.parse(localStorage.getItem(DRAFT + key) || "null"); } catch { return null; } },

@@ -331,6 +331,24 @@ await owner.type(box, "Not for the next person");
 await Promise.all([owner.waitForNavigation(), owner.$eval('form[action="/_auth/logout"]', (f) => f.requestSubmit())]);
 check("signing out clears what was being written", (await owner.evaluate(() => Object.keys(localStorage)
   .filter((k) => k.startsWith("afterwrd-draft:")).length)) === 0);
+// …and however it was signed out (from another device, or the session running out), the sign-in page clears all this browser
+// kept (browserkey.js forgetEverything): what was being written, its key, and the unlocked diary key.
+await owner.evaluate(async () => {
+  localStorage.setItem("afterwrd-draft:post", JSON.stringify({ text: "Not for them either", at: Date.now() }));
+  localStorage.setItem("something-else", "kept");
+  await new Promise((resolve, reject) => { const r = indexedDB.open("afterwrd-diary", 1); r.onsuccess = () => { r.result.close(); resolve(); }; r.onerror = reject; });
+  await (await import("/static/browserkey.js")).newBrowserKey();
+});
+const keptHere = () => owner.evaluate(async () => ({ drafts: Object.keys(localStorage).filter((k) => k.startsWith("afterwrd-draft:")).length,
+  other: localStorage.getItem("something-else"), diary: (await indexedDB.databases()).some((d) => d.name === "afterwrd-diary"),
+  key: Boolean(await (await import("/static/browserkey.js")).savedKey()) }));
+const keptBefore = await keptHere();
+await owner.goto(`${BASE}/posts`);
+let keptAfter = await keptHere();
+for (let i = 0; i < 20 && (keptAfter.drafts || keptAfter.diary || keptAfter.key); i++) { await new Promise((r) => setTimeout(r, 100)); keptAfter = await keptHere(); }
+check("the sign-in page clears the words, the browser's key and the unlocked diary, and nothing else",
+  keptBefore.drafts === 1 && keptBefore.diary && keptBefore.key && !keptAfter.drafts && !keptAfter.diary && !keptAfter.key && keptAfter.other === "kept",
+  `${JSON.stringify(keptBefore)} -> ${JSON.stringify(keptAfter)}`);
 
 check("no script errors", errors.length === 0, errors.join(" | "));
 await finish(browser);

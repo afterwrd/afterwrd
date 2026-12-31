@@ -11,17 +11,17 @@
 //
 // Imported by any page that shows a locked entry, it opens them all (openAll); the Diary page adds setting up, unlocking
 // and locking (data-diary-*).
+import { DIARY_DB } from "./browserkey.js";
 import { postJson } from "./post.js";
 import { b64url, concat, fromB64url, sha256, tagged, tidyRecoveryCode, recoveryKey, utf8 } from "./signed.js";
 
-const DB_NAME = "afterwrd-diary";
 const AES = { name: "AES-GCM", length: 256 };
 // What every passkey is asked for its secret with: the same for every diary (the secret is the passkey's own).
 const PRF_SALT = sha256(utf8("afterwrd diary prf 1"));
 export const NEEDS_CODE = "Type your recovery code to unlock your diary on this device.";
 
 const store = (mode, work) => new Promise((resolve, reject) => {
-  const open = indexedDB.open(DB_NAME, 1);
+  const open = indexedDB.open(DIARY_DB, 1);
   open.onupgradeneeded = () => open.result.createObjectStore("keys");
   open.onerror = () => reject(open.error);
   open.onsuccess = () => {
