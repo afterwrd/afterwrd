@@ -127,7 +127,8 @@ async function cloudflare(token, method, path, body, contentType) {
 
 // The calls the installer makes out, as Cloudflare's free plan counts them (50 a request): one for each call to
 // Cloudflare, and for each download from GitHub three, allowing for its redirect to where the file is kept and one
-// more for a repository that has moved. The page's steps go one at a time, so each one's share can be told apart.
+// more for a repository that has moved. The page's steps go one at a time (its files steps too, held back in install()
+// unless it's `together`), so each one's share can be told apart.
 let outgoing = 0;
 const stepCalls = []; // {step, calls}
 const server = createServer(async (req, res) => {
@@ -185,12 +186,10 @@ async function signUp(page) {
   const at = () => page.$$eval("#start > section:not([hidden])", (l) => l.map((s) => s.id).join());
   const words = () => page.$eval("#start", (s) => /** @type {HTMLElement} */ (s).innerText.replace(/\s+/g, " "));
   await page.setViewport({ width: 390, height: 780 });
-  check("the installer asks one thing first: is there a Cloudflare account?", await at() === "ask", await at());
+  check("the installer starts with the Cloudflare account, and says before they go that Cloudflare won't bring them back, and where to come",
+    await at() === "ask" && (await words()).includes("Come back to this page yourself, or open install.afterwrd.app"), await words());
+  check("…with no links to anywhere but Cloudflare", await page.$$eval("a[href^=http]", (l) => l.every((a) => a.href.startsWith("https://dash.cloudflare.com/"))));
   await page.screenshot({ path: `${process.env.OUT}/install-1-ask.png` });
-  await page.click("#need");
-  check("without one, it says before they go that Cloudflare won't bring them back, and where to come", await at() === "make"
-    && (await words()).includes("Come back to this page yourself, or open install.afterwrd.app"), await words());
-  await page.screenshot({ path: `${process.env.OUT}/install-2-make.png` });
   // Cloudflare's own tab isn't opened here (it would be the real one): only what this page does behind it.
   await page.$eval("#sign-up", (a) => { a.addEventListener("click", (e) => e.preventDefault(), { once: true }); });
   await page.click("#sign-up");
@@ -199,12 +198,14 @@ async function signUp(page) {
   await page.goto("about:blank");
   await page.goto(BASE);
   check("opened again later, it carries on from there, and says the dashboard was fine", await at() === "link" && (await words()).includes("your account's ready"), await words());
-  await page.screenshot({ path: `${process.env.OUT}/install-3-connect.png` });
+  await page.screenshot({ path: `${process.env.OUT}/install-2-connect.png` });
   await page.click("#not-yet");
-  check("…with a way back if they haven't made one yet", await at() === "make");
-  await page.click("#made");
+  check("…with a way back if they haven't made one yet", await at() === "ask");
+  await page.goto(BASE);
+  await page.click("#connect");
+  check("Connect wants their name first, so nothing need be asked after Allow", await at() === "link" && (await words()).includes("Give your name."), await words());
 }
-async function install(code, { person = "Ann Example", domains = [], account = null, invite = null, rename = null, start = BASE, isNew = false } = {}) {
+async function install(code, { person = "Ann Example", domains = [], account = null, invite = null, rename = null, start = BASE, isNew = false, together = false } = {}) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
@@ -215,6 +216,14 @@ async function install(code, { person = "Ann Example", domains = [], account = n
     if (startedAt.has(req)) stepCalls.push({ step: new URL(req.url()).pathname.slice(6), calls: outgoing - startedAt.get(req) });
   });
   let allow = null;
+  // The files steps, three at a time from the page, let through one by one unless it's `together`.
+  let copying = 0;
+  const held = [];
+  const letGo = () => { if (held.length && (together || !copying)) { copying++; page.mostAtOnce = Math.max(page.mostAtOnce ?? 0, copying);
+    const req = held.shift(); startedAt.set(req, outgoing); req.continue(); letGo(); } };
+  const copied = (req) => { if (req.url() === `${BASE}/step/files`) { copying--; letGo(); } };
+  page.on("requestfinished", copied);
+  page.on("requestfailed", copied);
   await page.setRequestInterception(true);
   page.on("request", (req) => {
     // What goes over the wire: the address without its # part (which browsers never send), and the body.
@@ -228,6 +237,7 @@ async function install(code, { person = "Ann Example", domains = [], account = n
       const back = `${at.searchParams.get("redirect_uri")}?${new URLSearchParams({ code: `${code}.one-time-code`, state: at.searchParams.get("state") })}`;
       return req.respond({ status: 200, contentType: "text/html", body: `<title>Allow stand-in</title><a id="allow" href="${back}">Allow</a>` });
     }
+    if (req.url() === `${BASE}/step/files`) { held.push(req); return letGo(); }
     req.continue();
   });
   let before = "";
@@ -236,6 +246,11 @@ async function install(code, { person = "Ann Example", domains = [], account = n
     before = await page.$eval("main", (m) => m.textContent.replace(/\s+/g, " "));
     if (isNew) await signUp(page);
     else await page.click("#have");
+    // Their name, before Connect: kept, so it isn't asked again unless it has to be.
+    page.suggested = await page.$eval("#person", (i) => i.value);
+    if (person !== null) await page.type("#person", person);
+    page.previews = [await page.$eval(".address-preview", (b) => b.textContent)];
+    if (isNew) await page.screenshot({ path: `${process.env.OUT}/install-3-named.png` });
     await Promise.all([page.waitForFunction(() => document.title === "Allow stand-in"), page.click("#connect")]);
   } else {
     // afterwrd.app's Install button, which goes straight to Connect: a page on another port is the same site.
@@ -250,18 +265,22 @@ async function install(code, { person = "Ann Example", domains = [], account = n
     await page.click("#use-account");
   }
   // Their name (and, if the one it makes is taken, addresses typed in turn); unless it stopped before asking.
-  await page.waitForFunction(() => !document.getElementById("naming").hidden || document.getElementById("error").textContent, { timeout: 15000 });
-  if (await page.$eval("#naming", (s) => !s.hidden)) {
-    page.suggested = await page.$eval("#person", (i) => i.value);
+  const asked = await Promise.race([
+    page.waitForFunction(() => !document.getElementById("naming")?.hidden || document.getElementById("error")?.textContent, { timeout: 15000 }).then(() => true),
+    page.waitForFunction(() => document.querySelectorAll("#log li").length > 2, { timeout: 15000 }).then(() => false),
+  ]).catch(() => false);
+  page.askedAgain = asked && await page.$eval("#naming", (s) => !s.hidden);
+  if (page.askedAgain) {
     page.suggestedAddress = await page.$eval("#domain", (i) => i.value);
     page.oldAddress = await page.$eval("#old-address", (p) => (p.hidden ? null : p.textContent.replace(/\s+/g, " ").trim()));
     page.lookingTicked = await page.$eval("#log li", (li) => li.classList.contains("done"));
-    if (person !== null) {
-      await page.$eval("#person", (i) => { i.value = ""; });
-      await page.type("#person", person);
+    if (start !== BASE) await page.type("#person", person);
+    page.previews ??= [];
+    page.previews.push(await page.$eval(".address-preview", (b) => b.textContent));
+    if (!domains.length) {
+      await page.click("#use-person");
+      page.goneAtOnce = await page.$eval("#naming", (s) => s.hidden).catch(() => true);
     }
-    page.previews = [await page.$eval(".address-preview", (b) => b.textContent)];
-    await page.click("#use-person");
     for (const domain of domains) {
       await page.waitForSelector("#address-box:not([hidden])", { timeout: 15000 });
       page.refused = await page.$eval("#error", (e) => e.textContent);
@@ -291,19 +310,19 @@ async function install(code, { person = "Ann Example", domains = [], account = n
 // A brand-new account: no workers.dev name yet. The address made from their name is taken, so they type another
 // (as a name would be typed: capitals, spaces, an accent).
 const fresh = await install("fresh", { person: "Ann Example", domains: ["Ann Exämple 2 "], isNew: true });
-check("the page says what's needed, phone included, and asks no names before connecting", fresh.before.includes("works on a phone")
-  && fresh.before.includes("Do you have a Cloudflare account?") && fresh.before.includes("no card to add") && !fresh.before.includes("site's name"));
+check("the page says what's needed, phone included", fresh.before.includes("works on a phone")
+  && fresh.before.includes("First, a Cloudflare account") && fresh.before.includes("no card to add") && !fresh.before.includes("site's name"));
 check("Connect goes straight to Cloudflare, asking for what installing needs, coming back here", fresh.allow.pathname === "/oauth2/auth"
   && fresh.allow.searchParams.get("redirect_uri") === `${BASE}/done` && fresh.allow.searchParams.get("scope") === "workers-scripts.admin d1.write account-settings.read");
 const swap = exchanges.at(-1);
 check("the code is swapped with the PKCE secret matching the challenge, for the same return address", swap.code === "fresh.one-time-code"
   && swap.redirect_uri === `${BASE}/done` && b64url(createHash("sha256").update(swap.code_verifier ?? "").digest()) === fresh.allow.searchParams.get("code_challenge"));
-check("a new account is asked their name, and the address is made from it and shown in full", fresh.page.previews[0] === "afterwrd.ann-example.workers.dev"
+check("a new account's address is made from their name and shown in full, before they connect", fresh.page.previews[0] === "afterwrd.ann-example.workers.dev"
   && fresh.page.lookingTicked, fresh.page.previews.join(" | "));
 check("…a taken one is turned down, with the address box opened to change it", fresh.page.refused.includes("afterwrd.ann-example.workers.dev")
   && fresh.page.refused.includes("try another"), fresh.page.refused);
 check("…and what's typed there is tidied (\"Ann Exämple 2 \" → ann-example-2) and used", state["tok-fresh"].domains[A] === "ann-example-2"
-  && fresh.page.previews[1] === "afterwrd.ann-example-2.workers.dev", fresh.page.previews.join(" | "));
+  && fresh.page.previews.at(-1) === "afterwrd.ann-example-2.workers.dev", fresh.page.previews.join(" | "));
 const made = state["tok-fresh"].deployed[0];
 const bindings = (made?.metadata.bindings ?? []).map((b) => `${b.type} ${b.name}`).sort().join(", ");
 check("the site is installed as a new Worker called afterwrd, with its stores, files, setup code and its objects' key, and no D1 database", made?.script === "afterwrd"
@@ -321,14 +340,14 @@ check("…and until this browser can get through to it too, not just the install
 check("…and the token is dropped here", !(await fresh.page.cookies(BASE)).some((c) => c.name.includes("install_token")));
 check("every file came from the release, checked", calls.some((c) => c.includes("assets/upload")) && made.modules.join() === "index.js");
 check("…every site file, a few at a time over several requests", state["tok-fresh"].uploaded?.size === MANIFEST.assets.length
-  && stepCalls.filter((s) => s.step === "assets").length >= 3, stepCalls.map((s) => s.step).join(" "));
+  && stepCalls.filter((s) => s.step === "files").length >= 3, stepCalls.map((s) => s.step).join(" "));
 const busiest = stepCalls.reduce((most, s) => (s.calls > most.calls ? s : most), { calls: 0 });
 check("…and no step comes near the 50 calls Cloudflare allows a request, even with GitHub's redirects", busiest.calls > 0 && busiest.calls <= 45,
   `${busiest.step}: ${busiest.calls}`);
 
 // Invited by a friend: the invitation goes along, after the #, never to the installer's server.
 const friendLink = `http://localhost:8787/_connect/${"y".repeat(43)}`;
-const invited = await install("freshinvite", { person: null, invite: { invite: friendLink, name: "Bob Smith" } });
+const invited = await install("freshinvite", { person: null, invite: { invite: friendLink, name: "Bob Smith" }, together: true });
 check("an invited person is told they'll be friends in one step", invited.before.includes("A friend invited you"));
 check("…their name and address are suggested from the name they were invited by", invited.page.suggested === "Bob Smith"
   && invited.page.suggestedAddress === "bob-smith" && state["tok-freshinvite"].domains[A] === "bob-smith", `${invited.page.suggested} / ${invited.page.suggestedAddress}`);
@@ -336,12 +355,15 @@ check("…and the new site's setup link carries their name and the invitation af
   invited.next.endsWith(`#${new URLSearchParams({ name: "Bob Smith", invite: friendLink })}`), invited.next);
 check("…which never reached the installer's server", !requestsSeen.some((u) => u.includes("_connect")), requestsSeen.filter((u) => u.includes("_connect")).join(" | ").slice(0, 400));
 
+check("an account with no address yet, not known until it's connected, is shown it then; the form goes as soon as it's pressed", invited.page.askedAgain
+  && invited.page.goneAtOnce);
+check("the files are copied three parts at a time", invited.page.mostAtOnce === 3 && state["tok-freshinvite"].uploaded.size === MANIFEST.assets.length, invited.page.mostAtOnce);
+
 // A leftover Worker called afterwrd: asked for another name, and installed under that. (A leftover D1 database of that
 // name doesn't matter any more: a site has none.)
 const uploadsBefore = calls.filter((c) => c.startsWith("tok-leftover") && c.includes("assets-upload-session")).length;
 const leftover = await install("leftover", { rename: "second" });
-check("an account that already has its workers.dev name is only asked their name, and shown the address it'll be",
-  leftover.page.oldAddress === "Your site will be at afterwrd.ann.workers.dev." && leftover.next?.endsWith("#name=Ann+Example"), leftover.page.oldAddress);
+check("an account that already has its workers.dev name is asked nothing after Allow", !leftover.page.askedAgain && leftover.next?.endsWith("#name=Ann+Example"), leftover.next);
 check("a leftover Worker called afterwrd asks for another name before anything is uploaded", leftover.page.taken.includes('already a site called "afterwrd"')
   && uploadsBefore === 0 && !calls.some((c) => c.startsWith("tok-leftover") && c.includes("/scripts/afterwrd/assets-upload-session")), leftover.page.taken);
 check("…and installs under the new name, never asking about databases", state["tok-leftover"].deployed[0]?.script === "second" && leftover.next?.startsWith(NEW_SITE)
@@ -352,6 +374,7 @@ const front = createServer((req, res) => { res.setHeader("Content-Type", "text/h
 await new Promise((r) => front.listen(8796, "127.0.0.1", r));
 const direct = await install("frontdoor", { start: "http://localhost:8796/" });
 check("afterwrd.app's Install button goes straight to Allow, then installs", direct.allow?.pathname === "/oauth2/auth" && direct.next?.startsWith(NEW_SITE), direct.error);
+check("…asking their name there, with the address it'll be", direct.page.askedAgain && direct.page.oldAddress === "Your site will be at afterwrd.ann.workers.dev.", direct.page.oldAddress);
 front.close();
 
 // Two accounts: the person chooses.

@@ -16,35 +16,41 @@ __BRAND__
 <div id="start"__START_HIDDEN__>
 <section id="ask">
   <p>Your own afterwrd site, free. It takes a few minutes, and works on a phone.</p>
-  <h2>Do you have a Cloudflare account?</h2>
-  <p>Cloudflare is the company that will run your site for you. An account is free, and there's no card to add.</p>
-  <button id="need">No, I need one</button>
-  <button id="have" class="secondary">Yes, I have one</button>
-  <p class="meta">Use Cloudflare for other things already? Make a separate account for afterwrd.</p>
-</section>
-
-<section id="make" hidden>
-  <p class="meta">Step 1 of 2</p>
-  <h2>Make your Cloudflare account</h2>
-  <p>Cloudflare opens in a new tab. Sign up with an email address, or with Apple or Google.</p>
+  <h2>First, a Cloudflare account</h2>
+  <p>Cloudflare is the company that will run your site for you. An account is free, and there's no card to add. It opens
+  in a new tab: sign up with an email address, or with Apple or Google.</p>
   <p class="callout"><b>When you see Cloudflare's own dashboard, you're done there.</b> It won't bring you back, and you don't
   need anything on it. Come back to this page yourself, or open <b>install.afterwrd.app</b>.</p>
   <p class="meta">If Cloudflare emails you to confirm your address, do that before you come back.</p>
-  <a class="button" id="sign-up" href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">Go to Cloudflare</a>
-  <p><button type="button" class="linkish" id="made">I've made my account</button></p>
+  <a class="button" id="sign-up" href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">Make my account</a>
+  <button id="have" class="secondary">I already have one</button>
+  <p class="meta">Use Cloudflare for other things already? Make a separate account for afterwrd.</p>
 </section>
 
 <section id="link" hidden>
-  <p class="meta" id="second" hidden>Step 2 of 2</p>
   <h2 id="link-title">Connect your account</h2>
-  <p id="again-words" hidden>If you ended up on Cloudflare's dashboard, that's fine: your account's ready, and this is the last thing to do with it.</p>
+  <p id="again-words" hidden>If Cloudflare left you on its dashboard, that's fine: your account's ready.</p>
+  <div id="who">
+    <p class="field"><label for="person">Your name, as friends will see it</label>
+    <input type="text" id="person" placeholder="e.g. Sam Taylor" autocomplete="name" autocapitalize="words" maxlength="100"></p>
+    <div id="new-address" hidden>
+      <p class="meta">Your site will be at <b class="address-preview">afterwrd.<span id="preview">your-name</span>.workers.dev</b>.
+      Friends find you by it, so it can't be changed later.</p>
+      <div id="address-box" hidden>
+        <p class="meta">Choose the middle part: lowercase letters, numbers and hyphens.</p>
+        <p class="field"><input type="text" id="domain" placeholder="your-name" autocomplete="off" spellcheck="false" autocapitalize="none" aria-label="Your address"></p>
+      </div>
+      <button type="button" id="change-address" class="linkish">Use a different address</button>
+    </div>
+    <p class="meta" id="old-address" hidden>Your site will be at <b class="address-preview"></b>.</p>
+  </div>
   <p>Cloudflare will ask if afterwrd may set up your site. Press <b>Allow</b>, and the rest happens here.</p>
+  <p id="who-error" class="error" role="alert"></p>
   <a class="button" id="connect" href="/connect">Connect and install</a>
   <p><button type="button" class="linkish" id="not-yet">I still need to make an account</button></p>
   <details class="meta more"><summary>What does it allow?</summary>
   <p>Until its access runs out (an hour at most), afterwrd can make and change Workers (the small programs websites run on) and databases in your
-  Cloudflare account. It uses that only to put your site there, and nothing is kept.
-  <a href="https://afterwrd.app/how-it-works/#install">More about installing</a>.</p></details>
+  Cloudflare account. It uses that only to put your site there, and nothing is kept.</p></details>
 </section>
 </div>
 
@@ -55,19 +61,7 @@ __BRAND__
 </section>
 
 <section id="naming" hidden>
-  <h2>Your name</h2>
-  <p class="meta">As your friends will see it.</p>
-  <p class="field"><input type="text" id="person" placeholder="e.g. Sam Taylor" autocomplete="name" autocapitalize="words" maxlength="100" aria-label="Your name"></p>
-  <div id="new-address" hidden>
-    <p class="meta">Your site will be at <b class="address-preview">afterwrd.<span id="preview">your-name</span>.workers.dev</b>.
-    Friends find you by it, so it can't be changed later.</p>
-    <div id="address-box" hidden>
-      <p class="meta">Choose the middle part: lowercase letters, numbers and hyphens.</p>
-      <p class="field"><input type="text" id="domain" placeholder="your-name" autocomplete="off" spellcheck="false" autocapitalize="none" aria-label="Your address"></p>
-    </div>
-    <button type="button" id="change-address" class="linkish">Use a different address</button>
-  </div>
-  <p class="meta" id="old-address" hidden>Your site will be at <b class="address-preview"></b>.</p>
+  <h2>Your site</h2>
   <button id="use-person">Carry on</button>
 </section>
 
@@ -79,6 +73,7 @@ __BRAND__
 </section>
 
 <ol id="log"></ol>
+<p id="patience" class="meta" hidden>This usually takes a minute or two. Keep this page open.</p>
 <p id="error" role="alert">__ERROR__</p>
 <button id="again" class="secondary" hidden>Try again</button>
 
@@ -89,9 +84,6 @@ __BRAND__
   provide a secure connection, wait a few minutes and reload that page: don't close it, as its address is your way in.</p>
   <a class="button" id="continue" href="/">Set up my site</a>
 </section>
-
-<p class="meta foot">This installer is part of afterwrd and its code is public:
-<a href="https://github.com/__REPO__">github.com/__REPO__</a>. <a href="https://afterwrd.app/how-it-works/">How it works</a>.</p>
 </main>
 <script>
 __COMMON_SCRIPT__
@@ -121,22 +113,18 @@ __COMMON_SCRIPT__
   const STAGE = "afterwrd-install-stage";
   const keepStage = (stage) => { try { localStorage.setItem(STAGE, JSON.stringify({ stage, at: Date.now() })); } catch {} };
   const showStage = (stage, { back = false } = {}) => {
-    for (const id of ["ask", "make", "link"]) $(id).hidden = id !== stage;
-    $("second").hidden = !back;
+    for (const id of ["ask", "link"]) $(id).hidden = id !== stage;
+    $("new-address").hidden = !back; // one they had already may have its address: known once it's connected
     $("again-words").hidden = !back;
     $("link-title").textContent = back ? "Got your account? Now connect it" : "Connect your account";
   };
-  $("need").addEventListener("click", () => showStage("make"));
-  $("not-yet").addEventListener("click", () => showStage("make"));
+  $("not-yet").addEventListener("click", () => showStage("ask"));
   $("have").addEventListener("click", () => showStage("link"));
-  $("made").addEventListener("click", () => { keepStage("link"); showStage("link", { back: true }); });
   // The page changes behind Cloudflare's tab, so it's already on the next step when they look at it again.
   $("sign-up").addEventListener("click", () => { keepStage("link"); setTimeout(() => showStage("link", { back: true }), 400); });
-  $("connect").addEventListener("click", () => keepStage("link"));
   try {
     const kept = JSON.parse(localStorage.getItem(STAGE) || "null");
     if (kept?.stage === "link" && Date.now() - kept.at < 86400000) showStage("link", { back: true });
-    else if (brought.has("new")) showStage("make"); // from afterwrd.app's "make an account"
   } catch {}
 
   // An address to suggest, from the name the friend invited them by ("Bob Smith" → "bob-smith").
@@ -161,7 +149,32 @@ __COMMON_SCRIPT__
   // new site's setup page, after the #, so that page has it ready. Starts as the name a friend invited them by.
   let addressTouched = false;
   const fromName = () => { if (!addressTouched) { $("domain").value = finished($("person").value).slice(0, 50).replace(/-+$/, ""); preview(); } };
-  $("person").addEventListener("input", fromName);
+  $("person").addEventListener("input", () => { $("who-error").textContent = ""; fromName(); });
+  // What they give before going to Cloudflare to press Allow is kept in this browser until they're back, so everything
+  // after Allow happens without asking them anything. `domain`: only if the page showed them the address it makes.
+  const WHO = "afterwrd-install-who";
+  const given = (() => {
+    try { const kept = JSON.parse(localStorage.getItem(WHO) || "null"); return kept && Date.now() - kept.at < 86400000 ? kept : null; } catch { return null; }
+  })();
+  $("person").value = String(given?.person || invitedAs.trim()).slice(0, 100);
+  if (given?.domain) { $("domain").value = finished(String(given.domain)); addressTouched = true; preview(); } else fromName();
+  $("connect").addEventListener("click", (e) => {
+    const person = $("person").value.trim();
+    const shown = !$("new-address").hidden;
+    $("domain").value = finished($("domain").value);
+    const missing = !person ? "Give your name." : shown && !$("domain").value ? "Choose an address for your site, using letters a to z, numbers and hyphens." : "";
+    $("who-error").textContent = missing;
+    if (missing) {
+      e.preventDefault();
+      if (person) showAddressBox();
+      $(person ? "domain" : "person").focus();
+      return;
+    }
+    keepStage("link");
+    try { localStorage.setItem(WHO, JSON.stringify({ person, domain: shown ? $("domain").value : "", at: Date.now() })); } catch {}
+    $("connect").textContent = "Opening Cloudflare…";
+  });
+  addEventListener("pageshow", () => { $("connect").textContent = "Connect and install"; }); // back from Cloudflare without allowing
   const showAddressBox = () => { $("address-box").hidden = false; $("change-address").hidden = true; };
   $("change-address").addEventListener("click", () => { showAddressBox(); $("domain").focus(); });
 
@@ -169,6 +182,7 @@ __COMMON_SCRIPT__
     $("error").textContent = "";
     $("again").hidden = true;
     logList.textContent = "";
+    $("patience").hidden = true;
     try {
       log("Looking at your Cloudflare account…");
       const { accounts } = await step("accounts");
@@ -190,14 +204,19 @@ __COMMON_SCRIPT__
       }
       // Done looking: the tick stops the line reading as if it were still busy while they choose.
       tick(logList.lastElementChild);
-      if (!$("person").value) $("person").value = invitedAs.trim().slice(0, 100);
+      $("naming").insertBefore($("who"), $("use-person"));
       $("new-address").hidden = Boolean(account.domain);
       $("old-address").hidden = !account.domain;
       if (account.domain) $("old-address").querySelector("b").textContent = "afterwrd." + account.domain + ".workers.dev";
       fromName();
-      $("naming").hidden = false;
+      // Asked here only if it wasn't settled before Allow: they came another way, or it's an account with no address yet.
+      let settled = Boolean(given?.person && (account.domain || given.domain));
       for (;;) {
-        await waitFor($("use-person"));
+        if (!settled) {
+          $("naming").hidden = false;
+          await waitFor($("use-person"));
+        }
+        settled = false;
         $("error").textContent = "";
         if (!$("person").value.trim()) { $("error").textContent = "Give your name."; continue; }
         if (account.domain) break;
@@ -208,11 +227,14 @@ __COMMON_SCRIPT__
           $("error").textContent = "Choose an address for your site, using letters a to z, numbers and hyphens.";
           continue;
         }
+        $("naming").hidden = true; // gone as soon as it's pressed, with a line that turns in its place
+        log("Setting up your address…");
         try {
           account.domain = (await step("name", { account: account.id, domain: $("domain").value })).domain;
           break;
         } catch (err) {
           // Usually someone else on Cloudflare has it already: open the address box, filled in, to change it.
+          logList.lastElementChild.remove();
           showAddressBox();
           $("error").textContent = err.message;
         }
@@ -221,26 +243,27 @@ __COMMON_SCRIPT__
       const ownerName = $("person").value.trim().slice(0, 100);
       $("error").textContent = "";
       log("Getting afterwrd ready…");
+      $("patience").hidden = false;
       let checked = await step("check", { account: account.id, name });
       while (checked.taken) {
         $("taken").textContent = checked.taken;
         if (!$("name").value) $("name").value = name;
         $("renaming").hidden = false;
+        tick(logList.lastElementChild);
         await waitFor($("use-name"));
+        $("renaming").hidden = true;
+        $("error").textContent = "";
+        log("Checking that name…");
         name = $("name").value = finished($("name").value);
         try {
           checked = await step("check", { account: account.id, name });
-          $("error").textContent = "";
         } catch (err) {
           $("error").textContent = err.message;
         }
       }
-      $("renaming").hidden = true;
       const { version, site } = checked;
       log("Copying afterwrd " + version + " to your account…");
-      let jwt = null;
-      for (let i = 0; i < 30 && !jwt; i++) ({ jwt } = await step("assets", { account: account.id, name, version }));
-      if (!jwt) throw new Error("Couldn't finish uploading afterwrd's site files. Try again in a minute.");
+      const jwt = await copyFiles({ account: account.id, name, version });
       log("Setting up your site…");
       const { next } = await step("deploy", { account: account.id, name, version, jwt });
       log("Starting your site at " + new URL(site).host + "…");
@@ -257,12 +280,13 @@ __COMMON_SCRIPT__
         if (!started && ++waitedOn === 8) log("Cloudflare is still getting your new address ready. This can take a few minutes: keep this page open.");
       }
       tick(logList.lastElementChild);
+      $("patience").hidden = true;
       await step("finish").catch(() => {});
       $("address").textContent = new URL(site).host;
       const handOn = new URLSearchParams({ name: ownerName });
       if (invite) handOn.set("invite", invite);
       $("continue").href = next + "#" + handOn.toString();
-      try { localStorage.removeItem(KEPT); localStorage.removeItem(STAGE); } catch {}
+      try { localStorage.removeItem(KEPT); localStorage.removeItem(STAGE); localStorage.removeItem(WHO); } catch {}
       if (!started) {
         // Not through yet after all that: don't send them to an error page. The button (whose address carries the
         // setup code, so it's kept on this page) and what to do if it shows an error.
@@ -275,6 +299,8 @@ __COMMON_SCRIPT__
       location.assign($("continue").href);
       setTimeout(() => { $("ready").hidden = false; }, 2500);
     } catch (err) {
+      stopped();
+      $("patience").hidden = true;
       $("error").textContent = err.message;
       $("again").hidden = false;
     }

@@ -85,25 +85,43 @@ export const FILES_AT_ONCE = 8;
  * file is a download from GitHub, two or three of a request's 50 calls with the redirects, and a new site has every
  * file to upload.
  */
-export async function uploadAssets(/** @type {WorkerAt} */ { cf, account, at }, release, { most = Infinity } = {}) {
-  const { manifest } = release;
-  const byHash = new Map(manifest.assets.map((a) => [a.hash, a]));
-  const session = await cf.send("POST", `${at}/assets-upload-session`,
-    { manifest: Object.fromEntries(manifest.assets.map((a) => [a.path, { hash: a.hash, size: a.size }])) });
+export async function uploadAssets(/** @type {WorkerAt} */ worker, release, { most = Infinity } = {}) {
+  const session = await assetsSession(worker, release);
   let jwt = session.jwt;
   let done = 0;
-  for (const bucket of session.buckets ?? []) {
+  for (const bucket of session.buckets) {
     if (done >= most) return null;
     done += bucket.length;
-    const form = new FormData();
-    for (const hash of bucket) {
-      const asset = byHash.get(hash);
-      form.append(hash, new File([toBase64(await release.file(asset.sha256))], hash, { type: asset.type }));
-    }
-    const uploaded = await cf.send("POST", `/accounts/${account}/workers/assets/upload?base64=true`, form, { as: session.jwt });
-    jwt = uploaded?.jwt ?? jwt;
+    jwt = (await uploadBucket(worker, release, session.jwt, bucket)) ?? jwt;
   }
   return jwt;
+}
+
+/**
+ * Tells Cloudflare which site files the release has. `buckets`: those it hasn't got (their hashes), in the groups it
+ * wants them uploaded in; `jwt`: what uploading them needs, or, with none to upload, what deploying does.
+ * @returns {Promise<{ jwt: string, buckets: string[][] }>}
+ */
+export async function assetsSession(/** @type {WorkerAt} */ { cf, at }, { manifest }) {
+  const session = await cf.send("POST", `${at}/assets-upload-session`,
+    { manifest: Object.fromEntries(manifest.assets.map((a) => [a.path, { hash: a.hash, size: a.size }])) });
+  return { jwt: session.jwt, buckets: session.buckets ?? [] };
+}
+
+/**
+ * Uploads one of a session's buckets, its files downloaded side by side (a Worker makes at most six calls at once: the
+ * rest wait their turn). Returns the token deploying needs if that was the last of them, or null.
+ */
+export async function uploadBucket(/** @type {WorkerAt} */ { cf, account }, release, sessionJwt, /** @type {string[]} */ bucket) {
+  const files = await Promise.all(bucket.map(async (hash) => {
+    const asset = release.manifest.assets.find((a) => a.hash === hash);
+    if (!asset) throw new Error("That file isn't part of this release.");
+    return new File([toBase64(await release.file(asset.sha256))], hash, { type: asset.type });
+  }));
+  const form = new FormData();
+  for (const file of files) form.append(file.name, file);
+  const uploaded = await cf.send("POST", `/accounts/${account}/workers/assets/upload?base64=true`, form, { as: sessionJwt });
+  return uploaded?.jwt || null;
 }
 
 /**

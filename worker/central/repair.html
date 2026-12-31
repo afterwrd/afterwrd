@@ -78,9 +78,7 @@ __COMMON_SCRIPT__
       const chosen = sites[Number(document.querySelector("input[name=site]:checked").value)];
       const { version, site } = await step("repaircheck", { account: chosen.account, name: chosen.script });
       log("Copying afterwrd " + version + " to your account…");
-      let jwt = null;
-      for (let i = 0; i < 30 && !jwt; i++) ({ jwt } = await step("assets", { account: chosen.account, name: chosen.script, version }));
-      if (!jwt) throw new Error("Couldn't finish uploading afterwrd's site files. Try again in a minute.");
+      const jwt = await copyFiles({ account: chosen.account, name: chosen.script, version });
       log("Putting it back on " + new URL(site).host + "…");
       let group = false;
       if (chosen.group) {

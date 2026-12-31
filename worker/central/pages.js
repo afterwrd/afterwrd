@@ -38,10 +38,21 @@ const STYLES = `<style>
   #log { list-style: none; padding: 0; margin: 16px 0 0; }
   #log li { position: relative; padding-left: 26px; margin: 4px 0; color: var(--muted); }
   #log li::before { content: ""; position: absolute; left: 4px; top: 0.6em; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+  /* The line being worked on turns, so it can be seen to be going; stopped, once something's gone wrong. */
+  #log li:last-child:not(.done, .stopped) { color: var(--text); font-weight: 700; }
+  #log li:last-child:not(.done, .stopped)::before { box-sizing: border-box; left: 0; top: 0.25em; width: 18px; height: 18px; background: none; border: 3px solid var(--border);
+    border-top-color: var(--accent); animation: turn 0.9s linear infinite; }
+  @keyframes turn { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #log li:last-child:not(.done, .stopped)::before { animation-duration: 4s; } }
+  #log progress { display: block; width: 100%; height: 8px; margin: 8px 0 4px; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: var(--sunken); }
+  #log progress::-webkit-progress-bar { background: var(--sunken); }
+  #log progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; transition: width 0.4s; }
+  #log progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
   #log li.done { color: var(--text); }
   #log li.done::before { content: "✓"; background: none; color: var(--moss); top: 0; left: 2px; width: auto; height: auto; font-weight: 800; }
-  #error { color: #ff8070; }
-  #error:empty { display: none; }
+  #error, .error { color: #ff8070; }
+  #error:empty, .error:empty { display: none; }
+  .field label { flex: 1 0 100%; font-weight: 700; }
   .ready { border-top: 1px solid var(--border); margin-top: 18px; padding-top: 8px; }
   .callout { background: var(--raised); border-left: 4px solid var(--accent); border-radius: 12px; padding: 12px 16px; margin: 14px 0; }
   .foot { margin-top: 22px; }
@@ -53,17 +64,47 @@ const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&a
 
 const BRAND = `<p class="brand" aria-label="afterwrd">afterw<svg class="o" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-4.7 14.5L3.8 20l1.2-3.6A8 8 0 0 1 12 4z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>rd</p>`;
 
-// Both pages' scripts start with these: finding things, the progress list, one step (POST /step/<name>), and waiting
-// for a button.
+// Both pages' scripts start with these: finding things, the progress list, one step (POST /step/<name>), copying
+// afterwrd's files with a bar that shows how far it's got, and waiting for a button.
 const COMMON_SCRIPT = `  const $ = (id) => document.getElementById(id);
   const logList = $("log");
   const tick = (li) => { if (li) { li.classList.add("done"); li.textContent = li.textContent.replace(/…$/, ""); } };
+  const stopped = () => logList.lastElementChild?.classList.add("stopped");
   const log = (text) => { tick(logList.lastElementChild); const li = document.createElement("li"); li.textContent = text; logList.append(li); };
   async function step(name, body = {}) {
     const res = await fetch("/step/" + name, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "Something went wrong.");
     return data;
+  }
+  // Three parts at a time, as Cloudflare's own tool does. One that fails is asked for again with whatever's still missing.
+  async function copyFiles(site) {
+    const bar = document.createElement("progress");
+    bar.setAttribute("aria-label", "Files copied");
+    bar.value = 0;
+    logList.lastElementChild.append(bar);
+    for (let round = 0; round < 5; round++) {
+      const { jwt, session, parts } = await step("assets", site);
+      if (jwt) return jwt;
+      const size = (part) => part.reduce((n, bucket) => n + bucket.length, 0);
+      const left = parts.reduce((n, part) => n + size(part), 0);
+      if (!round) bar.max = left;
+      let copied = bar.max - left, deploy = null, worked = 0, problem = null;
+      bar.value = copied;
+      const next = async () => {
+        for (let part = parts.shift(); part; part = parts.shift()) {
+          try {
+            deploy = (await step("files", { ...site, session, part })).jwt || deploy;
+            worked++;
+            bar.value = copied += size(part);
+          } catch (err) { problem = err; }
+        }
+      };
+      await Promise.all([next(), next(), next()]);
+      if (!problem && deploy) return deploy;
+      if (!worked) throw problem;
+    }
+    throw new Error("Couldn't finish uploading afterwrd's site files. Try again in a minute.");
   }
   const waitFor = (button) => new Promise((resolve) => button.addEventListener("click", resolve, { once: true }));`;
 

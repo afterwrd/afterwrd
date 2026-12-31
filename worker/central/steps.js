@@ -1,10 +1,10 @@
 // The installer's steps (central/index.js POST /step/<name>), one request each, given Cloudflare's API with the person's
 // hour of token (`cf`: src/update/cloudflareapi.js). For installing: accounts, name (a workers.dev name, for a new
-// account), check, assets, deploy, ready; for putting a site back as released (/repair), sites, repaircheck, assets, repair, ready; and finish, which index.js
+// account), check, assets, files, deploy, ready; for putting a site back as released (/repair), sites, repaircheck, assets, files, repair, ready; and finish, which index.js
 // answers itself (it drops the token). What either installs is the newest release signed with afterwrd's own key.
 import pkg from "../package.json";
-import { databaseToKeep, deployVersion, FILES_AT_ONCE, GROUP_SECRETS, loadRelease, SITE_SECRETS,
-  turnOnAddress, uploadAssets, workerAt, workerKind, workerSettings } from "../src/update/deploy.js";
+import { assetsSession, databaseToKeep, deployVersion, FILES_AT_ONCE, GROUP_SECRETS, loadRelease, SITE_SECRETS,
+  turnOnAddress, uploadBucket, workerAt, workerKind, workerSettings } from "../src/update/deploy.js";
 import { signedList } from "../src/update/releases.js";
 import { randomHex } from "../src/base/util.js";
 import { isLaterVersion, VERSION_RE } from "../src/base/version.js";
@@ -82,11 +82,33 @@ export const STEPS = {
     return { version: await latestVersion(here), site: siteAddress(here, site, domain) };
   },
 
-  // A few files at a time (jwt null: the page asks again for the rest), so a new site's every file never takes one
-  // request over the 50 calls Cloudflare allows: each is a download from GitHub, two or three calls with its redirects.
+  // Which site files Cloudflare hasn't got yet, shared out into `parts` for the page to have copied (files), a few files
+  // each, so no request goes over the 50 calls Cloudflare allows: each file is a download from GitHub, two or three calls
+  // with its redirects. With none left to copy, `jwt` is what deploying needs.
   async assets(cf, { account, name, version }, here) {
-    await ownAccount(cf, account);
-    return { jwt: await uploadAssets(workerAt(cf, account, siteName(name)), await release(here, version), { most: FILES_AT_ONCE }) };
+    const [, files] = await Promise.all([ownAccount(cf, account), release(here, version)]);
+    const { jwt, buckets } = await assetsSession(workerAt(cf, account, siteName(name)), files);
+    if (!buckets.length) return { jwt };
+    /** @type {string[][][]} */
+    const parts = [];
+    let count = Infinity;
+    for (const bucket of buckets) {
+      if (count >= FILES_AT_ONCE) { parts.push([]); count = 0; }
+      parts[parts.length - 1].push(bucket);
+      count += bucket.length;
+    }
+    return { jwt: null, session: jwt, parts };
+  },
+
+  // One of those parts: its files copied from the release, each checked, to Cloudflare. The page asks for a few parts at
+  // once. `jwt`: what deploying needs, from whichever turns out to be the last, or null.
+  async files(cf, { account, name, version, session, part }, here) {
+    if (typeof session !== "string" || !session || !Array.isArray(part) || !part.every(Array.isArray)) throw new Error("There's nothing to copy. Try again.");
+    const [, files] = await Promise.all([ownAccount(cf, account), release(here, version)]);
+    const worker = workerAt(cf, account, siteName(name));
+    let jwt = null;
+    for (const bucket of part) jwt = (await uploadBucket(worker, files, session, bucket)) ?? jwt;
+    return { jwt };
   },
 
   async deploy(cf, { account, name, version, jwt }, here) {
