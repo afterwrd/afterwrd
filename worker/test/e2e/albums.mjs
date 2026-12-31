@@ -29,7 +29,6 @@ const owner = await person(async (page) => {
   await page.goto(`${BASE}/_auth/setup?code=local-test-setup-code`);
   await page.type("#name", "Alex Owner");
   await Promise.all([page.waitForNavigation(), page.click("#go")]);
-  await Promise.all([page.waitForNavigation(), page.click("#go")]);
   await setUpSigning(page);
 });
 const cookie = async () => (await owner.cookies()).find((c) => c.name === "__Host-session").value;

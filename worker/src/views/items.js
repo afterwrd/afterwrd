@@ -100,7 +100,7 @@ function commenterName(c, name, list, back) {
           ? html`<input type="hidden" name="through" value="${list.askVia.through}">` : html`<input type="hidden" name="group" value="${list.askVia.group}">`}
         <input type="hidden" name="name" value="${name}"><input type="hidden" name="person" value="${c.author}"><input type="hidden" name="back" value="${back}">
         <button>Ask ${name} to be friends</button></form>`;
-  return html`<details class="more who"><summary title="${name}"><strong>${name}</strong></summary><div class="menu">${what}</div></details>`;
+  return html`<details class="more asks"><summary title="${name}"><strong>${name}</strong></summary><div class="menu">${what}</div></details>`;
 }
 
 /** A comment that is shown: its writer's face and name, the words, when, and the menu for what the owner here may do with it. */

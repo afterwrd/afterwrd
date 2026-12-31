@@ -46,7 +46,7 @@ const CLIENT = `
     const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
     try { if (invite && INVITE_RE.test(invite)) sessionStorage.setItem("afterwrd-invite", invite); } catch {}
   };
-  // The very first passkey of a site set up from the installer (setupPage hands on "#setup") goes on to the site's two
+  // The very first passkey of a site set up from the installer (keysPage's "#setup") goes on to the site's two
   // lasting permissions (automatic updates, then friends' checks: auto.js, friendchecks.js), which end at
   // /_admin/setup/done (setupDonePage), which carries on as below. A link made by hand (scripts/owner.mjs) doesn't.
   const afterPasskey = (first) => {
@@ -79,6 +79,21 @@ const CLIENT = `
     }
     return { id: c.id, rawId: enc(c.rawId), type: c.type, response,
              clientExtensionResults: c.getClientExtensionResults(), authenticatorAttachment: c.authenticatorAttachment };
+  }
+
+  // A passkey made on this device, from a device link's token; then on to whatever's next.
+  async function makePasskey(token, fromSetup) {
+    const options = await post("/_auth/register/options", { token });
+    // PRF, where the device has it: a secret this passkey alone can give, which locks the diary (static/diary.js).
+    const credential = await navigator.credentials.create({ publicKey: {
+      ...options, challenge: dec(options.challenge), user: { ...options.user, id: dec(options.user.id) },
+      excludeCredentials: ids(options.excludeCredentials), extensions: { ...options.extensions, prf: {} } } });
+    const { first, signing: owned } = await post("/_auth/register/verify", { token, response: credentialJSON(credential) });
+    // A site's first passkey: next, the recovery code and signing (keysPage), which then carries on as afterPasskey.
+    if (first) return location.replace("/_admin/keys" + (fromSetup ? "#setup" : ""));
+    // The owner signs what they post: a device that already signs lets this one, then one more prompt here (joinPage).
+    if (owned) return location.replace("/_admin/keys/join");
+    afterPasskey(false);
   }
 
   function run(button, action) {
@@ -198,21 +213,7 @@ export function deviceLinkPage(name) {
 fingerprint or PIN. There's no password, and this link only works once.</p>
 <button id="go">Create a passkey</button>
 <p id="error" role="alert"></p>`, `
-  const token = location.pathname.split("/").pop();
-  const fromSetup = location.hash === "#setup";
-  run(document.getElementById("go"), async () => {
-    const options = await post("/_auth/register/options", { token });
-    // PRF, where the device has it: a secret this passkey alone can give, which locks the diary (static/diary.js).
-    const credential = await navigator.credentials.create({ publicKey: {
-      ...options, challenge: dec(options.challenge), user: { ...options.user, id: dec(options.user.id) },
-      excludeCredentials: ids(options.excludeCredentials), extensions: { ...options.extensions, prf: {} } } });
-    const { first, signing: owned } = await post("/_auth/register/verify", { token, response: credentialJSON(credential) });
-    // A site's first passkey: next, the recovery code and signing (keysPage), which then carries on as afterPasskey.
-    if (first) return location.replace("/_admin/keys" + (fromSetup ? "#setup" : ""));
-    // The owner signs what they post: a device that already signs lets this one, then one more prompt here (joinPage).
-    if (owned) return location.replace("/_admin/keys/join");
-    afterPasskey(false);
-  });`);
+  run(document.getElementById("go"), () => makePasskey(location.pathname.split("/").pop(), false));`);
 }
 
 /**
@@ -379,7 +380,7 @@ export function setupPage() {
 <p>Now make a passkey on this device to sign in with: your face, fingerprint or device PIN. There's no password.
 Then you can post, add photos and invite friends.</p>
 <p id="hour-over" class="small" hidden>The installer's one-hour access ends by itself. It kept nothing.</p>
-<button id="go">Continue</button>
+<button id="go">Create my passkey</button>
 <p id="error" role="alert"></p>`, `
   const code = new URLSearchParams(location.search).get("code");
   keepInvite();
@@ -403,11 +404,13 @@ Then you can post, add photos and invite friends.</p>
   if (fromInstaller) document.getElementById("hour-over").hidden = false;
   // Off the address bar and out of history, so an abandoned setup doesn't leave the code lying around.
   history.replaceState(null, "", "/_auth/setup");
+  let made = null;
   run(document.getElementById("go"), async () => {
     const name = document.getElementById("name").value.trim();
     if (!name) throw new Error("Give your name.");
-    const { link } = await post("/_auth/setup", { code, name });
-    location.replace(fromInstaller ? link + "#setup" : link);
+    // The device link setup gives is used here and now. Tried again after a cancelled prompt, it's the same one.
+    if (made?.name !== name) made = { name, token: (await post("/_auth/setup", { code, name })).link.split("/").pop() };
+    await makePasskey(made.token, fromInstaller);
   });`);
 }
 

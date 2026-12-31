@@ -921,14 +921,18 @@ check("…and goes from Ann's copy", siteSql(stateA, `SELECT COUNT(*) AS n FROM 
   const onAnn = `${A}/friend/${bobId}/posts/${post}`;
   await ann.goto(onAnn);
   const named = await ann.$$eval(".comment:not(.gone)", (l) => l.map((c) => ({ name: c.querySelector("strong").textContent,
-    link: c.querySelector(".bubble a.who-link")?.getAttribute("href") ?? null, menu: Boolean(c.querySelector(".bubble details.who")) })));
+    link: c.querySelector(".bubble a.who-link")?.getAttribute("href") ?? null, menu: Boolean(c.querySelector(".bubble details.asks")) })));
   const caraThere = named.find((c) => c.name === "Cara Example");
   check("on a friend's post, a friend-of-a-friend's name opens a menu", caraThere?.menu === true && !caraThere.link, JSON.stringify(named));
   check("…and the friend's own name leads to their page", named.some((c) => c.name === "Bob Example" && c.link === `/friend/${bobId}`), JSON.stringify(named));
-  const caraSel = ".comment:has(details.who summary[title='Cara Example'])";
-  await ann.click(`${caraSel} details.who summary`);
-  check("…offering to ask her", (await ann.$eval(`${caraSel} details.who .menu`, (m) => m.textContent)).includes("Ask Cara Example to be friends"));
-  await Promise.all([ann.waitForNavigation({ timeout: 30_000 }), ann.click(`${caraSel} details.who .menu button`)]);
+  const caraSel = ".comment:has(details.asks summary[title='Cara Example'])";
+  const look = await ann.$eval(`${caraSel} details.asks`, (d) => { const s = getComputedStyle(d), words = getComputedStyle(d.closest(".bubble"));
+    return { background: s.backgroundColor, radius: s.borderRadius, colour: s.color === words.color, size: s.fontSize === words.fontSize }; });
+  check("…which looks like a name, not a face: no coloured circle", look.background === "rgba(0, 0, 0, 0)" && look.radius === "0px" && look.colour && look.size, JSON.stringify(look));
+  await (await ann.$(caraSel)).screenshot({ path: `${process.env.OUT}/commenter-name.png` });
+  await ann.click(`${caraSel} details.asks summary`);
+  check("…offering to ask her", (await ann.$eval(`${caraSel} details.asks .menu`, (m) => m.textContent)).includes("Ask Cara Example to be friends"));
+  await Promise.all([ann.waitForNavigation({ timeout: 30_000 }), ann.click(`${caraSel} details.asks .menu button`)]);
   check("asking keeps Ann on the post, and says so", new URL(ann.url()).pathname === new URL(onAnn).pathname
     && (await ann.$eval("main", (m) => m.textContent)).includes("Asked Cara Example to be friends"), ann.url());
   check("Bob's site passed it on, as an introduction marked asked", siteSql(stateB, "SELECT COUNT(*) AS n FROM passed_on")[0].n === 1
@@ -936,8 +940,8 @@ check("…and goes from Ann's copy", siteSql(stateA, `SELECT COUNT(*) AS n FROM 
   check("Cara's site has Ann's request, from a friend in common", siteSql(stateC, `SELECT via_kind, via_name, approved_at FROM connections WHERE origin = '${A}'`)
     .some((r) => r.via_kind === "friend" && r.via_name === "Bob Example" && r.approved_at === null), JSON.stringify(siteSql(stateC, "SELECT origin, via_kind, via_name FROM connections")));
   await ann.goto(onAnn);
-  await ann.click(`${caraSel} details.who summary`);
-  check("…and Cara's name now says Ann has asked", (await ann.$eval(`${caraSel} details.who .menu`, (m) => m.textContent)).includes("You've asked Cara Example"));
+  await ann.click(`${caraSel} details.asks summary`);
+  check("…and Cara's name now says Ann has asked", (await ann.$eval(`${caraSel} details.asks .menu`, (m) => m.textContent)).includes("You've asked Cara Example"));
   await cara.goto(`${C}/friend`);
   const caraSees = await cara.$eval(".requests", (r) => r.innerText).catch(() => "");
   check("Cara's Friends says why: they're both friends with Bob", caraSees.includes("Ann Example") && caraSees.includes("You're both friends with Bob Example"), caraSees);

@@ -64,7 +64,6 @@ await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2
 await page.goto(`${BASE}/_auth/setup?code=local-test-setup-code`);
 await page.type("#name", "Owner");
 await Promise.all([page.waitForNavigation(), page.click("#go")]);
-await Promise.all([page.waitForNavigation(), page.click("#go")]);
 await setUpSigning(page);
 
 // The mark on the Update button (the first page load fetches the latest version in the background).

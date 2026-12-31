@@ -37,7 +37,6 @@ const standIn = (req) => {
 };
 page.on("request", standIn);
 await Promise.all([page.waitForNavigation(), page.click("#go")]);
-await Promise.all([page.waitForNavigation(), page.click("#go")]);
 await setUpSigning(page, () => page.waitForFunction(() => document.title === "Connecting to Cloudflare · afterwrd", { timeout: 15000 }));
 const asking = await page.$eval("main", (m) => m.textContent.replace(/\s+/g, " "));
 const continueTo = new URL(await page.$eval("a.button", (a) => a.href));

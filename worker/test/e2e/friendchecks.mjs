@@ -150,7 +150,6 @@ async function owner(site, name) {
   await page.goto(`${site}/_auth/setup?code=${SETUP_CODE}`);
   await page.type("#name", name);
   await Promise.all([page.waitForNavigation(), page.click("#go")]);
-  await Promise.all([page.waitForNavigation(), page.click("#go")]);
   await setUpSigning(page);
   return steady(page, prepare);
 }

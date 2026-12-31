@@ -33,7 +33,8 @@ export async function newOwner(browser, errors, site, name, { signing = true, co
   await page.goto(`${site}/_auth/setup?code=${SETUP_CODE}`);
   await page.type("#name", name);
   await Promise.all([page.waitForNavigation(), page.click("#go")]);
-  await Promise.all([page.waitForNavigation(), page.click("#go")]);
+  // On a release before 3.3.1 (upgrade.mjs), the passkey is made on a page of its own.
+  if (new URL(page.url()).pathname.startsWith("/_auth/device/")) await Promise.all([page.waitForNavigation(), page.click("#go")]);
   // Their recovery code, as shown them once, kept with the page for a test that needs it (the diary).
   if (signing) /** @type {any} */ (page).recoveryCode = await setUpSigning(page);
   return page;
