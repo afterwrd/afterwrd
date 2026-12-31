@@ -188,7 +188,10 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `selfcall.js`: a long job's steps as requests to this site's own address, and the key they carry.
 - `switch.js`: making a new version live carefully, and the health checks it waits on.
 - `deploy.js`: installing or updating a Worker through Cloudflare's API; recognising afterwrd's Workers.
-- `cloudflare.js`: Cloudflare's sign-in (OAuth with PKCE) and the tokens it gives.
+- `cloudflare.js`: Cloudflare's sign-in (OAuth with PKCE): the link to its Allow page, and swapping a code for a token.
+- `connectflow.js`: connecting to Cloudflare, one flow for every way of doing it, with the guards all of them need.
+- `hourtoken.js`: the owner's Connect: an hour's token, in a cookie, for updating and groups.
+- `lastinggrant.js`: a lasting permission from Cloudflare: never wider than asked, refreshed one at a time.
 - `releases.js`: the signed list of releases, and checking it.
 - `checks.js`: checking a friend's site: the code and setup it runs.
 - `checkgrant.js`: friends' checks, the site checked: the grant, tokens handed out, what friends' sites said they found.
@@ -592,7 +595,7 @@ offline page. It never makes requests itself, so it can't get round the `Origin`
 These parts are step-by-step flows or protocols, not pages and actions, and are left as they are on purpose:
 
 - `auth.js` (passkeys, sessions, device links) and `recover.js` (getting back in through Cloudflare)
-- `update.js`, `auto.js`, `cloudflare.js`, `groupsites.js`, `deploy.js`: the step-by-step JSON flows for updating
+- `update.js`, `auto.js`, `connectflow.js`, `groupsites.js`, `deploy.js`: the step-by-step JSON flows for updating
   and making sites and groups. `groupsites.js`, `move.js`, `movein.js` and `importer.js` throw `Refusal` for what the owner
   should be told; `update.js` and `cloudflare.js` still throw plain `Error`s with words for the owner, so the flows that
   call them (`groupsites.js`'s handler, `update.js`) still show every message (to do: they become `Refusal`s, and the

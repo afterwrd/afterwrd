@@ -1,7 +1,7 @@
 // Groups, each its own Worker, read from there (membership.js, groupcopies.js): a group's posts, photos and members,
 // making, joining and closing one. Views only draw: they read nothing and change nothing.
 import { nonce } from "../base/nonce.js";
-import { connectLink } from "../update/cloudflare.js";
+import { connectLink } from "../update/hourtoken.js";
 import { closingOf } from "../copies/predicates.js";
 
 import { count } from "./format.js";
@@ -96,7 +96,7 @@ ${unfinished.length > 0 && html`<section class="card" id="unfinished">
 
 /**
  * What a step that changes the owner's Cloudflare account needs: their connection from Connect (an hour's token,
- * cloudflare.js), coming back to `back` once Cloudflare's said yes.
+ * hourtoken.js), coming back to `back` once Cloudflare's said yes.
  */
 function connectField(connected, purpose, back) {
   return connected ? html`<p class="meta">Connected to Cloudflare for the next hour, ${purpose}.</p>`

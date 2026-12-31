@@ -7,7 +7,7 @@
 // The owner, signed in:
 //   GET  /_cloudflare/checks-start    a PKCE secret in a short cookie, and the page before Cloudflare's (or, ?straight=1,
 //                                     just after automatic updates' Allow, straight there), which asks for
-//                                     `offline_access workers-scripts.content_read` only (cloudflare.js allowLink)
+//                                     `offline_access workers-scripts.content_read` only (connectflow.js, as are the next two)
 //   GET  /_cloudflare/checks-done     back through the relay: posts the code to…
 //   POST /_cloudflare/checks-finish   swaps it for a refresh token, kept in the outbox's vault (never in the site's database)
 //   (the owner's buttons, letting it off, and so on: checkadmin.js)
@@ -18,21 +18,31 @@
 //   POST /_p/checked        {type: "Checked", site, version}: it passed
 import { vault } from "../base/objects.js";
 import pkg from "../../package.json";
-import { allowLink, CLIENT_ID, OAUTH_VALUE_RE, exchangeCode, oneRefresh, refreshGrant } from "./cloudflare.js";
-import { allowPage, donePage } from "../views/cloudflare.js";
-import { SETUP_DONE } from "./autoconnect.js";
+import { connectFlow, SETUP_DONE } from "./connectflow.js";
+import { lastingGrant } from "./lastinggrant.js";
 import { TOLD } from "./findings.js";
 import { callFriend } from "../signed/calls.js";
 import { onCloudflare } from "../base/hosting.js";
-import { DAY, htmlResponse, json, now, readCookie, withCookie, readJson } from "../base/util.js";
+import { DAY, json, now, readJson } from "../base/util.js";
 import { jsonSetting, patchSetting, removeSetting, SETTING, setSetting, setSettingIfNone } from "../base/settings.js";
 import { friendSql } from "../copies/predicates.js";
 import { takeLog } from "../base/counted.js";
 
-export const CHECK_SCOPES = "offline_access workers-scripts.content_read";
+// Only ever the read-only permission: anything broader isn't kept, as it would be handed to friends' sites.
+const SCOPES = "offline_access workers-scripts.content_read";
+const grant = lastingGrant({
+  name: "check", scopes: SCOPES,
+  words: {
+    none: "Cloudflare didn't give background access, so friends' sites still can't check yours by themselves. Try again, and leave Background Access ticked.",
+    wider: "Cloudflare gave more access than a check needs, so it wasn't kept. Nothing has changed.",
+  },
+});
+const connect = connectFlow({
+  at: "/_cloudflare/checks-", cookie: "cf_checks", cookiePath: "/_cloudflare", scopes: SCOPES,
+  elsewhere: () => json({ error: "Start from your own site." }, 403),
+  words: { expired: "This has expired. Start again from your Update page.", notThis: "That isn't what this site started. Start again." },
+});
 const GRANT_KEY = SETTING.checkGrant; // settings: {on, since, problem}
-const START_COOKIE = "cf_checks";
-const START_SECONDS = 600;
 const TOKEN_LEFT = 2400; // a token handed out still has at least this long to run (a check takes a few minutes)
 const PER_FRIEND_DAY = 2; // tokens handed to one friend's site a day…
 const ALL_DAY = 12; // …and to all of them
@@ -46,51 +56,31 @@ export const checkGrant = (db) => jsonSetting(db, GRANT_KEY);
 export async function handleChecksConnect(request, env, url) {
   const path = url.pathname.slice("/_cloudflare".length);
   if (request.method === "GET" && path === "/checks-start") {
-    const from = request.headers.get("Sec-Fetch-Site");
-    if (from && from !== "same-origin" && from !== "none") return json({ error: "Start from your own site." }, 403);
-    const { verifier, state, link } = await allowLink(`${url.origin}/_cloudflare/checks-done`, CHECK_SCOPES);
-    // Straight after automatic updates (autoconnect.js), whose page said what both are: on to Cloudflare. During a new site's
-    // setup it ends at SETUP_DONE, allowed or not.
-    const setup = url.searchParams.get("setup") === "1";
-    const cookie = `${START_COOKIE}=${state}.${verifier}${setup ? ".setup" : ""}; Path=/_cloudflare; Max-Age=${START_SECONDS}; HttpOnly; Secure; SameSite=Lax`;
-    if (url.searchParams.get("straight") === "1") return withCookie(Response.redirect(link.toString(), 302), cookie);
-    return withCookie(htmlResponse(allowPage("checks", link, url.host)), cookie);
+    // `straight`: just after automatic updates (autoconnect.js), whose page said what both are, so on to Cloudflare. During
+    // a new site's setup it ends at SETUP_DONE, allowed or not.
+    return connect.start(request, env, url, { kind: "checks", straight: url.searchParams.get("straight") === "1",
+      notes: url.searchParams.get("setup") === "1" ? ["setup"] : [] });
   }
   if (request.method === "GET" && path === "/checks-done") {
-    const setup = (readCookie(request, START_COOKIE) ?? "").endsWith(".setup");
-    return htmlResponse(donePage("/_cloudflare/checks-finish", { carryOn: setup ? SETUP_DONE : null }));
+    return connect.done({ carryOn: connect.notes(request).includes("setup") ? SETUP_DONE : null });
   }
   if (request.method === "POST" && path === "/checks-finish") {
-    const clear = `${START_COOKIE}=; Path=/_cloudflare; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
-    const [state, verifier, setup] = (readCookie(request, START_COOKIE) ?? "").split(".");
-    const body = await readJson(request);
-    if (!state || !verifier) return withCookie(json({ error: "This has expired. Start again from your Update page." }, 400), clear);
-    if (body.state !== state) return withCookie(json({ error: "That isn't what this site started. Start again." }, 400), clear);
-    if (typeof body.code !== "string" || !OAUTH_VALUE_RE.test(body.code)) return withCookie(json({ error: "Cloudflare didn't send a code." }, 400), clear);
+    const { refused, notes, exchange } = await connect.back(request, env, url, await readJson(request));
+    if (refused) return refused;
     try {
-      await letOn(env, await exchangeCode(env, body.code, verifier, url.origin));
+      await letOn(env, await exchange());
     } catch (error) {
-      return withCookie(json({ error: error.message }, 400), clear);
+      return connect.refuse(error.message);
     }
-    return withCookie(json({ back: setup === "setup" ? SETUP_DONE : "/_admin/update#check" }), clear);
+    return connect.cleared(json({ back: notes.includes("setup") ? SETUP_DONE : "/_admin/update#check" }));
   }
   return null;
 }
 
 async function letOn(env, data) {
-  if (typeof data.refresh_token !== "string" || !OAUTH_VALUE_RE.test(data.refresh_token)) {
-    throw new Error("Cloudflare didn't give background access, so friends' sites still can't check yours by themselves. Try again, and leave Background Access ticked.");
-  }
-  // Only ever the read-only grant: anything broader isn't kept, as it would be handed to friends' sites.
-  // Cloudflare always says what it gave; an answer that doesn't isn't trusted.
-  const granted = typeof data.scope === "string" ? data.scope.split(/\s+/).filter(Boolean) : null;
-  if (!granted || granted.some((scope) => !CHECK_SCOPES.split(" ").includes(scope))) {
-    throw new Error("Cloudflare gave more access than a check needs, so it wasn't kept. Nothing has changed.");
-  }
-  const box = vault(env);
-  await box.keepSecret("check_refresh", data.refresh_token);
-  await box.keepSecret("check_client", CLIENT_ID); // renewed with the app it was given to (cloudflare.js grantClient)
-  await box.keepSecret("check_access", null);
+  grant.check(data);
+  await grant.keep(env, data);
+  await vault(env).keepSecret("check_access", null);
   await patchSetting(env.DB, GRANT_KEY, { on: true, since: now(), problem: null }).run();
   await removeSetting(env.DB, ATTEMPTS_KEY).run();
 }
@@ -127,7 +117,7 @@ export const laterChecks = (db) => patchSetting(db, GRANT_KEY, { later: now() })
 
 /** POST /_admin/checks/let-off: forgets the grant (the owner should Revoke it in Cloudflare too). */
 export async function letOff(env) {
-  await vault(env).keepSecret("check_refresh", null);
+  await grant.forget(env);
   await vault(env).keepSecret("check_access", null);
   await patchSetting(env.DB, GRANT_KEY, { on: false, problem: null }).run();
 }
@@ -164,31 +154,21 @@ async function checkAccess(env, origin) {
     try { access = JSON.parse((await box.secret("check_access")) ?? "null"); } catch {}
     return typeof access?.token === "string" && access.until - now() > TOKEN_LEFT ? access : null;
   };
-  // One refresh at a time (cloudflare.js oneRefresh): a second ask meanwhile waits, then takes what the first kept.
-  return (await kept()) ?? oneRefresh(env.DB, "check", async () => (await kept()) ?? refreshCheck(env, origin, box));
-}
-
-/** A new access token from the read-only grant's refresh token (checkAccess, one at a time), kept; or null. */
-async function refreshCheck(env, origin, box) {
-  const refresh = await box.secret("check_refresh");
-  if (!refresh) return null;
-  const got = await refreshGrant(env, origin, refresh, await box.secret("check_client"));
-  if (!got.access) {
-    if (got.refused) {
+  return (await kept()) ?? grant.renew(env, origin, {
+    held: kept, // one asked for while another refresh was going takes what that one kept
+    async renewed({ access, scope, expiresIn }) {
+      // Only read access is ever handed to a friend's site: a refreshed token whose stated scope is any wider isn't
+      // (security review 2026-11 L19), as when the grant was first kept.
+      if (typeof scope === "string" && grant.wider(scope)) return null;
+      const token = { token: access, until: now() + (Number(expiresIn) > 0 ? Math.min(Number(expiresIn), 3600) : 3600) };
+      await box.keepSecret("check_access", JSON.stringify(token));
+      return token;
+    },
+    async refused() {
       await letOff(env);
       await patchSetting(env.DB, GRANT_KEY, { problem: "Cloudflare no longer allows it (it may have been removed under Connected Applications)." }).run();
-    }
-    return null;
-  }
-  // The new refresh token first: the old one may not work again.
-  if (got.refresh) await box.keepSecret("check_refresh", got.refresh);
-  // Only read access is ever handed to a friend's site: a refreshed token whose stated scope is any wider isn't
-  // (security review 2026-11 L19), as when the grant was first kept.
-  const granted = typeof got.scope === "string" ? got.scope.split(/\s+/).filter(Boolean) : null;
-  if (granted && granted.some((scope) => !CHECK_SCOPES.split(" ").includes(scope))) return null;
-  const access = { token: got.access, until: now() + (Number(got.expiresIn) > 0 ? Math.min(Number(got.expiresIn), 3600) : 3600) };
-  await box.keepSecret("check_access", JSON.stringify(access));
-  return access;
+    },
+  });
 }
 
 /** After an update: two friends, picked at random, are asked to check soon. Best effort. */

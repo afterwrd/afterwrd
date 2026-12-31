@@ -4217,7 +4217,7 @@ What each return path asks for:
 | `/_cloudflare/checks-done` | `offline_access workers-scripts.content_read` | as above (11.4) |
 | `/_auth/recover/done` | `workers-scripts.edit` | nothing: used once, to prove the owner can change the site's Worker |
 
-Source: `src/update/cloudflare.js` `allowLink`, `exchangeCode`, `refreshGrant`; `src/views/cloudflare.js`; `src/update/autoconnect.js`, `src/update/checkgrant.js`
+Source: `src/update/connectflow.js`, `src/update/cloudflare.js` `allowLink`, `exchangeCode`, `src/update/lastinggrant.js`; `src/views/cloudflare.js`; `src/update/autoconnect.js`, `src/update/checkgrant.js`
 `handleChecksConnect`, `src/owner/recover.js`; `installer/connect.html`.
 
 ### 11.4 Automatic checks

@@ -209,7 +209,7 @@ github.close();
     globalThis.fetch = realFetch;
   }
 }
-// --- which sign-in app a lasting permission is renewed with (cloudflare.js) -------------------------------------------
+// --- which sign-in app a lasting permission is renewed with (lastinggrant.js) -------------------------------------------
 const first = EARLIER_CLIENTS[0] ?? CLIENT_ID;
 check("a permission given through this release's sign-in app is renewed with it", grantClient(CLIENT_ID) === CLIENT_ID);
 check("one given through an earlier app is renewed with that app", EARLIER_CLIENTS.every((c) => grantClient(c) === c));

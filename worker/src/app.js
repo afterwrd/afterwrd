@@ -13,7 +13,7 @@ import { handleAdmin } from "./owner/admin.js";
 import { renderArchive } from "./pages/routes.js";
 import { currentUser } from "./owner/session.js";
 import { handleAuth } from "./owner/auth.js";
-import { handleCloudflare } from "./update/cloudflare.js";
+import { handleCloudflare } from "./update/hourtoken.js";
 import { handleConnectLink } from "./friends/connect.js";
 import { handleGroupApi, handleJoinLink } from "./groupsite/groups.js";
 import { HASH_RE } from "./base/media.js";
@@ -258,7 +258,7 @@ async function ownerRoute(request, env, url, user, work) {
     if (onward) return onwardPage(onward);
   }
   if (url.pathname === "/_admin" || url.pathname.startsWith("/_admin/")) return handleAdmin(request, env, url, user);
-  // Connecting to Cloudflare, for updating and groups (an hour's token in a cookie; cloudflare.js).
+  // Connecting to Cloudflare, for updating and groups (an hour's token in a cookie; hourtoken.js).
   // Background access for automatic updates is a Connect of its own (autoconnect.js).
   if (url.pathname.startsWith("/_cloudflare/auto-")) return (await handleAutoConnect(request, env, url)) ?? new Response("Not found", { status: 404 });
   // So is the read-only access friends' sites check this one with (friendchecks.js).

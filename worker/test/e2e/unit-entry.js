@@ -19,7 +19,9 @@ export { TABS } from "../../public/static/onward.js";
 export { attempt, background } from "../../src/base/errors.js";
 export { handleBlocks } from "../../src/friends/blocks.js";
 export { handleMutes } from "../../src/friends/mutes.js";
-export { CLIENT_ID, EARLIER_CLIENTS, grantClient } from "../../src/update/cloudflare.js";
+export { CLIENT_ID } from "../../src/update/cloudflare.js";
+export { EARLIER_CLIENTS, grantClient, lastingGrant } from "../../src/update/lastinggrant.js";
+export { connectFlow } from "../../src/update/connectflow.js";
 export { noteAddress, selfHosted } from "../../src/base/hosting.js";
 export { D1_BINDING, databaseToKeep, GROUP_SECRETS, ownSecrets, releaseMetadata, SITE_BINDINGS, SITE_SECRETS, workerKind } from "../../src/update/deploy.js";
 // What keys.mjs tests (afterwrd 2).

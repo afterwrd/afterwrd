@@ -2,7 +2,7 @@
 // and friends' sites checking this one. The page is a list of sections, each drawn by a function named for it; what
 // the newest release means for this site (automatic updates will install it, or by hand) is decided in releasePart.
 import { nonce } from "../base/nonce.js";
-import { connectLink } from "../update/cloudflare.js";
+import { connectLink } from "../update/hourtoken.js";
 import { friendChecksCard } from "./checks.js";
 import { shortDay as day } from "./format.js";
 import { dataScript, html } from "./html.js";

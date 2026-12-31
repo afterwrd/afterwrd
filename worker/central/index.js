@@ -18,7 +18,7 @@
 // signed and every file checked against that manifest (src/update/deploy.js), so GitHub alone can't choose what new sites
 // get. Revoking in Cloudflare doesn't end a token already given, so the hour is the real limit: "Check your install"
 // (afterwrd.app/check/) and a friend's check (src/update/checks.js) are the second key.
-import { CLIENT_ID, OAUTH_VALUE_RE, exchangeCode, pkce, SCOPES } from "../src/update/cloudflare.js";
+import { authorizeLink, exchangeCode, fromHere, OAUTH_VALUE_RE, pkce, SCOPES, tokenSeconds } from "../src/update/cloudflare.js";
 import { useApiBase } from "../src/update/deploy.js";
 import { readCookie, withCookie } from "../src/base/util.js";
 import { installPage, repairPage } from "./pages.js";
@@ -27,7 +27,6 @@ import { newestSigned, STEPS } from "./steps.js";
 import { testingHere } from "../src/base/testing.js";
 
 const HOME = "https://install.afterwrd.app";
-const AUTHORIZE = "https://dash.cloudflare.com/oauth2/auth";
 const START = "__Host-install_start";
 const TOKEN = "__Host-install_token";
 const ERRORS = {
@@ -105,17 +104,9 @@ async function connect(request, { home, url }) {
   const purpose = url.searchParams.get("for") === "repair" ? "repair" : "install";
   // Only from this page, afterwrd.app's Install button (the same site: afterwrd.app and its subdomains, which are
   // all afterwrd's), or typed in. A connection started from anywhere else would end in the steps running by themselves.
-  const from = request.headers.get("Sec-Fetch-Site");
-  if (from && !["same-origin", "same-site", "none"].includes(from)) return new Response("Start from install.afterwrd.app.", { status: 403 });
+  if (!fromHere(request, ["same-site"])) return new Response("Start from install.afterwrd.app.", { status: 403 });
   const { verifier, state, challenge } = await pkce();
-  const auth = new URL(AUTHORIZE);
-  auth.searchParams.set("response_type", "code");
-  auth.searchParams.set("client_id", CLIENT_ID);
-  auth.searchParams.set("redirect_uri", `${home}/done`);
-  auth.searchParams.set("scope", SCOPES);
-  auth.searchParams.set("state", state);
-  auth.searchParams.set("code_challenge", challenge);
-  auth.searchParams.set("code_challenge_method", "S256");
+  const auth = authorizeLink({ to: `${home}/done`, scope: SCOPES, state, challenge });
   // Lax, so it comes back with the browser from Cloudflare.
   return withCookie(Response.redirect(auth.toString(), 302), `${START}=${state}.${verifier}.${purpose}; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax`);
 }
@@ -137,7 +128,6 @@ async function done(request, { url, env, home }) {
   } catch {
     return back("failed");
   }
-  const seconds = Math.max(60, Math.min(Number(data.expires_in) || 3600, 3600) - 60);
   // On from here with a page of our own rather than a redirect: the browser arrived from Cloudflare's site, so a
   // redirect would count as coming from there and the token's cookie (SameSite=Strict, so that a link on another site
   // can never set the steps running) wouldn't be sent. Moving on from this page counts as coming from here.
@@ -145,7 +135,7 @@ async function done(request, { url, env, home }) {
 <title>Connected</title><style>body{margin:0;padding:24px;background:#16201b;color:#ede6da;font:16px/1.5 system-ui,sans-serif}a{color:#ffab73}</style>
 <p>Connected to Cloudflare. <a id="on" href="${page_}?go=1">Carry on</a></p>
 <script>location.replace("${page_}?go=1");</script>`, { headers: { "Content-Type": "text/html; charset=utf-8" } }), clear(START, "Lax"));
-  return withCookie(ready, `${TOKEN}=${data.access_token}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Strict`);
+  return withCookie(ready, `${TOKEN}=${data.access_token}; Path=/; Max-Age=${tokenSeconds(data)}; HttpOnly; Secure; SameSite=Strict`);
 }
 
 const clear = (name, sameSite) => `${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=${sameSite}`;

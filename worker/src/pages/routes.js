@@ -7,7 +7,7 @@
 // download, Posts, Photos, Memories), posts.js (a post's own page, the owner's or a friend's), home.js (Home,
 // Notifications, Help), friends.js and groups.js (with Events); what they share is in data.js.
 import { audienceChoices } from "../friends/audiences.js";
-import { connectedToken } from "../update/cloudflare.js";
+import { connectedToken } from "../update/hourtoken.js";
 import { newCount } from "./notifications.js";
 import { profilePictures } from "../owner/owner.js";
 import { waitingRelease } from "../update/latest.js";
@@ -49,7 +49,7 @@ const views = { ...archiveViews, ...homeViews, ...friendViews, ...groupViews, ..
  * @property {any} user the signed-in owner (session.js currentUser)
  * @property {any} work the request's waitUntil, for work after the answer (later.js)
  * @property {string} zone where the reader is, as near as Cloudflare can tell
- * @property {boolean} connected an hour's Cloudflare token from Connect (cloudflare.js), for groups
+ * @property {boolean} connected an hour's Cloudflare token from Connect (hourtoken.js), for groups
  * @property {boolean} fromElsewhere opened from a link on another site (security review 2026-12 K2)
  * @property {Promise<string[]>} chosen the sections published from Facebook: `await ctx.chosen`
  */

@@ -1,6 +1,6 @@
 // Starting a group: this site makes the group its own Worker in the owner's Cloudflare account, with its own database,
 // running this same afterwrd release in group mode (groups.js), at <name>.<their subdomain>.workers.dev. It needs the
-// owner's Cloudflare connection (cloudflare.js: an hour's token from Connect).
+// owner's Cloudflare connection (hourtoken.js: an hour's token from Connect).
 // Each step is its own request (the free plan allows 50 calls out per request), driven by the page (views/groups.js):
 //   POST /_groups/create/check    {name} -> {account, script}: the account, and a free name for the Worker
 //   POST /_groups/create/assets   {account, script} -> {jwt}: the release's site files
@@ -16,7 +16,7 @@
 //                                 is asked to empty itself, then its Worker and database go
 // Updating groups to this site's version is on the Update page (update.js), with the same connection.
 import pkg from "../../package.json";
-import { tokenFor } from "../update/cloudflare.js";
+import { tokenFor } from "../update/hourtoken.js";
 import { api, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, uploadAssets, whereAmI, workerSettings } from "../update/deploy.js";
 import { forgetGroup, groupGoneHere } from "./membership.js";
 import { callFriend } from "../signed/calls.js";

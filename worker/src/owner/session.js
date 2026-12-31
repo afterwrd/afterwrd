@@ -59,7 +59,7 @@ export async function logout(request, env) {
   }
   const response = htmlResponse(messagePage("You've signed out.", { href: "/_auth/login", label: "Sign in again" }));
   response.headers.append("Set-Cookie", `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
-  // Nor should an hour's Cloudflare connection (cloudflare.js), for browsers that don't clear cookies below.
+  // Nor should an hour's Cloudflare connection (hourtoken.js), for browsers that don't clear cookies below.
   response.headers.append("Set-Cookie", "cf_token=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict");
   // Photos are cached for a long time; on a shared computer they shouldn't outlive the session.
   // And "storage": anything kept in this browser for the site, a service worker it didn't make included (security

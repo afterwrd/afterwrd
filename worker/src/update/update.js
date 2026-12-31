@@ -1,5 +1,5 @@
 // The owner's Update page: installs a newer afterwrd release over this one, keeping the database, photos and
-// secrets. It works with a one-hour token from Cloudflare's own sign-in (cloudflare.js: Connect, press Allow).
+// secrets. It works with a one-hour token from Cloudflare's own sign-in (hourtoken.js: Connect, press Allow).
 // Nothing is kept afterwards.
 //   GET  /_admin/update            the page: this version, and the latest release (with its notes) if it's newer
 //   GET  /_admin/update/version    this version, for the page to see when the update has taken over
@@ -22,7 +22,7 @@
 // Releases come from the GitHub repository in package.json (afterwrd.releases). Every file is checked against
 // the release's manifest; as with installing, trust rests on that repository.
 import pkg from "../../package.json";
-import { connectedToken, tokenFor } from "./cloudflare.js";
+import { connectedToken, tokenFor } from "./hourtoken.js";
 import { noteOwnUpload } from "./fingerprints.js";
 import { api, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, ownSecrets, stageVersion, uploadAssets, workerKind } from "./deploy.js";
 import { recovering } from "../owner/recover.js";

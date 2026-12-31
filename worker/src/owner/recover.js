@@ -4,7 +4,7 @@
 // check is given read access (checks.js), and a code someone was talked into allowing for that must never open this.
 //   GET  /_auth/recover            what happens, and a button
 //   GET  /_auth/recover/start      a fresh PKCE secret and state in a short cookie, and the page before Cloudflare's,
-//                                  which asks for an hour's access to change Workers (cloudflare.js allowLink)
+//                                  which asks for an hour's access to change Workers (connectflow.js)
 //   GET  /_auth/recover/done#code=…&state=…  back from the relay: a tiny page posts the code to…
 //   POST /_auth/recover/finish {code, state}  swaps the code for the token; finds this site's own Worker in the
 //                                  account whose workers.dev name is this address's, serving the version answering
@@ -15,62 +15,51 @@
 // The token is used for those few calls and then dropped. Anyone can start this (and learn its PKCE secret, as it's in
 // the cookie they're given), which is why the proof has to be a change, not a read.
 import { createDeviceLink, DEVICE_LINK_SECONDS, signedOutStatements } from "./devices.js";
-import { macOf, macOk } from "./challenge.js";
 import { releaseLock, takeLock } from "../update/autostate.js";
 import { cloudflareReader } from "../update/cloudflare.js";
-import { allowLink, OAUTH_VALUE_RE, exchangeCode } from "../update/cloudflare.js";
-import { allowPage, donePage } from "../views/cloudflare.js";
+import { connectFlow } from "../update/connectflow.js";
 import { switchTo, useApiBase } from "../update/deploy.js";
-import { DAY, htmlResponse, json, now, readCookie, sha256Hex, withCookie } from "../base/util.js";
+import { DAY, htmlResponse, json, now, sha256Hex } from "../base/util.js";
 import { recoverPage } from "../views/pages.js";
 import { getSetting, removeSetting, SETTING, setSetting } from "../base/settings.js";
 import { standIn } from "../base/testing.js";
 
-const COOKIE = "__Host-recover";
-const COOKIE_SECONDS = 600;
-const CLEAR = `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+// What recovery asks Cloudflare for: an hour's access to change Workers, never read-only, as anyone can start it and the
+// proof has to be a change (above).
+const connect = connectFlow({
+  at: "/_auth/recover/", cookie: "__Host-recover", scopes: "workers-scripts.edit",
+  // Signed by this site, so finish knows it started it before writing anything or taking the update lock (security
+  // review 2026-11 L15).
+  seal: "recover",
+  elsewhere: () => htmlResponse(recoverPage(), 403),
+  words: { expired: "This has expired. Start again from the sign-in page.",
+    notThis: "That isn't the one this page started. Start again from the sign-in page." },
+});
 const MOST_ACCOUNTS = 10; // each is one or two of the 50 outside calls a request may make
 
 /** The steps under /_auth/recover; null for any other path. POSTs have had their Origin checked (auth.js). */
 export async function handleRecover(request, env, url, body, signedIn) {
   const path = url.pathname.slice("/_auth/recover".length);
   if (request.method === "GET" && path === "") return signedIn ? Response.redirect(`${url.origin}/`, 302) : htmlResponse(recoverPage());
-  if (request.method === "GET" && path === "/done") return htmlResponse(donePage("/_auth/recover/finish"));
-  if (request.method === "GET" && path === "/start") return start(request, env, url);
+  if (request.method === "GET" && path === "/done") return connect.done();
+  // A link, not a form: the site's pages may only send forms to the site itself (index.js, form-action), and this goes on
+  // to Cloudflare.
+  if (request.method === "GET" && path === "/start") return connect.start(request, env, url, { kind: "recover" });
   if (request.method === "POST" && path === "/finish") return finish(request, env, url, body);
   return null;
 }
 
-// What recovery asks Cloudflare for: an hour's access to change Workers, never read-only, as anyone can start it and the
-// proof has to be a change (above).
-const RECOVER_SCOPES = "workers-scripts.edit";
-
-// A link, not a form: the site's pages may only send forms to the site itself (index.js, form-action), and this goes
-// on to Cloudflare. Only from this site's own page (or typed in), as cloudflare.js's start.
-async function start(request, env, url) {
-  const from = request.headers.get("Sec-Fetch-Site");
-  if (from && from !== "same-origin" && from !== "none") return htmlResponse(recoverPage(), 403);
-  const { verifier, state, link } = await allowLink(`${url.origin}/_auth/recover/done`, RECOVER_SCOPES);
-  // Lax, so the cookie comes along when the relay page sends the browser back here. Signed by this site, so finish
-  // knows it started it before writing anything or taking the update lock (security review 2026-11 L15).
-  const mac = await macOf(env, `recover.${state}.${verifier}`);
-  return withCookie(htmlResponse(allowPage("recover", link, url.host)),
-    `${COOKIE}=${state}.${verifier}.${mac}; Path=/; Max-Age=${COOKIE_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
-}
-
 async function finish(request, env, url, body) {
-  const [state, verifier, mac] = (readCookie(request, COOKIE) ?? "").split(".");
-  const fail = (error, status = 400) => withCookie(json({ error }, status), CLEAR);
-  if (!state || !verifier || !mac || !(await macOk(env, `recover.${state}.${verifier}`, mac))) return fail("This has expired. Start again from the sign-in page.");
-  if (typeof body.state !== "string" || body.state !== state) return fail("That isn't the one this page started. Start again from the sign-in page.");
-  if (typeof body.code !== "string" || !OAUTH_VALUE_RE.test(body.code)) return fail("Cloudflare didn't send a code.");
+  const { refused, exchange } = await connect.back(request, env, url, body);
+  if (refused) return refused;
+  const fail = connect.refuse;
   const owner = await env.DB.prepare("SELECT id FROM users LIMIT 1").first();
   if (!owner) return fail("This site hasn't been set up yet: use the setup link from the installer.", 409);
   // The code swapped for a token first: anyone can start this, so nothing's written, and the update lock isn't taken,
   // for a code Cloudflare doesn't take (security review 2026-12 S-1).
   let token;
   try {
-    token = (await exchangeCode(env, body.code, verifier, url.origin)).access_token;
+    token = (await exchange()).access_token;
   } catch (error) {
     return fail(`Couldn't finish: ${String(error.message).slice(0, 300)} Try again.`);
   }
@@ -100,7 +89,7 @@ async function finish(request, env, url, body) {
     env.DB.prepare("DELETE FROM device_links WHERE user_id = ? AND used_at IS NULL AND token_hash != ?").bind(owner.id, hash),
     setSetting(env.DB, SETTING.recovering, JSON.stringify({ link: hash, at: now(), until: now() + DEVICE_LINK_SECONDS })),
   ]);
-  return withCookie(json({ back: new URL(link).pathname }), CLEAR);
+  return connect.cleared(json({ back: new URL(link).pathname }));
 }
 
 /**
