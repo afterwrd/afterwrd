@@ -205,8 +205,8 @@ Once it's installed, nothing needs the terminal:
 - **Moving your site** to a new address (one on your own server, say) keeps who you are. On the new site, *Import* →
   *Bring everything over* asks to move your identity there; you agree on your old site, and after 7 days (you can
   cancel until then) your Download everything zip brings your posts, comments and friends in, every post checked on
-  the way. Friends' sites follow you to the new address, and your old site says where you've gone. Groups don't come:
-  join them again from the new site.
+  the way. Friends' sites follow you to the new address, and your old site says where you've gone. Groups you're
+  in come with you, and follow you here once they see your change of address. A group you made stays on its own site.
 - **Friends** (the owner's alone) is one list: friends on afterwrd first, each with their posts and photos, then
   everyone from the Facebook download, marked *on afterwrd*, *invited*, or with an *Invite* button. Invite makes a
   friend link for that person (it lasts 30 days) and a message to send; when it's used you'll see who the invite

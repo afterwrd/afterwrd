@@ -271,6 +271,8 @@ const hosting = siteSql(stateA, "SELECT value FROM settings WHERE key = 'hosting
 check("no keys in it", !rowsText.includes(hosting) && !rowsText.includes("hosting_key") && !rowsText.includes("challenge_key") && !rowsText.includes("media_key"));
 await ann2.goto(`${C}/_admin/import/move`);
 check("C says the identity has moved, and offers the zip", Boolean(await ann2.$("#moved-here")) && Boolean(await ann2.$("#zip")));
+check("…saying her groups come too, and one she made stays on its own site", (await ann2.$eval("#everything", (s) => s.textContent.replace(/\s+/g, " ")))
+  .includes("Groups you're in come with you, and follow you here once they see your change of address. A group you made stays on its own site."));
 
 const older = altered(zip, "older", "site/about.json", (a) => ({ ...a, database: "0001_schema.sql", version: "0.17.0" }));
 const olderProblem = await move(ann2, older);

@@ -171,8 +171,8 @@ ${ready && html`<section id="everything">
   <li>Choose that zip file here.</li>
 </ol>
 <p class="meta">Only a new site can take a move: one with nothing posted, imported or connected yet.</p>
-<p class="meta"><strong>Groups don't come with it.</strong> Ask your groups to invite this site once you've moved. Your old
-site stays, saying where you've gone, until you delete it.</p>
+<p class="meta">Groups you're in come with you, and follow you here once they see your change of address. A group you made
+stays on its own site. Your old site stays, saying where you've gone, until you delete it.</p>
 <p class="meta"><strong>Only move your own download.</strong> Whatever is in the zip becomes this site's, comments
 in friends' names included (though any signed by them must check), so a file someone sent you could put words in
 other people's mouths.</p>
