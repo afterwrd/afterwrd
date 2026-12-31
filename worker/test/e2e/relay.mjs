@@ -113,8 +113,38 @@ await refused("…or under a workers.dev address's own subdomain", stateFor("htt
 await refused("…or that isn't base64 at all", stateFor(null, "a"));
 await refused("…or a state with nothing to say where", `${"r".repeat(32)}~`);
 
+// --- a friend's invite, on to the visitor's own site (/invite/) ----------------------------------------------------------
+{
+  const invite = `https://ann.example.org/_connect/${"k7mq2xrp4t"}${"-".repeat(30)}`;
+  const open = async (more = {}) => {
+    backAt = null;
+    await page.goto("about:blank"); // a new hash alone wouldn't load the page again
+    await page.goto(`https://afterwrd.app/invite/#${new URLSearchParams({ invite, name: "Ann Example", ...more })}`)
+      .catch((e) => { if (!/ERR_ABORTED|detached|destroyed/i.test(e.message)) throw e; });
+  };
+  const arrived = (site) => backAt?.origin === site && backAt.pathname === "/_admin/connections/new" && backAt.searchParams.get("link") === invite && backAt.searchParams.get("name") === "Ann Example";
+  await open();
+  check("an invite goes straight on to the site this browser last connected", await handedOver() && arrived(NEW), backAt?.href);
+  await open({ choose: "1" });
+  check("…or asks which, when that's wanted", await stayed() && await shown("#ask"));
+  await page.type("#site", "not a site");
+  await page.click("#ask button");
+  check("something that isn't an address is said so", await stayed() && (await words("#error")).includes("doesn't look like"));
+  await page.$eval("#site", (i) => { i.value = ""; });
+  await page.type("#site", "dan-example");
+  await Promise.all([handedOver(), page.click("#ask button")]);
+  check("just a name is enough", arrived("https://afterwrd.dan-example.workers.dev"), backAt?.href);
+  await open();
+  check("…and it's remembered for the next", await handedOver() && arrived("https://afterwrd.dan-example.workers.dev"), backAt?.href);
+  await back("https://afterwrd.dan-example.workers.dev/_cloudflare/done");
+  check("…but isn't trusted with a Cloudflare answer for having been typed there", await stayed() && await shown("#send"));
+  await open({ invite: "https://evil.example/_admin/export" });
+  check("anything but an invite goes nowhere", await stayed() && !(await shown("#ask")) && (await words("#status")).includes("Open the invite again"));
+  check("the server never sees the invite: it's all after the #", served.filter((p) => p.path === "/invite/").length === 4 && served.every((p) => !p.path.includes("_connect")));
+}
+
 check("afterwrd.app's Connect page comes from the installer's Worker, its script allowed only by the answer's nonce",
-  served.length > 0 && served.every((p) => p.path !== "/connect/" || (p.status === 200 && /script-src 'nonce-[\w-]{24}'/.test(p.policy ?? ""))),
+  served.length > 0 && served.every((p) => !["/connect/", "/invite/"].includes(p.path) || (p.status === 200 && /script-src 'nonce-[\w-]{24}'/.test(p.policy ?? ""))),
   JSON.stringify(served.slice(0, 2)));
 check("no script errors", errors.length === 0, errors.join(" | "));
 await finish(browser);

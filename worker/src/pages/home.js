@@ -170,6 +170,8 @@ async function homeNotices(ctx) {
     // Someone asking to be friends: approved (or not) from Home in one tap, as well as from Friends.
     asking: all(db, `SELECT id, origin, name, identity, invited_as, via_kind, via_name FROM connections WHERE ${friendAskingSql()}
       ORDER BY connected_at DESC LIMIT 3`),
+    // Whoever has used an invite of the owner's since they last looked: friends already, so Home says who (connect.js).
+    newFriends: all(db, `SELECT id, origin, name FROM connections WHERE ${friendSql()} AND via_kind = 'invite' ORDER BY connected_at DESC LIMIT 5`),
     // Friends introducing the owner to someone: asked (or not) from Home too (connect.js).
     introductions: introductionsToShow(db, { limit: 3 }).all().then((r) => r.results),
     recovered: recoveredHere(db, ctx.user), // got back in through Cloudflare, on this device (recover.js)

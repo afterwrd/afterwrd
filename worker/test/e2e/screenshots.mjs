@@ -5,7 +5,7 @@
 //   node screenshots.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>   (npm run test:e2e -- screenshots)
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { GROUP_KEY, launch, letInto, settled, SETUP_CODE, setUpSigning, startSignedGroup } from "./helpers.mjs";
+import { GROUP_KEY, launch, letInto, makeInvite, settled, SETUP_CODE, setUpSigning, startSignedGroup } from "./helpers.mjs";
 const WORKER = fileURLToPath(new URL("../../", import.meta.url));
 const OUT = process.env.OUT ?? fileURLToPath(new URL("./out/", import.meta.url));
 const SHOTS = `${WORKER}../docs/screenshots`;
@@ -128,16 +128,10 @@ async function compose(page, site, words, files = []) {
 }
 async function connect(host, hostSite, guest, guestSite) {
   await host.goto(`${hostSite}/_admin/connections`);
-  await host.click("#make");
-  await host.waitForSelector("#link:not([hidden])");
-  const link = await host.$eval("#link-url", (i) => i.value);
-  await guest.goto(link);
-  await guest.$eval("#site", (f) => { f.closest("details").open = true; });
-  await guest.type("#site input", guestSite);
-  await Promise.all([guest.waitForNavigation(), guest.click("#site button")]);
+  const link = await makeInvite(host);
+  await guest.goto(`${guestSite}/_admin/connections/new?link=${encodeURIComponent(link)}`);
   await Promise.all([guest.waitForNavigation({ timeout: 30_000 }), guest.click("#go")]);
   await host.goto(`${hostSite}/friend`);
-  await Promise.all([host.waitForNavigation(), host.click('.requests button[formaction$="/approve"]')]);
 }
 async function commentOnFirst(page, selector, words) {
   // Comments are behind each post's "Comments" button, opened in place (ui/threads.js).

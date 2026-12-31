@@ -1,5 +1,5 @@
-// Two afterwrd sites on this computer (A on 8787, B on 8788), each with its own owner: connect them with a
-// Connect link (Ann approves the request), see each other's new posts in Feed, comment across sites, delete, and
+// Two afterwrd sites on this computer (A on 8787, B on 8788), each with its own owner: connect them with
+// an invite (Ann's yes), see each other's new posts in Feed, comment across sites, delete, and
 // disconnect. Then Ann invites Facebook friends: a forwarded invite is declined, the right person approved and linked.
 //   node feed.mjs <zip> <fixtures dir> <A state dir> <B state dir> <C state dir>   (C, on 8789, plays a third site)
 // Sections, in order, each starting with a "// --- " line (later ones lean on what earlier ones left, such as Bob's
@@ -78,51 +78,70 @@ check("empty Feed explains adding friends", (await ann.$eval("main", (m) => m.te
 // Ann makes a Connect link; Bob opens it, gives his site, and confirms there.
 await ann.goto(`${A}/_admin/connections`);
 await ann.click("#make");
-await ann.waitForSelector("#link:not([hidden])");
-const link = await ann.$eval("#link-url", (i) => i.value);
-check("friend link made, with a message to send", /^http:\/\/localhost:8787\/_connect\/[\w-]{40,}$/.test(link)
-  && (await ann.$eval("#link-message", (t) => t.value)).endsWith(link), link.slice(0, 50) + "…");
+await ann.waitForSelector("#invite:not([hidden])");
+const message = await ann.$eval("#invite-message", (t) => t.value);
+const link = message.split(" ").at(-1);
+const spoken = await ann.$eval("#invite-code", (c) => c.textContent);
+check("an invite is a short message ending in a short link", /^Be friends with me on afterwrd: http:\/\/localhost:8787\/f\/[a-z2-9]{10}$/.test(message), message);
+check("…with the same code to type, and a QR code to point a camera at", /^localhost:8787 [a-z2-9]{5}-[a-z2-9]{5}$/.test(spoken)
+  && spoken.split(" ")[1].replace("-", "") === link.split("/f/")[1] && Boolean(await ann.$("#invite-qr svg")), spoken);
+await ann.screenshot({ path: `${OUT}/connections.png`, fullPage: true });
 
 const stranger = await (await browser.createBrowserContext()).newPage();
 await stranger.goto(link);
-check("link opens a welcome naming Ann, without signing in", (await stranger.$eval("h1", (h) => h.textContent)) === "Ann Example would like to be friends");
-check("…which tells someone with a site to copy the link into their own, with a button for it, the address box folded away",
-  (await stranger.$eval("main", (m) => m.textContent)).includes("paste it into Add a friend") && (await stranger.$("#copy-link")) !== null
-  && await stranger.$eval("#site", (f) => !f.closest("details").open));
-check("the message says the same", (await ann.$eval("#link-message", (t) => t.value)).includes("paste it into Add a friend on your site"));
-// Bob pastes it into Add a friend on his own site: the box comes first there.
-await bob.goto(`${B}/_admin/connections`);
-check("Add a friend starts with the box for a friend's link", (await bob.$eval("main h2", (h) => h.textContent)) === "Got a link from a friend?");
-await bob.type("#paste input[name=link]", link);
-await Promise.all([bob.waitForNavigation(), bob.click("#paste button:not([type=button])")]);
-check("Bob is sent to his own site to confirm", bob.url().startsWith(`${B}/_admin/connections/new?link=`)
-  && (await bob.$eval("h1", (h) => h.textContent)) === "Add Ann Example as a friend?");
-await Promise.all([bob.waitForNavigation({ timeout: 30_000 }), bob.click("#go")]);
-check("confirming connects and opens Bob's Home", new URL(bob.url()).pathname === "/", bob.url());
+check("the link opens a page naming Ann, without signing in", (await stranger.$eval("h1", (h) => h.textContent)) === "Ann Example would like to be friends");
+const have = new URL(await stranger.$eval("#have", (a) => a.href));
+const inside = new URLSearchParams(have.hash.slice(1));
+check("…\"I have a site\" goes by way of afterwrd.app, with the invite after the # in the form older sites take", have.origin + have.pathname === "https://afterwrd.app/invite/"
+  && !have.search && inside.get("name") === "Ann Example" && inside.get("invite") === `${A}/_connect/${link.split("/f/")[1]}${"-".repeat(30)}`, have.href);
+await stranger.screenshot({ path: `${OUT}/invite-opened.png`, fullPage: true });
 
-// Nothing is shared until Ann approves: a passed-on link gets someone no further than a request.
-check("Bob's Home says Ann hasn't approved yet", (await bob.$eval("main", (m) => m.textContent)).includes("Waiting for Ann Example to approve"));
+// Come from elsewhere, Bob's site asks Ann's nothing (so no page can find out whose site this is by sending him here).
+await bob.goto(`${B}/_admin/connections/new?${new URLSearchParams({ link: `http://localhost:9/_connect/${"a".repeat(10)}${"-".repeat(30)}`, name: "Someone Else" })}`);
+check("an invite come from elsewhere is asked about before its site is called at all", (await bob.$eval("h1", (h) => h.textContent)) === "Be friends with Someone Else?"
+  && (await bob.$eval("main", (m) => m.innerText)).includes("localhost:9"));
+await bob.goto(link);
+await bob.evaluate((to) => { const a = document.createElement("a"); a.href = to; a.id = "to"; a.textContent = "to"; document.body.append(a); },
+  `${B}/_admin/connections/new?link=${encodeURIComponent(link)}`);
+await Promise.all([bob.waitForNavigation(), bob.click("#to")]);
+check("…even with no name on it", (await bob.$eval("h1", (h) => h.textContent)) === "Be friends with localhost:8787?", await bob.$eval("h1", (h) => h.textContent));
+
+// Bob pastes the whole message into Add a friend on his own site; the code would do too, and nonsense says what to do.
+const opens = async (typed) => {
+  await bob.goto(`${B}/_admin/connections`);
+  await bob.type("#paste input[name=link]", typed);
+  await Promise.all([bob.waitForNavigation(), bob.click("#paste button:not([type=button])")]);
+  return bob.$eval("main", (m) => m.innerText);
+};
+check("something that isn't an invite is explained", (await opens("hello there")).includes("That isn't an invite. Paste the link"));
+check("the code opens it, in capitals and with a space", (await opens(spoken.toUpperCase().replace("-", " "))).includes("Be friends with Ann Example?"));
+check("so does the whole message, naming Ann with her site under it", (await opens(message)).includes("Be friends with Ann Example?")
+  && (await bob.$eval(".site-line", (l) => l.textContent)) === "localhost:8787");
+await bob.screenshot({ path: `${OUT}/invite-confirm.png`, fullPage: true });
+await Promise.all([bob.waitForNavigation({ timeout: 30_000 }), bob.click("#go")])
+  .catch(async (e) => { throw new Error(`Be friends went nowhere: ${await bob.$eval("#error", (p) => p.textContent)} (${e.message})`); });
+check("Be friends connects, and opens Bob's Home", new URL(bob.url()).pathname === "/", bob.url());
+
+// The invite was Ann's yes: they're friends at once.
+check("Bob isn't kept waiting for Ann", !(await bob.$eval("main", (m) => m.textContent)).includes("Waiting for Ann Example")
+  && (await bob.$eval("main", (m) => m.textContent)).includes("Ann's news from site A"));
 check("each site knows the other by identity, with no passwords handed over",
   siteSql(stateA, "SELECT identity FROM connections")[0].identity === siteSql(stateB, "SELECT person FROM own_identity")[0].person
   && siteSql(stateB, "SELECT identity FROM connections")[0].identity === siteSql(stateA, "SELECT person FROM own_identity")[0].person
   && !siteSql(stateA, "SELECT sql FROM sqlite_master WHERE name = 'connections'")[0].sql.includes("key"));
 check("…and each knows the other by their signed name", siteSql(stateA, "SELECT name FROM connections")[0].name === "Bob Example"
   && siteSql(stateB, "SELECT name FROM connections")[0].name === "Ann Example");
-check("Bob's site, signing its calls, can't read Ann's site yet", (await siteCall(stateB, B, `${A}/_p/items?since=0`)).status === 403);
+check("Bob's site can read Ann's", (await siteCall(stateB, B, `${A}/_p/items?since=0`)).status === 200);
 await ann.goto(`${A}/`);
-check("Ann's Friends shows 1 request", (await ann.$eval('header.site a[href="/friend"] .count', (c) => c.firstChild.textContent).catch(() => "")) === "1");
-check("Ann's Home doesn't show Bob yet", !(await ann.$("article.from-friend")));
-await ann.goto(`${A}/friend`);
-const asking = await ann.$eval(".requests", (r) => r.innerText).catch(() => "");
-check("Friends lists Bob under Asking to be friends", asking.includes("Bob Example") && asking.includes("Used a friend link you made"), asking);
-// Approved from Home, in one tap.
+const told = await ann.$eval(".notice.new-friend", (n) => n.textContent.replace(/\s+/g, " ")).catch(() => "");
+check("Ann's Home says who used her invite, and where their site is, with a way to remove them", told.includes("You and Bob Example are friends now")
+  && told.includes("localhost:8788") && Boolean(await ann.$('.new-friend form[action$="/disconnect"][data-confirm]')) && !(await ann.$(".notice.asking")), told);
+await ann.screenshot({ path: `${OUT}/invite-used.png` });
+await Promise.all([settled(ann), ann.click(".new-friend button.primary")]);
 await ann.goto(`${A}/`);
-const homeAsk = await ann.$eval(".notice.asking", (n) => n.textContent.replace(/\s+/g, " ")).catch(() => "");
-check("Home says who's asking to be friends, leading with their site", homeAsk.includes("localhost:8788") && homeAsk.includes("who says they're Bob Example"), homeAsk);
-await Promise.all([ann.waitForNavigation(), ann.click('.notice.asking button[formaction*="/approve"]')]);
-check("…and Approve there keeps Ann on Home", new URL(ann.url()).pathname === "/" && !(await ann.$(".notice.asking")));
+check("…once: OK puts it away", !(await ann.$(".notice.new-friend")));
 await ann.goto(`${A}/friend`);
-check("Approve makes Bob a friend", !(await ann.$(".requests")) && (await ann.$eval("main", (m) => m.innerText)).includes("Bob Example")
+check("Bob's on Ann's Friends", !(await ann.$(".requests")) && (await ann.$eval("main", (m) => m.innerText)).includes("Bob Example")
   && siteSql(stateA, "SELECT approved_at FROM connections")[0].approved_at > 0);
 await bob.goto(`${B}/`);
 
@@ -490,14 +509,14 @@ check("…nor his Facebook posts", await facebookNotes() === 0 && (await friends
 await bob.$$eval("#friends-see input[name=friends]", (l) => l.forEach((i) => { i.checked = true; }));
 await Promise.all([bob.waitForNavigation(), bob.click("#friends-see button")]);
 check("…and switched on again, they can", (await fromAnn(`/_p/photos/${unshared}`)).status === 200 && await facebookNotes() > 0);
-check("a used Connect link is refused", (await (await browser.createBrowserContext()).newPage().then(async (p) => (await p.goto(link)).status())) === 404);
+check("a used invite is refused", (await (await browser.createBrowserContext()).newPage().then(async (p) => (await p.goto(link)).status())) === 404);
 
 // Bob, connected to Ann, can't pass himself off as Ann to a third site.
 const cara = await owner(C, "Cara Example");
 await cara.goto(`${C}/_admin/connections`);
 await cara.click("#make");
-await cara.waitForSelector("#link:not([hidden])");
-const caraToken = (await cara.$eval("#link-url", (i) => i.value)).split("/_connect/")[1];
+await cara.waitForSelector("#invite:not([hidden])");
+const caraToken = `${(await cara.$eval("#invite-message", (t) => t.value)).split("/f/")[1]}${"-".repeat(30)}`;
 // His site signs the call, but says it's from Ann's: Cara's site finds Ann's identity at Ann's address, and it isn't his.
 const forged = await siteCall(stateB, A, `${C}/_connect/${caraToken}/accept`, {});
 check("a connected site can't impersonate another to a third", forged.status === 400 && siteSql(stateC, "SELECT COUNT(*) AS n FROM connections")[0].n === 0,
@@ -874,11 +893,20 @@ check("…and goes from Ann's copy", siteSql(stateA, `SELECT COUNT(*) AS n FROM 
 // site, Cara's name opens a menu to ask her to be friends; Bob's site passes it on, and Cara's site takes the request as
 // from a friend in common. Bob's own name there leads to his page. Then it's all undone, for what follows.
 {
-  const { link: bobLink } = await bob.evaluate(() => fetch("/_admin/connections/link", { method: "POST" }).then((r) => r.json()));
-  await cara.goto(`${C}/_admin/connections/new?link=${encodeURIComponent(bobLink)}`);
+  // By a link Bob made on 3.2 or before, which says he'll be asked first: so he still is.
+  const oldToken = "o".repeat(43);
+  siteSql(stateB, `INSERT INTO connect_links (token_hash, expires_at, created_at)
+    VALUES ('${createHash("sha256").update(oldToken).digest("hex")}', ${Math.floor(Date.now() / 1000) + 86400}, 1)`);
+  await cara.goto(`${C}/_admin/connections/new?link=${encodeURIComponent(`${B}/_connect/${oldToken}`)}`);
   await Promise.all([cara.waitForNavigation({ timeout: 30_000 }), cara.click("#go")]);
-  await bob.goto(`${B}/friend`);
-  await Promise.all([bob.waitForNavigation(), bob.click('.requests button[formaction$="/approve"]')]);
+  check("a friend link from before invites were a yes still works, but only asks", (await cara.$eval("main", (m) => m.textContent)).includes("Waiting for Bob Example to approve")
+    && siteSql(stateB, `SELECT approved_at FROM connections WHERE origin = '${C}'`)[0]?.approved_at === null);
+  check("…and shares nothing yet", (await siteCall(stateC, C, `${B}/_p/items?since=0`)).status === 403);
+  await bob.goto(`${B}/`);
+  const homeAsk = await bob.$eval(".notice.asking", (n) => n.textContent.replace(/\s+/g, " ")).catch(() => "");
+  check("Bob's Home says who's asking, with where their site is", homeAsk.includes("Cara Example would like to be friends") && homeAsk.includes("localhost:8789"), homeAsk);
+  await Promise.all([bob.waitForNavigation(), bob.click('.notice.asking button[formaction*="/approve"]')]);
+  check("…and Approve there keeps him on Home", new URL(bob.url()).pathname === "/" && !(await bob.$(".notice.asking")));
   const caraOnBob = siteSql(stateB, `SELECT id FROM connections WHERE origin = '${C}'`)[0].id;
   const bobOnCara = siteSql(stateC, `SELECT id FROM connections WHERE origin = '${B}'`)[0].id;
   await bob.goto(`${B}/friend/${caraOnBob}`); // each site asks the other: friends both ways
@@ -913,7 +941,7 @@ check("…and goes from Ann's copy", siteSql(stateA, `SELECT COUNT(*) AS n FROM 
   await cara.goto(`${C}/friend`);
   const caraSees = await cara.$eval(".requests", (r) => r.innerText).catch(() => "");
   check("Cara's Friends says why: they're both friends with Bob", caraSees.includes("Ann Example") && caraSees.includes("You're both friends with Bob Example"), caraSees);
-  check("…and doesn't show it as an introduction too", !(await cara.$eval("main", (m) => m.textContent)).includes("introduced you to"));
+  check("…and doesn't show it as an introduction too", !(await cara.$eval("main", (m) => m.textContent)).includes("thinks you'd like to know"));
   // Bob's site says the same whoever's named, friend of Bob's or not, so Ann's can't find out who his friends are.
   const notFriend = await siteCall(stateA, A, `${B}/_p/ask-through`, { origin: "https://nobody.example" });
   check("passing on for someone who isn't a friend there answers just the same", notFriend.status === 200 && (await notFriend.json()).ok === true);
@@ -978,13 +1006,10 @@ async function invite(name) {
   await ann.$$eval("#fb-people tbody tr", (rows, n) => rows.find((r) => r.cells[0].textContent === n).querySelector("button[data-invite]").click(), name);
   await ann.waitForFunction(() => document.getElementById("invite-message").value, { timeout: 10_000 });
   const message = await ann.$eval("#invite-message", (t) => t.value);
-  return { message, link: message.match(/http\S+\/_connect\/[\w-]+/)?.[0] };
+  return { message, link: message.match(/http\S+\/f\/[a-z2-9]+/)?.[0] };
 }
 async function connectFrom(page, site, link) {
-  await page.goto(link);
-  await page.$eval("#site", (f) => { f.closest("details").open = true; }); // typing the address still works
-  await page.type("#site input", site);
-  await Promise.all([page.waitForNavigation(), page.click("#site button")]);
+  await page.goto(`${site}/_admin/connections/new?link=${encodeURIComponent(link)}`);
   await Promise.all([page.waitForNavigation({ timeout: 30_000 }), page.click("#go")]);
 }
 const zoe = await invite("Zoe Quinn");
@@ -995,7 +1020,7 @@ await welcome.goto(zoe.link);
 const installHref = new URL(await welcome.$eval("#install", (a) => a.href));
 const carried = new URLSearchParams(installHref.hash.slice(1));
 check("the link's page offers to set up a site, carrying the link and the invited name after the #", installHref.origin === "https://install.afterwrd.app"
-  && carried.get("invite") === zoe.link && carried.get("name") === "Zoe Quinn" && !installHref.search, installHref.href);
+  && carried.get("invite") === `${zoe.link.replace("/f/", "/_connect/")}${"-".repeat(30)}` && carried.get("name") === "Zoe Quinn" && !installHref.search, installHref.href);
 await ann.goto(`${A}/friend`);
 check("…and the list remembers she was invited", (await fbRow("Zoe Quinn")).startsWith("Invited"), await fbRow("Zoe Quinn"));
 const again = await invite("Zoe Quinn");
@@ -1007,8 +1032,8 @@ await connectFrom(cara, C, again.link);
 await ann.goto(`${A}/friend`);
 const forwarded = await ann.$eval(".requests", (r) => r.innerText).catch(() => "");
 check("a request shows whose invite was used", forwarded.includes("Cara Example") && forwarded.includes("Used the invite you made for Zoe Quinn"), forwarded);
-check("…warns that it isn't the name invited, and leads with the site's address", forwarded.includes("That's not the name you invited")
-  && (await ann.$eval(".requests strong", (e) => e.textContent)) === "localhost:8789");
+check("…warns that it isn't the name invited, with the site's address under theirs", forwarded.includes("That's not the name you invited")
+  && (await ann.$eval(".requests .site-line", (e) => e.textContent)) === "localhost:8789");
 check("nothing is loaded from a site that hasn't been approved", !(await ann.$(".requests img")));
 check("…and Zoe's row says someone's asking", (await fbRow("Zoe Quinn")) === "Asking to be friends");
 await ann.screenshot({ path: `${OUT}/friends-request.png`, fullPage: true });
@@ -1019,9 +1044,8 @@ check("Decline forgets the request on both sites", siteSql(stateA, "SELECT COUNT
 const caraInvite = await invite("Cara Example");
 await connectFrom(cara, C, caraInvite.link);
 await ann.goto(`${A}/friend`);
-check("Cara's request names her invite", (await ann.$eval(".requests", (r) => r.innerText)).includes("Used the invite you made for Cara Example"));
-await Promise.all([ann.waitForNavigation(), ann.click('.requests button[formaction$="/approve"]')]);
-check("approving links her to her Facebook self", (await fbRow("Cara Example")) === "On afterwrd"
+check("Cara, using her own invite, is a friend at once", !(await ann.$(".requests")) && siteSql(stateA, "SELECT approved_at FROM connections")[0].approved_at > 0);
+check("…and linked to her Facebook self", (await fbRow("Cara Example")) === "On afterwrd"
   && (await ann.$eval("main", (m) => m.innerText)).includes("On Facebook as Cara Example"));
 await cara.goto(`${C}/`);
 check("Cara's Home now has Ann's post", (await feedCards(cara)).some((c) => c.who === "Ann Example"));

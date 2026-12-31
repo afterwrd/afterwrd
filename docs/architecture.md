@@ -22,7 +22,7 @@ reaching the database through it, as switching versions restarts the object. So 
 own version id: only its `?health=1` part is asked of the object.) The object passes the request to `route` in
 [`src/app.js`](../worker/src/app.js), which checks its address, top to bottom:
 
-- **Public and machine-to-machine routes:** `/_auth/` (passkeys), `/_connect/` (friend links),
+- **Public and machine-to-machine routes:** `/_auth/` (passkeys), `/f/` and `/_connect/` (invites),
   `/.well-known/afterwrd` (the owner's identity), `/_p/` (other sites' calls: one table,
   [`src/calltable.js`](../worker/src/calltable.js), says which handler answers each), `/_member/` (groups the
   owner's in), the public parts of `/static/` (fonts, the signing code, the home-screen app), and signed
@@ -131,7 +131,8 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `share.js`: what this site shows a friend's site of the owner's Facebook archive and albums, and photo links.
 
 **`friends/`: being friends.**
-- `connect.js`: making friends: Connect links and asking without one, and the owner's Friends routes.
+- `connect.js`: making friends: invites and asking without one, and the owner's Friends routes.
+- `invites.js`: what an invite looks like, as a link and as a code, and reading one however it was pasted or typed.
 - `introductions.js`: introductions, from and between friends, and who may ask to be friends without a link.
 - `friendship.js`: a friendship: asking, approving or declining, removing, renaming, linking to Facebook.
 - `friendcalls.js`: what a friend's site may ask of this one besides posts and notes.
@@ -263,7 +264,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `worker/selfhost/`: running sites on a server of your own (its README says how).
 - `worker/public/static/`: the browser's scripts and styles: `ui/` for every page (from `data-` attributes),
   `pages/` for scripts only one page loads (the ones moved out of `views/` so far; a new one goes there),
-  `import/` and `export/` for those pages, `app/` for the home-screen app, and libraries such as `signed.js`,
+  `import/`, `export/` and `invite/` (sending one, and its QR code) for those pages, `app/` for the home-screen app, and libraries such as `signed.js`,
   `records.js` and `activity.js` that the Worker imports too.
 - `worker/migrations/`: the database's changes, starting from `0000_baseline.sql`.
 - `worker/scripts/`: releasing and signing, checks run by `npm run check`, and tools for the owner.

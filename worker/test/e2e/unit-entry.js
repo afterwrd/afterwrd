@@ -69,6 +69,7 @@ export { checkSite, siteIn } from "../../src/update/checks.js";
 export { findingCodes, TOLD, verdictOf } from "../../src/update/findings.js";
 // What logic.mjs tests: the calendar's repeating dates and time zones, what the error log keeps, and like records.
 export { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment } from "../../src/posts/calendar.js";
+export { inviteWords, isCode, newCode, readInvite, tokenOf } from "../../src/friends/invites.js";
 export { messageOf, placeOf } from "../../src/base/errors.js";
 export { OFF_LIST, audienceOf } from "../../public/static/records.js";
 export { encode } from "../../public/static/signed.js";

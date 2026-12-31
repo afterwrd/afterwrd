@@ -1,5 +1,5 @@
 // Helpers for talking to other sites: their addresses, reading what a site answers (`fetchAnswer`, for every call to
-// another site), and unsigned calls (for what isn't about anyone: a friend link's name, a group's invite link and ping).
+// another site), and unsigned calls (for what isn't about anyone: an invite's name, a group's invite link and ping).
 // Calls between friends' sites are signed (calls.js), and their answers are read the same way.
 import { testingHere } from "../base/testing.js";
 const TIMEOUT_MS = 8000;
@@ -28,8 +28,8 @@ export function siteOrigin(text, env) {
 export const host = (origin) => new URL(origin).host;
 
 /**
- * Where a pasted link (a friend link, a group's invite) goes: the site's origin and the token in its path, which
- * `pattern` picks out (its first group). Or what's wrong with it: "unreadable" (not a link of that kind, or not a
+ * Where a pasted link (a friend's invite, a group's) goes, alone or in the message it came in (the first link there):
+ * the site's origin and the token in its path, which `pattern` picks out (its first group). Or what's wrong with it: "unreadable" (not a link of that kind, or not a
  * site address) or "own" (a link to `url`'s own site).
  * @param {string} link @param {URL} url this site's address @param {any} env @param {RegExp} pattern
  * @returns {{ origin: string, token: string } | { problem: "unreadable" | "own" }}
@@ -37,7 +37,7 @@ export const host = (origin) => new URL(origin).host;
 export function linkTarget(link, url, env, pattern) {
   let parsed;
   try {
-    parsed = new URL(link.trim());
+    parsed = new URL((/https?:\/\/\S+/i.exec(link)?.[0] ?? link.trim()).replace(/[.,;:!?)\]>'"”’]+$/, ""));
   } catch {
     return { problem: "unreadable" };
   }

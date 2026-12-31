@@ -76,7 +76,7 @@ export async function friendCalling(request, env, url, body = null, { waiting = 
 /**
  * Who's calling, from a site that isn't a friend yet (asking to be friends: connect.js): {person, from}, the identity
  * whose hosting key signed the call, and whose identity names the calling address; null if it isn't signed so. This
- * fetches the caller's identity from their address, so call it only once the call has earned that (a friend link
+ * fetches the caller's identity from their address, so call it only once the call has earned that (an invite
  * that works, or a reason to ask).
  * @param {Request} request
  * @param {Env} env

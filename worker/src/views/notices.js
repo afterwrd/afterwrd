@@ -7,7 +7,7 @@ import { isId } from "../base/util.js";
 import { asset, integrity } from "./assets.js";
 import { host } from "../signed/sites.js";
 import { html } from "./html.js";
-import { askedBecause, introductionCard } from "./connections.js";
+import { askedBecause, introductionCard, siteLine } from "./connections.js";
 import { blockButton } from "./parts.js";
 
 /** "a", "a and b", "a, b and c". */
@@ -18,7 +18,7 @@ const listed = (items) => (items.length < 2 ? items.join("") : `${items.slice(0,
  * deletes not taken, friend requests and introductions, and the offers to install the app and turn on notifications.
  * @param {Record<string, any> & { auto?: AutoState, checkGrant?: CheckGrant }} notices
  */
-export function homeNotices({ reportsWaiting = 0, newDevices = { devices: [], canConfirm: false }, newNotifying = [], securityFix = null, asking = [], introductions = [], auto = { on: false }, checkFailure = null, friendChecks = [], checkGrant = {}, recovered = null, lookAfter = null, identityChange = null, moved = null, friendsMoving = [], sent = { waiting: [], forged: [] }, busy = null, pushKey = null }) {
+export function homeNotices({ reportsWaiting = 0, newDevices = { devices: [], canConfirm: false }, newNotifying = [], securityFix = null, asking = [], newFriends = [], introductions = [], auto = { on: false }, checkFailure = null, friendChecks = [], checkGrant = {}, recovered = null, lookAfter = null, identityChange = null, moved = null, friendsMoving = [], sent = { waiting: [], forged: [] }, busy = null, pushKey = null }) {
   return html`    ${reportsWaiting > 0 && html`<p class="notice"><a href="/reports">${reportsWaiting === 1 ? "A comment" : `${reportsWaiting} comments`} on your posts</a>
       ${reportsWaiting === 1 ? "has" : "have"} been raised with you by a friend. Have a look when you can.</p>`}
     ${securityFix && html`<p class="notice alert">afterwrd ${securityFix} fixes a security problem, and this site is older.
@@ -88,11 +88,17 @@ export function homeNotices({ reportsWaiting = 0, newDevices = { devices: [], ca
       Not you? <a href="/_admin">Turn ${newNotifying.length === 1 ? "it" : "them"} off in Your devices</a>.
       <button class="link">That was me</button></form>`}
     ${asking.map((r) => html`<form class="notice asking" method="post">
-      <strong>${host(r.origin)}</strong>, who says they're ${r.name}, is asking to be friends. ${r.via_kind && askedBecause(r)}
+      <strong>${r.name}</strong> would like to be friends. ${askedBecause(r)} ${siteLine(r.origin)}
       ${r.invited_as && r.invited_as.toLowerCase() !== r.name.toLowerCase() && html`<strong class="warn">That's not the name you invited (${r.invited_as}).</strong>`}
       <span class="row"><button class="chip primary" formaction="/_admin/connections/${r.id}/approve?back=home">Approve</button>
         <button class="chip" formaction="/_admin/connections/${r.id}/decline?back=home" data-confirm="Decline? Their site will be told no." data-confirm-ok="Decline">Decline</button></span>
     </form>${r.identity && blockButton({ person: r.identity, name: r.name, back: "/", look: "link" })}`)}
+    ${newFriends.map((c) => html`<div class="notice new-friend" data-region="">
+      <span>You and <a href="/friend/${c.id}/posts"><strong>${c.name}</strong></a> are friends now: they used your invite.</span>
+      ${siteLine(c.origin)}
+      <span class="row actions-row"><form method="post" action="/_admin/connections/${c.id}/seen" data-inplace="remove"><button class="chip primary">OK</button></form>
+        <form method="post" action="/_admin/connections/${c.id}/disconnect" data-confirm="Remove ${c.name}? If you invited someone else, they'll need a new invite: this one's been used."
+          data-confirm-ok="Remove"><button class="chip danger">Not them? Remove</button></form></span></div>`)}
     ${introductions.map((i) => introductionCard(i, "/", "div"))}
     <div class="notice install-note" id="install-note" hidden>
       <span><strong>Put afterwrd on your home screen.</strong> It opens like an app, in one tap, and can tell you when a

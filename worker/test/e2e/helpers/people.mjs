@@ -40,21 +40,31 @@ export async function newOwner(browser, errors, site, name, { signing = true, co
 }
 
 /**
- * Two people become friends the way people do: `inviter` makes a friend link on their site, `friend` pastes it on
- * theirs and asks, and `inviter` approves from Home.
+ * The link of a new invite, made on Add a friend, where `page` already is. On a release before 3.3 (upgrade.mjs), a
+ * friend link, shown in a box of its own.
+ * @param {import("puppeteer-core").Page} page
+ */
+export async function makeInvite(page) {
+  await page.click("#make");
+  await page.waitForSelector("#invite:not([hidden]), #link:not([hidden])");
+  return (await page.$eval("#invite-message, #link-url", (t) => /** @type {HTMLTextAreaElement} */ (t).value)).split(" ").at(-1);
+}
+
+/**
+ * Two people become friends the way people do: `inviter` makes an invite on their site, and `friend` pastes it on theirs
+ * and presses Be friends. Then `inviter` opens Home, so each site has heard from the other (and before 3.3, approves).
  * @param {import("puppeteer-core").Page} inviter @param {string} site @param {import("puppeteer-core").Page} friend @param {string} friendSite
  */
 export async function befriend(inviter, site, friend, friendSite) {
   await inviter.goto(`${site}/_admin/connections`);
-  await inviter.click("#make");
-  await inviter.waitForSelector("#link:not([hidden])");
-  const link = await inviter.$eval("#link-url", (i) => i.value);
+  const link = await makeInvite(inviter);
   await friend.goto(`${friendSite}/_admin/connections`);
   await friend.type("#paste input[name=link]", link);
   await Promise.all([friend.waitForNavigation(), friend.click("#paste button:not([type=button])")]);
   await Promise.all([friend.waitForNavigation({ timeout: 30_000 }), friend.click("#go")]);
   await inviter.goto(`${site}/`);
-  await Promise.all([inviter.waitForNavigation(), inviter.click('.notice.asking button[formaction*="/approve"]')]);
+  const approve = await inviter.$('.notice.asking button[formaction*="/approve"]');
+  if (approve) await Promise.all([inviter.waitForNavigation(), approve.click()]);
 }
 
 /** Sets up `page`'s owner's diary (static/diary.js) on their site, with the recovery code they were shown. */

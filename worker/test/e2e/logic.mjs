@@ -3,7 +3,7 @@
 // shape of like records, an audience's fingerprint, and birthday posts a site signs.
 import { pathToFileURL } from "node:url";
 const { finishedAt, hasDate, occurrences, onDate, parseRule, ruleDates, wallClock, zonedMoment, messageOf, placeOf, parseRecord,
-  ownerMain, TABS, attempt, background, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, recordOf, readJson, handleBlocks, handleMutes, signed, pollTrouble, answered, isSaid, Refusal, ownAnswerInTally, gonePage, pageEnd, nextSince } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+  ownerMain, TABS, attempt, background, OFF_LIST, audienceOf, encode, birthdayPostFits, recordTrouble, makeRecord, recordOf, readJson, handleBlocks, handleMutes, signed, pollTrouble, answered, isSaid, Refusal, ownAnswerInTally, inviteWords, isCode, newCode, readInvite, tokenOf, gonePage, pageEnd, nextSince } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 let failed = 0;
 const check = (name, ok, extra = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && extra ? `  (${extra})` : ""}`); };
 const at = (zone, year, month, day, hour = 0, minute = 0) => zonedMoment({ year, month, day, hour, minute }, zone);
@@ -47,11 +47,30 @@ check("…or of its last day", finishedAt({ ...allDay, ends_at: at("Europe/Londo
 check("a page's place has its ids, numbers, hashes and links blanked",
   placeOf("get", `/friend/12/posts/${"a".repeat(43)}/photos/2`) === "GET /friend/<n>/posts/<id>/photos/<n>"
   && placeOf("POST", `/_connect/${"t".repeat(40)}/accept`) === "POST /_connect/<link>/accept"
+  && placeOf("GET", "/f/k7mq2xrp4t") === "GET /f/<link>"
   && placeOf("GET", `/photos/${"0".repeat(64)}`) === "GET /photos/<hash>");
 const said = messageOf(new Error("Couldn't reach ann-smith.example.workers.dev for sam@example.com: \"send me your recovery code\" at https://evil.example/x"));
 check("an error keeps what went wrong, with addresses, emails and quoted words blanked", said.startsWith("Error: Couldn't reach <address> for <email>") && said.includes("<…> at <address>")
   && !/ann-smith|sam@|recovery|evil/.test(said), said);
 check("…but not file names, or apostrophes in its own words", messageOf(new Error("it isn't in items.js")).startsWith("Error: it isn't in items.js"));
+
+// --- invites (invites.js) ------------------------------------------------------------------------------------------
+const mine = new URL("https://afterwrd.bob.workers.dev"), code = newCode(), words = inviteWords("https://afterwrd.ann-example.workers.dev", code);
+const annToken = JSON.stringify({ origin: "https://afterwrd.ann-example.workers.dev", token: tokenOf(code) });
+const reads = (text, from = mine) => JSON.stringify(readInvite(text, from, {}));
+check("an invite's code is ten easy letters, new each time", /^[abcdefghjkmnpqrstuvwxyz2-9]{10}$/.test(code) && code !== newCode(), code);
+check("…read out as the site's name and the code", words.code === `ann-example ${code.slice(0, 5)}-${code.slice(5)}`, words.code);
+check("…with the whole address for a site that isn't at the usual one", inviteWords("https://ann.example.org", code).code.startsWith("ann.example.org ")
+  && inviteWords("https://second.ann.workers.dev", code).code.startsWith("second.ann.workers.dev "));
+check("it's the same invite as a link, a message, or typed anyhow", [words.link, `${words.link}/`, `Be friends with me on afterwrd: ${words.link}`, `Hi! ${words.link}.\nSee you Friday`,
+  words.code, `  ${words.code.toUpperCase()} `, `ann-example ${code}`, `afterwrd.ann-example.workers.dev ${code}`].every((t) => reads(t) === annToken));
+check("…and in the form it takes between sites, which sites before 3.3 take too", reads(`https://afterwrd.ann-example.workers.dev/_connect/${tokenOf(code)}`) === annToken
+  && /^\/_connect\/([\w-]{40,100})$/.test(`/_connect/${tokenOf(code)}`));
+check("a link from before is read as it was, and isn't taken for a yes", reads(`https://ann.example/_connect/${"a".repeat(43)}`) === JSON.stringify({ origin: "https://ann.example", token: "a".repeat(43) })
+  && !isCode("a".repeat(43)) && !isCode(`${"a".repeat(10)}${"-".repeat(31)}`) && isCode(String(tokenOf(code))));
+check("the owner's own is known as theirs, as a link or typed", reads(words.link, new URL("https://afterwrd.ann-example.workers.dev")).includes("own") && reads(words.code, new URL("https://afterwrd.ann-example.workers.dev")).includes("own"));
+check("anything else isn't an invite", ["", "hello there", code, "ann-example k7mq2-xrp4", "ann-example k7mq0-xrp4t", "https://ann.example/f/", "http://ann.example/f/k7mq2xrp4t", "user@evil.example k7mq2-xrp4t",
+  `javascript:alert(1)//f/${code}`].every((t) => reads(t).includes("unreadable")));
 
 // --- like records (likes.js) --------------------------------------------------------------------------------------
 const id = (c) => c.repeat(43);

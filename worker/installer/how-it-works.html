@@ -90,7 +90,7 @@ non-technical version, see <a href="/compared/">how afterwrd is different from F
     no afterwrd server holding everyone's photos, so nobody who makes afterwrd can read them, sell them, train AI on them
     or lose them in a hack.</p></div>
     <div class="box"><strong>Private from the start</strong><p>Nothing you put on your site is public. Nobody sees anything
-    until you've approved them as a friend or joined a group with them, and then only what you've shared. Of your Facebook
+    until you've invited or approved them as a friend or joined a group with them, and then only what you've shared. Of your Facebook
     download, friends see only the posts and photos you chose to publish.</p></div>
     <div class="box"><strong>No passwords</strong><p>You sign in with a passkey, using your phone's face, fingerprint or
     PIN. There's no password to guess, steal or be tricked out of.</p></div>
@@ -259,24 +259,26 @@ non-technical version, see <a href="/compared/">how afterwrd is different from F
 
 <section id="friends">
   <h2>Friends between sites</h2>
-  <p>Two afterwrd sites connect directly to each other. There's no directory, no central account, and no third site
-  involved.</p>
+  <p>Two afterwrd sites connect directly to each other. There's no directory and no central account.</p>
   <ol class="flow">
-    <li>You make a friend link on your site (it works once, for 30 days) and send it to a friend however you like.</li>
-    <li>Your friend pastes it into <i>Add a friend</i> on their own site (or opens it and says where their site is), and confirms there. (If they haven't a site yet, opening it
-    offers to set one up: the link goes with them to the installer and on to their new site, always after the
-    <code>#</code> in the address, which browsers never send to any server. So the installer passes on invitations
-    only inside your friend's browser, and never receives or keeps them.) Their site reads your site's public
-    identity, then asks yours in a call signed with its own hosting key; your site checks the signature against
+    <li>You make an invite on your site and send it to a friend however you like: a short link, which is also a QR code and a
+    code to type. It works once, for a week.</li>
+    <li>Opening it, your friend presses <i>I have a site</i>. Your site can't know where theirs is, so this goes by way of a
+    page here, afterwrd.app/invite/, which remembers it in their browser and nowhere else. The invite goes after the
+    <code>#</code> in the address, which browsers never send to any server, so ours sees only that the page was opened. (They
+    can also paste the invite, or type its code, into <i>Add a friend</i> on their own site, and skip this page.) If they haven't a
+    site yet, <i>I'm new</i> takes the invite to the installer and on to their new site, always after the <code>#</code>.</li>
+    <li>On their own site they press <i>Be friends</i>. Only then does their site call yours: it reads your site's public
+    identity, then sends the invite in a call signed with its own hosting key; your site checks the signature against
     their identity, at their address. Each site then ties the friendship to the other's identity, and checks every
     later call against it. Nothing secret is exchanged.</li>
-    <li>Nothing is shared yet. The request appears on your <i>Home</i> and <i>Friends</i> pages with their site's address; you approve or
-    decline. A link that was passed on to a stranger gets them no further than this.</li>
-    <li>Once approved, each site can ask the other for posts and photos, in signed calls, and pass on its owner's
+    <li>You're friends: sending the invite was your yes. Your <i>Home</i> says who used it, with their site's address and a button
+    to remove them, in case it reached someone else.</li>
+    <li>From then on, each site can ask the other for posts and photos, in signed calls, and pass on its owner's
     comments. A call from anyone else gets the same refusal as a call from a stranger, so nobody can find out from your
     site who your friends are. Removing a friend, from either side, ends it at once.</li>
   </ol>
-  <p>Two other ways to ask need no link, and go through the same steps and the same approval:</p>
+  <p>Two other ways need no invite. The same steps, but nothing is shared until the person asked approves:</p>
   <ul>
     <li><b>From a group.</b> Everyone in a group can see who else is in it, so each member has an <i>Ask to be friends</i>
     button. The site being asked checks with the group itself that the person asking is really a member; a site that

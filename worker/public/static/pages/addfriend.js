@@ -1,6 +1,7 @@
-// Add a friend, and confirming a friend link (src/views/connections.js; the site's side is src/friends/connect.js):
-// making a link and copying or sharing the message it goes in, pasting one in a tap, and the button that adds someone.
+// Add a friend, and an invite opened (src/views/connections.js; the site's side is src/friends/connect.js): making one to
+// send (invite/send.js), pasting one in a tap, and the button that makes them friends.
 import { postJson } from "../post.js";
+import { showInvite } from "../invite/send.js";
 
 const error = document.getElementById("error");
 /** @param {string} id */
@@ -18,30 +19,19 @@ if (paste) {
       if (box.value) paste.requestSubmit();
     });
   }
-  const message = /** @type {HTMLTextAreaElement} */ (document.getElementById("link-message"));
-  button("make").addEventListener("click", async () => {
+  const make = button("make");
+  make.addEventListener("click", async () => {
+    make.disabled = true;
+    error.textContent = "";
     try {
-      const made = await postJson("/_admin/connections/link");
-      /** @type {HTMLInputElement} */ (document.getElementById("link-url")).value = made.link;
-      message.value = made.message;
-      document.getElementById("link").hidden = false;
-      message.select();
+      showInvite(await postJson("/_admin/connections/link"));
+      make.textContent = "Make another";
     } catch (err) { error.textContent = err.message; }
+    make.disabled = false;
   });
-  const copy = button("copy");
-  copy.addEventListener("click", async () => {
-    await navigator.clipboard.writeText(message.value);
-    copy.textContent = "Copied";
-    setTimeout(() => { copy.textContent = "Copy message"; }, 1500);
-  });
-  if (navigator.share) {
-    const share = button("share");
-    share.hidden = false;
-    share.addEventListener("click", () => navigator.share({ text: message.value }).catch(() => {}));
-  }
 }
 
-// Confirming: this page's own address says whose link it is.
+// Confirming: this page's own address says whose invite it is.
 const add = button("go");
 add?.addEventListener("click", async () => {
   add.disabled = true;

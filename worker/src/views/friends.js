@@ -1,6 +1,5 @@
 // A friend's page (their signed posts, and the Facebook archive and albums they share: friendcopies.js, facebookfriends.js), and
 // Friends. Views only draw: they read nothing and change nothing.
-import { nonce } from "../base/nonce.js";
 import { friendItemCard } from "./items.js";
 import { dateRange, fmtAgo, fmtDate, fmtDatetime, linkify, number, safeUrl, summary } from "./format.js";
 
@@ -8,10 +7,13 @@ import { icon } from "./icons.js";
 import { initial, tabLink } from "./nav.js";
 import { isQuiet } from "../copies/predicates.js";
 import { host } from "../signed/sites.js";
+import { asset, integrity } from "./assets.js";
 import { html } from "./html.js";
 import { page } from "./layout.js";
 import { blockButton, collage, composer, feed, friendFace, friendPicker, justified, published, labelShown, moreMenu, muteButton, olderLink, pager, viewer } from "./parts.js";
-import { askedBecause, introductionCard } from "./connections.js";
+import { askedBecause, introductionCard, invitePanel, siteLine } from "./connections.js";
+
+const FRIEND_INVITE = "/static/pages/friendinvite.js";
 
 // --- a friend's shared Facebook archive and albums, read from their site (facebookfriends.js) ----------------------------
 
@@ -53,12 +55,12 @@ export function remoteCard(ctx, c, p, { back = `${ctx.url.pathname}${ctx.url.sea
 /** Someone asking to be friends: where from, why, and Approve or Decline. */
 const requestsSection = (requests) => html`
 <h2>Asking to be friends</h2>
-<p class="meta">Nothing is shared until you approve. Links can be passed on, and anyone can call their site anything,
-so check the address is one you expect; if not, decline.</p>
+<p class="meta">Nothing is shared until you approve. Anyone can call themselves anything, so if you're not sure it's them,
+ask them, or decline.</p>
 <ul class="friend-list requests">
   ${requests.map((r) => html`<li class="card">
     <span class="friend-link"><span class="who who-${r.id % 6}" aria-hidden="true">${initial(r.name)}</span>
-      <span><strong>${host(r.origin)}</strong><span class="meta">says they're ${r.name}</span></span></span>
+      <span><strong>${r.name}</strong>${siteLine(r.origin)}</span></span>
     <p class="meta">${askedBecause(r)}
       ${r.invited_as && r.invited_as.toLowerCase() !== r.name.toLowerCase() && html`<strong class="warn">That's not the name you invited.</strong>`}</p>
     <form method="post" class="fb-link">
@@ -84,8 +86,8 @@ const setAsideSection = ({ id, heading, words, rows, route, undo }) => html`<sec
 /** Friends who suggest the owner might like to know someone. */
 const introductionsSection = (introductions) => html`<section id="introductions">
 <h2>Introductions</h2>
-<p class="meta">Friends who think you'd like to know someone. Only you see these, and the other person can't ask
-you to be friends unless you ask them first or they were introduced to you too.</p>
+<p class="meta">Friends who think you'd like to know someone. They've been told about you too: once you've both said yes,
+you're friends.</p>
 <ul class="friend-list">${introductions.map((i) => introductionCard(i, "/friend"))}</ul>
 </section>`;
 
@@ -113,7 +115,7 @@ const friendsList = (ctx, { friends, facebook, fbLink, linkForm }) => friends.le
   <a class="chip primary" href="/_admin/connections">${icon("connections")}<span>Add a friend</span></a>
 </div>`;
 
-/** Everyone from the Facebook download, who's on afterwrd, and inviting them (its script is the page's own). */
+/** Everyone from the Facebook download, who's on afterwrd, and inviting them (public/static/pages/friendinvite.js). */
 const facebookTable = (facebook, fbLink) => html`
 <h2>From your Facebook download</h2>
 <form class="filters" id="fb-filter-form">
@@ -127,64 +129,17 @@ const facebookTable = (facebook, fbLink) => html`
       <td>${fmtDate(p.friend_since)}</td>
       <td>${p.friend ? html`<a class="badge as-written" href="${friendBase(p.friend)}/posts">On afterwrd</a>`
         : p.asking ? html`<span class="badge badge-new as-written">Asking to be friends</span>`
-          : p.invited ? html`<span class="meta">Invited ${fmtDate(p.invited)}</span> <button class="link" data-invite="${p.name}">New link</button>`
+          : p.invited ? html`<span class="meta">Invited ${fmtDate(p.invited)}</span> <button class="link" data-invite="${p.name}">New invite</button>`
             : html`<button class="chip" data-invite="${p.name}">Invite</button>`}</td>
     </tr>`)}
   </tbody>
 </table>
-<section class="card invite-panel" id="invite" hidden>
-  <h2>Invite <span id="invite-name"></span> to afterwrd</h2>
-  <p class="meta">Send this however you like. Their link works once, for 30 days; when they use it you'll be asked to
-  approve, and they'll be linked to this name here.</p>
-  <textarea id="invite-message" readonly rows="5" aria-label="Invitation message"></textarea>
-  <p class="row"><button class="chip primary" id="invite-copy">Copy message</button>
-    <button class="chip" id="invite-share" hidden>Share…</button>
-    <button class="chip" id="invite-done">Done</button></p>
-  <p class="error" id="invite-error" role="alert"></p>
-</section>
+${invitePanel({ heading: html`Invite <span id="invite-name"></span>`,
+    words: "It's for them alone: it works once, and lasts a week. You're friends as soon as they use it, linked to this name here. If they go by another name, you'll be asked first.",
+    more: html`<button type="button" class="chip" id="invite-done">Done</button>` })}
+<p class="error" id="invite-error" role="alert"></p>
 <datalist id="fb-names">${facebook.map((p) => html`<option value="${p.name}">`)}</datalist>
-<script nonce="${nonce()}">
-  document.getElementById("fb-filter-form").addEventListener("submit", (e) => e.preventDefault()); // narrows as you type
-  document.getElementById("fb-filter").addEventListener("input", (e) => {
-    const q = e.target.value.trim().toLowerCase();
-    for (const row of document.querySelectorAll("#fb-people tbody tr")) row.hidden = q && !row.cells[0].textContent.toLowerCase().includes(q);
-  });
-  // Invite: make a friend link for that person and show a message to send them.
-  const panel = document.getElementById("invite");
-  const message = document.getElementById("invite-message");
-  document.getElementById("fb-people").addEventListener("click", async (e) => {
-    const button = e.target.closest("button[data-invite]");
-    if (!button) return;
-    button.disabled = true;
-    document.getElementById("invite-error").textContent = "";
-    try {
-      const res = await fetch("/_admin/connections/invite", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: button.dataset.invite }) });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Something went wrong.");
-      document.getElementById("invite-name").textContent = data.name;
-      message.value = data.message;
-      panel.hidden = false;
-      panel.scrollIntoView({ block: "center" });
-      message.select();
-    } catch (err) {
-      document.getElementById("invite-error").textContent = err.message;
-      panel.hidden = false;
-    }
-    button.disabled = false;
-  });
-  document.getElementById("invite-copy").addEventListener("click", async (e) => {
-    await navigator.clipboard.writeText(message.value);
-    e.target.textContent = "Copied";
-    setTimeout(() => { e.target.textContent = "Copy message"; }, 1500);
-  });
-  const share = document.getElementById("invite-share");
-  if (navigator.share) {
-    share.hidden = false;
-    share.addEventListener("click", () => navigator.share({ text: message.value }).catch(() => {}));
-  }
-  document.getElementById("invite-done").addEventListener("click", () => location.reload());
-</script>`;
+<script type="module" src="${asset(FRIEND_INVITE)}" integrity="${integrity(FRIEND_INVITE)}"></script>`;
 
 /** The owner's Friends: friends on afterwrd first, then everyone from the Facebook download, in one list. */
 export function friendsIndexPage(ctx, { friends, facebook, requests = [], introductions = [], blocked = [], muted = [] }) {

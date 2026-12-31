@@ -1,5 +1,5 @@
 // A friendship, once two sites know of each other: asking to be friends (askToBeFriends, by the same signed handshake
-// a Connect link uses: handshake), the owner approving or declining a request (decideRequest, approve), removing a
+// an invite uses: handshake), the owner approving or declining a request (decideRequest, approve), removing a
 // friend, linking them to who they are in the Facebook download, taking the name they sign, and which of a list of
 // people are friends (friendshipsOf). The link itself, and what a stranger's site may do, are connect.js's.
 import { peopleShown } from "../signed/names.js";
@@ -123,11 +123,15 @@ export async function friendshipsOf(db, people) {
     state: r.id == null ? "none" : r.approved_at ? (r.reached_at ? "friends" : "asked") : r.invited_as ? "invited" : "asking" }]));
 }
 
-/** Approves someone's request: they're friends now (tied to their identity when they asked). */
-async function approve(env, connection) {
+/**
+ * Approves someone's request: they're friends now (tied to their identity when they asked). `byInvite`: an invite of the
+ * owner's did it, not the owner just now, so Home says so (via_kind 'invite', until it's put away: connect.js).
+ */
+export async function approve(env, connection, { byInvite = false } = {}) {
   const db = env.DB;
   await db.batch([
-    db.prepare("UPDATE connections SET approved_at = ? WHERE id = ?").bind(now(), connection.id),
+    db.prepare("UPDATE connections SET approved_at = ?, via_kind = CASE WHEN ? THEN 'invite' ELSE via_kind END WHERE id = ?")
+      .bind(now(), byInvite ? 1 : 0, connection.id),
     db.prepare("DELETE FROM introductions WHERE origin = ?").bind(connection.origin),
     db.prepare("DELETE FROM declined_asks WHERE origin = ?").bind(connection.origin),
     ...(connection.invited_as ? [db.prepare("INSERT OR REPLACE INTO friend_links (connection_id, person_name, created_at) VALUES (?, ?, ?)")
@@ -193,7 +197,7 @@ export async function askToBeFriends(env, here, { origin: asked, group: groupId,
     const done = await askWithRetry(env, site, origin, { via }, expect);
     if (done.error) {
       throw notAsked(name, done, `${name}'s site didn't take the request. Perhaps they're no longer friends with ${friend.name}. `
-        + `You could ask ${friend.name} to introduce you, or send ${name} a friend link.`);
+        + `You could ask ${friend.name} to introduce you, or send ${name} an invite.`);
     }
     await db.prepare("DELETE FROM introductions WHERE origin = ?").bind(origin).run();
     return {};

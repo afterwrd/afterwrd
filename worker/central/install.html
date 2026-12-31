@@ -11,7 +11,7 @@ __STYLES__
 <main>
 __BRAND__
 <h1>Install afterwrd</h1>
-<p id="invited" class="meta" hidden>A friend invited you: once your site is ready, you'll be friends in one step.</p>
+<p id="invited" class="meta" hidden>A friend invited you: once your site is ready, it'll ask if you'd like to be friends.</p>
 
 <section id="start"__START_HIDDEN__>
   <p>Your own afterwrd site, in your own free Cloudflare account. It takes a few minutes, and works on a phone.</p>
@@ -77,10 +77,10 @@ __BRAND__
 </main>
 <script>
 __COMMON_SCRIPT__
-  // A friend's link, brought from their site after the # (so it never reaches this installer's server): kept in this
+  // A friend's invite, brought from their site after the # (so it never reaches this installer's server): kept in this
   // browser (for a day, so it survives going off to make a Cloudflare account and coming back in another tab), and
-  // handed on to the new site the same way, which opens "Add … as a friend?" once its owner has a passkey.
-  const INVITE_RE = /^(https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev|http:\/\/localhost:\d+)\/_connect\/[\w-]{40,100}$/;
+  // handed on to the new site the same way, which opens "Be friends with …?" once its owner has a passkey.
+  const INVITE_RE = /^(https:\/\/[a-z0-9.-]+(:\d+)?|http:\/\/localhost:\d+)\/_connect\/[\w-]{40,100}$/;
   const KEPT = "afterwrd-invite";
   const brought = new URLSearchParams(location.hash.slice(1));
   try {

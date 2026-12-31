@@ -238,7 +238,7 @@ could know yet:
 |---|---|
 | `GET /.well-known/afterwrd` | A site's identity: `{v: 2, chain, owner?}` (section 4). Public. |
 | `GET /_version` | `{id}`: which uploaded version of the Worker is answering. With `?health=1`, also `ok`. Used to tell that a site is an afterwrd site, and by site checks (section 11). |
-| `GET /_connect/<token>/info` | `{name}`: the owner's name, for the page a friend link opens on the friend's own site (section 8). |
+| `GET /_connect/<token>/info` | `{name}`: the owner's name, for the page an invite opens on the friend's own site (section 8). |
 | `GET /_join/<token>/info` | A group invite link's group: `{id, name, about, rules, owner, person, members}` (section 10). |
 | `GET /_group/ping` | A group's site saying what it is: `{afterwrd: "group", version, protocol, hosting}` (section 10). |
 | `GET /files/<sha256>?exp=…&sig=…` | One photo or video by a link the serving site made and signed for itself (section 8). |
@@ -2450,9 +2450,9 @@ section 11).
 
 | Call | Caller | Purpose |
 |---|---|---|
-| `GET /_connect/<token>` | a browser, unsigned | the page a Connect link opens (HTML) |
-| `GET /_connect/<token>/info` | a site, unsigned | the name of the link's owner |
-| `POST /_connect/<token>/accept` | a site, signed | ask to be friends with a link |
+| `GET /f/<code>`, `GET /_connect/<token>` | a browser, unsigned | the page an invite opens (HTML) |
+| `GET /_connect/<token>/info` | a site, unsigned | the name of the invite's owner |
+| `POST /_connect/<token>/accept` | a site, signed | be friends, with an invite |
 | `POST /_connect/ask` | a site, signed | ask to be friends without a link |
 | `POST /_p/introduce` | an approved friend, signed | introduce the owner to someone |
 | `POST /_p/ask-through` | an approved friend, signed | pass on a request to be friends with one of the owner's friends |
@@ -2503,21 +2503,37 @@ mean their site is there; anything else, or no answer, means it is away.
 
 Source: `src/signed/caller.js` `friendCalling`; `src/friends/newaddress.js` `switchConnection`; `src/friends/friendcopies.js` `noteAnswer`, `pullItems`.
 
-### 8.2 Making friends with a Connect link
+### 8.2 Making friends with an invite
 
-A Connect link is `https://<site>/_connect/<token>`. The token is 32 random bytes, base64url (43 characters); the
-site keeps only its SHA-256 (lower-case hex). A link works once and lasts 30 days. The path pattern a site accepts is
-`/_connect/[A-Za-z0-9_-]{40,100}`. A link made for one person in the owner's Facebook download is the same on the wire.
+An invite is ten characters from `abcdefghjkmnpqrstuvwxyz23456789`, its **code**, chosen at random (about 50 bits). It
+works once and lasts 7 days. It is sent as the link `https://<site>/f/<code>`, or read out as the site's name and the code
+in two halves: `ann-example k7mq2-xrp4t` for `https://afterwrd.ann-example.workers.dev`, and the whole host in place of the
+name for a site at any other address. Both are only for people: a site reads either (capitals and hyphens don't matter)
+into the site's origin and a **token**.
 
-The owner of site B makes the link and sends it to A's owner by any means. A's owner pastes it into A. A link only
-asks: B shares nothing until its owner approves.
+Between sites an invite is always `https://<site>/_connect/<token>`, whose path is `/_connect/[A-Za-z0-9_-]{40,100}`. The
+token of a code is the code followed by 30 hyphens (40 characters), so sites from before there were codes (3.3.0) take one
+in this form. The site that made it keeps only the token's SHA-256 (lower-case hex).
 
-**`GET /_connect/<token>`** (unsigned): an HTML page for someone without a site yet. 404 HTML page if the link is
-used or expired.
+Any other token is a link made before 3.3.0: 32 random bytes, base64url (43 characters), lasting 30 days.
+
+The owner of site B makes the invite and sends it to A's owner by any means. A's owner opens it, or pastes or types it into
+A. **A code is B's owner's yes:** whoever uses it first is approved at once. Two kinds only ask, and share nothing until
+B's owner approves: a link made before 3.3.0, whose owner was told so; and an invite made for one person in the owner's
+Facebook download, used by someone whose name isn't that person's (compared without case, accents, spaces or look-alike
+letters). All are the same on the wire.
+
+**`GET /f/<code>`**, and **`GET /_connect/<token>`** (unsigned): an HTML page for whoever opens it. "I have a site" goes to
+`https://afterwrd.app/invite/#invite=<the /_connect/ form>&name=<B's owner's name>`, whose script sends the browser on to
+`https://<A>/_admin/connections/new?link=<invite>&name=<name>`; only the visitor's browser knows where A is. 404 HTML page
+if the invite is used or expired.
+
+A page of A's reached that way (`name` is there, even if empty, or the browser says it came from another site) calls B only
+once A's owner has pressed the button: otherwise any web page could send visitors there and learn, by the call, whose site
+theirs is.
 
 **`GET /_connect/<token>/info`** (unsigned, no allowance counted): `{"name": "<owner's name>"}`, the plain name the
-owner set (not a signed profile). Used by A to show its owner who they are about to ask. 404 `{"error": "This friend
-link has expired or has already been used. Ask your friend for a new one."}` if it isn't open.
+owner set (not a signed profile). Used by A to show its owner who they are about to ask. 404 with an `error` if it isn't open.
 
 **`POST /_connect/<token>/accept`** (signed call from A). Body:
 
@@ -2538,15 +2554,16 @@ link has expired or has already been used. Ask your friend for a new one."}` if 
 | Check | Refusal |
 |---|---|
 | Body at most 64 KB | 413 `That's too big.` |
-| Link open (unused, unexpired), checked before the body is read | 404 `This friend link has expired or has already been used. Ask your friend for a new one.` |
+| Invite open (unused, unexpired), checked before the body is read | 404 `This invite has been used, or has run out. …` |
 | Signed call good, from the identity that A's address names (fetched from A's `/.well-known/afterwrd` if not known); allowance counted | 400 `Couldn't confirm your site: …`; 429 over the allowance (2.6) |
-| Caller isn't B itself | 400 `That's a link to your own site.` |
+| Caller isn't B itself | 400 `That's an invite to your own site.` |
 | No connection with A's origin yet | 409 `Your sites are already connected.` |
-| Link marked used (atomically: two accepts at once, one wins) | 404 `This friend link has already been used.` |
-| Caller's identity not blocked by B's owner (8.14) | 404 `This friend link has already been used.` (the link is spent) |
+| Invite marked used (atomically: two accepts at once, one wins) | 404 `This invite has already been used.` |
+| Caller's identity not blocked by B's owner (8.14) | 404 `This invite has already been used.` (the invite is spent) |
 
-The link is only checked, and A's identity only fetched, once the token is known to be good, so a stranger can't make
-B fetch anything. B then keeps a connection to A's origin, tied to the calling identity, connected but not approved.
+A's identity is only fetched once the token is known to be good, so a stranger can't make
+B fetch anything. B then keeps a connection to A's origin, tied to the calling identity, and approved unless the invite only asks (above).
+B's owner is told who used it, with a way to remove them.
 A's name is the name in `profile` if it checks against A's identity; otherwise the
 plain `name`, trimmed to 100 characters (`"A friend"` if empty).
 
@@ -2567,7 +2584,8 @@ identity A just fetched, and only the profile inside it is checked.
 > Note: neither side calls the other back to confirm. B learns A's identity from the signed call; A learns B's from B's
 > address. Each binds the connection to that identity, and every later call is checked against it.
 
-Source: `src/friends/connect.js` `handleConnectLink`, `accept`, `signedName`, `handshake`, `makeFriendLink`, `parseLink`;
+Source: `src/friends/invites.js`; `src/friends/connect.js` `handleConnectLink`, `accept`, `confirmLink`, `makeFriendLink`;
+`src/friends/friendship.js` `handshake`, `signedName`;
 `src/signed/caller.js` `siteCalling`.
 
 ### 8.3 Asking without a link: `POST /_connect/ask`
@@ -2585,7 +2603,7 @@ as both members know it.
 
 B's checks, in order. Until the call has been proved, every refusal
 other than a malformed address (400) is the same 403
-`{"error": "Without a friend link, you can only ask someone you're in a group with, or a friend has introduced you to."}`,
+`{"error": "Without an invite, you can only ask someone you're in a group with, or a friend has introduced you to."}`,
 so the asker learns nothing about B's friends, groups, introductions or refusals.
 
 1. Body at most 64 KB (413). `Afterwrd-From` must be an `https:` origin with no user, password or trailing dot, and not
@@ -2619,21 +2637,21 @@ Each side keeps its own state for the other; there is no call that says "approve
 
 | Step | A (asked) | B (was asked) | On the wire |
 |---|---|---|---|
-| A asks (8.2 or 8.3) | approved at once | connected, waiting | A's pulls of B (8.7) get 403; B doesn't call A |
+| A uses B's invite (8.2) | approved at once | approved at once | A's next pull succeeds, and B starts pulling A |
+| A asks (8.3, or an 8.2 that only asks) | approved at once | connected, waiting | A's pulls of B (8.7) get 403; B doesn't call A |
 | B's owner approves | — | approved | nothing is sent; A's next pull succeeds, and B starts pulling A |
 | B's owner declines | — | forgotten | B sends `POST /_p/disconnect` to A first |
 | A's owner withdraws | forgotten | — | A sends `POST /_p/disconnect` to B (allowed while waiting) |
 
-If B's owner later asks A by 8.3 while A's request is waiting, B approves it with no call (unless A came by a link made for someone in B's Facebook download, which B's owner
-still approves). A site counts the other as
+If B's owner later asks A by 8.3 while A's request is waiting, B approves it with no call (unless A came by a link or invite that only asks, 8.2, which B's owner still approves). A site counts the other as
 "friends both ways" once the other has answered a pull (`reached_at`): only then may it introduce them (8.5) or accept
 an introduction from them.
 
 A site remembers origins it must not take a linkless ask from again (`declined_asks`): an origin whose 8.3 request
 its owner declined, and an origin its owner removed (8.6). Asking that origin itself, or approving it, clears the mark.
-A Connect link still works.
+An invite still works.
 
-Source: `src/friends/connect.js` `decideRequest`, `approve`, `askToBeFriends`, `removeFriend`; `src/friends/friendcopies.js`
+Source: `src/friends/friendship.js` `decideRequest`, `approve`, `askToBeFriends`, `removeFriend`; `src/friends/friendcopies.js`
 `waitingFor`, `noteAnswer`.
 
 ### 8.5 Introductions: `POST /_p/introduce`
@@ -2987,7 +3005,7 @@ Blocking is by identity, so it holds if the person moves site. They aren't told.
 |---|---|
 | Blocking an approved friend | ends the friendship first: `POST /_p/disconnect` to them (8.6), and marks their origin declined |
 | Blocking someone whose request is waiting | drops the request and marks their origin declined; no call |
-| Their `POST /_connect/<token>/accept` | 404 `This friend link has already been used.`; the link is spent |
+| Their `POST /_connect/<token>/accept` | 404 `This invite has already been used.`; the invite is spent |
 | Their `POST /_connect/ask` | 409 `You've already asked.` |
 | A friend's `POST /_p/introduce` naming their origin | 200 `{"ok": true}`, nothing kept |
 | Their `POST /_p/records` | 409 `That wasn't taken.` (they'd normally get 401 first, not being a friend) |
@@ -2995,7 +3013,7 @@ Blocking is by identity, so it holds if the person moves site. They aren't told.
 
 Records of theirs already on the owner's lists stay, and are still sent to other readers in `/_p/items/<id>` (a list
 is signed and can't leave entries out); the owner's own pages fold them away. Their votes and event answers still
-count. The owner can still make friends with them again by using a Connect link of theirs, without unblocking; their
+count. The owner can still make friends with them again by using an invite of theirs, without unblocking; their
 records are then still refused.
 
 Source: `src/friends/blocks.js` `handleBlocks`, `isBlocked`; `src/friends/connect.js` `accept`, `ask`, `receiveIntroduction`;
@@ -4437,7 +4455,7 @@ tables in `src/calltable.js`.
 |---|---|---|
 | `GET /.well-known/afterwrd` | anyone, unsigned | 4.5 |
 | `GET /_version` | anyone, unsigned | 2.4, 11.2 |
-| `GET /_connect/<token>` | a browser with the link | 8.2 |
+| `GET /f/<code>`, `GET /_connect/<token>` | a browser with the invite | 8.2 |
 | `GET /_connect/<token>/info` | a site, unsigned | 8.2 |
 | `POST /_connect/<token>/accept` | a site, signed | 8.2 |
 | `POST /_connect/ask` | a site, signed | 8.3 |

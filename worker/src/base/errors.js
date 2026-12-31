@@ -13,7 +13,7 @@ const KEEP_SECONDS = 7 * 86400;
 /** A path with anything that could say who or what blanked: ids, numbers, hashes, link tokens. */
 export function placeOf(method, pathname) {
   const path = String(pathname)
-    .replace(/\/(_connect|_join)\/[^/]+/g, "/$1/<link>")
+    .replace(/\/(_connect|_join|f)\/[^/]+/g, "/$1/<link>")
     .replace(/\/[0-9a-f]{64}(?=\/|$)/g, "/<hash>")
     .replace(ID_IN_PATH_RE, "/<id>")
     .replace(/\/post-\d+-[0-9a-f]{8}(?=\/|$)/g, "/<post>")

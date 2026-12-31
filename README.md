@@ -127,8 +127,9 @@ it), so keeping it safe is up to you. See [worker/selfhost/README.md](worker/sel
 - **Only open a device link on your own phone or computer**: whoever opens it first can sign in as you, so it works
   once and lasts an hour. It can't post or comment as you until a device that already signs for you lets it.
   *Your devices* can cancel unused links, remove a passkey or sign out everywhere.
-- **Approve only friends you know.** A friend link can be passed on, so each one only asks: nothing is
-  shared until you approve the request on *Friends*.
+- **Send an invite only to the person it's for.** Whoever uses it first is your friend straight away, and sees what
+  your friends see. It works once, for a week, and *Home* tells you who used it, with a way to remove them. Anyone who asks
+  without one sees nothing until you approve them.
 - **Photo locations are removed** from photos you post, and left out of a Facebook import unless you tick *Photo
   locations*; they can show where you live.
 - **Keep it up to date.** With automatic updates on (asked when you set up, or turned on from the *Update* page, one
@@ -208,22 +209,25 @@ Once it's installed, nothing needs the terminal:
   the way. Friends' sites follow you to the new address, and your old site says where you've gone. Groups you're
   in come with you, and follow you here once they see your change of address. A group you made stays on its own site.
 - **Friends** (the owner's alone) is one list: friends on afterwrd first, each with their posts and photos, then
-  everyone from the Facebook download, marked *on afterwrd*, *invited*, or with an *Invite* button. Invite makes a
-  friend link for that person (it lasts 30 days) and a message to send; when it's used you'll see who the invite
-  was for, and approving links them to their Facebook self. Otherwise, say which Facebook friend an afterwrd friend
+  everyone from the Facebook download, marked *on afterwrd*, *invited*, or with an *Invite* button. Invite makes one
+  for that person alone, and using it links them to their Facebook self; if whoever uses it goes by another name, you're
+  asked first. Otherwise, say which Facebook friend an afterwrd friend
   is (matching names are suggested; nothing is linked without you), and their page links to your Facebook history
   together. Requests to be friends show on *Home* and at the top of *Friends* (with a count in the menu) for *Approve* or
-  *Decline*, with why they came: a link, a group you're both in, a friend in common, or a friend's introduction.
+  *Decline*, with why they came: a group you're both in, a friend in common, or a friend's introduction.
 - **Without a link.** A group's *Members* page has *Ask to be friends* by each member you're not friends with (the site
   asked checks with the group that you're in it), and so does a member's name on their comment. The name of someone who
   commented on a friend's post asks them too: your friend's site passes it on, if they're its owner's friend as well,
   and they see "You're both friends with …" (it never says who isn't). A friend's name leads to their page. *Introduce* on a friend's card tells them and another friend about
   each other, with a note if you like; each sees it on *Home* and *Friends* and can ask. Someone you decline or remove can't ask again
   this way (you still can). There's no "people you may know": it would reveal who your friends' friends are.
-- **Adding friends.** *Friends → Add a friend* makes a one-time friend link (30 days) inside a message to
-  send. Someone with an afterwrd site pastes it into *Add a friend* on their own site (or opens it and says where their site is), and confirms there. Someone without one
-  presses *Set up your own afterwrd*: the installer carries the link along (after the `#`, so no server sees it),
-  and their new site asks them to confirm as soon as they've made their passkey. Then you approve their request. Connections are mutual, and make you friends: *Home* shows the newest posts written
+- **Adding friends.** *Friends → Add a friend → Invite a friend* gives you a short link to send from your phone's share menu
+  (or copy). In person, they point their camera at its QR code, or type the code beside it (`ann-example k7mq2-xrp4t`). Opening
+  it, someone with a site presses *I have a site*, which takes them to their own by way of a page on afterwrd.app that remembers,
+  in their browser only, where that is; or they paste the message, or type the code, into *Add a friend* there. Someone new
+  presses *I'm new*: the installer carries the invite along, and their new site opens it as soon as they've made their passkey.
+  (Either way it goes after the `#`, so no server sees it.) They press *Be friends*, and you are: sending it was your yes.
+  It works once, for a week. Connections are mutual, and make you friends: *Home* shows the newest posts written
   on each friend's site, and either of you can read the other's posts and photos (everything they've published)
   without leaving your own site: press their name. Comments you make are stored on your friend's site, with a
   copy kept on yours. Their photos and videos load straight from their site through links it makes for your site alone,

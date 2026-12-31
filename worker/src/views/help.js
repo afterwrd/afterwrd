@@ -26,8 +26,9 @@ export const helpBody = ({ version = null, details = null } = {}) => html`<nav c
   the middle. Only you sign in to it, with a passkey: your face, fingerprint or phone PIN, nothing to remember. Your friends
   see your things from their own sites, never by signing in to yours.</p>
   <h3>Friends</h3>
-  <p>Go to <strong>Friends</strong>, then <strong>Add a friend</strong>: make a link to send someone, or paste a link a friend
-  sent you. Nothing is shared until you've approved them. Once you're friends, you can introduce friends to each other.
+  <p>Go to <strong>Friends</strong>, then <strong>Add a friend</strong>: send someone an invite, or paste
+  or type one you've been given. An invite is your yes: whoever uses it first is your friend straight away, so send it only to
+  the person it's for. It works once, for a week. Anyone who asks without one sees nothing until you approve them. Once you're friends, you can introduce friends to each other.
   Someone who comments on a friend's post, or is in a group with you, can be asked from their name: tap it. Friends see
   your old Facebook posts and photos only if you switch that on, under <strong>Friends can see</strong> on Memories.</p>
   <h3>Posts and comments</h3>

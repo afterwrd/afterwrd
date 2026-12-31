@@ -6,11 +6,13 @@
 //
 //   /               the install page
 //   /connect/       the Connect page: where Cloudflare's sign-in sends people back to (src/update/cloudflare.js RELAY)
+//   /invite/        from a friend's invite on to the visitor's own site (src/views/pages.js connectLinkPage)
 //   /how-it-works/  /compared/  /check/  /help/
 // www.afterwrd.app sends people to afterwrd.app.
 import pkg from "../package.json";
 import INSTALL from "../installer/page.html";
 import CONNECT from "../installer/connect.html";
+import INVITE from "../installer/invite.html";
 import HOW from "../installer/how-it-works.html";
 import COMPARED from "../installer/compared.html";
 import CHECK from "../installer/check.html";
@@ -21,10 +23,10 @@ import { helpBody } from "../src/views/help.js";
 export const SITE_HOST = pkg.afterwrd.site;
 const REPO_PAGE = `https://github.com/${pkg.afterwrd.releases}`;
 // /help/: the same words as every site's Help (src/views/help.js), put in when it's served.
-const PAGES = { "/": INSTALL, "/connect/": CONNECT, "/how-it-works/": HOW, "/compared/": COMPARED, "/check/": CHECK,
+const PAGES = { "/": INSTALL, "/connect/": CONNECT, "/invite/": INVITE, "/how-it-works/": HOW, "/compared/": COMPARED, "/check/": CHECK,
   "/help/": HELP.replace("__HELP__", () => String(helpBody())) };
 
-// Nothing is fetched but the page itself: no scripts at all but the Connect page's own, by its nonce.
+// Nothing is fetched but the page itself: no scripts at all but the Connect and invite pages' own, by a nonce.
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /**
@@ -53,7 +55,7 @@ export async function sitePage(request, { url, testing }, newest) {
   let page = PAGES[url.pathname];
   const headers = { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": POLICY, "Cache-Control": "no-store",
     "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "Strict-Transport-Security": "max-age=31536000" };
-  if (url.pathname === "/connect/") {
+  if (url.pathname === "/connect/" || url.pathname === "/invite/") {
     // Its script runs by a nonce made for this answer; the page is the repository's file as it is.
     const nonce = randomToken(18);
     page = page.replace("<script>", `<script nonce="${nonce}">`);

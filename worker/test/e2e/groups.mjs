@@ -811,7 +811,7 @@ const askAs = (from, via) => fetch(`${C}/_connect/ask`, { method: "POST", header
   body: JSON.stringify({ via }) });
 const probe = await askAs(B, { group: G, id: remoteGroup });
 check("asking for a site you can't prove is yours says nothing about it (Bob's already asking)", probe.status === 403
-  && (await probe.json()).error.startsWith("Without a friend link"));
+  && (await probe.json()).error.startsWith("Without an invite"));
 check("a site that isn't in the group can't ask", (await askAs("http://localhost:8795", { group: G, id: remoteGroup })).status === 403);
 check("…nor can one that wasn't introduced", (await askAs(A, { introduction: true })).status === 403);
 check("…nor can a site in the group sign as another", (await siteCall(stateA, B, `${C}/_connect/ask`, { via: { group: G, id: remoteGroup } })).status === 403);
@@ -853,7 +853,7 @@ check("introducing again changes nothing", (await siteCall(stateC, C, `${A}/_p/i
 check("only friends can introduce", (await siteCall(stateB, B, `${A}/_p/introduce`, { origin: C, name: "Cat" })).status === 401
   && (await fetch(`${A}/_p/introduce`, { method: "POST", headers: { "Afterwrd-From": C, "Content-Type": "application/json" }, body: "{}" })).status === 401);
 await ann.goto(`${A}/`);
-check("Ann's Home mentions it", (await text(ann, ".notice.introduction")).includes("Cat Example introduced you to localhost:8788, who they call Bob Example"), await text(ann, ".notice.introduction"));
+check("Ann's Home mentions it", (await text(ann, ".notice.introduction")).includes("Cat Example thinks you'd like to know Bob Example") && (await text(ann, ".notice.introduction")).includes("localhost:8788"), await text(ann, ".notice.introduction"));
 await ann.goto(`${A}/friend`);
 check("…and her Friends, with Cat's note", (await text(ann, "#introductions")).includes("You both run book clubs"));
 await Promise.all([ann.waitForNavigation({ timeout: 30_000 }), ann.click("#introductions button.primary")]);

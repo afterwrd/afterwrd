@@ -2,7 +2,7 @@
 // every request there, apart from an update's own steps, which it answers itself). Pages are built from the database,
 // photos and videos come from the media store (/files/<sha256>), and the stylesheet and import scripts from
 // public/static. Everything the owner imports arrives through /_admin/import. Every request comes through here first
-// (run_worker_first), so nothing is reachable without a session, apart from sign-in, a Connect link, other sites'
+// (run_worker_first), so nothing is reachable without a session, apart from sign-in, an invite, other sites'
 // calls under /_p/ (calltable.js; friends' are signed: calls.js), and groups the owner's in, which carry a key
 // (membership.js). A group's own Worker (with the secret GROUP_KEY) is afterwrd in group mode: it answers only its
 // members' sites and invite links (groups.js), and serves nothing else at all.
@@ -192,8 +192,8 @@ async function route(request, env, work) {
   // The steps of an automatic update, asked for by the site's own daily run with a key only it has (auto.js).
   if (url.pathname.startsWith("/_auto/")) return handleAutoStep(request, env, url);
   if (url.pathname.startsWith("/_auth/")) return handleAuth(request, env, url);
-  // A friend's Connect link, and their site asking to be friends: signed calls (connect.js).
-  if (url.pathname.startsWith("/_connect/")) return handleConnectLink(request, env, url);
+  // A friend's invite (/f/<code>), and their site using it or asking to be friends: signed calls (connect.js).
+  if (url.pathname.startsWith("/_connect/") || url.pathname.startsWith("/f/")) return handleConnectLink(request, env, url);
   // The owner's identity, public (identities.js).
   if (url.pathname === "/.well-known/afterwrd") {
     return (await handleIdentity(request, env, url)) ?? new Response("Not found", { status: 404 });

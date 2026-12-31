@@ -5,7 +5,7 @@
 // have hers check his. Ann starts a group from an address and a setup code, as a command on her server gives them.
 //   node selfhosted.mjs <zip> <fixtures dir> <A state> <B state> <C state> <G state>
 import {
-  A, B, checks, count as n, G, GROUP_KEY, launch, SETUP_CODE, setUpSigning, siteCall, siteSql,
+  A, B, checks, count as n, G, GROUP_KEY, launch, makeInvite, SETUP_CODE, setUpSigning, siteCall, siteSql,
 } from "./helpers.mjs";
 const { check, finish } = checks();
 
@@ -44,15 +44,11 @@ const post = (page, path, body) => page.evaluate(async (p, b) => {
 const status = (page, path, method = "GET") => page.evaluate(async (p, m) => (await fetch(p, { method: m, redirect: "manual" })).status, path, method);
 async function befriend(inviter, site, friend, friendSite) {
   await inviter.goto(`${site}/_admin/connections`);
-  await inviter.click("#make");
-  await inviter.waitForSelector("#link:not([hidden])");
-  const link = await inviter.$eval("#link-url", (i) => i.value);
+  const link = await makeInvite(inviter);
   await friend.goto(`${friendSite}/_admin/connections`);
   await friend.type("#paste input[name=link]", link);
   await Promise.all([friend.waitForNavigation(), friend.click("#paste button:not([type=button])")]);
   await Promise.all([friend.waitForNavigation({ timeout: 30_000 }), friend.click("#go")]);
-  await inviter.goto(`${site}/`);
-  await Promise.all([inviter.waitForNavigation(), inviter.click('.notice.asking button[formaction*="/approve"]')]);
 }
 
 // --- signing in -------------------------------------------------------------------------------------------------

@@ -38,10 +38,10 @@ const STYLE = `
 `;
 
 // Turns WebAuthn's binary fields into base64url JSON and back; @simplewebauthn/server expects this shape.
-// Also: a friend link brought here by the installer (after the #, so no server sees it) waits in this tab while the
-// owner makes their passkey, then opens "Add … as a friend?" (INVITE_RE: a friend link's shape).
+// Also: a friend's invite brought here by the installer (after the #, so no server sees it) waits in this tab while the
+// owner makes their passkey, then opens "Be friends with …?" (INVITE_RE: an invite's shape between sites, from any site: invites.js).
 const CLIENT = `
-  const INVITE_RE = /^(https:\\/\\/[a-z0-9-]+\\.[a-z0-9-]+\\.workers\\.dev|http:\\/\\/localhost:\\d+)\\/_connect\\/[\\w-]{40,100}$/;
+  const INVITE_RE = /^(https:\\/\\/[a-z0-9.-]+(:\\d+)?|http:\\/\\/localhost:\\d+)\\/_connect\\/[\\w-]{40,100}$/;
   const keepInvite = () => {
     const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
     try { if (invite && INVITE_RE.test(invite)) sessionStorage.setItem("afterwrd-invite", invite); } catch {}
@@ -422,55 +422,39 @@ export function messagePage(message, link = { href: "/_auth/login", label: "Go t
   return page("afterwrd", html`<p>${message}</p><a class="button" href="${link.href}">${link.label}</a>`);
 }
 
-// Opened from a friend link (connect.js): someone wants to be friends. With a site already, they say where it is and
-// confirm there. Without one, "Set up your own afterwrd" takes them to the installer carrying this link after the #
-// (so neither the installer's server nor any other sees it); their new site then opens "Add … as a friend?" as soon
-// as they've made their passkey.
-export function connectLinkPage(name, { invitedAs = null } = {}) {
+// Opened from a friend's invite (connect.js). With a site already, "I have a site" goes there by way of afterwrd.app/invite/
+// (installer/invite.html), whose page remembers, in this browser only, where that is. Without one, "I'm new" goes to the
+// installer, and the new site opens the invite as soon as its passkey's made. Both take the invite after the #, so no
+// server sees it. `link`: the invite as every site takes it (invites.js); `code`: to type, or null (a link from before).
+export function connectLinkPage(name, { link, code, invitedAs = null }) {
   return page("Be friends", html`
-<style>main { max-width: 480px; } h2 { font: 900 1.15rem/1.3 var(--round); margin: 26px 0 6px; color: var(--text); }
-  .meta { font-size: 0.9rem; } .secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }</style>
+<style>main { max-width: 480px; } .meta { font-size: 0.9rem; } main > .button { margin-bottom: 12px; } summary { cursor: pointer; }
+  .secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); } details p { margin: 12px 0; }</style>
 <h1>${name} would like to be friends</h1>
-<p>${name} is on afterwrd: a small, private social network where everyone has their own site, free, in their
-own Cloudflare account. Friends see each other's posts and photos, and nobody else does.</p>
-<h2>New to afterwrd?</h2>
-<p>Set up your own site: it takes a few minutes, on a phone or a computer. Once it's ready, you'll be friends with
-${name} in one step.</p>
-<a class="button" id="install" href="https://install.afterwrd.app/" data-name="${invitedAs ?? ""}">Set up your own afterwrd</a>
-<h2>Already have an afterwrd site?</h2>
-<p>Copy this link, then open your own afterwrd site and paste it into <b>Add a friend</b>.</p>
-<button id="copy-link">Copy this link</button>
-<details class="meta" style="margin-top: 16px"><summary>Or type your site's address</summary>
-<form id="site">
-  <input name="site" placeholder="e.g. afterwrd.your-name.workers.dev" required autocomplete="url" inputmode="url" aria-label="Your site's address">
-  <p id="error" role="alert"></p>
-  <button class="secondary">Continue on my site</button>
-</form>
-</details>
-<p class="meta" style="margin-top: 16px">Opened this inside an app, like WhatsApp or Instagram? Open it in your
-browser instead (usually in the app's ⋯ menu): passkeys often don't work inside apps.</p>`, `
-  // The installer gets this link (and the name it was made for, to suggest an address) after the #.
+<p>${name} is on afterwrd, a small, private social network. Everyone has their own site, free, and only friends see
+each other's posts and photos.</p>
+<a class="button" id="have" href="https://afterwrd.app/invite/" data-link="${link}" data-name="${name}">I have a site</a>
+<a class="button secondary" id="install" href="https://install.afterwrd.app/" data-name="${invitedAs ?? ""}">I'm new: get my own site</a>
+<p class="meta">Getting your own takes a few minutes, on a phone or a computer, and then you'll be friends with ${name}.</p>
+<details class="meta"><summary>Something not working?</summary>
+<p><b>Opened this inside an app</b>, like WhatsApp or Instagram? Open it in your browser instead, usually from the app's ⋯ menu.</p>
+<p><b>Or use the invite by hand:</b> on your own site, go to <b>Add a friend</b> and ${code ? html`type <b>${code}</b>, or ` : ""}paste it.</p>
+<button class="secondary" id="copy-link">Copy the invite</button>
+<p>On someone else's phone or computer, or have more than one site? <a id="other" href="https://afterwrd.app/invite/">Choose which site</a>.</p>
+</details>`, `
+  const have = document.getElementById("have");
+  const { link, name } = have.dataset;
+  have.href += "#" + new URLSearchParams({ invite: link, name });
+  document.getElementById("other").href += "#" + new URLSearchParams({ invite: link, name, choose: "1" });
+  // The installer gets the invite too, and the name it was made for, to suggest an address.
   const install = document.getElementById("install");
-  const carry = new URLSearchParams({ invite: location.origin + location.pathname });
-  if (install.dataset.name) carry.set("name", install.dataset.name);
-  install.href += "#" + carry.toString();
+  install.href += "#" + new URLSearchParams({ invite: link, ...(install.dataset.name && { name: install.dataset.name }) });
   document.getElementById("copy-link").addEventListener("click", async (e) => {
     try {
-      await navigator.clipboard.writeText(location.origin + location.pathname);
-      e.target.textContent = "Copied: now paste it into Add a friend on your site";
+      await navigator.clipboard.writeText(link);
+      e.target.textContent = "Copied";
     } catch {
       e.target.textContent = "Copy this page's address from the address bar instead";
-    }
-  });
-  document.getElementById("site").addEventListener("submit", (e) => {
-    e.preventDefault();
-    let site = e.target.site.value.trim();
-    if (!/^https?:\\/\\//.test(site)) site = "https://" + site;
-    try {
-      const origin = new URL(site).origin;
-      location.assign(origin + "/_admin/connections/new?link=" + encodeURIComponent(location.origin + location.pathname));
-    } catch {
-      document.getElementById("error").textContent = "That doesn't look like a web address.";
     }
   });`);
 }

@@ -1,4 +1,4 @@
-// Adding and introducing friends (connect.js): Add a friend, confirming a friend link, and introductions.
+// Adding and introducing friends (connect.js): Add a friend, an invite opened, and introductions.
 import { asset, integrity } from "./assets.js";
 import { host } from "../signed/sites.js";
 import { html, raw } from "./html.js";
@@ -11,7 +11,7 @@ const ADD_FRIEND = "/static/pages/addfriend.js";
 
 /**
  * Why someone's asking to be friends: a group they're both in, a friend in common (they asked through them), a
- * friend's introduction, or a link the owner made.
+ * friend's introduction, or an invite the owner made.
  */
 export function askedBecause(r) {
   if (r.via_kind === "group") return html`They're in <strong>${r.via_name}</strong> with you.`;
@@ -20,64 +20,64 @@ export function askedBecause(r) {
   return r.invited_as ? html`Used the invite you made for <strong>${r.invited_as}</strong>.` : "Used a friend link you made.";
 }
 
+/** Where someone's site is, under their name: small, but always there, as anyone can call themselves anything. */
+export const siteLine = (origin) => html`<span class="meta site-line">${host(origin)}</span>`;
+
 /** A friend introducing the owner to someone, with a way to ask them (or not), landing back on `back`. */
 export function introductionCard(i, back, tag = "li") {
   return html`<${raw(tag === "li" ? "li" : "div")} class="${tag === "li" ? "card" : "notice introduction"}">
-    <span><strong>${i.by_name}</strong> introduced you to <strong>${host(i.origin)}</strong>, who they call ${i.name}${i.note && html`:
-      “${i.note}”`}</span>
+    <span><strong>${i.by_name}</strong> thinks you'd like to know <strong>${i.name}</strong>${i.note ? html`: “${i.note}”` : "."}</span>
+    ${siteLine(i.origin)}
     <form method="post" class="row actions-row">
       <input type="hidden" name="origin" value="${i.origin}"><input type="hidden" name="introduction" value="1">
-      <input type="hidden" name="back" value="${back}">
-      <button class="chip primary" formaction="/_admin/connections/ask">Ask to be friends</button>
+      <input type="hidden" name="name" value="${i.name}"><input type="hidden" name="back" value="${back}">
+      <button class="chip primary" formaction="/_admin/connections/ask">Be friends</button>
       <button class="chip" formaction="/_admin/connections/introductions/${i.id}/dismiss${back === "/" ? "?back=home" : ""}">Not now</button>
     </form>
   </${raw(tag === "li" ? "li" : "div")}>`;
 }
 
+/** An invite to send, once one's been made (public/static/invite/send.js fills it in). `more`: what else its row of buttons has. */
+export const invitePanel = ({ heading, words, more = null }) => html`<section class="card invite-panel" id="invite" hidden>
+  <h2>${heading}</h2>
+  <p class="meta">${words}</p>
+  <textarea id="invite-message" readonly rows="2" aria-label="The invite, to send"></textarea>
+  <div class="row"><button type="button" class="chip primary" id="invite-share" hidden>Share…</button>
+    <button type="button" class="chip" id="invite-copy">Copy</button>${more}</div>
+  <div class="in-person"><div id="invite-qr"></div>
+    <p class="meta"><strong>With them now?</strong> They can point their phone's camera at this. Or, on their own site, they
+    can type this into <strong>Add a friend</strong>: <strong id="invite-code"></strong></p></div>
+</section>`;
+
 export function connectionsPage({ me = null }) {
   return shell(me, "Add a friend", html`
 <p class="crumbs"><a href="/friend">Friends</a> /</p>
 <h1>Add a friend</h1>
-<h2>Got a link from a friend?</h2>
-<form class="filters" id="paste" action="/_admin/connections/new" method="get">
-  <input type="search" name="link" placeholder="Paste their friend link here" required autocomplete="off" aria-label="A friend link">
-  <button type="button" class="chip" id="paste-clip" hidden>Paste</button>
-  <button>Add friend</button>
-</form>
-
-<h2>Invite someone</h2>
-<p class="meta">Send a friend link to someone, whether or not they have an afterwrd site yet: if they haven't, it shows
-them how to set one up first.</p>
-<div class="actions-row">
-  <button class="chip primary" id="make">Make a friend link</button>
-</div>
+<p>Send someone an invite. If they're new to afterwrd, it shows them how to get their own site first.</p>
+<div class="actions-row"><button class="chip primary" id="make">Invite a friend</button></div>
 <p id="error" role="alert"></p>
-<section class="card" id="link" hidden>
-  <strong>Send this to your friend</strong>
-  <p class="meta">However you usually would. The link works once, for 30 days; when they use it, you'll be asked to
-  approve on Home.</p>
-  <textarea id="link-message" readonly rows="5" aria-label="Message with a friend link"></textarea>
-  <input id="link-url" readonly aria-label="Friend link" hidden>
-  <button class="chip primary" id="copy">Copy message</button>
-  <button class="chip" id="share" hidden>Share…</button>
-</section>
+${invitePanel({ heading: "Your invite", words: "It's for one person: it works once, and lasts a week. You're friends as soon as they use it." })}
 
-<h2>Once you're friends</h2>
-<p class="meta">You'll each see the other's new posts on <a href="/">Home</a>, and can read each other's posts and photos
-(everything you've published) on your own site. Your comments are kept on their site. Removing a friend ends all of it at
-once. Your friends, and removing one, are on <a href="/friend">Friends</a>.</p>`, ADD_FRIEND);
+<h2>Got an invite?</h2>
+<form class="filters" id="paste" action="/_admin/connections/new" method="get">
+  <input type="search" name="link" placeholder="Paste it here, or type the code" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="An invite from a friend">
+  <button type="button" class="chip" id="paste-clip" hidden>Paste</button>
+  <button>Next</button>
+</form>
+<p class="meta">Or ask a friend to introduce you to someone.</p>`, ADD_FRIEND);
 }
 
+/** An invite, opened: `name` is "" when all that's known is where it's from. */
 export function confirmPage({ name, origin, me = null }) {
-  return shell(me, "Connect", html`
+  return shell(me, "Be friends", html`
 <p class="crumbs"><a href="/_admin/connections">Add a friend</a> /</p>
-<h1>Add ${name} as a friend?</h1>
-<p>Their site is <strong>${host(origin)}</strong>. Once they approve, you're friends: you'll each see the other's
-posts and photos on your own site, and can comment on them. Either of you can remove the other at any time, which ends all of it.</p>
+<h1>Be friends with ${name || host(origin)}?</h1>
+${name && html`<p>${siteLine(origin)}</p>`}
+<p>You'll see each other's posts and photos, and can comment on them. Either of you can stop at any time.</p>
 <p id="error" role="alert"></p>
 <div class="actions-row">
-  <button class="chip primary" id="go">Add friend</button>
-  <a class="chip" href="/_admin/connections">Not now</a>
+  <button class="chip primary" id="go">Be friends</button>
+  <a class="chip" href="/">Not now</a>
 </div>`, ADD_FRIEND);
 }
 

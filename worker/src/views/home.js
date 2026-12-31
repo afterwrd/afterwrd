@@ -78,7 +78,7 @@ ${friendsNotices({ unreachable, waiting, statusAway: notices.statusAway ?? "" })
         ${friends.slice(0, SIDE_FRIENDS).map((c) => html`<li><a href="/friend/${c.id}/posts">${friendFace(ctx, c)}${c.name}</a></li>`)}
       </ul>
       ${friends.length > SIDE_FRIENDS && html`<p><a href="/friend">All ${friends.length} friends</a></p>`}`
-        : html`<p class="meta">Add friends to see their posts here. Anyone can join: your friend link shows them how.</p>`}
+        : html`<p class="meta">Add friends to see their posts here. Anyone can join: your invite shows them how.</p>`}
       <p><a class="chip" href="/_admin/connections">${icon("connections")}<span>Add a friend</span></a></p>
     </section>
   </aside>
