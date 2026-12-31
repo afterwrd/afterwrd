@@ -1,8 +1,9 @@
 // Events (events.js, calendar.js): an event on a post, its answers and guests, the form, and the calendars (Events,
 // and a group's). Views only draw: they read nothing and change nothing.
 import { nonce } from "../base/nonce.js";
-
-import { dateKey, datesOf, dayName, eventDay, eventDays, eventTime, eventWhen, finishedAt, monthAround, monthWeeks, repeatChoices, repeatWords, today, weekAround } from "../posts/calendar.js";
+import { asset, integrity } from "./assets.js";
+import { repeatChoices } from "../../public/static/repeatwords.js";
+import { dateKey, datesOf, dayName, eventDay, eventDays, eventTime, eventWhen, finishedAt, monthAround, monthWeeks, repeatWords, today, weekAround } from "../posts/calendar.js";
 import { icon } from "./icons.js";
 import { tabLink } from "./nav.js";
 import { html, raw } from "./html.js";
@@ -156,41 +157,7 @@ export function eventForm({ action, back, values = {}, text = "", submit, guests
   ${guests}
   <div class="actions-row"><button class="chip primary">${submit}</button></div>
 </form>
-<script nonce="${nonce()}">
-  for (const input of document.querySelectorAll("input[data-zone]")) {
-    try { input.value ||= Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {}
-  }
-  // The ways it can repeat say which day: "Every week on Tuesday", "the second Tuesday", "the last Friday".
-  for (const form of document.querySelectorAll("form.event-form")) {
-    const day = form.querySelector("input[name=start_date]");
-    const pick = form.querySelector("select[name=repeat]");
-    if (!pick) continue;
-    const names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-    const nths = ["first", "second", "third", "fourth"];
-    const th = (n) => n + (n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th");
-    const ways = (y, m, d) => {
-      const wd = names[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
-      const n = Math.ceil(d / 7);
-      return { weekly: "Every week on " + wd, fortnightly: "Every two weeks on " + wd, "monthly-date": "Every month on the " + th(d),
-        "monthly-day": n <= 4 ? "Every month on the " + nths[n - 1] + " " + wd : null,
-        "monthly-last": d + 7 > new Date(Date.UTC(y, m, 0)).getUTCDate() ? "Every month on the last " + wd : null };
-    };
-    const label = () => {
-      const m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(day.value); // \\d: this is inside a template string
-      if (!m) return;
-      const words = ways(Number(m[1]), Number(m[2]), Number(m[3]));
-      for (const [value, text] of Object.entries(words)) {
-        let option = pick.querySelector('option[value="' + value + '"]');
-        if (!option) { option = document.createElement("option"); option.value = value; pick.append(option); }
-        option.textContent = text || "";
-        option.hidden = option.disabled = !text;
-      }
-      if (pick.selectedOptions[0]?.disabled) pick.value = "";
-    };
-    day.addEventListener("change", label);
-    label();
-  }
-</script>`;
+<script type="module" src="${asset("/static/pages/eventform.js")}" integrity="${integrity("/static/pages/eventform.js")}"></script>`;
 }
 
 // --- calendars: the owner's (Events) and each group's ----------------------------------------------------------------

@@ -3,6 +3,7 @@
 // (`cleanEvent`) and checked as untrusted, shown in words, written as a calendar (.ics) file, and drawn on the month and
 // week grids. Times are kept as moments (seconds) and shown in the event's own time zone, so "7pm" means 7pm where it's
 // happening, whoever reads it. Repeats are only for a group's events: `{ repeats }` is the switch where it matters.
+import { FULL_WEEKDAYS, ORDINALS, ordinalDay } from "../../public/static/repeatwords.js";
 import { DAY } from "../base/util.js";
 
 const MAX_EVENT_TITLE = 200;
@@ -17,7 +18,6 @@ const FULL_MONTHS = ["January", "February", "March", "April", "May", "June", "Ju
   "November", "December"];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const pad2 = (n) => String(n).padStart(2, "0");
-const FULL_WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export const ANSWERS = ["going", "maybe", "no"];
 
 /** A time zone name the runtime knows (as it names it), or null. */
@@ -407,7 +407,6 @@ export function dayName({ year, month, day }) {
 const REPEATS = ["weekly", "fortnightly", "monthly-date", "monthly-day", "monthly-last"];
 export const MAX_REPEAT_DAYS = 366;
 const BYDAY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
-const ORDINALS = ["first", "second", "third", "fourth"];
 const RULE_RE = /^FREQ=(?:WEEKLY(;INTERVAL=2)?|MONTHLY;(?:BYMONTHDAY=([1-9]|[12]\d|3[01])|BYDAY=(-1|[1-4])(SU|MO|TU|WE|TH|FR|SA)));UNTIL=(\d{8})$/;
 
 const weekdayOf = (d) => new Date(Date.UTC(d.year, d.month - 1, d.day)).getUTCDay();
@@ -581,21 +580,6 @@ export function repeatWords(e) {
     : r.monthDay ? `Every month on the ${ordinalDay(r.monthDay)}`
     : `Every month on the ${r.nth === -1 ? "last" : ORDINALS[r.nth - 1]} ${days[r.weekday]}`;
   return `${how}, until ${r.until.day} ${MONTHS[r.until.month - 1]} ${r.until.year}`;
-}
-const ordinalDay = (n) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
-
-/** The ways an event starting on `date` (YYYY-MM-DD) can repeat, for the form: [[value, words]…]. */
-export function repeatChoices(dateText) {
-  const d = readDate(dateText);
-  if (!d) return [["weekly", "Every week"], ["fortnightly", "Every two weeks"], ["monthly-date", "Every month, same date"], ["monthly-day", "Every month, same weekday"]];
-  const days = FULL_WEEKDAYS;
-  const nth = Math.ceil(d.day / 7);
-  return [
-    ["weekly", `Every week on ${days[weekdayOf(d)]}`], ["fortnightly", `Every two weeks on ${days[weekdayOf(d)]}`],
-    ["monthly-date", `Every month on the ${ordinalDay(d.day)}`],
-    ...(nth <= 4 ? [["monthly-day", `Every month on the ${ORDINALS[nth - 1]} ${days[weekdayOf(d)]}`]] : []),
-    ...(d.day + 7 > daysIn(d.year, d.month) ? [["monthly-last", `Every month on the last ${days[weekdayOf(d)]}`]] : []),
-  ];
 }
 
 /**

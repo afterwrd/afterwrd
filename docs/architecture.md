@@ -578,7 +578,7 @@ offline page. It never makes requests itself, so it can't get round the `Origin`
 | Kind | Which | Rule |
 |---|---|---|
 | **Public**, served before anyone signs in | `signed.js`, `browserkey.js` (`PUBLIC_SIGNING` in `src/base/static.js`), the fonts and the home-screen app | Code only, the same for every site. May import only other public files, and holds nothing site-specific: an import of anything else would serve that file to everyone and break the sign-in page only in a signed-out browser. |
-| **Shared with the Worker** | `signed.js`, `records.js`, `labels.js`, `activity.js` (imported by `src/`), `onward.js` (the tabs a tab-switch cookie may go on to: `tabswitch.js`, `nav.js` and `ui/tabs.js` all read it) | Touch no `window`, `document`, `localStorage`, `IndexedDB` or `fetch`, or the Worker fails to load. |
+| **Shared with the Worker** | `signed.js`, `records.js`, `labels.js`, `activity.js`, `repeatwords.js` (imported by `src/`), `onward.js` (the tabs a tab-switch cookie may go on to: `tabswitch.js`, `nav.js` and `ui/tabs.js` all read it) | Touch no `window`, `document`, `localStorage`, `IndexedDB` or `fetch`, or the Worker fails to load. |
 | **Browser only**, behind sign-in | everything else | Free to use the page. |
 
 ## Adding a page
