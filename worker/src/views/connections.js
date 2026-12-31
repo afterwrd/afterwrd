@@ -1,12 +1,13 @@
 // Adding and introducing friends (connect.js): Add a friend, confirming a friend link, and introductions.
-import { nonce } from "../base/nonce.js";
+import { asset, integrity } from "./assets.js";
 import { host } from "../signed/sites.js";
 import { html, raw } from "./html.js";
 import { ownerPage } from "./layout.js";
 
-/** The page around each of these: `body` is html, and `script` (html too, or nothing) the page's own script. */
+/** The page around each of these: `body` is html, and `script` the page's own script, if it has one (public/static/pages/). */
 const shell = (me, title, body, script = null) => ownerPage({ title, current: "connections", me, mainClass: "connections" }, body,
-  html`${script && html`<script nonce="${nonce()}">${script}</script>`}`);
+  html`${script && html`<script type="module" src="${asset(script)}" integrity="${integrity(script)}"></script>`}`);
+const ADD_FRIEND = "/static/pages/addfriend.js";
 
 /**
  * Why someone's asking to be friends: a group they're both in, a friend in common (they asked through them), a
@@ -32,15 +33,6 @@ export function introductionCard(i, back, tag = "li") {
     </form>
   </${raw(tag === "li" ? "li" : "div")}>`;
 }
-
-const POST_SCRIPT = raw(`
-  async function post(path, body) {
-    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || "Something went wrong.");
-    return data;
-  }
-  const error = document.getElementById("error");`);
 
 export function connectionsPage({ me = null }) {
   return shell(me, "Add a friend", html`
@@ -73,39 +65,7 @@ them how to set one up first.</p>
 <h2>Once you're friends</h2>
 <p class="meta">You'll each see the other's new posts on <a href="/">Home</a>, and can read each other's posts and photos
 (everything you've published) on your own site. Your comments are kept on their site. Removing a friend ends all of it at
-once. Your friends, and removing one, are on <a href="/friend">Friends</a>.</p>`, html`${POST_SCRIPT}
-  // Paste in one tap where the browser allows reading what was copied (it may ask first).
-  const pasteClip = document.getElementById("paste-clip");
-  if (navigator.clipboard?.readText) {
-    pasteClip.hidden = false;
-    pasteClip.addEventListener("click", async () => {
-      const box = document.querySelector("#paste input[name=link]");
-      try { box.value = (await navigator.clipboard.readText()).trim(); } catch { box.focus(); return; }
-      if (box.value) document.getElementById("paste").requestSubmit();
-    });
-  }
-  const panel = document.getElementById("link");
-  const linkUrl = document.getElementById("link-url");
-  document.getElementById("make").addEventListener("click", async () => {
-    try {
-      const made = await post("/_admin/connections/link");
-      linkUrl.value = made.link;
-      document.getElementById("link-message").value = made.message;
-      panel.hidden = false;
-      document.getElementById("link-message").select();
-    } catch (err) { error.textContent = err.message; }
-  });
-  document.getElementById("copy").addEventListener("click", async (e) => {
-    await navigator.clipboard.writeText(document.getElementById("link-message").value);
-    e.target.textContent = "Copied";
-    setTimeout(() => { e.target.textContent = "Copy message"; }, 1500);
-  });
-  const share = document.getElementById("share");
-  if (navigator.share) {
-    share.hidden = false;
-    share.addEventListener("click", () => navigator.share({ text: document.getElementById("link-message").value }).catch(() => {}));
-  }
-`);
+once. Your friends, and removing one, are on <a href="/friend">Friends</a>.</p>`, ADD_FRIEND);
 }
 
 export function confirmPage({ name, origin, me = null }) {
@@ -118,18 +78,7 @@ posts and photos on your own site, and can comment on them. Either of you can re
 <div class="actions-row">
   <button class="chip primary" id="go">Add friend</button>
   <a class="chip" href="/_admin/connections">Not now</a>
-</div>`, html`${POST_SCRIPT}
-  document.getElementById("go").addEventListener("click", async (e) => {
-    e.target.disabled = true;
-    error.textContent = "";
-    try {
-      await post(location.pathname + location.search);
-      location.assign("/");
-    } catch (err) {
-      error.textContent = err.message;
-      e.target.disabled = false;
-    }
-  });`);
+</div>`, ADD_FRIEND);
 }
 
 export function introducePage({ friend, others, maxNote, me = null }) {
@@ -152,7 +101,7 @@ export function togetherPage({ friends, max, maxNote, me = null }) {
 ${friends.length < 2 ? html`<p>You'll need at least two friends on afterwrd who've approved you too.</p>` : html`<p class="meta">Choose friends who'd like to know each other: a
 book club, a family, old school friends. Each of them is told about all the others, and that it was you; any of them can
 then ask another to be friends. Nobody else is told anything, and nothing is kept: it's like introducing each pair.</p>
-<form class="stack" id="together">
+<form class="stack" id="together" data-max="${max}">
   <input type="search" id="together-filter" placeholder="Type a name to find them" aria-label="Find a friend" autocomplete="off">
   <fieldset class="together-list"><legend class="hidden">Friends</legend>
     ${friends.map((c) => html`<label class="together-friend"><input type="checkbox" name="friend" value="${c.id}" data-name="${c.name}"> ${c.name}</label>`)}
@@ -162,55 +111,7 @@ then ask another to be friends. Nobody else is told anything, and nothing is kep
   <div class="actions-row"><button class="chip primary" id="together-go" disabled>Introduce them to each other</button><a class="chip" href="/friend">Not now</a></div>
 </form>
 <ol class="together-log" id="together-log"></ol>
-<p id="error" role="alert"></p>`}`, friends.length < 2 ? null : html`
-  const form = document.getElementById("together");
-  const boxes = [...form.querySelectorAll("input[name=friend]")];
-  const go = document.getElementById("together-go");
-  const count = document.getElementById("together-count");
-  const chosen = () => boxes.filter((b) => b.checked);
-  const update = () => {
-    const n = chosen().length;
-    go.disabled = n < 2 || n > ${max};
-    count.textContent = n < 2 ? "Choose at least two, and up to ${max}." : n > ${max}
-      ? "That's more than ${max}: untick some, or do it in two goes." : n + " chosen: each will be told about the other " + (n - 1) + ".";
-  };
-  form.addEventListener("change", update);
-  document.getElementById("together-filter").addEventListener("input", (e) => {
-    const words = e.target.value.trim().toLowerCase();
-    for (const b of boxes) b.closest("label").hidden = Boolean(words) && !b.dataset.name.toLowerCase().includes(words) && !b.checked;
-  });
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const people = chosen();
-    if (people.length < 2) return;
-    go.disabled = true;
-    const log = document.getElementById("together-log");
-    log.textContent = "";
-    let trouble = 0;
-    for (const person of people) {
-      const li = document.createElement("li");
-      li.textContent = "Telling " + person.dataset.name + "…";
-      log.append(li);
-      try {
-        const res = await fetch("/_admin/connections/together", { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ to: Number(person.value), others: people.filter((p) => p !== person).map((p) => Number(p.value)),
-            note: form.note.value }) });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "something went wrong");
-        li.textContent = "Told " + person.dataset.name + " ✓";
-      } catch (err) {
-        trouble++;
-        li.textContent = "Couldn't tell " + person.dataset.name + ": " + err.message;
-      }
-    }
-    document.getElementById("error").textContent = trouble === people.length ? "Nobody could be told. Try again later." : "";
-    if (trouble < people.length) {
-      const done = document.createElement("p");
-      done.className = "meta";
-      done.append("Done. It's up to them now. ", Object.assign(document.createElement("a"), { href: "/friend", textContent: "Back to Friends" }));
-      log.after(done);
-    }
-  });`);
+<p id="error" role="alert"></p>`}`, friends.length < 2 ? null : "/static/pages/introduce.js");
 }
 
 export function introducedPage({ friend, other, trouble, me = null }) {

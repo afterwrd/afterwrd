@@ -15,5 +15,5 @@
     "noUnusedLocals": true,
     "skipLibCheck": true
   },
-  "include": ["types/browser.d.ts", "public/static/*.js", "public/static/ui/*.js", "public/static/import/*.js", "public/static/export/*.js"]
+  "include": ["types/browser.d.ts", "public/static/*.js", "public/static/ui/*.js", "public/static/pages/*.js", "public/static/import/*.js", "public/static/export/*.js"]
 }
