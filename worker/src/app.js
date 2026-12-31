@@ -33,7 +33,8 @@ import { countRequest } from "./base/limits.js";
 import { chargeRequest, OverAllowance } from "./base/allowances.js";
 import { handleLive } from "./base/live.js";
 import { handlePush } from "./owner/push.js";
-import { autoState, handleAutoConnect, handleAutoStep, health, runAuto } from "./update/auto.js";
+import { autoState, handleAutoConnect, handleAutoStep, runAuto } from "./update/auto.js";
+import { health } from "./update/switch.js";
 import { handleChecksConnect } from "./update/checkgrant.js";
 import { runFriendChecks } from "./update/friendchecks.js";
 import { noteAddress, selfHosted } from "./base/hosting.js";
@@ -179,7 +180,7 @@ async function route(request, env, work) {
     request = new Request(request, { body: bytes });
   }
   if (env.GROUP_KEY) return routeGroup(request, env, url);
-  // The site's health, which the Worker asks for when an update waits on it (index.js version, auto.js health): the
+  // The site's health, which the Worker asks for when an update waits on it (index.js version, switch.js health): the
   // migrations have run by now, as for every request, and a few typical reads. GET /_version itself (the Worker's
   // version id, which a friend's check compares with what Cloudflare says) is answered by index.js, on Cloudflare and
   // self-hosted alike, and never reaches here; so only its ?health=1 does.

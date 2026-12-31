@@ -50,7 +50,7 @@ export { friendSource, groupSource } from "../../src/copies/sources.js";
 export { ensureSchema } from "../../src/base/migrate.js";
 // What migrate.mjs tests: a database from before 2.11 refused, one with all 87 folded migrations taken on.
 export { FOLDED, TooOld } from "../../src/base/migrate.js";
-export { health } from "../../src/update/auto.js";
+export { health } from "../../src/update/switch.js";
 export { Outbox } from "../../src/base/outbox.js";
 // What lists.mjs tests of what friends are shown of the Facebook download (security review 2026-12 G1).
 export { sharePosts, shareAlbum, sharePhoto, shareAlbums } from "../../src/posts/share.js";

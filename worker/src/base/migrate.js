@@ -12,7 +12,7 @@
 // find itself on a database a newer one has already changed: while an update spreads (Cloudflare takes a few minutes
 // to send everyone to the new version), or if an update is undone. It knows, because the database lists a migration
 // it has never heard of (databaseIsNewer); it then shows "being updated" and writes nothing (app.js), and an update
-// that has got that far is never undone (auto.js switchCarefully).
+// that has got that far is never undone (switch.js switchCarefully).
 import baseline from "../../migrations/0000_baseline.sql";
 import m0088 from "../../migrations/0088_pinned_albums.sql";
 import m0089 from "../../migrations/0089_check_codes.sql";

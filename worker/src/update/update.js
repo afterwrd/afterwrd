@@ -14,7 +14,7 @@
 // While automatic updates are on, the steps below use their access instead of a Connect, and then only install a
 // release (or bring a group up to one) that's in the signed list, exactly as signed.
 // An update is staged and then switched by this version, which puts itself back if the new one doesn't answer
-// healthily within a few minutes (auto.js switchCarefully), as automatic updates are.
+// healthily within a few minutes (switch.js switchCarefully), as automatic updates are.
 //   POST /_admin/update/group-assets  {group} -> upload this version's site files for a group this site made
 //   POST /_admin/update/group-deploy  {group, jwt} -> bring that group's Worker up to this site's version
 // The connected token is used (or, while automatic updates are on, theirs). Groups (groupsites.js) follow their
@@ -26,7 +26,8 @@ import { connectedToken, tokenFor } from "./cloudflare.js";
 import { noteOwnUpload } from "./fingerprints.js";
 import { api, deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, ownSecrets, stageVersion, uploadAssets, workerKind } from "./deploy.js";
 import { recovering } from "../owner/recover.js";
-import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, groupHealthCheck, healthCheck, laterAuto, listForward, releasesBase, runningSince, setEarly, startRunNow, switchCarefully, turnOff } from "./auto.js";
+import { autoState, backgroundToken, chooseRelease, FIX_SETTLED_SECONDS, laterAuto, listForward, releasesBase, runningSince, setEarly, startRunNow, turnOff } from "./auto.js";
+import { groupHealthCheck, healthCheck, switchCarefully } from "./switch.js";
 import { checkNewer, PROBLEM_KEY } from "../base/migrate.js";
 import { releaseKey, signedList } from "./releases.js";
 import { htmlResponse, json, now, pageData, sha256Hex, readJson } from "../base/util.js";
@@ -112,7 +113,7 @@ export async function handleUpdate(request, env, url, owner) {
       if (!workerKind(settings)) throw new Error("This Worker doesn't look like afterwrd, so it wasn't updated.");
       const loaded = await release();
       // Staged, then switched by this (the old) version, which puts itself back if the new one doesn't answer
-      // healthily (auto.js switchCarefully). A release that adds a new kind of store can't be staged: deployed directly.
+      // healthily (switch.js switchCarefully). A release that adds a new kind of store can't be staged: deployed directly.
       let versionId;
       try {
         versionId = await stageVersion(token, body.account, script, loaded, { jwt: body.jwt, settings, own: ownSecrets(env) });

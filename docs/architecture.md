@@ -182,6 +182,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 **`update/`: the code itself.** Releases, updating, installing and checks.
 - `update.js`: the Update page's work: installing a newer release over this one.
 - `auto.js`: automatic updates, for the site and its groups, put back if they don't work.
+- `switch.js`: making a new version live carefully, and the health checks it waits on.
 - `deploy.js`: installing or updating a Worker through Cloudflare's API; recognising afterwrd's Workers.
 - `cloudflare.js`: Cloudflare's sign-in (OAuth with PKCE) and the tokens it gives.
 - `releases.js`: the signed list of releases, and checking it.
