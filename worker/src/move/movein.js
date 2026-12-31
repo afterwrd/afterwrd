@@ -31,7 +31,7 @@ import { itemFromList } from "../posts/itemlist.js";
 import { siteOrigin } from "../signed/sites.js";
 import { b64url, decode, encode, fingerprintOf, fromB64url, utf8 } from "../../public/static/signed.js";
 import { json, now, randomToken, readJson, Refusal } from "../base/util.js";
-import { ownIdentity, ownMove } from "../owner/owner.js";
+import { ownIdentity, ownMove, signingSetUp } from "../owner/owner.js";
 import { friendSql } from "../copies/predicates.js";
 
 const VERIFY_BATCH = 20;
@@ -81,7 +81,7 @@ async function thisPasskey(env, url, owner) {
 }
 
 const cannot = async (env) => {
-  if (await env.DB.prepare("SELECT 1 FROM own_identity WHERE id = 1").first()) {
+  if (await signingSetUp(env.DB)) {
     return json({ error: "This site already has an identity of its own, so it can't take another's. Only a new site can." }, 409);
   }
   return null;

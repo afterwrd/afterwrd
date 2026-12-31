@@ -74,7 +74,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 
 **`signed/`: the signed layer every site speaks** (PROTOCOL.md sections 2 to 6; see "The signed layer" below).
 - `identitychain.js`: reading a chain of identity documents: who may sign what, and from when. Pure checks.
-- `identities.js`: other people's identities as this site learns them, and this site's own at `/.well-known/afterwrd`.
+- `identities.js`: other people's identities as this site learns them.
 - `peoplebrought.js`: people a friend's or group's site brings here, checked and within quotas, and forgetting them.
 - `callerkeys.js`: the hosting key a caller signs a call with, known or fetched (within limits).
 - `profiles.js`: signed profiles (names): checking one, keeping the newest.
@@ -96,6 +96,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `challenge.js`: the single-use challenge a passkey signs, in a cookie this site signs.
 - `redirects.js`: `safeNext`/`backTo`, which every redirect from something sent goes through.
 - `admin.js`: the owner's area (`/_admin`): the table of its routes.
+- `wellknown.js`: the owner's identity, public at `/.well-known/afterwrd`.
 - `devices.js`: Your devices: passkeys, device links, signing out everywhere, Home's new-device notice.
 - `keyroutes.js`: the owner's keys: the routes and flows that set them up and change them (`/_admin/keys…`).
 - `hostingkey.js`: the site's hosting key: made, read, replaced, and stamping what the owner sends with it.

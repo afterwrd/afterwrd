@@ -8,6 +8,7 @@ import { checkProfile, keepNewerProfile } from "./profiles.js";
 import { isId, now } from "../base/util.js";
 import { recordTrouble } from "./recordcheck.js";
 import { learnIdentity, parseChain, readChain, seenTimes } from "./identities.js";
+import { OWN_PERSON_SQL } from "../owner/owner.js";
 
 const MAX_NEW = 1100; // identities new to this site one answer can have it learn: a group's or a friend's thousand, and a few
 // …and one site sending them, in a day (UTC): a 1,000-member group's first pull (table `learning`).
@@ -129,7 +130,7 @@ export async function forgetPeople(env) {
     AND person NOT IN (SELECT identity FROM connections WHERE identity IS NOT NULL)
     AND person NOT IN (SELECT identity FROM groups WHERE identity IS NOT NULL)
     AND person NOT IN (SELECT identity FROM group_members WHERE identity IS NOT NULL)
-    AND person NOT IN (SELECT person FROM own_identity)
+    AND person NOT IN (${OWN_PERSON_SQL})
     LIMIT ?`).bind(at - FORGET_AFTER, FORGET_A_DAY).all();
   if (!results.length) return 0;
   const going = new Map(results.map((r) => [String(r.person), String(r.chain)]));

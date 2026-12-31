@@ -13,6 +13,7 @@ import { makeRules } from "../groupsite/memberrules.js";
 import { checkRecord, makeStamp } from "./recordcheck.js";
 import { CHECKPOINT, listOf, PAGE, signHead } from "./lists.js";
 import { daySecondsNow, LIMITS } from "../base/limits.js";
+import { ownWire } from "../owner/owner.js";
 
 const TRIES = 8;
 const turns = new Map(); // list -> the last take queued for it
@@ -317,30 +318,31 @@ export async function delegationsFor(db, keys) {
 export async function learntSince(db, keys, people, since) {
   const [wantKeys, wantPeople] = [new Set(keys), new Set(people)];
   const from = since - 60;
-  const [own, known, identities, self] = /** @type {D1Result<any>[]} */ (await db.batch([
+  const [[own, known, identities], self] = await Promise.all([/** @type {Promise<D1Result<any>[]>} */ (db.batch([
     db.prepare("SELECT key, bytes, proof FROM delegations WHERE created_at > ?").bind(from),
     db.prepare("SELECT key, bytes, proof FROM known_delegations WHERE learnt_at > ?").bind(from),
     db.prepare("SELECT person, chain, profile FROM identities WHERE updated_at > ?").bind(from),
-    db.prepare("SELECT person, chain, profile FROM own_identity WHERE id = 1"),
-  ]));
+  ])), ownWire(db)]);
   const delegations = Object.fromEntries([...known.results, ...own.results].filter((r) => wantKeys.has(String(r.key)))
     .map((r) => [String(r.key), { bytes: String(r.bytes), proof: JSON.parse(String(r.proof)) }]));
   const out = {};
-  for (const r of [...identities.results, ...self.results.filter((o) => wantPeople.has(String(o.person)))]) {
+  for (const r of identities.results) {
     if (!wantPeople.has(String(r.person))) continue;
     out[String(r.person)] = { chain: JSON.parse(String(r.chain)), ...(r.profile ? { profile: JSON.parse(String(r.profile)) } : {}) };
   }
+  if (self && wantPeople.has(self.person)) out[self.person] = { chain: self.chain, ...(self.profile ? { profile: self.profile } : {}) };
   return { delegations, people: out };
 }
 
 /** Identity chains and signed profiles of `people`: the owner's own, and those this site knows. */
 export async function peopleFor(db, people) {
   const out = {};
-  const own = await db.prepare("SELECT person, chain, profile FROM own_identity WHERE id = 1").first();
+  const own = await ownWire(db);
   const others = people.filter((p) => p !== own?.person);
   const { results } = others.length ? await db.prepare("SELECT person, chain, profile FROM identities WHERE person IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify(others)).all() : { results: [] };
-  for (const r of [...(own && people.includes(String(own.person)) ? [own] : []), ...results]) {
+  if (own && people.includes(own.person)) out[own.person] = { chain: own.chain, ...(own.profile ? { profile: own.profile } : {}) };
+  for (const r of results) {
     out[String(r.person)] = { chain: JSON.parse(String(r.chain)), ...(r.profile ? { profile: JSON.parse(String(r.profile)) } : {}) };
   }
   return out;

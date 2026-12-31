@@ -49,6 +49,38 @@ export async function ownHost(env) {
   return person ? { person, privateKey: (await hostingKey(env)).privateKey } : null;
 }
 
+/**
+ * Whether the owner's identity is kept here: signing is set up. Unlike hasIdentity, an identity still being brought
+ * from another site (move_in) doesn't count. A group's site asks it of its own identity.
+ * @param {D1Database} db
+ */
+export async function signingSetUp(db) {
+  return Boolean(await db.prepare("SELECT 1 FROM own_identity WHERE id = 1").first());
+}
+
+/** The owner's person id as SQL, for `person NOT IN (${OWN_PERSON_SQL})` in a query: none before signing is set up. */
+export const OWN_PERSON_SQL = "SELECT person FROM own_identity WHERE id = 1";
+
+/**
+ * The owner's identity without its chain: {person, length (how many documents), profile (signed, as kept; or null)};
+ * null before signing is set up. What a friend's or group's site is told so it reads the chain again when it grows.
+ * @param {D1Database} db
+ */
+export async function ownSummary(db) {
+  const row = await db.prepare("SELECT person, json_array_length(chain) AS length, profile FROM own_identity WHERE id = 1").first();
+  return row ? { person: String(row.person), length: Number(row.length), profile: row.profile ? JSON.parse(String(row.profile)) : null } : null;
+}
+
+/**
+ * The owner's identity as it's sent to other sites: {person, chain (as stored: [{bytes, sig}], base64url), profile
+ * (or null)}; null before signing is set up. The whole chain, so only for answers that carry it.
+ * @param {D1Database} db
+ */
+export async function ownWire(db) {
+  const row = await db.prepare("SELECT person, chain, profile FROM own_identity WHERE id = 1").first();
+  return row ? { person: String(row.person), chain: JSON.parse(String(row.chain)), profile: row.profile ? JSON.parse(String(row.profile)) : null } : null;
+}
+
 /** Whether the owner has set up signing yet, or is bringing their identity here from another site (move.js). */
 export async function hasIdentity(db) {
   return Boolean(await db.prepare("SELECT 1 FROM own_identity WHERE id = 1 UNION ALL SELECT 1 FROM move_in WHERE id = 1 LIMIT 1").first());
@@ -70,7 +102,7 @@ export async function ownOrigin(db) {
 /**
  * Where the owner is moving, or has moved, as this site keeps it: {to, at, done} (done: it's in effect, so this site
  * only says where they've gone); null if they aren't. Cheap: one row.
- * @param {D1Database} db @param {string} origin this site's address
+ * @param {D1Database} db @param {string | null} origin this site's address (null: wherever they're moving, even here)
  */
 export async function ownMove(db, origin) {
   const row = await db.prepare("SELECT moving_to, moving_at FROM own_identity WHERE id = 1").first();

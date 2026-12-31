@@ -34,7 +34,7 @@ import { noticeOwn } from "../copies/notices.js";
 import { mineSince } from "./sentchecks.js";
 import { illegalMayBuzz, takeReport } from "../groupsite/reports.js";
 import { notifyLater } from "../owner/push.js";
-import { ownHost } from "../owner/owner.js";
+import { ownHost, ownSummary } from "../owner/owner.js";
 import { logError } from "../base/errors.js";
 
 const ITEM_CALL_RE = new RegExp(String.raw`^/_p/items/(${ID_PATTERN})$`);
@@ -151,13 +151,13 @@ async function postsSince({ env, url, db, caller }) {
   const until = pageEnd({ since, rows, more, goneCut, at: now() });
   // identity: how many documents the owner's identity has, so a friend's site whose copy is shorter (a new device, a
   // move under way) reads it again (friendpull.js pullItems).
-  const own = await db.prepare("SELECT json_array_length(chain) AS n, profile FROM own_identity WHERE id = 1").first();
+  const own = await ownSummary(db);
   const birthday = await birthdaySigned(db);
   // mine: the caller's owner's records taken here since, for their site to compare with what it sent (sentchecks.js).
-  return json({ v: 2, items, gone, until, more: more || goneCut !== null, identity: Number(own?.n ?? 0),
+  return json({ v: 2, items, gone, until, more: more || goneCut !== null, identity: own?.length ?? 0,
     delegations: await delegationsFor(db, items.flatMap((i) => [i.sent, ...i.records.map((x) => x.sent)]).map(signingKeyOf)), mine: await mineSince(db, caller.person, since),
     // The owner's signed name now, so a friend's site can show a rename (names.js).
-    ...(own?.profile && { profile: JSON.parse(String(own.profile)) }),
+    ...(own?.profile && { profile: own.profile }),
     // …and their signed say-so about their birthday, to friends only (birthdays.js).
     ...(birthday && { birthday }) });
 }

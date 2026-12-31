@@ -30,7 +30,7 @@ import { callSite } from "../signed/sites.js";
 import { bodyBytes, bodyJson, callFriend, siteCalling } from "../signed/calls.js";
 import { b64url, encode, fingerprintOf, fromB64url } from "../../public/static/signed.js";
 import { json, now, randomToken, readJson } from "../base/util.js";
-import { ownIdentity } from "../owner/owner.js";
+import { ownIdentity, signingSetUp } from "../owner/owner.js";
 import { GROUP_TIMEOUT } from "../copies/sources.js";
 
 const stored = (chain) => chain.map(({ bytes, sig }) => ({ bytes: b64url(bytes), sig }));
@@ -154,7 +154,7 @@ export async function setGroupIdentity(request, env, url) {
   const caller = member && (await siteCalling(request, env, url, bytes));
   if (!member || !caller || caller.from !== member.origin) return { error: "Only the group's owner can do that.", status: 403 };
   const db = env.DB;
-  if (await db.prepare("SELECT 1 FROM own_identity WHERE id = 1").first()) return { error: "This group's identity is already set up.", status: 409 };
+  if (await signingSetUp(db)) return { error: "This group's identity is already set up.", status: 409 };
   const body = bodyJson(bytes);
   const chain = parseChain(body.chain);
   const ownerChain = parseChain(body.owner);

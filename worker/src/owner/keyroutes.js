@@ -55,7 +55,7 @@ import { DELEGATION_SECONDS, delegationFits, holdsKey, keepDelegation, loginDele
 import { appendDocument, nextDocument, proofFrom } from "./ownchain.js";
 import { htmlResponse, isId, json, now, randomToken, readJson } from "../base/util.js";
 import { later } from "../base/later.js";
-import { ownIdentity, ownMove, ownPerson } from "./owner.js";
+import { ownIdentity, ownMove, ownPerson, signingSetUp } from "./owner.js";
 import { tellGroupsIdentity } from "../groups/membership.js";
 import { joinPage, keysPage, moveOutPage } from "../views/pages.js";
 import { logError } from "../base/errors.js";
@@ -65,7 +65,7 @@ export async function handleKeys(request, env, url, owner) {
   const route = `${request.method} ${url.pathname}`;
   const next = safeNext(url.searchParams.get("next"), url);
   if (route === "GET /_admin/keys") {
-    if (await env.DB.prepare("SELECT 1 FROM own_identity WHERE id = 1").first()) return Response.redirect(`${url.origin}${next}`, 303);
+    if (await signingSetUp(env.DB)) return Response.redirect(`${url.origin}${next}`, 303);
     if (await env.DB.prepare("SELECT 1 FROM move_in WHERE id = 1").first()) return Response.redirect(`${url.origin}/_admin/import/move`, 303);
     return htmlResponse(keysPage(next));
   }
@@ -102,7 +102,7 @@ async function passkeysOf(env, url, owner) {
 
 async function start(env, url, owner, { recovery, browserKey }) {
   if (!isId(recovery) || !isId(browserKey)) return json({ error: "That didn't work. Try again." }, 400);
-  if (await env.DB.prepare("SELECT 1 FROM own_identity WHERE id = 1").first()) return json({ error: "Signing is already set up." }, 409);
+  if (await signingSetUp(env.DB)) return json({ error: "Signing is already set up." }, 409);
   if (await env.DB.prepare("SELECT 1 FROM move_in WHERE id = 1").first()) return json({ error: "You're bringing your identity here from another site. Finish that, or stop it, in Import." }, 409);
   const passkeys = await passkeysOf(env, url, owner);
   if (!passkeys.length) return json({ error: "Add a passkey first." }, 400);

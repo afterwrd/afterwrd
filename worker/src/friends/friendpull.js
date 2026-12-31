@@ -83,7 +83,8 @@ export async function pullItems(env, from, connection, options = {}) {
  */
 async function noteFailure(env, from, connection, error) {
   if (error.status === 401) {
-    const moved = await env.DB.prepare("SELECT 1 FROM own_identity WHERE id = 1 AND moving_to = ? AND moving_at > ?").bind(from, now() - FOLLOW_SECONDS).first();
+    const move = await ownMove(env.DB, null);
+    const moved = move && move.to === from && move.at > now() - FOLLOW_SECONDS;
     if (moved) error = { status: 409 };
   }
   if (error.status === 401 && !connection.said_no && !connection.missing_since) {

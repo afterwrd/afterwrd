@@ -39,6 +39,7 @@ import { messagePage } from "../views/pages.js";
 import { htmlResponse, ID_PATTERN, idOrNull, isId, isSaid, json, now, readJson, Refusal } from "../base/util.js";
 import { closingOf, groupJoinedSql, groupSignedSql, isAdmin } from "../copies/predicates.js";
 import { parseGroupMembers, text } from "./groupparse.js";
+import { ownSummary } from "../owner/owner.js";
 
 const LIKE_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/like$`);
 const RECORDS_ACTION_RE = new RegExp(String.raw`^/items/(${ID_PATTERN})/records$`);
@@ -63,12 +64,12 @@ const GROUPS_AT_ONCE = 40;
  * @param {Env} env @param {number} after @param {number} limit
  */
 export async function tellGroupsAfter(env, after, limit) {
-  const [{ results }, own] = await env.DB.batch([
+  const [{ results }, own] = await Promise.all([
     env.DB.prepare(`SELECT id, origin, identity FROM groups WHERE ${groupSignedSql()} AND closed_at IS NULL
-      AND id > ? ORDER BY id LIMIT ?`).bind(after, limit),
-    env.DB.prepare("SELECT json_array_length(chain) AS length FROM own_identity WHERE id = 1"),
+      AND id > ? ORDER BY id LIMIT ?`).bind(after, limit).all(),
+    ownSummary(env.DB),
   ]);
-  const length = Number(/** @type {any} */ (own.results[0])?.length ?? 0);
+  const length = own?.length ?? 0;
   const groups = /** @type {any[]} */ (results);
   await Promise.all(groups.map((g) => callGroup(env, g, "/_group/member/identity", { length }).catch(() => null)));
   return { told: groups.length, more: groups.length === limit ? Number(groups.at(-1).id) : null };

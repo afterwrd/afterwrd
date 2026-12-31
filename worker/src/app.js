@@ -8,7 +8,7 @@
 // members' sites and invite links (groups.js), and serves nothing else at all.
 import { withWork } from "./base/later.js";
 import { contentSecurityPolicy, newNonce, withNonce } from "./base/nonce.js";
-import { handleIdentity } from "./signed/identities.js";
+import { handleIdentity } from "./owner/wellknown.js";
 import { testSlowSeconds } from "./signed/identitychain.js";
 import { handleAdmin } from "./owner/admin.js";
 import { renderArchive } from "./pages/routes.js";
@@ -40,6 +40,7 @@ import { handleChecksConnect } from "./update/checkgrant.js";
 import { runFriendChecks } from "./update/friendchecks.js";
 import { noteAddress, selfHosted } from "./base/hosting.js";
 import { measure, measured, showTiming, timingHeader } from "./base/timing.js";
+import { signingSetUp } from "./owner/owner.js";
 
 export const HEADERS = {
   // Scripts only from this site's files, plus (set per answer in handle) the page's own, which carry its nonce
@@ -248,7 +249,7 @@ async function ownerRoute(request, env, url, user, work) {
   const [, top, rest] = url.pathname.split("/");
   // Until signing is set up the site has no identity, so it can't reach anyone: every page sends the owner to set it up
   // first (keyroutes.js), then on to where they were going. Setting up, moving in, Download everything and Update still open.
-  if (reading && !SIGNING_NOT_NEEDED.test(url.pathname) && !(await env.DB.prepare("SELECT 1 FROM own_identity WHERE id = 1").first())) {
+  if (reading && !SIGNING_NOT_NEEDED.test(url.pathname) && !(await signingSetUp(env.DB))) {
     return Response.redirect(`${url.origin}/_admin/keys?next=${encodeURIComponent(url.pathname + url.search)}`, 302);
   }
   // A tab switch passing through this page goes straight on (tabswitch.js).

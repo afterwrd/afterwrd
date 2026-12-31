@@ -1,9 +1,5 @@
-// Other people's identities (docs/signed-conversations.md, section 1), and this site's own, as others see it.
-//   GET /.well-known/afterwrd   this site's owner's identity: every identity document, and nothing else (keys, the
-//                               site's address, a recovery key: no name or picture). Public, so anyone can check
-//                               something the owner signed, wherever they met it.
-// Friends get the owner's signed profile (their name) with their posts (friendhost.js) and when making friends
-// (connect.js), never on its own.
+// Other people's identities (docs/signed-conversations.md, section 1). This site serves its own owner's at
+// /.well-known/afterwrd (owner/wellknown.js).
 // Learning someone's identity checks every document (identitychain.js), notes when this site first saw each (the 7 days of
 // a slow change run from then) and keeps the longest chain that reads cleanly. Where two versions of it disagree (a
 // fork), the one its own site serves is kept, and one from anywhere else is dropped: a passkey that was ever in it can
@@ -12,7 +8,7 @@
 import { forked, moveOf, groupOwnerOf, parseIdentity, readIdentity } from "./identitychain.js";
 import { readBytesLimited, siteOrigin } from "./sites.js";
 import { b64url, decode, fingerprintOf, fromB64url } from "../../public/static/signed.js";
-import { json, now } from "../base/util.js";
+import { now } from "../base/util.js";
 import { later } from "../base/later.js";
 
 const MAX_CHAIN = 200;
@@ -300,29 +296,6 @@ async function stateIn(db, person) {
   const chain = row && parseChain(JSON.parse(String(row.chain)));
   if (!chain) return null;
   return readChain(db, chain, await seenTimes(db, chain), now());
-}
-
-/** GET /.well-known/afterwrd; null for anything else. */
-export async function handleIdentity(request, env, url) {
-  if (request.method !== "GET") return null;
-  if (url.pathname === "/.well-known/afterwrd") {
-    const row = await env.DB.prepare("SELECT chain FROM own_identity WHERE id = 1").first();
-    if (!row) return json({ error: "Not found." }, 404);
-    // A group's site gives its owner's identity too, which a reader needs to check the group's.
-    const chain = JSON.parse(String(row.chain));
-    const decoded = parseChain(chain);
-    const ownerId = groupOwnerOf(decoded);
-    const owner = ownerId && (await env.DB.prepare("SELECT chain FROM identities WHERE person = ?").bind(ownerId).first());
-    // How many of its documents have been decided here (all but a change still waiting): other sites wait for this
-    // site to say a change has taken effect before it does there (confirmFrom; security review 2026-11 M1).
-    const state = decoded && (await readChain(env.DB, decoded, await seenTimes(env.DB, decoded), now(), { own: true }));
-    const settled = state && !state.problem ? decoded.length - (state.pending ? 1 : 0) : 0;
-    const response = json({ v: 2, chain, settled, ...(owner && { owner: JSON.parse(String(owner.chain)) }) });
-    response.headers.set("Cache-Control", "public, max-age=60");
-    response.headers.set("Access-Control-Allow-Origin", "*");
-    return response;
-  }
-  return null;
 }
 
 /** Lookups for checking records from another site: identities as known here; browser keys as `delegations` says. */

@@ -40,6 +40,7 @@ import { WRAPPED_RE } from "../posts/diary.js";
 import { MAX_GROUP_ABOUT, MAX_GROUP_NAME, MAX_GROUP_RULES } from "../base/limits.js";
 import { MAX_GROUP_LABELS, readLabels } from "../../public/static/labels.js";
 import { logError } from "../base/errors.js";
+import { signingSetUp } from "../owner/owner.js";
 
 /** The tables that move, in the order they go in. */
 export const MOVED = ["settings", "albums", "posts", "media", "facebook_people", "facebook_post_tags", "facebook_comments",
@@ -87,7 +88,7 @@ export async function handleMove(request, env, url, owner) {
   const path = url.pathname.slice("/_admin/import/move".length);
   if (request.method === "GET" && path === "") {
     const mi = await moveIn(env, url);
-    const own = Boolean(await env.DB.prepare("SELECT 1 FROM own_identity WHERE id = 1").first());
+    const own = await signingSetUp(env.DB);
     const moving = mi && { stage: mi.stage, from: mi.from, at: mi.at,
       agree: `${mi.from}/_admin/keys/move?move=${b64url(utf8(JSON.stringify({ request: mi.request, proof: mi.proof })))}` };
     return htmlResponse(movePage(pageData(env, { me: await headerMe(env.DB, owner), site: url.origin, moving, own })));

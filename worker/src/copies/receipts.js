@@ -24,7 +24,7 @@ import { actorName } from "../signed/names.js";
 import { recordOf } from "../../public/static/records.js";
 
 import { isId, json, now } from "../base/util.js";
-import { ownHost } from "../owner/owner.js";
+import { ownHost, ownWire } from "../owner/owner.js";
 import { logError } from "../base/errors.js";
 import { callSource, holderOf, sourceByHost } from "./sources.js";
 
@@ -60,7 +60,7 @@ async function receiptFor(env, fp) {
   if (!sent.content) return null; // its words deleted since: nothing to tell anyone
   const record = recordOf(sent);
   const delegation = record && (await heldDelegation(db, record.key));
-  const own = await db.prepare("SELECT person, chain, profile FROM own_identity WHERE id = 1").first();
+  const own = await ownWire(db);
   if (!record || !delegation || !own) return null;
   // A photo in a post: which post, and where, so the note can say where to look (as this site's copy of the post has it).
   const item = String(row.item);
@@ -72,7 +72,7 @@ async function receiptFor(env, fp) {
   }
   return { v: 2, kind: "receipt", host: String(row.host), item, ...(photo && { photo }), sent, receipt: JSON.parse(String(row.receipt)),
     delegation,
-    people: { [String(own.person)]: { chain: JSON.parse(String(own.chain)), ...(own.profile ? { profile: JSON.parse(String(own.profile)) } : {}) } } };
+    people: { [own.person]: { chain: own.chain, ...(own.profile ? { profile: own.profile } : {}) } } };
 }
 
 /** Sends the receipt note `note` (an Outbox row) to `person`. Throws as callFriend does; returns whether it sent one. */

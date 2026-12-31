@@ -6,7 +6,7 @@ import { identityState } from "./identities.js";
 import { checkDelegation } from "./identitychain.js";
 import { decode, fromB64url } from "../../public/static/signed.js";
 import { now } from "../base/util.js";
-import { ownIdentity } from "../owner/owner.js";
+import { OWN_PERSON_SQL, ownIdentity } from "../owner/owner.js";
 
 /** How records here find writers' identities and browser keys (recordcheck.js lookups). */
 export function lookupsFor(env) {
@@ -21,7 +21,7 @@ export function lookupsFor(env) {
       // kept in known_delegations only to pass on with what they signed before (browserkeys.js rememberOwn).
       const mine = await env.DB.prepare("SELECT bytes, proof FROM delegations WHERE key = ?").bind(key).first()
         ?? await env.DB.prepare(`SELECT bytes, proof FROM known_delegations WHERE key = ?
-          AND person != COALESCE((SELECT person FROM own_identity WHERE id = 1), '')`).bind(key).first();
+          AND person NOT IN (${OWN_PERSON_SQL})`).bind(key).first();
       return mine ? { bytes: String(mine.bytes), proof: JSON.parse(String(mine.proof)) } : null;
     },
   };
