@@ -31,10 +31,9 @@ const IMPORTS = scriptJson({
 export const importMap = () => html`<script type="importmap" nonce="${nonce()}">${IMPORTS}</script>`;
 
 // The browser parts (public/static/ui/), fetched alongside main.js rather than after it (a slow phone network would
-// otherwise wait twice before asking first, in place and the rest work). Every file in ui/ but main.js itself and
-// letsign.js (which only Home and Your devices load), worked out from the file list, so a new part is preloaded
-// without a list to keep in step.
-const NOT_EVERYWHERE = ["/static/ui/main.js", "/static/ui/letsign.js"];
-const UI_PARTS = Object.keys(HASHES).filter((path) => /^\/static\/ui\/[^/]+\.js$/.test(path) && !NOT_EVERYWHERE.includes(path)).sort();
+// otherwise wait twice before asking first, in place and the rest work). Every file in ui/ but main.js itself, worked
+// out from the file list, so a new part is preloaded without a list to keep in step.
+const MAIN = "/static/ui/main.js";
+const UI_PARTS = Object.keys(HASHES).filter((path) => /^\/static\/ui\/[^/]+\.js$/.test(path) && path !== MAIN).sort();
 export const UI_PRELOAD = UI_PARTS.map((path, i) =>
   html`${i > 0 && "\n"}<link rel="modulepreload" href="${asset(path)}" integrity="${integrity(path)}">`);

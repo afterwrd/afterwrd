@@ -65,7 +65,7 @@ export function homePage(ctx, { stream: { own, friendOwn = [], groupOwn = [], ne
     ${raw(`<div class="notice browser-sign" data-browser-sign hidden><p>This browser can't sign what you write yet, so you can't post
   or comment from it. One face, fingerprint or PIN lets it.</p>
   <div class="row"><button class="chip primary">Let this browser sign</button></div><p class="error" role="alert"></p></div>`)}
-    <script type="module" src="${asset("/static/ui/letsign.js")}" integrity="${integrity("/static/ui/letsign.js")}"></script>
+    <script type="module" src="${asset("/static/pages/letsign.js")}" integrity="${integrity("/static/pages/letsign.js")}"></script>
 ${homeNotices(notices)}    ${composer("own", { audience, knownLabels })}
 ${friendsNotices({ unreachable, waiting, statusAway: notices.statusAway ?? "" })}    ${stream.length ? stream.map((s) => s.card) : html`<div class="empty"><p>Nothing here yet. Write your first post above.</p></div>`}
     ${next && olderLink(ctx, next, false)}

@@ -16,7 +16,7 @@
 //   back.js      back closes an open menu first, as in an app
 //   viewer.js    the photo viewer: next and previous don't add to history; ✕ goes back where it was opened
 //   tabs.js      the header's tabs work as an app's: back from any of them is Home
-// (sign.js comes in through inplace.js. letsign.js is not here: only Home and Your devices load it.)
+// (sign.js comes in through inplace.js. A script only one page loads is in pages/.)
 import "./confirm.js";
 import "./look.js";
 import "./menus.js";

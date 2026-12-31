@@ -66,7 +66,7 @@ check("the recovery code is kept nowhere on the site", /^([0-9A-Z]{5}-){4}[0-9A-
 check("the signing code is public, so the sign-in page can use it", (await fetch(`${BASE}/static/signed.js`)).status === 200
   && (await fetch(`${BASE}/static/browserkey.js`)).status === 200 && (await fetch(`${BASE}/static/ui/main.js`, { redirect: "manual" })).status === 302);
 // A browser still signed in from before afterwrd 2 has no key (it's made at sign-in). Home offers to let it sign, with
-// one prompt, without signing out (ui/letsign.js, keys.js browser/start and browser/finish).
+// one prompt, without signing out (pages/letsign.js, keys.js browser/start and browser/finish).
 await phone.goto(`${BASE}/`);
 check("a browser that can sign isn't offered to", await phone.$eval("[data-browser-sign]", (b) => b.hidden));
 await phone.evaluate(() => new Promise((resolve) => { const r = indexedDB.open("afterwrd-keys", 1); r.onsuccess = () => {

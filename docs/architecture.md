@@ -540,7 +540,7 @@ required for it. They are driven by `data-` attributes the views put on elements
 `data-` in `ui/` for the list, and `main.js`'s header for the parts).
 
 **Writing what people say needs the browser's script.** A post, comment, edit, delete, vote, answer, like, group join or
-diary entry is a record signed in the owner's own browser (`ui/sign.js`, `groupsign.js`, `letsign.js`, `compose.js`,
+diary entry is a record signed in the owner's own browser (`ui/sign.js`, `ui/groupsign.js`, `letsign.js`, `compose.js`,
 `diary.js`, from a form's `data-sign` attributes), then sent as the form's `sent` field. The server refuses an unsigned
 one ("This browser can't sign for you yet"). So those need script, WebCrypto and IndexedDB, and have no no-script
 fall-back; don't look for one.
@@ -555,7 +555,7 @@ own words if it refused, and one message (`OFFLINE`) if it couldn't be reached.
 The extras:
 
 - **`main.js`** imports each part in order (its header lists them). `nav.js` loads it as a module and preloads each
-  part, worked out from the files in `ui/` (`assets.js` `UI_PRELOAD`: every one but `main.js` and `letsign.js`), so a new
+  part, worked out from the files in `ui/` (`assets.js` `UI_PRELOAD`: every one but `main.js`), so a new
   part needs no list to keep.
 - **Forms sent in place** ([`inplace.js`](../worker/public/static/ui/inplace.js)): a `form[data-inplace]` is sent with
   `fetch`. On success, the nearest `[data-region]` (found by its `id`) is replaced with a fresh copy, drawn by the

@@ -6,8 +6,8 @@
 import { MEDIA_TYPES } from "./schema.js";
 import { api, eachLimited, finished, PARALLEL, progress, roomToGo, sendRows, started, step, stopped } from "./upload.js";
 import { passkeySigns } from "../passkey.js";
-import { fingerprintOf, fromB64url, signAs } from "../signed.js";
-import { keyAllowed, newBrowserKey } from "../browserkey.js";
+import { fingerprintOf, fromB64url } from "../signed.js";
+import { letThisBrowserSign } from "../letsign.js";
 
 const FILE_BATCH = 200; // fingerprints asked about at once
 
@@ -62,13 +62,6 @@ function fail(error) {
   stopped();
 }
 
-async function keysApi(path, body) {
-  const response = await fetch(`/_admin/keys${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `The site said ${response.status}.`);
-  return data;
-}
-
 /** The download's files by path below its top folder (the one holding site/about.json). */
 async function readZip(file) {
   zip.configure({ useWebWorkers: false });
@@ -117,7 +110,11 @@ async function run() {
   // This browser signed in before the identity was here, so it can't sign yet: one prompt, as at sign-in (keys.js).
   step("Letting this browser sign for you here");
   window.onbeforeunload = null;
-  await letThisBrowserSign();
+  // Failing is said, not thrown: everything has moved by then.
+  await letThisBrowserSign().catch((error) => {
+    console.error(error);
+    $("error").textContent = "Everything has moved, but this browser can't sign for you yet: sign out and in again before you post.";
+  });
   finished('Done: you\'ve moved, with your friends. Their sites find you here as they hear (within the hour), and your old site tells anyone who looks there where you\'ve gone. <a href="/">Go to Home</a>.');
 }
 
@@ -176,22 +173,4 @@ async function checkLists(about, data) {
     lists = Math.min(listCount, lists + 20);
     progress(lists, listCount, `${lists.toLocaleString("en-GB")} of ${listCount.toLocaleString("en-GB")}`);
   } while (after);
-}
-
-/**
- * A key for this browser, allowed by the owner's passkey, as ../ui/letsign.js does (that copy, and this one's own
- * keysApi, go together later). Failing is said, not thrown: everything has moved by then.
- */
-async function letThisBrowserSign() {
-  try {
-    const key = await newBrowserKey();
-    const start = await keysApi("/browser/start", { browserKey: key.publicKey });
-    const response = await passkeySigns(start.nonce, [await fingerprintOf("delegation", fromB64url(start.delegation))], start.allow);
-    // This browser signs the delegation with its own key too, showing it holds the key it names (keys.js holdsKey).
-    const possession = await signAs("delegation", key.privateKey, fromB64url(start.delegation));
-    const done = await keysApi("/browser/finish", { delegation: start.delegation, response, possession });
-    await keyAllowed(key, done.person, done.expires);
-  } catch {
-    $("error").textContent = "Everything has moved, but this browser can't sign for you yet: sign out and in again before you post.";
-  }
 }

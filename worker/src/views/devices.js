@@ -111,7 +111,7 @@ words. ${thisSigns ? "This device's passkey signs for you." : "This device can't
 ${thisSigns && html`<div class="notice browser-sign" data-browser-sign hidden><p>This browser can't sign what you write yet, so you can't post
   or comment from it. One face, fingerprint or PIN lets it.</p>
   <div class="row"><button class="chip primary">Let this browser sign</button></div><p class="error" role="alert"></p></div>
-<script type="module" src="${asset("/static/ui/letsign.js")}" integrity="${integrity("/static/ui/letsign.js")}"></script>`}
+<script type="module" src="${asset("/static/pages/letsign.js")}" integrity="${integrity("/static/pages/letsign.js")}"></script>`}
 ${pending && html`<section class="card" id="identity-change"><strong>Waiting until ${day(pending.at)}</strong>
   <p>${identityChange(pending)}. If that wasn't you, cancel it.</p>
   <div class="row">${!pending.byRecovery && thisSigns && html`<button class="chip danger" data-sign="cancel">Cancel it</button>`}
