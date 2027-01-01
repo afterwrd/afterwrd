@@ -46,15 +46,11 @@ export function homeNotices({ reportsWaiting = 0, newDevices = { devices: [], ca
       <a href="/_admin/update#checking">See what it found</a> <button class="link">Put it away</button></form>`)}
     ${checkGrant.problem && html`<p class="notice alert">Your friends' sites can't check yours by themselves any more:
       ${checkGrant.problem} <a href="/_admin/update#check">Let them again</a>.</p>`}
-    ${lookAfter && html`<form class="notice" id="look-after" method="post" action="/_admin/checks/remind-later" data-region="" data-inplace="remove">
-      ${lookAfter.auto && lookAfter.checks ? html`Your site can look after itself: keep itself up to date, and let friends' sites check
-          it's genuine.`
-        : lookAfter.auto ? html`Your site can keep itself up to date, so fixes reach it without you doing anything.`
-        : html`Your site can let friends' sites check it's genuine now and then, and tell you if anything's wrong.`}
-      ${lookAfter.attempts.length > 0 && html`${listed(lookAfter.attempts.map((a) => `${a.name}'s`))}
-        ${lookAfter.attempts.length === 1 ? "site has" : "sites have"} already tried to check it.`}
-      <a id="look-after-go" href="${lookAfter.auto ? (lookAfter.checks ? "/_cloudflare/auto-start?then=checks" : "/_cloudflare/auto-start") : "/_cloudflare/checks-start"}">Set it up</a>
-      <button class="link">Not now</button></form>`}
+    ${lookAfter && html`<p class="notice alert" id="look-after"><strong>Finish setting up your site.</strong>
+      ${lookAfter.auto && lookAfter.checks ? "It still needs to be allowed to keep itself up to date, and to let friends' sites check it's genuine."
+        : lookAfter.auto ? "It still needs to be allowed to keep itself up to date, so fixes reach it."
+        : "It still needs to let friends' sites check it's genuine. They can only look, never change anything."}
+      <a id="look-after-go" href="${lookAfter.auto ? `/_cloudflare/auto-start${lookAfter.checks ? "?then=checks" : ""}` : "/_cloudflare/checks-start"}">Finish now</a></p>`}
     ${busy && html`<p class="notice" id="busy-account">Your Cloudflare account has been busy: over half of its free daily
       allowance on ${busy.days} days this week${busy.sources.length > 1 ? html` (${busy.sources.map((s) => `${s.name ?? "your own site"} ${s.share}%`).join(", ")})` : ""}.
       Nothing has stopped, but if it reaches the limit, your site and groups pause until it resets at midnight UTC.

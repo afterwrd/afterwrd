@@ -138,7 +138,7 @@ check("…and to everyone, both", forAll.some((t) => t.includes("Bob Example")) 
 
 // --- only me -------------------------------------------------------------------------------------------------------------
 
-// (What's for her alone goes in her diary, locked: so it's set up first.)
+// (What's for her alone goes in her diary, locked.)
 await setUpDiary(ann, A);
 const mine = await postAs(ann, "A note to self.", { audience: "me" });
 check("Ann posts something for herself only: signed for an empty list", Boolean(mine)

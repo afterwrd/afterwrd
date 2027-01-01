@@ -1,8 +1,8 @@
 // Automatic updates (docs/security-and-install-plan.md, section 6). Once the owner allows "Background Access" for
 // updating (one Allow, Workers Editor only), the site updates itself to each new release Ste has signed (releases.js),
-// once it's been out for a few days, and its groups after it. Nobody has to do anything; the owner can turn it off.
+// once it's been out for a few days, and its groups after it. Nobody has to do anything.
 //
-// Turning it on and off, and the grant it runs on, are autoconnect.js's; what it keeps, autostate.js's; making a version
+// Turning it on, and the grant it runs on, are autoconnect.js's; what it keeps, autostate.js's; making a version
 // live, switch.js's.
 // The daily run (the Worker's cron trigger, at a random minute set when it was turned on): runAuto() below, which
 // works out what to do and has each step done by a request to the site's own address, so each step gets its own
@@ -40,7 +40,7 @@ import { standIn, testingHere, testNumber } from "../base/testing.js";
 import { groupHealthCheck, healthCheck, switchCarefully } from "./switch.js";
 import { autoState, listForward, LOCK_SECONDS, releaseLock, saveState, SETTINGS_KEY, takeLock, waitFor } from "./autostate.js";
 import { step, stepCaller } from "./selfcall.js";
-import { accessToken, finishTurningOff } from "./autoconnect.js";
+import { accessToken } from "./autoconnect.js";
 
 const VERSION = pkg.version;
 const KEEP_FRESH_SECONDS = 6 * DAY; // the grant is used at least this often, even with nothing to install
@@ -87,8 +87,6 @@ export async function runAuto(env, { now: ownerAsked = false } = {}) {
     }
   } finally {
     await releaseLock(env.DB, run);
-    // Turned off while it ran: now nothing is using the grant, it can go.
-    if ((await autoState(env.DB)).offPending) await finishTurningOff(env, state.origin).catch((error) => logError("Turning off", error));
   }
   return true;
 }
@@ -108,7 +106,7 @@ const clearProblem = async (env) => ((await autoState(env.DB)).on ? { problem: n
 async function runOnce(env, state, ownerAsked = false) {
   const origin = state.origin;
   // The steps carry the vault's key and a working token, so they only ever go to this site's own address.
-  if (!ownAddress(env, origin, state.script)) throw new Error("The site's address on record isn't its workers.dev address. Turn automatic updates off and on again.");
+  if (!ownAddress(env, origin, state.script)) throw new Error("The site's address on record isn't its workers.dev address. Allow automatic updates again from the Update page.");
   await finishSwitch(env, origin, state);
   const list = await signedList(env, origin);
   if (!list && releaseKey(env, origin)) {

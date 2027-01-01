@@ -14,16 +14,16 @@ import { recoveredHere } from "../owner/recover.js";
 import { newPushDevices, pushKey } from "../owner/push.js";
 import { securityFixWaiting } from "../update/latest.js";
 import { autoState } from "../update/autostate.js";
-import { checkAttempts, checkGrant, lastFailure } from "../update/checkgrant.js";
+import { checkGrant, lastFailure } from "../update/checkgrant.js";
 import { friendCheckAlerts } from "../update/friendchecks.js";
 import { selfHosted } from "../base/hosting.js";
-import { DAY, now } from "../base/util.js";
+import { now } from "../base/util.js";
 import { checkSentRound, sentTrouble } from "../friends/sentchecks.js";
 import { forgetPeople } from "../signed/peoplebrought.js";
 import { busyAccount } from "../base/allowances.js";
 import { HOME_PAGE, PAGE_SIZE, all, pageNumber, together } from "./data.js";
 import { onThisDay } from "./facebook.js";
-import { getSetting, getSettingStatement, SETTING, setSetting } from "../base/settings.js";
+import { getSetting, SETTING, setSetting } from "../base/settings.js";
 import { ownMove } from "../owner/owner.js";
 import { friendAskingSql, friendSql, isQuiet, isWaitingForThem } from "../copies/predicates.js";
 import { introductionsToShow } from "../friends/introductions.js";
@@ -34,31 +34,14 @@ import { introductionsToShow } from "../friends/introductions.js";
 // by each site (update/fingerprints.js) have proved themselves through a real change.
 const CHECK_WARNINGS_ON_HOME = false;
 
-// Home's one reminder (views/notices.js) that the site can look after itself, for an owner who didn't allow both lasting
-// permissions: shown once the site is a few days old, and never again after "Not now" (settings look_after_reminded,
-// checkadmin.js lookAfterLater).
-const REMIND_AFTER_DAYS = 3;
-
-/** What Home's reminder offers: {auto, checks, attempts} for the ones not allowed yet, or null for no reminder. */
-async function lookAfterReminder(db, auto, grant, facts = null) {
-  if ((auto.on || auto.problem) && (grant.on || grant.problem)) return null;
-  const { seen, since } = facts ?? await lookAfterFacts(db);
-  if (seen || !since || since > now() - REMIND_AFTER_DAYS * DAY) return null;
-  return { auto: !auto.on && !auto.problem, checks: !grant.on && !grant.problem, attempts: grant.on ? [] : await checkAttempts(db) };
-}
-
 /**
- * What the reminder goes on, besides auto and grant: whether it's been put off, and when the first passkey was made.
- * Home looks it up alongside everything else rather than after.
- * @returns {Promise<{ seen: boolean, since: number | null }>}
+ * What a site on Cloudflare still has to be allowed, for Home to ask for (views/notices.js) until it's done: to update
+ * itself (`auto`), and to let friends' sites check it (`checks`). Null once it has both. One that stopped working has a
+ * notice of its own.
  */
-async function lookAfterFacts(db) {
-  const [seen, first] = await db.batch([
-    getSettingStatement(db, SETTING.lookAfterReminded),
-    db.prepare("SELECT MIN(created_at) AS at FROM credentials"),
-  ]);
-  const since = /** @type {{ at: number | null } | undefined} */ (first.results?.[0])?.at ?? null;
-  return { seen: Boolean(seen.results?.length), since };
+function stillToAllow(auto, grant) {
+  const left = { auto: !auto.on && !auto.problem, checks: !grant.on && !grant.problem };
+  return left.auto || left.checks ? left : null;
 }
 
 /** Help's details to copy (errors.js): what went wrong lately, where the site runs, and which upload of it this is. */
@@ -198,14 +181,10 @@ async function homeNotices(ctx) {
     checkFailure: onCloudflare && CHECK_WARNINGS_ON_HOME ? lastFailure(db) : null,
     friendChecks: onCloudflare && CHECK_WARNINGS_ON_HOME ? friendCheckAlerts(db) : [],
     checkGrant: onCloudflare ? checkGrant(db) : {}, // a problem with it, if there is one
-    lookAfterFacts: onCloudflare ? lookAfterFacts(db) : null,
     // The Cloudflare account busy (this site and its groups) on 3 days this week: said calmly (allowances.js).
     busy: onCloudflare ? busyAccount(env).catch(() => null) : null,
   });
-  const { lookAfterFacts: facts, ...notices } = found;
-  // The one reminder that the site can look after itself (keep up to date, let friends' sites check it), if it can't yet.
-  const lookAfter = onCloudflare ? await lookAfterReminder(db, found.auto, found.checkGrant, facts) : null;
-  return { ...notices, auto: notices.auto ?? { on: false }, lookAfter };
+  return { ...found, auto: found.auto ?? { on: false }, lookAfter: onCloudflare ? stillToAllow(found.auto, found.checkGrant) : null };
 }
 
 /** What Home starts once its page has gone (later.js background), each at most as often as its own file says. */

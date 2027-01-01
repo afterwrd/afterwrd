@@ -11,6 +11,7 @@ import * as membership from "../groups/membership.js";
 import * as groupcopies from "../groups/groupcopies.js";
 import { groupSource } from "../copies/sources.js";
 import { selfHosted, serverCommand } from "../base/hosting.js";
+import { startedElsewhere } from "../update/latest.js";
 import { now, withoutKeys } from "../base/util.js";
 import { safeNext } from "../owner/redirects.js";
 import { peopleShown } from "../signed/names.js";
@@ -332,9 +333,9 @@ export async function groupMembers(ctx, params, id) {
   return fromGroup(ctx, id, async (g) => ({
     // Closed, and its 30 days are up: nobody's left to list, and its owner can delete its site (groupsites.js).
     ...(membership.groupGoneHere(g) ? { gone: true, members: [], group: null } : await taggedMembers(ctx, await membership.loadMembers(ctx.env, g))),
-    max: maxMembers(ctx.env), connected: ctx.connected,
+    max: maxMembers(ctx.env), connected: ctx.connected, moved: startedElsewhere(g, ctx.env),
     // Self-hosted, its data stays on the server until a command removes it (hosting.js).
-    deleteCommand: selfHosted(ctx.env) && g.role === "owner" ? serverCommand(`delete-group ${new URL(g.origin).host}`) : null,
+    deleteCommand: selfHosted(ctx.env) && g.role === "owner" && !startedElsewhere(g, ctx.env) ? serverCommand(`delete-group ${new URL(g.origin).host}`) : null,
     // Where the owner stands with each member, to offer asking them to be friends (connect.js).
     friends: await all(ctx.db, "SELECT id, origin, approved_at, reached_at, invited_as FROM connections WHERE connected_at IS NOT NULL"),
   }));

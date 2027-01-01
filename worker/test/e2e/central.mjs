@@ -403,9 +403,9 @@ signing.releases = realSigning;
 const sitePath = (path) => fetch(`${BASE}${path}`, { headers: { "X-Test-Site": "1" }, redirect: "manual" });
 const home = await sitePath("/");
 const homeText = await home.text();
-check("its \"I need an account\" goes to the installer's own page for that, not straight to Cloudflare", homeText.includes('href="https://install.afterwrd.app/#new"') && !homeText.includes("dash.cloudflare.com/sign-up"));
-check("afterwrd.app's install page names the newest signed release and its fingerprint", home.status === 200
-  && homeText.includes("9.9.9") && homeText.includes(signing.releases[0].manifest_sha256.slice(0, 12)) && !/__[A-Z_]+__/.test(homeText), `${home.status}`);
+check("its button goes to the installer's own page, not straight to Cloudflare", homeText.includes('href="https://install.afterwrd.app/"') && !homeText.includes("dash.cloudflare.com/sign-up"));
+check("afterwrd.app's front page has nothing left to fill in, and How it works names the newest signed release", home.status === 200 && !/__[A-Z_]+__/.test(homeText)
+  && await sitePath("/how-it-works/").then((r) => r.text()).then((t) => t.includes("afterwrd 9.9.9") && !/__[A-Z_]+__/.test(t)), `${home.status}`);
 check("…and runs no scripts at all", !/script-src/.test(home.headers.get("content-security-policy") ?? "x") && /default-src 'none'/.test(home.headers.get("content-security-policy") ?? ""));
 const connectPage = await sitePath("/connect/");
 const connectText = await connectPage.text();
@@ -415,14 +415,14 @@ check("the Connect page's one script carries the answer's nonce, with the sign-i
 check("a folder without its last slash goes to the one with it", (await sitePath("/how-it-works")).headers.get("location")?.endsWith("/how-it-works/"));
 const help = await sitePath("/help/");
 const helpText = await help.text();
-check("afterwrd.app has Help, with the same words as every site's, filled in", help.status === 200 && helpText.includes("116 123")
-  && helpText.includes("How afterwrd works") && helpText.includes("hello@afterwrd.app")
+check("afterwrd.app has Help, with the same words as every site's, filled in", help.status === 200 && helpText.includes("Samaritans")
+  && helpText.includes("How afterwrd works") && helpText.includes("Getting started") && helpText.includes('id="facebook"') && helpText.includes("hello@afterwrd.app")
   && helpText.includes("Revenge Porn Helpline") && helpText.includes("9.9.9") && !/__[A-Z_]+__/.test(helpText), `${help.status}`);
 check("…linked from the install page", homeText.includes('href="/help/"'));
 check("anything else isn't there", (await sitePath("/wp-login.php")).status === 404);
 signing.releases = [];
-const fallback = await sitePath("/");
-check("when the signed list can't be used, the install page still names the last signed release it saw", fallback.status === 200
+const fallback = await sitePath("/how-it-works/");
+check("when the signed list can't be used, How it works still names the last signed release it saw", fallback.status === 200
   && (await fallback.text()).includes("9.9.9"), String(fallback.status));
 signing.releases = realSigning;
 

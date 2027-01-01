@@ -2405,8 +2405,8 @@ key made from a secret: SHA-256 of the tagged bytes (3.2) of kind `diary` over t
 
 | Copy | Secret | When it's made |
 |---|---|---|
-| `recovery` (one) | The recovery code (3.7), tidied, as UTF-8. The browser first checks that the code's recovery key is the owner's identity's `recovery` (4.2), so a mistyped code can't lock anything. | At setup, and again when the owner makes a new recovery code (the diary is opened first, with a passkey if it isn't open on that device). |
-| `passkey` (one per passkey) | The passkey's PRF output (WebAuthn's `prf` extension), asked with the salt SHA-256(`"afterwrd diary prf 1"`). A synced passkey gives the same secret on each device. | At setup, and when the diary is unlocked with the recovery code (replacing one that doesn't open). Gone with its passkey. |
+| `recovery` (one) | The recovery code (3.7), tidied, as UTF-8. The browser first checks that the code's recovery key is the owner's identity's `recovery` (4.2), so a mistyped code can't lock anything. | When the site is set up, while the code is on the screen (or from the Diary page, on a site from before that), and again when the owner makes a new recovery code (the diary is opened first, with a passkey if it isn't open on that device; one with nothing in it gets a new key instead). |
+| `passkey` (one per passkey) | The passkey's PRF output (WebAuthn's `prf` extension), asked with the salt SHA-256(`"afterwrd diary prf 1"`). A synced passkey gives the same secret on each device. | When a passkey that can give one first unlocks the diary, and when the diary is unlocked with the recovery code (replacing one that doesn't open). Gone with its passkey. |
 
 They're sent to `POST /_admin/diary/keys` as `{kind, credential, wrapped, check}` (the owner's session only).
 `credential` is the passkey's id, or for the recovery copy the public half of the recovery key it's locked for: the
@@ -2416,6 +2416,14 @@ the same, or it's refused ("Your diary's already set up: unlock it instead."), s
 into two keys. Once anything is in the diary, the recovery copy is replaced only for a different recovery key, which
 takes a passkey, never the session alone. Unlocked, the key is kept in the browser (IndexedDB) until the owner locks
 the diary or signs out.
+
+**Locked on a device that has had it open.** Not every passkey can give a secret (PRF), so the browser also keeps the key
+locked with 32 random bytes, a half it gives the site (`POST /_admin/diary/device` `{half, check}`, which answers `{id}`)
+and doesn't keep. To unlock, the browser asks for a challenge (`POST /_admin/diary/device/start`), one of the owner's
+passkeys here answers it, and the site gives the half back (`POST /_admin/diary/device/open` `{id, response}` →
+`{half}`, null if it no longer has it). The session alone never gets it. The site has only the half and the browser only
+what it locks, so neither opens the diary alone. The site keeps the newest 20 halves, and never puts one in Download
+everything. Signing out clears the browser's side.
 
 **An entry.** Its content is
 

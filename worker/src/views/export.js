@@ -23,10 +23,8 @@ it could read everything, or set up a copy of your site under another address.</
   <p class="error" id="error" role="alert"></p>
 </form>
 
-<p class="meta">The data is in <a href="https://www.w3.org/TR/activitystreams-core/" target="_blank" rel="noopener noreferrer">ActivityStreams</a>,
-the open format the fediverse uses, and everything has a permanent address. So when two friends both download,
-a comment one of you left on the other's post has the same address in both, and your conversations can be put
-back together. A README in the zip explains the files.</p>
+<p class="meta">Your data is in <a href="https://www.w3.org/TR/activitystreams-core/" target="_blank" rel="noopener noreferrer">ActivityStreams</a>,
+an open format other tools can read. A README in the zip explains the files.</p>
 <p class="meta">Moving to another afterwrd site (one on your own server, say)? Download everything here, with photos and
 videos, then choose the zip on the new site's Import page, under Bring everything over.</p>`,
   html`<script src="/static/vendor/zip-2.24.0.min.js" integrity="${integrity("/static/vendor/zip-2.24.0.min.js")}"></script>

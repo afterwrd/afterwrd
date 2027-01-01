@@ -244,10 +244,8 @@ async function postOne(text, files, say, { question, labels, audience }) {
   // so their site never has them in the clear. Words only: no photos or poll.
   let sealed = null;
   if (!TO && (DIARY || choice?.value === "me")) {
-    const { diaryKey, seal } = await import("./diary.js");
-    const diary = await diaryKey();
-    if (!diary) throw new Error("Unlock your diary first, on Diary (behind your picture): what's only for you is kept locked there.");
-    sealed = await seal(diary, { text, labels });
+    const { keyToWrite, seal } = await import("./diary.js");
+    sealed = await seal(await keyToWrite(), { text, labels });
   }
   // For chosen friends, or the owner alone: a salted fingerprint of who, whose salt goes to the site with them.
   const salt = audience ? b64url(crypto.getRandomValues(new Uint8Array(16))) : null;

@@ -17,7 +17,7 @@ import { handlePhotos } from "../posts/photos.js";
 import { handleEvents } from "../posts/events.js";
 import { handleFriendLists } from "../friends/audiences.js";
 import { handleBirthday } from "../posts/birthdaypage.js";
-import { handleDiaryKeys } from "../posts/diary.js";
+import { handleDiaryDevice, handleDiaryKeys } from "../posts/diary.js";
 import { handleUpdate } from "../update/update.js";
 import { devicesAdminPage, handleDevices } from "./devices.js";
 import { chooseFriendsSee } from "../posts/share.js";
@@ -56,6 +56,7 @@ const ROUTES = [
   { path: under("/_admin/events"), handle: (request, env, url) => handleEvents(request, env, url) },
   // The diary's locked keys (diary.js), from the owner's browser.
   { path: is("/_admin/diary/keys"), handle: (request, env) => handleDiaryKeys(request, env) },
+  { path: under("/_admin/diary/device"), handle: (request, env) => handleDiaryDevice(request, env) },
   // The owner's birthday (birthdays.js): the choices, and the signed say-so a browser that signs for them makes.
   { path: (p) => /^\/_admin\/birthday(\/sign|\/to-sign)?$/.test(p), handle: handleBirthday },
   // The owner's friend lists, for choosing who sees a post (audiences.js).

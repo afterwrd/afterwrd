@@ -46,11 +46,11 @@ const CLIENT = `
     const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
     try { if (invite && INVITE_RE.test(invite)) sessionStorage.setItem("afterwrd-invite", invite); } catch {}
   };
-  // The very first passkey of a site set up from the installer (keysPage's "#setup") goes on to ask for
-  // automatic updates (update/autoconnect.js), which ends at /_admin/setup/done (setupDonePage), which carries on as
-  // below. Letting friends' sites check it can wait: Home offers it a few days on (pages/home.js lookAfterReminder). A link made by hand (scripts/owner.mjs) doesn't.
+  // The very first passkey of a site set up from the installer (keysPage's "#setup") goes on to the site's two
+  // lasting permissions (automatic updates, then friends' checks: update/autoconnect.js, checkgrant.js), which end at
+  // /_admin/setup/done (setupDonePage), which carries on as below. A link made by hand (scripts/owner.mjs) doesn't.
   const afterPasskey = (first) => {
-    if (first) return location.replace("/_cloudflare/auto-start?setup=1");
+    if (first) return location.replace("/_cloudflare/auto-start?then=checks&setup=1");
     let invite = null;
     try { invite = sessionStorage.getItem("afterwrd-invite"); sessionStorage.removeItem("afterwrd-invite"); } catch {}
     location.replace(invite && INVITE_RE.test(invite) ? "/_admin/connections/new?link=" + encodeURIComponent(invite) : "/");
@@ -118,6 +118,7 @@ const CLIENT = `
 // Signing code (public/static/signed.js, browserkey.js), loaded when needed: public, so sign-in can use it.
 const SIGNING = `
   const signing = () => Promise.all([import(${JSON.stringify(asset("/static/signed.js"))}), import(${JSON.stringify(asset("/static/browserkey.js"))})]);
+  const diaryCode = () => import(${JSON.stringify(asset("/static/diary.js"))}); // for the owner, signed in (keysPage)
 `;
 
 /**
@@ -200,8 +201,8 @@ nothing), and keeps nothing.</p>
 <p>Then every device signed in to your site is signed out, in case someone else has the one you lost, and you make a
 passkey on this one. That replaces the passkeys on all your other devices: add any you find again from Your devices.</p>
 <a class="button" href="/_auth/recover/start">Connect Cloudflare</a>
-<p class="small">Can't sign in to Cloudflare either? Get back into Cloudflare first, from its own sign-in page (Forgot
-password, or the backup codes it gave you when you turned on two-step sign-in), then come back here.</p>
+<p class="small">Can't sign in to Cloudflare either? Get back into Cloudflare first, from its own sign-in page (the same
+Apple or Google account you signed up with, or Forgot password), then come back here.</p>
 <p class="small"><a href="/_auth/login">Back to sign in</a></p>`);
 }
 
@@ -228,13 +229,13 @@ export function keysPage(next) {
   background: var(--sunken); border: 1px solid var(--border); border-radius: 12px; word-break: break-all; }
   .quiet { background: transparent; color: var(--text); border: 1px solid var(--border); }</style>
 <h1>Your recovery code</h1>
-<p>What you post and comment is now signed on your own devices, so nobody can change your words or put new ones in your
-mouth: not other sites, and not whoever runs yours.</p>
-<p>If you ever lose every device you sign in with, this code is how you show it's still you.</p>
+<p><b>Write this down, or save it in your password manager.</b> If you ever lose every device you sign in with, it's how you
+show it's still you.</p>
 <p class="code" id="code" aria-live="polite">…</p>
 <p><button type="button" id="copy" class="quiet">Copy</button></p>
-<p class="small">Write it down, or keep it in your password manager. Your site doesn't keep it, so nobody can tell you
-what it was later.</p>
+<p class="small">It's shown only this once. Your site doesn't keep it, so nobody can tell you what it was later.</p>
+<p class="small">When you press the button, you're asked for your face, fingerprint or PIN again. From then, what you write is
+signed on your own devices, so nobody can change your words or write as you.</p>
 <button id="go" disabled>I've kept it somewhere safe</button>
 <p id="error" role="alert"></p>
 <p class="small" id="moving">Moving here from another afterwrd site? <a href="/_admin/import/move">Bring yourself over</a>
@@ -267,6 +268,9 @@ ${dataScript("next", next)}`, `
       const done = await post("/_admin/keys/finish", { identity: start.identity, delegation: start.delegation, response: credentialJSON(credential),
         possession: await S.signAs("delegation", key.privateKey, delegation) }); // this browser holds the key it names
       await keys.keyAllowed(key, done.person, done.expires);
+      // The diary too, while the code's here to lock it with, so it's never asked for later (static/diary.js). If that
+      // doesn't work, nothing's lost: Diary offers to set it up.
+      try { await (await diaryCode()).setUp(code, { recovery: recovery.publicKey, credentials: [] }); } catch {}
       if (fromSetup) afterPasskey(true); else location.replace(next);
     });
   })().catch((e) => { document.getElementById("error").textContent = "This browser can't set up signing: " + e.message; });`);
@@ -375,8 +379,8 @@ export function setupPage() {
 <h1>Your site is ready</h1>
 <p id="given" hidden>It's yours, <b id="given-name"></b> (<a href="#" id="change">change your name</a>).</p>
 <p id="name-box"><input id="name" placeholder="Your name" autocomplete="name" maxlength="100"></p>
-<p>Now make a passkey on this device to sign in with: your face, fingerprint or device PIN. There's no password.
-Then you can post, add photos and invite friends.</p>
+<p>Now make a passkey: it's how you sign in, with your face, fingerprint or device PIN. There's no password.</p>
+<p>Press the button, and say yes when this device offers to save it.</p>
 <p id="hour-over" class="small" hidden>The installer's one-hour access ends by itself. It kept nothing.</p>
 <button id="go">Create my passkey</button>
 <p id="error" role="alert"></p>`, `

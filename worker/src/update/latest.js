@@ -10,6 +10,7 @@ import { now, sha256Hex } from "../base/util.js";
 import { isLaterVersion, TAG_RE } from "../base/version.js";
 import { getSetting, setSetting, SETTING } from "../base/settings.js";
 import { groupJoinedSql } from "../copies/predicates.js";
+import { onCloudflare } from "../base/hosting.js";
 import { standIn } from "../base/testing.js";
 
 const VERSION = pkg.version;
@@ -157,16 +158,36 @@ export async function securityFixWaiting(db, auto = {}) {
   return Number.isSafeInteger(at) && at <= now() - FIX_SETTLED_SECONDS ? fix : null;
 }
 
+/**
+ * Whether the owner started a group from a site they've since moved from: theirs, and on Cloudflare, but a download never
+ * says where a group's site is there (move/export.js), so this site can't update or delete it.
+ * @param {Record<string, any>} group @param {any} env
+ */
+export const startedElsewhere = (group, env) => group.role === "owner" && !group.script && onCloudflare(String(group.origin), env);
+
+/** Which afterwrd a group's site is running, or null if it couldn't be reached. */
+async function groupVersion(origin) {
+  const ping = await fetch(`${origin}/_group/ping`, { redirect: "manual", signal: AbortSignal.timeout(5000) })
+    .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  return typeof ping?.version === "string" && /^\d+\.\d+\.\d+$/.test(ping.version) ? ping.version : null;
+}
+
+const behind = (groups) => groups.filter((g) => g.version && isLaterVersion(VERSION, g.version));
+
+/** The groups started elsewhere (startedElsewhere) that run an older version than this site, for the Update page to say so. */
+export async function movedGroupsBehind(env) {
+  const { results } = await env.DB.prepare(`SELECT id, name, origin, role, script FROM groups
+    WHERE ${groupJoinedSql()} AND role = 'owner' AND (script IS NULL OR script = '') ORDER BY name COLLATE NOCASE`).all();
+  return behind(await Promise.all(results.filter((g) => startedElsewhere(g, env))
+    .map(async (g) => ({ id: Number(g.id), name: String(g.name), version: await groupVersion(g.origin) }))));
+}
+
 /** The groups this site made, with the version each is running (null if it couldn't be reached). */
 export async function madeGroups(db) {
   const { results } = await db.prepare(`SELECT id, name, origin, script, account, database FROM groups
     WHERE ${groupJoinedSql()} AND role = 'owner' AND script IS NOT NULL AND script != '' ORDER BY name COLLATE NOCASE`).all();
-  return Promise.all(results.map(async (g) => {
-    const ping = await fetch(`${g.origin}/_group/ping`, { redirect: "manual", signal: AbortSignal.timeout(5000) })
-      .then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    return { ...g, version: typeof ping?.version === "string" && /^\d+\.\d+\.\d+$/.test(ping.version) ? ping.version : null };
-  }));
+  return Promise.all(results.map(async (g) => ({ ...g, version: await groupVersion(g.origin) })));
 }
 
 /** Those of them running an older version than this site. */
-export const groupsBehind = async (db) => (await madeGroups(db)).filter((g) => g.version && isLaterVersion(VERSION, g.version));
+export const groupsBehind = async (db) => behind(await madeGroups(db));

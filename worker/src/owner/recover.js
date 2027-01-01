@@ -157,7 +157,7 @@ export const recoveryDone = (db, userId, credential) => [
   // …every session, and every browser's key that signed for the owner, as signing out everywhere does: a lost phone's
   // keeps nothing.
   ...signedOutStatements(db, userId, { early: false }),
-  db.prepare("DELETE FROM diary_keys WHERE kind = 'passkey' AND credential != ?").bind(credential),
+  db.prepare("DELETE FROM diary_keys WHERE kind = 'device' OR (kind = 'passkey' AND credential != ?)").bind(credential),
   removeSetting(db, SETTING.recovering),
   setSetting(db, SETTING.recovered, JSON.stringify({ at: now(), credential })),
 ];

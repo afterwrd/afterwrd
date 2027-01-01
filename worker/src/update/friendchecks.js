@@ -29,12 +29,10 @@ import { signedList } from "./releases.js";
 import { onCloudflare } from "../base/hosting.js";
 import { knownLatest } from "./latest.js";
 import { DAY, now, sha256Hex } from "../base/util.js";
-import { jsonSetting, patchSetting, SETTING } from "../base/settings.js";
 import { friendSql } from "../copies/predicates.js";
 import { logError } from "../base/errors.js";
 import { standIn } from "../base/testing.js";
 
-const CHECKING_KEY = SETTING.friendChecking; // settings: {off}
 const CHECKS_PER_WEEK = 3; // regular checks this site makes of its friends' sites (so each site gets about as many)
 const SOON = 2; // friends' "please check soon" taken on one run
 const SOON_DAYS = 3;
@@ -50,15 +48,10 @@ const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/; // a release's version, as the
  */
 export async function receiveCheckSoon(env, peer, body) {
   if (body?.type !== "CheckSoon") return [{ error: "That isn't a request for a check." }, 400];
-  if ((await jsonSetting(env.DB, CHECKING_KEY)).off) return [{ ok: true }, 200];
   await env.DB.prepare(`INSERT INTO check_soon (connection_id, at) VALUES (?1, ?2)
     ON CONFLICT (connection_id) DO UPDATE SET at = excluded.at`).bind(peer.id, now()).run();
   return [{ ok: true }, 200];
 }
-
-/** Whether this site checks its friends' sites by itself (it does, with automatic updates on, unless turned off). */
-export const checkingFriends = async (db) => !(await jsonSetting(db, CHECKING_KEY)).off;
-export const setCheckingFriends = (db, on) => patchSetting(db, CHECKING_KEY, { off: !on }).run();
 
 /**
  * After the daily automatic-update run: checks the friends' sites that are due. `everyone` (tests only): every
@@ -66,7 +59,7 @@ export const setCheckingFriends = (db, on) => patchSetting(db, CHECKING_KEY, { o
  */
 export async function runFriendChecks(env, origin, { everyone = false } = {}) {
   const state = await autoState(env.DB);
-  if (!(await checkingFriends(env.DB)) || !state.on) return;
+  if (!state.on) return;
   // Without this site's own signed list (or with one older than it's seen), there's nothing to compare with: no
   // friend is asked, so none is wrongly said to have refused.
   const list = await signedList(env, origin);

@@ -125,7 +125,8 @@ check("Your devices lists one passkey, with no Remove (it's the only one)", (awa
   && JSON.stringify((await passkeys(phone)).map((k) => k.disabled)) === "[true]");
 check("no inviting other people", !(await phone.$("#invite")) && !(await phone.$("button[data-action=revoke]")));
 
-const alerts = async (page) => { await page.goto(`${BASE}/`); return page.$$eval(".notice.alert", (n) => n.map((x) => x.textContent.replace(/\s+/g, " ").trim())); };
+// (Not "Finish setting up your site", which this site, never allowed anything on Cloudflare, always has.)
+const alerts = async (page) => { await page.goto(`${BASE}/`); return page.$$eval(".notice.alert:not(#look-after)", (n) => n.map((x) => x.textContent.replace(/\s+/g, " ").trim())); };
 check("the first passkey isn't a new device", (await alerts(phone)).length === 0);
 // One added in the very same second is still a new device: told apart by the order it was stored.
 const firstAt = ownSql("SELECT created_at FROM credentials")[0].created_at;

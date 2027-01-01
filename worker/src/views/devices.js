@@ -48,7 +48,7 @@ function notificationsSwitch(pushKey) {
 <script src="${asset("/static/notifications.js")}" integrity="${integrity("/static/notifications.js")}" type="module"></script>`;
 }
 
-export function devicesPage({ owner, passkeys, openLinks, sessions, notifying = [], me = null, identity = null, thisCredential = null, pushKey = null }) {
+export function devicesPage({ passkeys, openLinks, sessions, notifying = [], me = null, identity = null, thisCredential = null, pushKey = null }) {
   const signs = (id) => Boolean(identity?.signing.includes(id));
   const thisSigns = signs(thisCredential);
   const pending = identity?.pending ?? null;
@@ -79,8 +79,8 @@ export function devicesPage({ owner, passkeys, openLinks, sessions, notifying = 
   #recovery-form input[type=text], #site-key-form input[type=text] { width: 100%; font: inherit; padding: 0.55rem 0.95rem; border: 1px solid var(--border); border-radius: 999px; background: var(--sunken); color: var(--text); }
 </style>` },
   html`<h1>Your devices</h1>
-<p class="meta">Signed in as ${owner}. Each phone or computer you use has its own passkey. To add one, make a
-link here and open it on that device: it works once, for an hour, and gives owner access, so open it only on your own.</p>
+<p class="meta">Add each phone or computer you use. The link works once, for an hour, and lets whoever opens it into your
+site, so open it only on your own.</p>
 <p id="error" role="alert"></p>
 <div class="row"><button class="chip primary" id="new-link">Add a device</button></div>
 <section class="card" id="link" hidden>
@@ -106,8 +106,8 @@ ${canLet && html`<div class="row" id="let-sign"${!notSigning && html` hidden`}><
 <h2>Signing</h2>
 ${!identity ? html`<p class="meta">What you post and comment isn't signed yet. <a href="/_admin/keys?next=/_admin">Set up signing</a>:
 it takes your recovery code and one face, fingerprint or PIN.</p>` : html`
-<p class="meta">What you post and comment is signed on the devices above that sign for you, so nobody can change your
-words. ${thisSigns ? "This device's passkey signs for you." : "This device can't sign for you yet: let it from one that does, or use your recovery code below."}</p>
+<p class="meta">${thisSigns ? "This device's passkey signs what you write, so nobody can change your words."
+  : "This device can't sign for you yet, so you can't post or comment from it. Let it from one that does, or use your recovery code below."}</p>
 ${thisSigns && html`<div class="notice browser-sign" data-browser-sign hidden><p>This browser can't sign what you write yet, so you can't post
   or comment from it. One face, fingerprint or PIN lets it.</p>
   <div class="row"><button class="chip primary">Let this browser sign</button></div><p class="error" role="alert"></p></div>
@@ -124,26 +124,23 @@ ${pending && html`<section class="card" id="identity-change"><strong>Waiting unt
     <div class="row"><button class="chip primary" data-sign="new-code-kept">I've kept it: use this code</button></div></div>`}
   <form id="recovery-form"><p class="meta">${pending
     ? "Type your recovery code to cancel the change that's waiting."
-    : "Lost every device that signs for you? Type your recovery code to make the passkeys here the ones that sign for you, and give your site a new key. It takes effect after 7 days, and your other devices are told, in case it isn't you."}</p>
+    : "Lost every device that signs for you? Type your recovery code, and the passkeys here will sign for you instead. It takes 7 days, and your other devices are told, in case it isn't you."}</p>
     <input type="text" id="recovery-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" aria-label="Recovery code">
     <button class="chip" data-recovery="${pending ? "cancel" : "devices"}">${pending ? "Cancel the change" : "Use my recovery code"}</button></form>
 </details>
 ${!pending && html`<details class="card" id="site-key"><summary><strong>Your site's key</strong></summary>
-  <p class="meta">Your site has a key of its own, which your friends' and groups' sites go by to know it's yours. If someone
-  else may have got into your Cloudflare account, or a friend's site found your site's code changed, give your site a new
-  key once it's put right: whoever got in may have kept a copy, and could go on acting as your site with it.</p>
+  <p class="meta">Your friends' sites go by this key to know your site is yours. If someone might have got into your
+  Cloudflare account, or a check found your site's code changed, put that right first, then give your site a new key.</p>
   ${thisSigns && html`<p class="meta">With this device, the new key takes over after 7 days, and you can cancel it until then.</p>
   <div class="row"><button class="chip" data-sign="hosting">Give your site a new key</button></div>`}
   <form id="site-key-form" class="recovery-form"><p class="meta">With your recovery code, it takes over at once.</p>
     <input type="text" id="site-key-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" aria-label="Recovery code">
     <button class="chip" data-recovery="hosting">New key now, with my recovery code</button></form></details>`}`}
 <h2 id="notifications">Notifications</h2>
-<p class="meta">Only when a friend invites you to an event, an event you haven't said no to changes or is called off,
-or someone mentions you (or writes @here in a group you're in): never for other posts, comments or anything else.
-Each phone or computer is turned on by itself, here, on that device.</p>
+<p class="meta">For friends' invitations, changes to events you haven't said no to, and when someone mentions you. Never for
+other posts or comments. Turn them on separately on each phone or computer.</p>
 ${notificationsSwitch(pushKey)}
 <h3>Devices they're on for</h3>
-<p class="meta">Removing the passkey a device was signed in with, or signing out there, turns them off too.</p>
 ${notifying.length ? html`<ul class="devices" id="notifying">
   ${notifying.map((d) => html`<li class="card"><span><strong>${d.name}</strong><span class="meta"> · on since ${day(d.created_at)}${d.preview ? ", showing events on the lock screen" : ", showing only who they're from"}${d.last_ok_at ? `, last sent ${day(d.last_ok_at)}` : null}</span></span>
     <form method="post" action="/_admin/notifications/${Number(d.id)}/forget" data-confirm="Turn off notifications on this device?" data-confirm-ok="Turn off"><button class="chip danger">Turn off</button></form></li>`)}

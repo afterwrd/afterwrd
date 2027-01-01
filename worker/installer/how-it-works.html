@@ -43,8 +43,6 @@
   .never { background: var(--accent-soft); border-radius: 22px; padding: 18px 20px; margin: 18px 0; }
   .never h3 { margin-top: 0; color: var(--accent-strong); }
   .never ul { margin: 0; }
-  .yes { color: var(--moss); font-weight: 800; }
-  .no { color: var(--accent-strong); font-weight: 800; }
   table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 0.95rem; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
   th { color: var(--muted); font-weight: 700; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.04em; }
@@ -57,11 +55,9 @@
 <main>
 <a class="brand" href="/" aria-label="afterwrd, install page">afterw<svg class="o" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-4.7 14.5L3.8 20l1.2-3.6A8 8 0 0 1 12 4z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>rd</a>
 <h1>How it works</h1>
-<p class="lede">afterwrd is a social network with no company in the middle. Each person's site runs in their own
-Cloudflare account, holds only their own data, and talks to nothing but Cloudflare, the place it gets updates from,
-the friends they've chosen and the groups they're in (and, if they turn notifications on, their phone's notification
-service). This page explains how, and how to check it for yourself. (For the short,
-non-technical version, see <a href="/compared/">how afterwrd is different from Facebook</a>.)</p>
+<p class="lede">afterwrd is a social network with no company in the middle. Each person's site runs in their own Cloudflare
+account and talks straight to their friends' sites. (Less technical? See <a href="/compared/">how it's different from
+Facebook</a>.)</p>
 
 <nav class="contents" aria-label="Contents">
   <strong>On this page</strong>
@@ -70,9 +66,9 @@ non-technical version, see <a href="/compared/">how afterwrd is different from F
     <li><a href="#code">The code is public</a></li>
     <li><a href="#where">Where your site lives</a></li>
     <li><a href="#talks">What it talks to</a></li>
-    <li><a href="#signin">Signing in</a></li>
+    <li><a href="#signin">Signing in, and signing posts</a></li>
     <li><a href="#locked">How it's locked down</a></li>
-    <li><a href="#friends">Friends between sites</a></li>
+    <li><a href="#friends">Friends and groups</a></li>
     <li><a href="#facebook">The Facebook import</a></li>
     <li><a href="#install">Installing and updating</a></li>
     <li><a href="#yours">Your data stays yours</a></li>
@@ -83,386 +79,209 @@ non-technical version, see <a href="/compared/">how afterwrd is different from F
 
 <section id="secure">
   <h2>Is it secure?</h2>
-  <p>Yes, in the way most people mean it: strangers, companies and advertisers can't see your things. Only you and the
-  people you choose can.</p>
+  <p>Yes, in the way most people mean it: only you and the people you choose can see your things.</p>
   <div class="boxes">
-    <div class="box"><strong>No company in the middle</strong><p>Your things live in your own Cloudflare account. There's
-    no afterwrd server holding everyone's photos, so nobody who makes afterwrd can read them, sell them, train AI on them
-    or lose them in a hack.</p></div>
-    <div class="box"><strong>Private from the start</strong><p>Nothing you put on your site is public. Nobody sees anything
-    until you've invited or approved them as a friend or joined a group with them, and then only what you've shared. Of your Facebook
-    download, friends see only the posts and photos you chose to publish.</p></div>
-    <div class="box"><strong>No passwords</strong><p>You sign in with a passkey, using your phone's face, fingerprint or
-    PIN. There's no password to guess, steal or be tricked out of.</p></div>
-    <div class="box"><strong>Sent securely</strong><p>Everything between your browser, your site and your friends' sites
-    is sent over HTTPS, the same protection your bank uses. Photos you post have their hidden details, such as where they
-    were taken, removed first.</p></div>
+    <div class="box"><strong>No company in the middle</strong><p>There's no afterwrd server holding everyone's photos, so the
+    people who make it can't read them, sell them, train AI on them or lose them in a hack.</p></div>
+    <div class="box"><strong>Private from the start</strong><p>Nothing you post is public. Nobody sees any of it until they're
+    your friend, or in a group with you.</p></div>
+    <div class="box"><strong>No passwords</strong><p>You sign in with a passkey, so there's nothing to guess, steal or be
+    tricked out of.</p></div>
+    <div class="box"><strong>Nobody can fake your words</strong><p>Posts and comments are signed on your own device, and friends'
+    sites check every signature.</p></div>
   </div>
   <h3>Is it end-to-end encrypted?</h3>
-  <p>No, and that's deliberate. Your posts, photos and comments are protected on the way between devices and sites, but
-  they're stored as they are on your site and on the sites you share them with. Your site can read them,
-  and so can Cloudflare, which runs it. There are three reasons:</p>
+  <p>No, and that's deliberate. Everything travels over HTTPS, but your site can read what it stores, and so can Cloudflare,
+  which runs it.</p>
   <ul>
-    <li><b>Your memories are safer this way.</b> With end-to-end encryption, losing your key means losing your photos for
-    good, and nobody could get them back. afterwrd is for keeping years of photos, and that's the wrong risk to take with
-    them.</li>
-    <li><b>A website can't keep that promise.</b> A website hands your browser its own encryption code each time you open
-    it, so anyone who could change the site could quietly read past the encryption. Calling it "encrypted" would sound
-    safer than it was.</li>
-    <li><b>It's for friends and family.</b> Each site is an ordinary website under Cloudflare's rules.</li>
+    <li><b>Losing a key would mean losing your photos</b> for good. That's the wrong risk for years of memories.</li>
+    <li><b>A website can't really promise it.</b> It hands your browser its encryption code each time you visit, so whoever
+    could change the site could read past it.</li>
   </ul>
-  <p>The rest of this page explains how all of this works, and <a href="#limits">what it can't protect against</a>.</p>
+  <p>Your diary is the exception. It's only for you, so it's encrypted in your browser, and your site stores only what it can't
+  read, along with when you wrote it.</p>
 </section>
 
 <section id="code">
   <h2>The code is public</h2>
-  <p>Everything afterwrd runs is in one public repository on GitHub: <a href="__REPO_PAGE__">__REPO_PAGE__</a>.
-  That's the code that runs on your site, the code that installs and updates it, this install page, and the
-  end-to-end tests. Anyone can read it, and the people who wrote it would rather you did than took their word for it.</p>
-  <p>Two ways to check what the code talks to, without reading all of it:</p>
+  <p>Everything is in <a href="__REPO_PAGE__">one public repository</a>: your site, the installer, these pages and the tests.
+  You don't have to take our word for any of this.</p>
   <ul>
-    <li><b>Search it for <code>fetch(</code>.</b> That's the only way a Cloudflare Worker or a web page can call out to the
-    internet. Every call in afterwrd goes to one of four places: Cloudflare (its sign-in and its API, for installing and
-    updating), GitHub (downloading releases and checking for new ones), another afterwrd site (a friend's, a group's, or
-    one asking to be friends), or, if you turn notifications on, the push service your phone or browser uses. There are
-    no analytics, no error-reporting services, no embedded scripts from anyone else, and no fonts fetched from elsewhere.</li>
-    <li><b>Read the installer.</b> The installer at install.afterwrd.app is <code>worker/central/index.js</code> in the
-    repository: it checks every file it installs against the manifest of the <a href="__RELEASE_PAGE__">published release
-    __VERSION__</a>, which GitHub builds from a tagged commit, and keeps nothing. You can check afterwards what was
-    installed: <a href="/check/">Check your install</a>.</li>
-    <li><b>Rebuild it yourself.</b> Releases are reproducible: building a release's tag on your own computer gives exactly
-    the same files, so the same fingerprint. GitHub also signs a record of each build (who built it, from which commit),
-    kept in Sigstore's public log where it can't be quietly changed. <a href="__REPO_PAGE__/blob/main/SECURITY.md#check-it-yourself">Check
-    it yourself</a> has the commands.</li>
+    <li><b>See what it calls.</b> Search the code for <code>fetch(</code>, the only way a Worker calls out. It all goes to
+    the places <a href="#talks">listed below</a>.</li>
+    <li><b>Rebuild it.</b> Releases are reproducible: build a release's tag and you get the same files, byte for byte.
+    <a href="__REPO_PAGE__/blob/main/SECURITY.md#check-it-yourself">The commands</a>.</li>
+    <li><b>Check your own site.</b> <a href="/check/">Check your install</a> shows how to compare what's running with
+    the published release.</li>
   </ul>
-  <p>Once installed, the code running on your site is visible in your own Cloudflare dashboard (<i>Workers &amp; Pages →
-  your Worker → Edit code</i>). What you see there is what runs; there's no other server involved.</p>
 </section>
 
 <section id="where">
   <h2>Where your site lives</h2>
-  <p>An afterwrd site is a Cloudflare Worker and its storage, all inside your Cloudflare account and all on the free
-  plan:</p>
+  <p>In your own Cloudflare account, on the free plan:</p>
   <div class="boxes">
-    <div class="box"><strong>The Worker</strong><p>Small JavaScript that answers every request to your address: it checks
-    who's asking and hands the request to your site's own object, next to its database.</p></div>
-    <div class="box"><strong>Durable Objects: the database</strong><p>An SQLite database, in one of Cloudflare's
-    SQLite-backed objects, holding your posts, comments, albums, the people named in your Facebook download, your
-    friends, and the site's own keys. Another object keeps the notes waiting to go to friends' sites. (Each group you
-    start also gets an empty D1 database with its name, which is how your site knows the group's Worker is the one it
-    made.)</p></div>
-    <div class="box"><strong>Durable Objects: the photos</strong><p>Photos and videos, stored by the fingerprint of their
-    contents in objects of their own. They're only ever served through the Worker.</p></div>
-    <div class="box"><strong>Static files</strong><p>The stylesheet, fonts and the browser-side scripts (import,
-    posting, download), published with each release and checked against its fingerprint.</p></div>
+    <div class="box"><strong>A Worker</strong><p>The code that answers every request to your address, and checks who's
+    asking.</p></div>
+    <div class="box"><strong>A database</strong><p>SQLite, in a Durable Object: your posts, comments, friends and the site's
+    own keys.</p></div>
+    <div class="box"><strong>Your photos and videos</strong><p>In Durable Objects of their own, each stored under the hash of
+    its contents, and only ever served through the Worker.</p></div>
+    <div class="box"><strong>Your groups</strong><p>Each group you start is a separate Worker with its own storage.</p></div>
   </div>
-  <p>There is no afterwrd server. The address <code>afterwrd.app</code> serves only these pages and the installer,
-  from afterwrd's own Cloudflare account; it never hears from your site. Nobody who works on afterwrd can see your site, reset your password (there
-  isn't one), or sign in as you. The flip side is that nobody can recover your site for you either: your Cloudflare
-  account and your recovery code are the only keys, which is why the install page asks you to turn on two-factor
-  authentication there and keep the code safe.</p>
-  <p class="meta">Costs: Cloudflare's free plan covers a personal site comfortably, including the 5 GB the free Durable
-  Objects storage allows, which photos, videos and the database share. Cloudflare may change its plans; afterwrd deliberately uses nothing that needs a card.</p>
+  <p>Nobody who works on afterwrd can see your site or sign in to it. They can't get you back in either: your Cloudflare
+  account and your recovery code are the only keys.</p>
+  <p class="meta">The free plan includes 5 GB of storage, shared by your photos, videos and database. afterwrd uses nothing that
+  needs a card. Cloudflare can change its plans.</p>
+  <p class="meta">Rather not use Cloudflare? You can <a href="__REPO_PAGE__/tree/main/worker/selfhost">run it on your own server</a>.</p>
 </section>
 
 <section id="talks">
   <h2>What it talks to</h2>
   <table>
-    <thead><tr><th>Your site calls</th><th>When</th><th>What's sent</th></tr></thead>
+    <thead><tr><th>Who</th><th>When</th><th>What's sent</th></tr></thead>
     <tbody>
-      <tr><td>Cloudflare (its sign-in, then its API)</td><td>Installing, updating (by hand, or once a day if automatic updates are on), making or deleting a group, friends' checks, and getting back in after losing every device</td><td>The release's files, and the access Cloudflare gave when you pressed Allow (over HTTPS, to Cloudflare only)</td></tr>
-      <tr><td>GitHub (afterwrd's releases)</td><td>Installing, updating, and, while you're using your site, a look for a newer version at most every 15 minutes</td><td>Nothing about you: it's a download</td></tr>
-      <tr><td>A friend's afterwrd site</td><td>Once you've connected: in the background from Home (each friend's site at most once an hour), when you open one of their posts, when you comment, and when you post</td><td>Calls signed with your site's own key, your signed comments on their posts, and a short note when there's something new (a new post, or a comment on something they've commented on or are mentioned in)</td></tr>
-      <tr><td>A group's site</td><td>Only for groups you're in: reading the group, and posting or commenting there</td><td>Calls signed with your site's own key, and your signed posts and comments</td></tr>
-      <tr><td>Your phone's or browser's push service (Apple's, Google's, Mozilla's or Microsoft's)</td><td>Only on devices where you've turned notifications on: a friend invites you to an event, one changes, or someone mentions you</td><td>The notification, encrypted for that device alone, so the push service can pass it on but not read it</td></tr>
+      <tr><td>Friends' sites and groups</td><td>Reading posts, posting and commenting</td><td>Signed calls, your comments, and a
+      note when there's something new</td></tr>
+      <tr><td>Cloudflare</td><td>Installing, updating, friends' checks, making or deleting a group, and getting back in</td><td>afterwrd's
+      code, and the access you allowed</td></tr>
+      <tr><td>GitHub</td><td>Looking for updates and downloading them</td><td>Nothing about you</td></tr>
+      <tr><td>Your phone's push service</td><td>Only if you turn notifications on</td><td>The notification, encrypted so the
+      service can't read it</td></tr>
     </tbody>
   </table>
   <div class="never">
     <h3>What it never talks to</h3>
     <ul>
-      <li><b>Facebook.</b> afterwrd never signs in to Facebook, never fetches anything from it, and never sends anything to it.
-      It only reads the download file Facebook gives you, on your own computer.</li>
-      <li><b>afterwrd.app, or anyone who makes afterwrd.</b> There's no registration, no licence check, no usage report.</li>
-      <li><b>Analytics, advertising or error-reporting services.</b> None are included.</li>
+      <li><b>Facebook.</b> It only reads the download file you give it.</li>
+      <li><b>Us.</b> No registration, no licence check, no usage reports.</li>
+      <li><b>Advertisers, analytics or trackers.</b> There are none, and no scripts or fonts from anyone else.</li>
     </ul>
   </div>
-  <p>Browsers help you check this: open your site, open the browser's developer tools (<i>Network</i>), and watch. Every
-  request goes to your own address, except photos from friends' sites and groups, which come from <i>their</i> addresses.</p>
+  <p>See for yourself: open your site with the browser's developer tools on <i>Network</i>. Everything goes to your own
+  address, except photos from friends and groups, which come straight from theirs.</p>
 </section>
 
 <section id="signin">
-  <h2>Signing in</h2>
-  <p>Only one person signs in to an afterwrd site: its owner. There's no password and no email address to steal, reuse or
-  reset. Instead, each phone or computer you use has a <b>passkey</b>: a key pair made by the device itself, unlocked by its
-  own face, fingerprint or PIN. Passkeys are the WebAuthn standard, the same thing banks and Apple, Google and Microsoft
-  accounts use.</p>
+  <h2>Signing in, and signing posts</h2>
   <ul>
-    <li>The private half of a passkey never leaves your device; your site stores only the public half, which can verify a
-    signature but can't make one.</li>
-    <li>A passkey is tied to your site's exact address. A look-alike site can't use it, so there's nothing to phish.</li>
-    <li>Signing in signs a one-off challenge from your site, so a sign-in can't be recorded and replayed.</li>
-    <li>Your first passkey is made during setup, from a link the installer gives you that holds a random 192-bit code known
-    only to your site. Adding another device makes a one-time link that works for an hour; <i>Your devices</i> can cancel
-    links, remove a passkey (which signs that device out) or sign out everywhere.</li>
-    <li>What you post and comment is <b>signed in your browser</b>, by a key there that one of your passkeys allows for
-    30 days at a time. So nobody can change your words or put new ones in your mouth: not other sites, and not whoever
-    runs yours. The passkeys that sign for you are listed in your <b>identity</b>, a chain of signed documents your site
-    publishes at <code>/.well-known/afterwrd</code> (keys and your address, no name or picture), which other sites check
-    your signatures against.</li>
-    <li>At setup your browser makes a <b>recovery code</b> and shows it once; your site never sees it. If you lose every
-    device that signs for you, the code lets the passkeys you have now sign instead. Changes like that, or removing a
-    passkey, take effect only 7 days after each site first sees them, and can be cancelled meanwhile, so someone who
-    steals a device can be stopped in time.</li>
-    <li>Lost every device? <i>Lost your device?</i> on the sign-in page lets you in again if you can sign in to the
-    Cloudflare account your site is in (which can already change your site): Cloudflare gives your site an hour's
-    access to change its Workers, which your site proves by making the version that's running live again (changing
-    nothing). Then it signs every device out and makes a one-time link for the device you're on. Nothing is kept. To
-    sign what you write again from there, use your recovery code.</li>
-    <li>A signed-in session is a random token in a cookie the browser won't share with scripts or other sites
-    (<code>HttpOnly</code>, <code>Secure</code>, <code>SameSite</code>, <code>__Host-</code>), valid for 30 days.</li>
+    <li><b>Passkeys.</b> Your device makes a key pair (WebAuthn) and unlocks it with your face, fingerprint or PIN. Your site
+    holds only the public half, and the passkey works only at your site's exact address, so a look-alike site can't use it.</li>
+    <li><b>Your identity.</b> A signed chain of documents, published by your site, lists the passkeys that speak for you. It
+    holds keys and your address, not your name or picture.</li>
+    <li><b>Signed posts and comments.</b> Your browser signs what you write with a key one of your passkeys vouches for, 30 days
+    at a time. Nobody can change your words or invent new ones, not even whoever runs your site.</li>
+    <li><b>Your recovery code.</b> Made in your browser, shown once, never sent to your site. If you lose every device, it lets
+    new ones sign for you. That takes effect after 7 days and can be cancelled meanwhile, so a thief can be stopped.</li>
+    <li><b>Lost every device?</b> Your Cloudflare account gets you back in to your site, and your recovery code lets you post
+    again.</li>
   </ul>
-  <p>Friends don't sign in to your site at all. They see your posts from their own site, through a connection you approved
-  (below).</p>
+  <p>Friends never sign in to your site. They see your posts on their own.</p>
 </section>
 
 <section id="locked">
   <h2>How it's locked down</h2>
-  <p>The Worker checks every request before it does anything else. Without the owner's session, the only things it will
-  serve are the sign-in and setup pages, the fonts and the code for signing in, your site's public identity, photo links
-  that carry a valid signature, and calls from other afterwrd sites, which must be signed (below). Everything else
-  redirects to sign-in or is refused.</p>
   <ul>
-    <li><b>Photos and videos are never public files.</b> Each is served by the Worker, which checks the session first. The
-    only exception is a signed link: a link your site makes for one friend's browser, signed with a key unique to your
-    site, that expires within a day or two and stops working at once if you remove that friend. (Your profile picture
-    and cover get links that last up to a week, so friends' sites can keep showing them.) Without a valid signature, a
-    photo address is useless.</li>
-    <li><b>Every change needs to come from your own site.</b> Each form and request that changes anything is checked
-    against the browser's <code>Origin</code> header, so another website open in the same browser can't post, delete or
-    connect on your behalf.</li>
-    <li><b>Pages can't be framed or embedded</b> elsewhere, and your site tells browsers not to pass its address on as a
-    referrer, not to index it, and not to guess at file types.</li>
-    <li><b>Everything shown is escaped.</b> Names and comments, including ones from friends' sites, are treated as text,
-    never as HTML or script.</li>
-    <li><b>Keys are made where they're used, and stay there.</b> The key for photo links, the key for sign-in
-    challenges, and your site's hosting key, which signs its calls to other sites, are made by your site on first use.
-    They're never in a download, never shown on a page, and never sent anywhere (only the hosting key's public half is
-    published, in your identity). The private halves of your passkeys and browser keys never leave your devices.</li>
-    <li><b>Limits on the free plan are limits on abuse.</b> Comments and other writes are rate-limited in the same
-    database statement that stores them, so a runaway script can't slip past by sending everything at once.</li>
+    <li><b>Closed by default.</b> Unless you're signed in, your site serves little more than its sign-in page, your public
+    identity and any invite you've sent. Calls from other sites must be signed.</li>
+    <li><b>Photos are never public files.</b> A friend's browser gets a signed link that expires within a day or two, and
+    stops at once if you remove them. (Links to your profile picture and cover last up to a week.)</li>
+    <li><b>Friends' sites aren't trusted.</b> Everything they send is checked against its writer's signature, and limited
+    in size and number.</li>
+    <li><b>Keys stay where they're made</b>: your passkeys on your devices, your site's own keys on your site. None is ever
+    in a download.</li>
+    <li><b>It's attacked on purpose.</b> The tests drive real sites with a real browser, and try forged sign-ins, fake friends
+    and hostile data. AI agents that didn't write the code review its security at each major step, and the fixes are in the
+    public history.</li>
   </ul>
-  <p>The code has had independent read-only security reviews before each major release, and the fixes are in the public
-  history. The end-to-end tests in the repository drive real copies of the site with a browser and a virtual passkey, and
-  include tests that try to break in: forged sign-ins, cross-site posts, impersonating a friend's site, and hostile data
-  from a connected site.</p>
 </section>
 
 <section id="friends">
-  <h2>Friends between sites</h2>
-  <p>Two afterwrd sites connect directly to each other. There's no directory and no central account.</p>
+  <h2>Friends and groups</h2>
+  <p>Sites connect directly. There's no directory and no central account.</p>
   <ol class="flow">
-    <li>You make an invite on your site and send it to a friend however you like: a short link, which is also a QR code and a
-    code to type. It works once, for a week.</li>
-    <li>Opening it, your friend presses <i>I have a site</i>. Your site can't know where theirs is, so this goes by way of a
-    page here, afterwrd.app/invite/, which remembers it in their browser and nowhere else. The invite goes after the
-    <code>#</code> in the address, which browsers never send to any server, so ours sees only that the page was opened. (They
-    can also paste the invite, or type its code, into <i>Add a friend</i> on their own site, and skip this page.) If they haven't a
-    site yet, <i>I'm new</i> takes the invite to the installer and on to their new site, always after the <code>#</code>.</li>
-    <li>On their own site they press <i>Be friends</i>. Only then does their site call yours: it reads your site's public
-    identity, then sends the invite in a call signed with its own hosting key; your site checks the signature against
-    their identity, at their address. Each site then ties the friendship to the other's identity, and checks every
-    later call against it. Nothing secret is exchanged.</li>
-    <li>You're friends: sending the invite was your yes. Your <i>Home</i> says who used it, with their site's address and a button
-    to remove them, in case it reached someone else.</li>
-    <li>From then on, each site can ask the other for posts and photos, in signed calls, and pass on its owner's
-    comments. A call from anyone else gets the same refusal as a call from a stranger, so nobody can find out from your
-    site who your friends are. Removing a friend, from either side, ends it at once.</li>
+    <li><b>You send an invite</b>: a short link, QR code or typed code. It works once, for a week.</li>
+    <li><b>Your friend opens it on their own site.</b> afterwrd.app helps them get there, but never sees the invite: it's
+    after the <code>#</code> in the address, which browsers don't send.</li>
+    <li><b>The two sites swap identities.</b> Every call between them from then on is signed, and checked against those.</li>
+    <li><b>You're friends</b>, until either of you ends it. Home says who used your invite, in case it reached someone else.</li>
   </ol>
-  <p>Two other ways need no invite. The same steps, but nothing is shared until the person asked approves:</p>
+  <p>You can also ask someone you share a group with, or be introduced by a friend. Nothing's shared until the person asked
+  says yes. afterwrd never suggests "people you may know", as that would give away who your friends' friends are.</p>
   <ul>
-    <li><b>From a group.</b> Everyone in a group can see who else is in it, so each member has an <i>Ask to be friends</i>
-    button. The site being asked checks with the group itself that the person asking is really a member; a site that
-    isn't in a group with you can't ask this way.</li>
-    <li><b>Introductions.</b> A friend can introduce two of their friends to each other, and each is told who the other is
-    and who introduced them. afterwrd never suggests "people you may know": that would show you who your friends are
-    friends with, so only your friends decide whom to introduce.</li>
-    <li>Decline a request made either way, or remove a friend, and that site can't ask you again like that (you still can).</li>
-  </ul>
-  <ul>
-    <li><b>What's shared</b>: your posts, albums and photos made here, and the comments on them (an event only with those
-    you invite), and, of your Facebook download, the posts and photos you chose to publish, without where they were
-    taken. Your Facebook comments, likes and friends list are never shared.</li>
-    <li><b>A post and its comments are kept by whoever posted it.</b> Your site keeps each of your posts as a numbered
-    list of signed records (the post, each comment, each edit or delete), and signs where the list is up to. Friends'
-    sites check the whole list, every signature in it, each time they read it. So your site can turn a comment away, but
-    can't change one, make one up, or quietly drop or reorder one without it showing; and the same holds for your
-    friends' sites with your comments on their posts.</li>
-    <li><b>Your site decides what to believe.</b> Data from a friend's site is treated as untrusted: every post and
-    comment must check against its writer's identity, names are cut to size and escaped, and photo links must be exactly
-    the signed form from that site.</li>
-    <li><b>Photos load straight from your friend's site</b> into your browser, by those signed links. They don't pass
-    through yours.</li>
-    <li><b>Something new is passed on as a short note</b>, so friends' pages can say so: a new post goes to your friends,
-    and a comment goes to friends it mentions and friends who commented on the same post or photo. Each note carries the
-    signed post or comment it's about, so the friend's site checks it on the spot; it cuts what it keeps to size, and
-    limits how many it takes. Notes are sent in batches, so a post reaches any number of friends, and tried again for
-    about two days if a friend's site is down. While a page is open, it checks your own site for news every 30 seconds
-    and offers to show it; nothing is fetched while the tab is hidden. The only things pushed to your phone are
-    notifications about events and mentions, and only if you turn them on.</li>
-    <li><b>Groups are sites of their own</b>: a Worker that the owner's site makes in their own Cloudflare account, which
-    nobody signs in to. A group keeps its members' posts and comments the same way, and its list of members is made of
-    each member's own signed join and its admins' signed decisions, so the group's site can't speak for its members.</li>
-    <li>What sites send each other is written down in full in
-    <a href="__REPO_PAGE__/blob/main/PROTOCOL.md">PROTOCOL.md</a>, in the repository, for anyone who wants to check it or
-    build a compatible site.</li>
+    <li><b>Posts live with whoever wrote them.</b> Each post is a numbered list of signed records: the post, then every
+    comment, edit and delete. Friends' sites check the whole list, so a site can turn a comment away, but can't alter one,
+    invent one or quietly drop one.</li>
+    <li><b>Groups are sites of their own</b>, in the account of whoever started them. Joining is signed by the member, and
+    admins' decisions by the admin, so a group can't speak for the people in it.</li>
+    <li><b>It's all written down</b> in <a href="__REPO_PAGE__/blob/main/PROTOCOL.md">PROTOCOL.md</a>.</li>
   </ul>
 </section>
 
 <section id="facebook">
   <h2>The Facebook import</h2>
-  <p>Facebook will give you a copy of everything you've put on it (<i>Download your information</i>). afterwrd reads that
-  file, and nothing else, and it does the reading <b>in your browser, on your computer</b>: the zip file is never uploaded
-  as a whole.</p>
-  <ol class="flow">
-    <li>You pick the zip file(s) on the Import page. The browser opens them locally and works out your posts, photos,
-    comments, likes and friends from the JSON inside.</li>
-    <li>You tick which sections to publish. The default is posts and photos; likes, the friends list and the rest stay on
-    your computer unless you tick them. Only what the ticked sections need is sent to your site. Friends you've
-    approved can see the posts and photos you publish; the rest is yours alone.</li>
-    <li>Each photo and video is fingerprinted and a thumbnail made, in the browser. Only files your site doesn't already
-    have are uploaded, so importing a newer download sends almost nothing.</li>
-    <li>The new import replaces the old one in a single step, so your site never shows a half-finished archive.</li>
-  </ol>
+  <p>Facebook will give you a copy of what you've put on it. afterwrd reads that file <b>in your browser</b>, and the zip
+  itself is never uploaded.</p>
   <ul>
-    <li><b>Photo locations are left out by default.</b> Facebook's download includes where some photos were taken; afterwrd
-    only keeps that if you tick <i>Photo locations</i>, and never shows it to friends.</li>
-    <li><b>Photos you post on afterwrd itself</b> are resized in your browser before upload, which also strips the hidden
-    details phones put in them (location, device, time).</li>
-    <li>Nothing in this process contacts Facebook or any third party. The only place the data goes is your own site.</li>
+    <li><b>You choose what goes to your site.</b> It's posts and photos unless you tick more. Friends can see only the posts
+    and photos you publish. The rest is just for you.</li>
+    <li><b>Photo locations are left out</b> unless you ask for them, and friends never see them.</li>
+    <li><b>You can import again.</b> A newer download replaces the old one, and only new photos are uploaded.</li>
   </ul>
 </section>
 
 <section id="install">
   <h2>Installing and updating</h2>
-  <p>The installer at <a href="https://install.afterwrd.app/">install.afterwrd.app</a> is a small Worker run by afterwrd's
-  maintainer: it's what lets you install from a phone, without Cloudflare's code editor. It stores nothing, logs
-  nothing, and its code is in the repository with everything else. Because it's run by someone else, it's one more thing
-  to trust while you install, which is why <a href="/check/">Check your install</a> and a friend's check exist. If you'd
-  rather not trust it, or Cloudflare, you can run afterwrd on a server of your own instead: the
-  <a href="__REPO_PAGE__/tree/main/worker/selfhost">self-hosting instructions</a> explain how.</p>
-  <p>To create your site's database and upload afterwrd into your
-  account the installer needs Cloudflare's permission, which it asks for through Cloudflare's own sign-in for apps: you press
-  <b>Connect Cloudflare</b>, Cloudflare shows what afterwrd is asking for (making, changing and deleting Workers, which Cloudflare
-  calls <i>Workers Admin</i>; making, changing and deleting databases; reading the account's workers.dev name) and you press <b>Allow</b>. Cloudflare then gives the installer a token that lasts an hour,
-  kept only in a cookie in your own browser, used only against Cloudflare's API over HTTPS, and never stored, shown,
-  logged or sent anywhere else. Revoking it in Cloudflare doesn't end it early, so the hour is the real limit. afterwrd never asks for permission to make longer-lived tokens. The installer installs
-  the newest release that's been signed with afterwrd's own key, which is kept off GitHub: it downloads it from GitHub and
-  checks it's exactly the release that was signed, every file against the release's list of fingerprints, so what's
-  installed is exactly the published release, can't be swapped on the way, and taking over afterwrd's GitHub couldn't
-  choose it.</p>
-  <p>On the way, Cloudflare sends your browser through <a href="/connect/">afterwrd.app/connect/</a>, the one address
-  registered for afterwrd. It's the page in afterwrd's repository, served as it is from afterwrd's own Cloudflare
-  account, never from GitHub, so taking over afterwrd's GitHub couldn't change it:
-  it shows you which site is being connected and asks you to continue, sends you to Cloudflare, and on the way back
-  hands the one-time code to that site, in your browser, keeping nothing. It only ever hands codes to sites at
-  <code>workers.dev</code> addresses, where afterwrd lives. Only your own site holds the secret that turns the code
-  into a token (the PKCE standard), so the code is useless to anything else. One thing to check for yourself:
-  Cloudflare's page says what afterwrd is asking for, but not which site it's for. The afterwrd page before it does,
-  so make sure the address it shows is your own site's. The page's code is in the repository with everything else.</p>
-  <p>Updates work the same way, from your site's <i>Update</i> page: connect, press Allow, and your site fetches the newer
-  release, checks it's one signed with afterwrd's own key, exactly as signed, and installs it over itself, keeping your passkeys, connections, photos and database. It puts the
-  new version in place without making it live, switches to it, and checks that it works; if it doesn't, it switches
-  straight back. Updates only ever go forward: an older release can't be installed over a newer one.</p>
-  <p>At the end of setup, a new site asks Cloudflare for one lasting permission, after a page that says what it can
-  do and for how long: automatic updates, below. You can leave it for now and turn it on later on the Update page. A few
-  days on, Home offers the other, friends' checks.</p>
-  <p><b>Automatic updates</b>, if you turn them on, do the same by themselves, once a day. Cloudflare asks you to allow
-  <i>Background Access</i> to change your Workers, and nothing else. Your site then installs a release only when it has
-  been signed with afterwrd's own key, which is kept off GitHub, and has been out for three days (one, for a security
-  fix), so a bad release can be pulled before it reaches anyone, and taking over the GitHub account isn't enough to
-  reach every site. You can still install a release straight away with <b>Install it now</b> on the Update page; it has
-  to be signed too. Your groups follow your site in the same run. Releases that add a new kind of store are still
-  installed by hand, because Cloudflare insists. Turn them off on the Update page, or revoke afterwrd under
-  <i>Connected Applications</i>.</p>
-  <p id="checks"><b>Friends' checks</b>, if you let them, keep an eye on your site without anyone doing anything. Cloudflare
-  asks you to allow <i>Background Access</i> to <b>read</b> your Workers' code, and nothing else. A few times a week, and
-  soon after each update, one of your friends' afterwrd sites asks yours for a one-hour pass from that access, and
-  checks, with no one present, that your site's code is exactly a release signed with afterwrd's key, that it's set up
-  as afterwrd sets it up, that the Cloudflare account is the one at your address, and that nothing else has been
-  uploaded as your site's code since the last check, even for a while (Cloudflare gives every upload a fingerprint of its
-  code, and the signed list of releases carries each release's). A pass is quiet. If a check finds something, both your
-  Home and your friend's say so. Your friends' sites choose when to check, so a site that's been tampered with can't
-  pick who checks it, and one that keeps refusing shows up on their Home too. These checks don't read your account's
-  log of changes, which says more about you than a check needs; you can read it yourself (below).</p>
-  <p><b>Only ever press Allow after pressing a button on your own site.</b> Your site sends you straight to Cloudflare's
-  page with an address it makes itself, and Cloudflare sends you back through afterwrd.app's Connect page, which hands
-  Cloudflare's answer on to your site. Only your site can use that answer. The first time a browser connects a site,
-  the Connect page shows its address and asks before handing anything on, as a site with an address made to look like
-  yours (<code>afterwrd.sam-tay1or.workers.dev</code>) would get your Cloudflare access. afterwrd never sends you to
-  Cloudflare's page from a link, not even a friend's.</p>
-  <p>To see for yourself what the installer did, <a href="/check/">Check your install</a> lists what should be in your
-  account afterwards and the trail it leaves in Cloudflare's audit log.</p>
-  <p>What <b>Allow</b> covers, plainly: for that hour, every Worker and database in the Cloudflare account, not just
-  afterwrd's, and the account's basic settings. Not your domains, other Cloudflare services, billing or login. That's
-  why, if you use Cloudflare for anything else, it's best to make an account just for afterwrd. What you've allowed is
-  listed, and can be revoked, under <i>My Profile → Connected Applications</i>. Automatic updates' Background Access
-  covers less, but for as long as it's on: changing every Worker in the account, not databases or settings. Friends'
-  checks' Background Access covers less again: reading every Worker's code in the account (groups' too), which your
-  friends' sites are handed an hour at a time.</p>
-  <p>When an update fixes a security problem, your site says so on Home. To hear about every release, follow the
-  <a href="__REPO_PAGE__/releases.atom">releases feed</a> or <i>Watch</i> the repository on GitHub (Custom → Releases).</p>
-  <p class="meta">Trust, stated plainly: an installed site trusts the GitHub repository it updates from, and the
-  afterwrd.app pages, which come from the same repository. Automatic updates also need afterwrd's signing key, which
-  is only used after rebuilding the release from its source and finding it matches what GitHub published. Read each
-  release's notes and changes before updating if you'd rather check.</p>
+  <p><b>Installing.</b> You sign in to Cloudflare and press <b>Allow</b>. That gives
+  <a href="https://install.afterwrd.app/">the installer</a> an hour's access to put afterwrd in your account. The access is kept
+  only in a cookie in your browser, and the installer stores nothing.</p>
+  <p><b>Only signed releases.</b> The installer and your site take only releases signed with afterwrd's own key, which is kept
+  off GitHub, and check every file. So someone who took over our GitHub still couldn't send you their code.</p>
+  <p>At the end of setup, your site asks for two lasting permissions. Every site is meant to have both, and they're kept
+  separate:</p>
+  <div class="boxes">
+    <div class="box"><strong>Automatic updates</strong><p>Can change your Workers. Once a day your site looks for a release
+    that's been out for three days (one, for a security fix), installs it, and switches back if it doesn't work.</p></div>
+    <div class="box" id="checks"><strong>Friends' checks</strong><p>Can read your Workers' code, never change it. A few times a
+    week, a friend's site gets an hour's pass and checks yours is running exactly a signed release, and that nothing else has
+    been uploaded. Anything wrong shows on both your Update pages.</p></div>
+  </div>
+  <p><b>What Allow covers.</b> Cloudflare can't limit it to afterwrd, so it reaches everything of that kind in the account:</p>
+  <ul>
+    <li><b>Installing:</b> every Worker and database, and the account's basic settings, for an hour.</li>
+    <li><b>Automatic updates:</b> changing every Worker, until you take it back.</li>
+    <li><b>Friends' checks:</b> reading every Worker's code, until you take it back.</li>
+  </ul>
+  <p>None of them reaches your domains, billing or login. If you already use Cloudflare for other things, make an account just
+  for afterwrd. You can take access back in Cloudflare, under <i>My Profile → Access Management → Connected Applications</i>.</p>
+  <p><b>Only press Allow after pressing a button on the installer or your own site.</b> Cloudflare's page doesn't say which site
+  is asking. On the way back, <a href="/connect/">afterwrd.app/connect/</a> shows the address the first time, so check it's yours.</p>
+  <p class="meta">To hear about every release, follow the <a href="__REPO_PAGE__/releases.atom">releases feed</a>.</p>
 </section>
 
 <section id="yours">
   <h2>Your data stays yours</h2>
   <ul>
-    <li><b>Download everything</b> gives you the whole site as one zip, built in your browser: posts, photos and videos,
-    albums, comments (yours and friends'), what you've said on friends' sites and in groups, your Facebook download,
-    and your friends, as ActivityStreams JSON with every photo, along with the signed records that prove who wrote what.
-    The README inside explains the files. Private keys and sign-in details are never included.</li>
-    <li><b>Leaving is deleting the Worker and its database</b> in your Cloudflare dashboard. There's no account with
-    afterwrd to close, because there isn't one.</li>
-    <li><b>Moving</b> is installing afterwrd elsewhere (another Cloudflare account, or a server of your own) and, on the
-    new site, starting from <i>Moving here from another afterwrd site?</i> on its Import page. Your identity moves first,
-    by a change of address your passkey signs on the old site, which takes effect after 7 days; your friends' sites then
-    follow you to the new address. Then the new site takes in your Download everything, checking every signed list in it
-    against your identity. Groups don't come with you: ask them to invite your new site.</li>
+    <li><b>Download everything</b> gives you one zip: posts, photos, videos, albums, comments (yours and friends') and what
+    you've said elsewhere, as ActivityStreams JSON, with the signatures that prove who wrote what.</li>
+    <li><b>Move</b> to another Cloudflare account or your own server. Your friends' sites follow you to the new address
+    after 7 days, and so do the groups you're in. Groups you started stay where they are.</li>
+    <li><b>Leave</b> by deleting the Worker in Cloudflare. That deletes everything on your site. There's no afterwrd account to
+    close.</li>
   </ul>
 </section>
 
 <section id="limits">
   <h2>What it can't protect against</h2>
-  <p>Being honest about the edges:</p>
   <ul>
-    <li><b>The hour while installing or updating.</b> Whatever installs or updates your site is allowed to change Workers and
-    databases in your account for that hour, and Cloudflare can't cut it short. A check by a friend's site afterwards
-    catches changes to your site's code, its setup and other Workers connected to its database; but a change made
-    straight to the database itself only shows in your account's audit log (<a href="/check/">Check your install</a>
-    says how to read it). That's why
-    access is only ever asked for an hour at a time, and why it's worth installing into a Cloudflare account used for
-    nothing else.</li>
-    <li><b>Automatic updates' standing access.</b> While they're on, your site keeps Background Access to change Workers
-    in your account. If your site's own code were ever tampered with, that access would let it change your Workers
-    whenever it liked, not only during an hour you chose. Revoking afterwrd under Connected Applications ends it.
-    Another reason for an account used only for afterwrd. Friends' checks are what would show it: they look at every
-    upload since the last check, not only what's live.</li>
-    <li><b>A friend's check is a friend's word.</b> A friend's site whose own code had been tampered with could say all is
-    well when it isn't. Several friends checking makes that much harder; and the checks can't see a change made
-    straight to your database (only your account's log of changes shows that, which only you read).</li>
-    <li><b>Your Cloudflare account.</b> Anyone who gets into it can read your database and change your Worker (though
-    not sign as you: that takes your passkey or your recovery code). Use a strong password and two-factor
-    authentication there, and ideally an account used for nothing else.</li>
-    <li><b>Your devices.</b> A passkey is as safe as the phone or computer it's on. If one is lost, remove its passkey from
-    <i>Your devices</i>, which signs it out. If it was your only one, <i>Lost your device?</i> on the sign-in page gets
-    you back in through your Cloudflare account, and your recovery code lets you sign again.</li>
-    <li><b>Your friends.</b> Anything you share with a connected site, or post in a group, is on that site, under its
-    owner's control, the same as telling a friend something. Choose who you approve.</li>
-    <li><b>Cloudflare itself.</b> Your site runs on Cloudflare's computers, under Cloudflare's terms. afterwrd doesn't
-    encrypt the database against Cloudflare; it keeps your data away from everyone else.</li>
+    <li><b>Someone getting into your Cloudflare account.</b> They could read your site and change its code, though not sign as
+    you. Look after however you sign in to it: your Apple or Google account, or a strong password you use nowhere else.</li>
+    <li><b>Your site's code being tampered with.</b> It can change Workers in your account, so bad code could too. Friends'
+    checks are there to catch that, but they can't see a change made straight to your data, and a friend's site that had been
+    tampered with could lie.</li>
+    <li><b>A bad release.</b> You're trusting the people who make afterwrd, and their signing key. The three-day wait is there so
+    a bad one can be pulled.</li>
+    <li><b>Your friends.</b> What you share is on their sites too, and they can save or screenshot it.</li>
+    <li><b>Cloudflare.</b> Your site runs on its computers, under its terms, and it could read what's there.</li>
   </ul>
 </section>
 

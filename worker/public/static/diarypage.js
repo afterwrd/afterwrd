@@ -1,7 +1,7 @@
 // The Diary page (views/items.js diaryPage): setting the diary up, unlocking it on this device, locking it again, and
 // showing its entries by label once they're open (static/diary.js). What the page knows comes as data (#diary-data):
 // the locked copies of the key, the owner's passkeys, and their recovery key's public half.
-import { diaryKey, lock, NEEDS_CODE, openAll, setUp, unlock, unlockWithCode } from "./diary.js";
+import { lock, NEEDS_CODE, openAll, setUp, unlock, unlockWithCode, usable } from "./diary.js";
 
 const data = JSON.parse(document.getElementById("diary-data")?.textContent ?? "{}");
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -11,17 +11,17 @@ const busy = async (button, work) => {
   /** @type {HTMLButtonElement} */ (button).disabled = true;
   try { await work(); location.reload(); } catch (err) {
     error.textContent = err?.message ?? "That didn't work. Try again.";
-    if (err?.message === NEEDS_CODE) { $("unlock-code").hidden = false; error.textContent = ""; }
+    if (err?.message === NEEDS_CODE) { $("unlock-code").hidden = false; $("code").focus(); error.textContent = ""; }
   } finally { /** @type {HTMLButtonElement} */ (button).disabled = false; }
 };
 const value = (id) => /** @type {HTMLInputElement} */ ($(id)).value;
 
 async function show() {
-  const key = await diaryKey();
   const set = (data.keys ?? []).some((k) => k.kind === "recovery");
+  const key = set ? await usable(data) : null;
   $("diary-setup").hidden = set;
-  $("diary-unlock").hidden = !set || Boolean(key);
-  $("diary-open").hidden = !key;
+  $("unlock-go").hidden = !set || Boolean(key);
+  $("lock-go").hidden = !key;
   $("diary-write").hidden = !key;
   if (key) await openAll();
 }

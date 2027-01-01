@@ -111,7 +111,7 @@ const friendsList = (ctx, { friends, facebook, fbLink, linkForm }) => friends.le
           <button class="chip">Link</button>`)}</details>`}
   </li>`)}
 </ul>` : html`<div class="empty">
-  <p>No friends on afterwrd yet. When a friend has their own afterwrd site, connect with them to see each other's posts and photos.</p>
+  <p>No friends on afterwrd yet. Send someone an invite, and once they've used it you'll see each other's posts and photos.</p>
   <a class="chip primary" href="/_admin/connections">${icon("connections")}<span>Add a friend</span></a>
 </div>`;
 

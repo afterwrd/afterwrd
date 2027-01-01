@@ -6,7 +6,6 @@
 //   POST /_admin/update/check      {tag} -> which account this Worker is in
 //   POST /_admin/update/assets     {account, tag} -> upload the release's site files
 //   POST /_admin/update/deploy     {account, tag, jwt} -> the new version
-//   POST /_admin/update/auto-off   turn automatic updates off (auto.js; turning them on is a Connect of its own)
 //   POST /_admin/update/install-now  while they're on: "Install it now", the automatic run straight away, not waiting
 //                                    out the days (only a signed release; groups follow in the same run), started by
 //                                    the vault's alarm so it doesn't depend on the page staying open
@@ -28,7 +27,7 @@ import { cloudflareWriter } from "./cloudflareapi.js";
 import { deployVersion, FILES_AT_ONCE, findWorker, isGroupWorker, loadRelease, ownSecrets, stageVersion, uploadAssets, workerAt, workerKind, workerSettings } from "./deploy.js";
 import { recovering } from "../owner/recover.js";
 import { chooseRelease, startRunNow } from "./auto.js";
-import { backgroundToken, turnOff } from "./autoconnect.js";
+import { backgroundToken } from "./autoconnect.js";
 import { releasesBase } from "./deploy.js";
 import { autoState, laterAuto, listForward, runningSince, setEarly } from "./autostate.js";
 import { groupHealthCheck, healthCheck, switchCarefully } from "./switch.js";
@@ -40,11 +39,11 @@ import { headerMe } from "../owner/ownerheader.js";
 import { selfHostedUpdatePage, updatePage } from "../views/update.js";
 import { selfHosted } from "../base/hosting.js";
 import { checkAttempts, checkGrant, lastChecked, lastFailure } from "./checkgrant.js";
-import { checkingFriends, friendCheckResults } from "./friendchecks.js";
+import { friendCheckResults } from "./friendchecks.js";
 import { friendVersions } from "./friendversions.js";
 import { getSetting } from "../base/settings.js";
 import { groupJoinedSql } from "../copies/predicates.js";
-import { groupsBehind, latestRelease, signedManifest } from "./latest.js";
+import { groupsBehind, latestRelease, movedGroupsBehind, signedManifest } from "./latest.js";
 
 const VERSION = pkg.version;
 const REPO = pkg.afterwrd.releases;
@@ -79,10 +78,6 @@ export async function handleUpdate(request, env, url, owner) {
     // Started by the vault, so it carries on whatever happens to this page (auto.js startRunNow).
     await startRunNow(env, url.origin);
     return json({ asked: Date.now() });
-  }
-  if (path === "/auto-off") {
-    await turnOff(env, url);
-    return Response.redirect(`${url.origin}/_admin/update?auto=off#auto`, 303);
   }
   if (path === "/early-on" || path === "/early-off") { // "Get updates first", for people helping to test afterwrd
     // Not turned on while a recovery through Cloudflare waits (recover.js), which turned it off.
@@ -158,7 +153,7 @@ async function updateToken(request, env, url) {
 async function selfHostedData(env, origin) {
   const latest = await latestRelease(env, origin);
   return {
-    version: VERSION, latest,
+    version: VERSION, latest, movedGroups: await movedGroupsBehind(env),
     available: Boolean(latest.version && isLaterVersion(latest.version, VERSION)),
     securityFix: latest.securityFix && isLaterVersion(latest.securityFix, VERSION) ? latest.securityFix : null,
     history: (await env.DB.prepare("SELECT version, from_version, at FROM updates ORDER BY id DESC LIMIT 5").all()).results,
@@ -170,15 +165,13 @@ async function selfHostedData(env, origin) {
 async function updateData(request, env, url, owner) {
   const latest = await latestRelease(env, url.origin);
   return {
-    owner: owner.name, version: VERSION, latest,
+    version: VERSION, latest,
     available: Boolean(latest.version && isLaterVersion(latest.version, VERSION)),
     // The newest release that fixed a security problem, if this site is older than it.
     securityFix: latest.securityFix && isLaterVersion(latest.securityFix, VERSION) ? latest.securityFix : null,
-    connected: Boolean(connectedToken(request)), groups: await groupsBehind(env.DB),
+    connected: Boolean(connectedToken(request)), groups: await groupsBehind(env.DB), movedGroups: await movedGroupsBehind(env),
     go: url.searchParams.get("go"), checked: await lastChecked(env.DB),
     auto: await autoData(env, url, latest),
-    // Just turned off (POST /_admin/update/auto-off): the clean-up in Cloudflare is said then, not beside the button.
-    turnedOff: url.searchParams.get("auto") === "off",
     madeGroups: (await env.DB.prepare(`SELECT COUNT(*) AS n FROM groups WHERE ${groupJoinedSql()} AND role = 'owner'
       AND script IS NOT NULL AND script != ''`).first())?.n ?? 0,
     // The versions this site has run (migrate.js), newest first, and a newer one's database update that failed.
@@ -187,7 +180,7 @@ async function updateData(request, env, url, owner) {
     // Friends' automatic checks (friendchecks.js): whether friends' sites may check this one, what the last that found
     // something said, and this site's checks of theirs.
     checkGrant: await checkGrant(env.DB), checkFailure: await lastFailure(env.DB), checkAttempts: await checkAttempts(env.DB),
-    checking: await checkingFriends(env.DB), friendChecks: await friendCheckResults(env.DB),
+    friendChecks: await friendCheckResults(env.DB),
     // Which release each friend's site last said it runs (friendversions.js), when the owner last asked.
     versions: await friendVersions(env.DB),
   };

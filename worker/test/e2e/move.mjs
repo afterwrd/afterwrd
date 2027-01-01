@@ -272,7 +272,7 @@ check("no keys in it", !rowsText.includes(hosting) && !rowsText.includes("hostin
 await ann2.goto(`${C}/_admin/import/move`);
 check("C says the identity has moved, and offers the zip", Boolean(await ann2.$("#moved-here")) && Boolean(await ann2.$("#zip")));
 check("…saying her groups come too, and one she made stays on its own site", (await ann2.$eval("#everything", (s) => s.textContent.replace(/\s+/g, " ")))
-  .includes("Groups you're in come with you, and follow you here once they see your change of address. A group you made stays on its own site."));
+  .includes("Groups you're in come with you, and follow you here once they see your change of address. A group you made stays on its own site. Your new site can't update it"));
 
 const older = altered(zip, "older", "site/about.json", (a) => ({ ...a, database: "0001_schema.sql", version: "0.17.0" }));
 const olderProblem = await move(ann2, older);
@@ -363,7 +363,7 @@ check("…and Bob sees it", await until(async () => {
   return (await bob.$eval("main", (m) => m.innerText)).includes("New address, same bins");
 }, 30_000));
 await ann2.goto(`${C}/diary`);
-await ann2.waitForSelector("#diary-unlock:not([hidden])", { timeout: 15_000 });
+await ann2.waitForSelector("#unlock-go:not([hidden])", { timeout: 15_000 });
 await ann2.click("#unlock-go");
 await ann2.waitForSelector("#unlock-code:not([hidden])", { timeout: 15_000 });
 await ann2.type("#code", /** @type {any} */ (ann).recoveryCode);
@@ -371,7 +371,7 @@ await Promise.all([ann2.waitForNavigation(), ann2.click("#code-go")]);
 await ann2.waitForFunction(() => document.documentElement.dataset.diary === "open", { timeout: 15_000 }).catch(() => null);
 check("her diary came too, and her recovery code opens it on C (her passkey there gets a copy)",
   (await ann2.$eval("main .feed", (f) => f.innerText).catch(() => "")).includes("Dear diary, packing again.")
-  && siteSql(stateC, "SELECT kind FROM diary_keys ORDER BY kind").map((r) => r.kind).join() === "passkey,recovery");
+  && siteSql(stateC, "SELECT kind FROM diary_keys ORDER BY kind").map((r) => r.kind).join() === "device,passkey,recovery");
 
 // --- Bob's site at C ----------------------------------------------------------------------------------------------------
 siteSql(stateB, "UPDATE connections SET items_checked_at = NULL");

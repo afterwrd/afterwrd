@@ -28,7 +28,7 @@ Only the latest release is supported. Every site on Cloudflare can update itself
 self-hosted one by pulling the new image, so fixes go out as new releases. When a release fixes a security problem,
 each older site says so to its owner on Home.
 
-Sites with automatic updates turned on install a release by themselves once it has been **signed** and has been out
+Sites on Cloudflare install a release by themselves once it has been **signed** and has been out
 for three days (one day for a security fix), or at once on a site whose owner chose *Get updates first* (for people
 helping to test afterwrd). Signing (`worker/scripts/sign.mjs`) happens on the maintainer's own
 machine, with a key that never goes near GitHub, and only after rebuilding the release from its tag and finding it
@@ -47,7 +47,7 @@ too.
 Sites can also let their friends' sites **check them by themselves** (see below): a few times a week, and after each
 update, a friend's site checks with read-only access that the site's code is exactly a signed release, set up as
 afterwrd sets it up, in the account at its address, and that every upload to its code since the last check was a
-signed release. A finding shows on both sites' Home.
+signed release. A finding shows on both sites' Update pages.
 
 To hear about every release, *Watch* this repository on GitHub (*Watch* → *Custom* → *Releases*) or follow the
 [releases feed](https://github.com/afterwrd/afterwrd/releases.atom). Each release's notes are what its sites show on
@@ -103,12 +103,12 @@ the key, and whoever has only a copy of the key can't do it. Getting back in wit
 device gives your site a new key too, after 7 days. Each of your groups has a key of its own as well: give it a new
 one under *Members & settings* on the group's page (since 2.11.0), which takes over after 7 days.
 
-Automatic updates, if turned on, ask once for **Background Access** with *Workers Editor* only: changing (not making)
-Workers, nothing else. It lasts until turned off on the Update page or revoked under *Connected Applications*. The
+Automatic updates ask once for **Background Access** with *Workers Editor* only: changing (not making)
+Workers, nothing else. Every site on Cloudflare asks for it. It lasts until it's revoked in Cloudflare, under *Connected Applications*. The
 refresh token is kept in the site's own Durable Object storage, never in its database or downloads. afterwrd never
 asks for permission to make API tokens: a token that can make tokens can make one with any permission in the account.
 
-Letting friends' sites check yours, if turned on, asks once for **Background Access** to read Workers' code
+Letting friends' sites check yours asks once for **Background Access** to read Workers' code
 (`workers-scripts.content_read`) only. Your site hands a friend's site that asks a one-hour access token from it, at
 most two a day for each friend and twelve a day in all; the friend's site uses it for that check and keeps nothing. It
 reads every Worker's code in the account (groups' too), but can't change anything or read databases, settings or the

@@ -100,7 +100,7 @@ export function togetherPage({ friends, max, maxNote, me = null }) {
 <h1>Introduce friends to each other</h1>
 ${friends.length < 2 ? html`<p>You'll need at least two friends on afterwrd who've approved you too.</p>` : html`<p class="meta">Choose friends who'd like to know each other: a
 book club, a family, old school friends. Each of them is told about all the others, and that it was you; any of them can
-then ask another to be friends. Nobody else is told anything, and nothing is kept: it's like introducing each pair.</p>
+then ask another to be friends. Nobody else is told anything.</p>
 <form class="stack" id="together" data-max="${max}">
   <input type="search" id="together-filter" placeholder="Type a name to find them" aria-label="Find a friend" autocomplete="off">
   <fieldset class="together-list"><legend class="hidden">Friends</legend>

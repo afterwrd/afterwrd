@@ -1,10 +1,10 @@
 // afterwrd.app itself, served by the installer's Worker (central/index.js) rather than GitHub Pages, so whoever controls
 // GitHub can't change what people read before installing, or the Connect page every site's sign-in goes through. The
 // pages are installer/*.html, as in the repository, bundled when the installer is deployed (by hand, from the project's
-// Cloudflare account). The install page names the newest release signed with afterwrd's own key (src/update/releases.js):
-// the one the installer installs.
+// Cloudflare account). The pages other than the front one name the newest release signed with afterwrd's own key
+// (src/update/releases.js): the one the installer installs.
 //
-//   /               the install page
+//   /               the front page
 //   /connect/       the Connect page: where Cloudflare's sign-in sends people back to (src/update/cloudflare.js RELAY)
 //   /invite/        from a friend's invite on to the visitor's own site (src/views/pages.js connectLinkPage)
 //   /how-it-works/  /compared/  /check/  /help/
@@ -60,7 +60,7 @@ export async function sitePage(request, { url, testing }, newest) {
     const nonce = randomToken(18);
     page = page.replace("<script>", `<script nonce="${nonce}">`);
     headers["Content-Security-Policy"] = `${POLICY}; script-src 'nonce-${nonce}'`;
-  } else {
+  } else if (page.includes("__VERSION__")) { // the front page names no release, so it's shown whether or not GitHub answers
     let release;
     try {
       release = await remembered(newest);
@@ -68,8 +68,6 @@ export async function sitePage(request, { url, testing }, newest) {
       return plain("afterwrd.app couldn't check which release is signed just now. Try again in a minute.", 503);
     }
     page = page.replaceAll("__VERSION__", release.version)
-      .replaceAll("__MANIFEST_SHORT__", release.manifestSha256.slice(0, 12))
-      .replaceAll("__RELEASE_PAGE__", `${REPO_PAGE}/releases/tag/v${release.version}`)
       .replaceAll("__REPO_PAGE__", REPO_PAGE);
   }
   return new Response(request.method === "HEAD" ? null : page, { headers });

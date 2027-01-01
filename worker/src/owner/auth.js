@@ -6,17 +6,17 @@ import { selfHosted, serverCommand } from "../base/hosting.js";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
-  verifyAuthenticationResponse,
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import { createDeviceLink, DEVICE_LINK_SECONDS } from "./devices.js";
 import { holdsKey, keepDelegation, loginDelegation, sentDelegation } from "./browserkeys.js";
 import { handleRecover, recovering, recoveryDone } from "./recover.js";
 import { deviceLinkPage, loginPage, messagePage, setupPage, signOutPage } from "../views/pages.js";
-import { fromBase64Url, htmlResponse, json, now, sameSecret, sha256Hex, toBase64Url, readJson } from "../base/util.js";
+import { htmlResponse, json, now, sameSecret, sha256Hex, toBase64Url, readJson } from "../base/util.js";
 import { b64url, fingerprintOf, statementsChallenge } from "../../public/static/signed.js";
 import { hasIdentity } from "./owner.js";
 import { readChallenge, spendChallenge, withChallenge } from "./challenge.js";
+import { passkeyAnswered, storedPasskey } from "./passkeycheck.js";
 import { currentUser, logout, startSession } from "./session.js";
 import { safeNext } from "./redirects.js";
 import { logError } from "../base/errors.js";
@@ -187,9 +187,7 @@ async function loginVerify(request, env, url, { response, delegation: sent, poss
   // …and only for a key this browser holds (browserkeys.js holdsKey).
   if (sent !== undefined && (!delegation || !(await holdsKey(delegation, possession)))) return json({ error: "That didn't work. Try again." }, 400);
   const statements = delegation ? [await fingerprintOf("delegation", delegation)] : null;
-  const stored = await env.DB.prepare(
-    "SELECT * FROM credentials WHERE id = ?",
-  ).bind(String(response?.id)).first();
+  const stored = await storedPasskey(env, response?.id);
   if (!stored) return json({ error: "That passkey isn't recognised here." }, 400);
   // While a recovery through Cloudflare waits for its new passkey (recover.js), the older ones can't sign in, so
   // whoever has a lost device can't get back in and cancel it. (Once it's made, they're removed.)
@@ -198,22 +196,8 @@ async function loginVerify(request, env, url, { response, delegation: sent, poss
     return json({ error: "Someone is getting back into your site without a passkey, so the passkeys from before can't sign in for the next hour." }, 403);
   }
 
-  const { verified, authenticationInfo } = await verifyAuthenticationResponse({
-    response,
-    expectedChallenge: statements ? await statementsChallenge(challenge, statements) : challenge,
-    expectedOrigin: url.origin,
-    expectedRPID: url.hostname,
-    requireUserVerification: true,
-    credential: {
-      id: stored.id,
-      publicKey: fromBase64Url(stored.public_key),
-      counter: stored.counter,
-      transports: JSON.parse(stored.transports),
-    },
-  });
-  if (!verified || !(await spendChallenge(env, challenge))) return json({ error: "The passkey couldn't be verified." }, 400);
-  await env.DB.prepare("UPDATE credentials SET counter = ?, last_used_at = ? WHERE id = ?")
-    .bind(authenticationInfo.newCounter, now(), stored.id).run();
+  const expected = statements ? await statementsChallenge(challenge, statements) : challenge;
+  if (!(await passkeyAnswered(env, url, { response, stored, challenge, expected }))) return json({ error: "The passkey couldn't be verified." }, 400);
   // signing: this browser's key may now sign for the owner (keyroutes.js). keys: "setup" when the owner hasn't set up
   // signing yet, so the page goes on to do it; "device" when this passkey isn't one of the identity's yet.
   let answer = { ok: true, signing: false, keys: delegation || (await hasIdentity(env.DB)) ? null : "setup" };

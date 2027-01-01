@@ -364,7 +364,6 @@ export function composer(kind, { placeholder = "Write something, or add photos",
     ${(knownLabels || groupLabels.length > 0) && html`<button type="button" class="chip add-labels">${icon("label")}<span>Label</span></button>`}
     ${own && audienceMenu(audience)}
     ${friend && html`<span class="meta to-note">Only ${to?.name} and you will see it</span>`}
-    ${diary && html`<span class="meta to-note">🔒 Locked before it leaves this device</span>`}
     <span class="status meta" role="status"></span>
     <button class="post">${friend ? "Send" : diary ? "Save" : "Post"}</button>
   </div>
@@ -405,7 +404,7 @@ function audienceMenu(audience) {
   <summary class="chip" aria-label="Who can see this" title="Who can see this"><span class="mark">${icon("friends")}</span><span class="chosen">Friends</span>${icon("more")}</summary>
   <div class="menu" role="menu" aria-label="Who can see this">
     ${item("friends", "Friends", "friends", "All your friends")}
-    ${item("me", "Diary", "diary", "Just for you, locked")}
+    ${item("me", "Diary", "diary", "Just for you")}
     ${audience.lists.filter((l) => l.members.length).map((l) => item(`list:${l.id}`, l.name, "connected"))}
     ${audience.friends.length > 0 && item("pick", "Choose friends…", "connected")}
   </div>

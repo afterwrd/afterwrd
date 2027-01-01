@@ -93,9 +93,8 @@ function checksPart(grant, failure, attempts = []) {
     <p class="meta">If you didn't change anything in Cloudflare yourself, ask ${failure.name} about it, and see
     <a href="/help#checks">what to do</a>.</p>
     <p><a class="chip" href="https://install.afterwrd.app/repair">Put your site back as released</a></p>
-    <p class="meta">That's done on install.afterwrd.app, not here: a site whose code has changed can't be trusted to put itself
-    right. Your posts, photos, friends and settings stay as they are. Then give your site a new key, in
-    <a href="/_admin#site-key">Your devices</a>: whoever changed it may have kept a copy of the one it has.</p></div>`;
+    <p class="meta">Your posts, photos, friends and settings stay as they are. Then give your site a new key, in
+    <a href="/_admin#site-key">Your devices</a>.</p></div>`;
   if (grant.on) return html`${found}<p id="checks-on">Your friends' sites check yours by themselves now and then, and tell you if anything's wrong.</p>`;
   const names = attempts.map((a) => `${a.name}'s`);
   const tried = attempts.length > 0 && html`<p class="notice" id="check-attempts">${names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`}
@@ -112,13 +111,7 @@ function checksPart(grant, failure, attempts = []) {
   <p><a class="button" href="/_cloudflare/checks-start">Let friends check it</a></p></div>`;
 }
 
-/** Stopping friends' sites checking this one, once they do (folded away). */
-function letOffPart(grant) {
-  return grant.on ? html`<p class="meta" id="let-off">Each check is read-only: your site hands a friend's site a pass to read its code
-  for an hour.</p>
-  <form method="post" action="/_admin/checks/let-off" class="meta"><button class="link">Stop letting them</button>, and then,
-    to be sure, remove afterwrd in Cloudflare too: My Profile → Access Management → Connected Applications.</form>` : null;
-}
+
 
 /** This site's checks of its friends' sites (friendchecks.js), folded away. */
 /**
@@ -132,8 +125,8 @@ function fingerprintsChanged(r) {
     + " so your site worked it out again, in your own Cloudflare account." : null;
 }
 
-/** @param {AutoState} auto @param {boolean} checking @param {FriendCheck[]} results */
-function checkingPart(auto, checking, results) {
+/** @param {AutoState} auto @param {FriendCheck[]} results */
+function checkingPart(auto, results) {
   const verdictWords = { "all good": "all good", "needs a look": "found something that needs a look", "couldn't check": "couldn't check it",
     "not finished": "all good so far, with more of its updates to look at next time" };
   const list = results.length > 0 && html`<ul class="friend-checks">${results.map((r) => html`<li id="friend-check-${r.id}">
@@ -145,11 +138,7 @@ function checkingPart(auto, checking, results) {
       ${!r.seen_at && html`<form method="post" action="/_admin/checks/found/${r.id}/seen?back=update"><button class="link">Put it away</button></form>`}</details>`}
   </li>`)}</ul>`;
   const how = !auto.on ? html`<p class="meta">Your site checks your friends' sites by itself while automatic updates are on (above).</p>`
-    : checking ? html`<p class="meta">A few times a week, your site checks one of your friends' sites by itself, if they let it: that it's
-      exactly the published afterwrd, and that nothing else has been put in its place since the last check.</p>
-      <form method="post" action="/_admin/checks/checking-off" class="meta"><button class="link">Stop checking friends' sites</button></form>`
-    : html`<p class="meta">Your site doesn't check your friends' sites by itself.</p>
-      <form method="post" action="/_admin/checks/checking-on" class="meta"><button class="link">Check them again</button></form>`;
+    : html`<p class="meta">A few times a week, your site checks that one of your friends' sites is the genuine afterwrd.</p>`;
   return html`<div id="checking">
   <h3>Checking your friends' sites</h3>
   ${list}${how}
@@ -160,15 +149,14 @@ function checkingPart(auto, checking, results) {
  * The Update page's "Friends' checks" card (views/update.js): when this site was last checked, whether friends' sites may
  * check it, what a check found, and, folded away, the rest. `grant` is checkGrant, `results` the checks this site made.
  */
-export function friendChecksCard({ checked, grant, failure, attempts, auto, checking, results }) {
+export function friendChecksCard({ checked, grant, failure, attempts, auto, results }) {
   return html`<section class="card" id="check">
   <h2>Friends' checks</h2>
   <p id="last-checked">${checked ? checkedWords(checked) : "Your site hasn't been checked yet."}</p>
   ${checksPart(grant, failure, attempts)}
   <details class="other" id="checks-more"${results.some((r) => r.verdict === "needs a look" && !r.seen_at) && html` open`}>
   <summary>More about checks</summary>
-  ${letOffPart(grant)}
-  ${checkingPart(auto, checking, results)}
+  ${checkingPart(auto, results)}
   <form method="post" action="/_admin/checks/myself?back=update" class="meta">You can also <a href="https://afterwrd.app/check/">check
     it yourself</a> in Cloudflare's dashboard, and then <button class="link">say you've checked it</button>.</form>
   </details>

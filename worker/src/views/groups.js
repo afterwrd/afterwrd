@@ -52,7 +52,8 @@ ${groups.length ? html`<ul class="group-list">
     ${ROLE_NAMES[g.role] && html`<span class="badge as-written">${ROLE_NAMES[g.role]}</span>`}
     ${g.notes > 0 && html`<span class="badge badge-new as-written">${g.notes} new</span>`}
   </a></li>`)}
-</ul>` : html`<p class="empty">You're not in any groups yet.</p>`}
+</ul>` : html`<p class="empty">You're not in any groups yet. A group has its own posts, photos and events, which only the people in
+  it see. Start one, or paste an invite link above to join one.</p>`}
 ${unfinished.length > 0 && html`<section class="card" id="unfinished">
   <h2>Not finished setting up</h2>
   <p class="meta">Starting ${unfinished.length === 1 ? "this group" : "these groups"} stopped partway. Finish setting up, or
@@ -130,9 +131,8 @@ export function groupNewPage(ctx, { connected, domain, maxPhotos, selfHosted = f
   return page(ctx, "Start a group", html`
 <p class="crumbs"><a href="/groups">Groups</a> /</p>
 <h1>Start a group</h1>
-<p>A group is its own small site in your Cloudflare account, separate from yours: it holds the group and nothing else,
-and no one signs in to it. You and its members use it from your own afterwrd sites. You decide who's in it (up to 1,000
-people besides you), can make others admins, and can close it. Members can post photos (up to ${maxPhotos} a post), which
+<p>A group is its own small site in your Cloudflare account. You and its members use it from your own afterwrd
+  sites. You decide who's in it (up to 1,000 people besides you), can make others admins, and can close it. Members can post photos (up to ${maxPhotos} a post), which
 are kept on the group's site.</p>
 <p class="meta">A free Cloudflare account can hold about 9 groups besides your site. Your site keeps each group
 up to date when you update.</p>
@@ -195,9 +195,8 @@ function selfHostedGroupNewPage(ctx, { maxPhotos, command }) {
   return page(ctx, "Start a group", html`
 <p class="crumbs"><a href="/groups">Groups</a> /</p>
 <h1>Start a group</h1>
-<p>A group is its own small site on your server, at its own address, separate from yours: it holds the group and nothing
-else, and no one signs in to it. You and its members use it from your own afterwrd sites. You decide who's in it (up to
-1,000 people besides you), can make others admins, and can close it. Members can post photos (up to ${maxPhotos} a post),
+<p>A group is its own small site on your server, at its own address. You and its members use it from your own afterwrd
+  sites. You decide who's in it (up to 1,000 people besides you), can make others admins, and can close it. Members can post photos (up to ${maxPhotos} a post),
 which are kept on the group's site.</p>
 <ol class="how">
   <li>Point an address at your server for the group, as you did for your site: <code>walkers.example.com</code>, say.</li>
@@ -490,16 +489,49 @@ const homePanel = (g) => html`<section class="card" id="on-home">
 
 /** A new key for the group's site, for its owner (groupidentity.js; its script is membersScript's). */
 const keyPanel = () => html`<details class="card" id="group-key"><summary><strong>The group's key</strong></summary>
-  <p class="meta">The group's site has a key of its own, which members' sites go by to know it's the group. If someone else
-  may have got into your Cloudflare account, give it a new key once it's put right: whoever got in may have kept a copy,
-  and could go on acting as the group with it. The new key takes over after 7 days.</p>
+  <p class="meta">Members' sites go by this key to know the group is genuine. If someone might have got into your Cloudflare
+  account, put that right first, then give the group a new key. It takes over after 7 days.</p>
   <p id="group-key-said" class="meta" role="status"></p>
   <p id="group-key-error" role="alert"></p>
   <div class="actions-row"><button class="chip" id="group-key-go">Give the group's site a new key</button></div>
 </details>`;
 
+/**
+ * For the owner of a group they started from a site they've since moved from: this one doesn't know where the group's
+ * site is in Cloudflare (move/export.js leaves that out), so it can't update it, or delete it (finishMoved).
+ */
+const updateMoved = (g) => html`<section class="card" id="keep-updated">
+  <h2>Keeping the group up to date</h2>
+  <p class="meta">You started this group from your old site, so this one can't update it. Your old site does, for as long as it's there and updating itself. After that, do it yourself when your Update page says the group needs it:</p>
+  <ol>
+    <li>Open <a href="https://install.afterwrd.app/repair" target="_blank" rel="noopener">Put your site back as released</a>, and connect Cloudflare.</li>
+    <li>Choose <strong>${host(g.origin)}</strong>, and say it's a group's site.</li>
+  </ol>
+  <p class="meta">Its posts, photos and members stay as they are.</p>
+</section>`;
+
+/** The end of a group like that: its site deleted in Cloudflare by hand, then the group forgotten here. */
+const finishMoved = (g) => {
+  const name = host(g.origin).split(".")[0];
+  return html`<section class="card" id="delete">
+  <h2>Delete the group's site</h2>
+  <p class="meta">It closed, and has gone for its members. You started it from your old site, so you delete its site in Cloudflare yourself:</p>
+  <ol>
+    <li>In Cloudflare, open <strong>Workers &amp; Pages</strong>, choose <strong>${name}</strong>, then <strong>Settings</strong>, and press
+      <strong>Delete</strong> at the bottom.</li>
+    <li>Open <strong>D1 SQL database</strong>, choose the one with the same name, then <strong>Settings</strong>, and press
+      <strong>Delete</strong>.</li>
+    <li>Come back here, and take the group off your list.</li>
+  </ol>
+  <div class="actions-row"><button class="chip danger" id="delete-go" data-ask="Take this group off your list? Anything still on its site is deleted too. This can’t be undone."
+    data-ok="Take it off" data-doing="Taking it off your list…">Take it off my list</button></div>
+  <ol id="log"></ol>
+  <p id="error" role="alert"></p>
+</section>`;
+};
+
 /** How the owner here is done with the group: close it (its owner), delete its site once it has gone, leave, or forget it. */
-const endOfGroup = (g, { owner, shut, gone, connected, deleteCommand }) => owner && !shut ? html`<section class="card" id="close">
+const endOfGroup = (g, { owner, shut, gone, connected, deleteCommand, moved }) => owner && !shut ? html`<section class="card" id="close">
   <h2>Close the group</h2>
   <p class="meta">Everyone in it is told. For 30 days it stays as it is, to read, and for people to delete what they wrote,
   but nothing new can be posted, said or answered; then it goes, for everyone, and you can delete its site. This can't be
@@ -507,7 +539,7 @@ const endOfGroup = (g, { owner, shut, gone, connected, deleteCommand }) => owner
   <p id="error" role="alert"></p>
   <div class="actions-row"><button class="chip danger" data-group-record="close" data-group="${g.id}"
     data-ask="Close this group for everyone? It goes 30 days from now. This can't be undone." data-ask-ok="Close it">Close the group</button></div>
-</section>` : owner && gone ? html`<section class="card" id="delete">
+</section>` : owner && gone && moved ? finishMoved(g) : owner && gone ? html`<section class="card" id="delete">
   <h2>Delete the group's site</h2>
   <p class="meta">It closed, and has gone for its members. Its site can go now too.</p>
   ${g.script ? connectField(connected, "to delete the group's site", `/groups/${g.id}/members`) : ""}
@@ -557,11 +589,12 @@ const membersScript = (g) => html`<script nonce="${nonce()}">${STEP_SCRIPT}
     }
   });
   document.getElementById("delete-go")?.addEventListener("click", async (e) => {
-    if (!(await askFirst("Delete the group's site? This can’t be undone.", { ok: "Delete" }))) return;
+    const { ask, ok, doing } = e.target.dataset;
+    if (!(await askFirst(ask ?? "Delete the group's site? This can’t be undone.", { ok: ok ?? "Delete" }))) return;
     e.target.disabled = true;
     error.textContent = "";
     try {
-      log("Deleting the group's site…");
+      log(doing ?? "Deleting the group's site…");
       await post("/_groups/${Number(g.id)}/delete", {});
       location.assign("/groups");
     } catch (err) {
@@ -633,7 +666,7 @@ function decisionButtons(ctx, g, owner, shut) {
 }
 
 /** Who's in a group. For its admins: requests to join, the invite link, roles, and (its owner) deleting it. */
-export function groupMembersPage(ctx, { membership: g, group: info, members, removed = [], max, connected, friends = [], deleteCommand = null, gone = false }) {
+export function groupMembersPage(ctx, { membership: g, group: info, members, removed = [], max, connected, friends = [], deleteCommand = null, moved = false, gone = false }) {
   const owner = g.role === "owner";
   const shut = closingOf(g);
   const here = `/groups/${g.id}/members`;
@@ -656,8 +689,9 @@ ${!gone && html`<h2>Members <span class="meta">${inGroup.length}${runs(g) && ` o
 ${runs(g) && !shut && removed.length > 0 && removedPanel(g, removed, here)}
 ${runs(g) && !shut && settingsPanels(g, info, name)}
 ${g.identity && !gone && homePanel(g)}
+${owner && !gone && moved && updateMoved(g)}
 ${owner && !shut && g.identity && keyPanel()}
-${endOfGroup(g, { owner, shut, gone, connected, deleteCommand })}
+${endOfGroup(g, { owner, shut, gone, connected, deleteCommand, moved })}
 ${membersScript(g)}`);
 }
 

@@ -246,9 +246,8 @@ siteSql(stateA, "DELETE FROM check_tokens");
 // Two asks at once, with no token kept yet (a new grant), against a Cloudflare whose refresh tokens work once: one
 // refresh at a time, so the second doesn't send the used one, get refused, and forget the grant (2026-12 J4).
 cf.rotate = true;
+siteSql(stateA, "UPDATE settings SET value = json_set(value, '$.on', json('false')) WHERE key = 'check_grant'");
 await ann.goto(`${A}/_admin/update`);
-await ann.$eval("#checks-more", (d) => { d.open = true; });
-await Promise.all([ann.waitForNavigation(), ann.click("form[action='/_admin/checks/let-off'] button")]);
 const again2 = await connect(ann, "a[href='/_cloudflare/checks-start']", "checks.code-3");
 const refreshesBefore = cf.refreshes.length;
 const atOnce = await Promise.all([fromSam("/_p/check-token", { type: "CheckToken" }), fromSam("/_p/check-token", { type: "CheckToken" })]);
@@ -528,11 +527,13 @@ check("…but a site that's busy every time, five in a row, can't be checked: co
 // (Gone again, so what follows counts from a clean slate.)
 siteSql(stateB, "DELETE FROM friend_checks WHERE json_extract(result, '$.busy') = 1");
 
-// --- Ann stops letting them: three refusals in a row show on Sam's Home ---------------------------------------------
+// --- Ann's site no longer allowed (as when it's taken back in Cloudflare): three refusals in a row ---------------------------------------------
 await ann.goto(`${A}/_admin/update`);
-await ann.$eval("#checks-more", (d) => { d.open = true; }); // folded away
-await Promise.all([ann.waitForNavigation(), ann.click("form[action='/_admin/checks/let-off'] button")]);
-check("Ann can stop letting friends' sites check hers", (await text(ann, "#check")).includes("Let your friends' sites check yours by themselves"));
+check("there's no way on the site to stop friends' sites checking it, or to stop it checking theirs", !(await ann.$("form[action$='let-off'], form[action$='checking-off']"))
+  && (await ann.evaluate(() => Promise.all(["let-off", "let-later", "remind-later", "checking-off"].map((w) => fetch(`/_admin/checks/${w}`, { method: "POST" }).then((r) => r.status))))).every((s) => s === 404));
+siteSql(stateA, "UPDATE settings SET value = json_set(value, '$.on', json('false')) WHERE key = 'check_grant'");
+await ann.goto(`${A}/_admin/update`);
+check("not allowed, Ann's Update page asks for it again", (await text(ann, "#check")).includes("Let your friends' sites check yours by themselves"));
 for (let i = 0; i < 3; i++) {
   again();
   found = await samsRun();
@@ -555,31 +556,23 @@ check("Ann's site notes that Sam's site tried, once (not a write for every try)"
 await ann.goto(`${A}/_admin/update`);
 check("…and her Update page says so, next to the offer to let them", (await text(ann, "#check-attempts")).includes("Sam Taylor's site has tried to check yours lately")
   && Boolean(await ann.$("#checks-off a[href='/_cloudflare/checks-start']")));
-// Home's one reminder: not for a new site (it was just asked at setup)…
-await ann.goto(`${A}/`);
-check("Home doesn't remind a site that's only just been set up", !(await ann.$("#look-after")));
-// …but once it's a few days old, once.
-siteSql(stateA, `UPDATE credentials SET created_at = created_at - ${4 * 86400}`);
+// Home asks for it until it's done, from the first day, with no way to put it off.
 await ann.goto(`${A}/`);
 const reminder = await text(ann, "#look-after");
-check("a few days on, Home reminds her once, saying Sam's site tried, with a way to set it up",
-  reminder.includes("let friends' sites check it's genuine") && reminder.includes("Sam Taylor's site has already tried to check it")
-  && /checks-start|then=checks/.test(await ann.$eval("#look-after-go", (a) => a.getAttribute("href"))), reminder);
-await ann.click("#look-after button"); // in place (ui.js data-inplace)
-await ann.waitForFunction(() => !document.getElementById("look-after"), { timeout: 10000 }).catch(() => {});
-await ann.goto(`${A}/`);
-check("…and after Not now, never again", !(await ann.$("#look-after")) && siteSql(stateA, "SELECT COUNT(*) AS n FROM settings WHERE key = 'look_after_reminded'")[0].n === 1);
+check("Home asks her to finish setting up, for as long as friends' sites can't check hers", reminder.includes("Finish setting up your site") && reminder.includes("let friends' sites check")
+  && !(await ann.$("#look-after button")) && /checks-start|then=checks/.test(await ann.$eval("#look-after-go", (a) => a.getAttribute("href"))), reminder);
 
-// --- Home's reminder when neither is on: both Allows, one after the other -------------------------------------
+// --- a new site's setup: both Allows, one after the other, then on to the site -------------------------------------
 siteSql(stateB, "UPDATE settings SET value = json_set(value, '$.on', json('false')) WHERE key = 'auto_update'");
 allow = null;
 let both = "";
 await continueToCloudflare(sam, async () => {
-  await sam.goto(`${B}/_cloudflare/auto-start?then=checks`);
+  await sam.goto(`${B}/_cloudflare/auto-start?then=checks&setup=1`);
   both = await text(sam);
 });
 const firstAsked = allowAsks(allow, { scope: "offline_access workers-scripts.edit", to: `${B}/_cloudflare/auto-done` });
-check("asked for both, it's automatic updates first, its page saying it's both", firstAsked === "" && both.includes("Let your site look after itself?"), firstAsked || both);
+check("setup asks first for automatic updates, its page saying it's both, with no Not now", firstAsked === "" && both.includes("Let your site look after itself")
+  && !/not now/i.test(both), firstAsked || both);
 const firstAllow = allow;
 allow = null;
 await sam.goto(backThroughRelay(firstAllow, "auto.code-9"));
@@ -588,23 +581,15 @@ const secondAsked = allowAsks(allow, { scope: "offline_access workers-scripts.co
 check("…then straight on to Cloudflare for letting friends' sites check it, not asked about twice", secondAsked === ""
   && allow.searchParams.get("state") !== firstAllow.searchParams.get("state"), secondAsked);
 await sam.goto(backThroughRelay(allow, "checks.code-9"));
-await sam.waitForFunction(() => location.pathname === "/_admin/update", { timeout: 15000 });
+await sam.waitForFunction(() => location.pathname === "/", { timeout: 15000 });
+check("…then Home has nothing left to ask for", !(await sam.$("#look-after")));
 await sam.goto(`${B}/_admin/update`);
-check("…and both are on, back on the Update page", (await text(sam, "#auto")).includes("Automatic updates are on") && (await text(sam, "#check")).includes("Your friends' sites check yours by themselves"));
-// Not allowing automatic updates during a new site's setup still leaves a way on.
-await sam.goto(`${B}/_cloudflare/auto-start?setup=1`).catch(() => {});
+check("…and both are on, and setup carries on to the site", (await text(sam, "#auto")).includes("Automatic updates are on") && (await text(sam, "#check")).includes("Your friends' sites check yours by themselves"));
+// Not allowing one during setup still leaves a way on.
+await sam.goto(`${B}/_cloudflare/auto-start?then=checks&setup=1`).catch(() => {});
 await sam.goto(`${B}/_cloudflare/auto-done#error=access_denied`);
-check("…and not allowing it during setup says so, with a way on to the site", (await text(sam, "main")).includes("You didn't allow it")
-  && await sam.$eval("#carry-on", (p) => !p.hidden && p.querySelector("a").getAttribute("href") === "/_admin/setup/done"));
-
-// --- Sam stops checking friends' sites -------------------------------------------------------------------------------
-await sam.goto(`${B}/_admin/update`);
-await sam.$eval("#checks-more", (d) => { d.open = true; }); // folded away
-await Promise.all([sam.waitForNavigation(), sam.click("form[action='/_admin/checks/checking-off'] button")]);
-again();
-const before = siteSql(stateB, "SELECT COUNT(*) AS n FROM friend_checks")[0].n;
-await samsRun(8000);
-check("once Sam stops it, his site checks no one", siteSql(stateB, "SELECT COUNT(*) AS n FROM friend_checks")[0].n === before);
+check("…and not allowing one during setup says so, with another try and a way on to the site", (await text(sam, "main")).includes("You didn't allow it")
+  && await sam.$eval("#carry-on", (p) => !p.hidden && Boolean(p.querySelector("#again")) && Boolean(p.querySelector("a[href='/_admin/setup/done']"))));
 
 // --- the owner's own check, by hand (afterwrd.app/check/) --------------------------------------------------------------
 await ann.goto(`${A}/_admin/update#checking`);

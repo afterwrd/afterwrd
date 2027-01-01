@@ -30,7 +30,7 @@ export async function handleImport(request, env, url, owner) {
   const path = url.pathname.slice("/_admin/import".length);
   if (path === "/move" || path.startsWith("/move/")) return handleMove(request, env, url, owner);
   if (request.method === "GET" && path === "") {
-    return htmlResponse(importPage(pageData(env, { owner: owner.name, friendsSee: await friendsSee(env.DB), me: await headerMe(env.DB, owner) })));
+    return htmlResponse(importPage(pageData(env, { friendsSee: await friendsSee(env.DB), me: await headerMe(env.DB, owner) })));
   }
 
   const file = /^\/files\/([0-9a-f]{64})$/.exec(path);

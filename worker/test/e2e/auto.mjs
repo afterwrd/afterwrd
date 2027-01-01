@@ -240,9 +240,9 @@ async function dailyRun() {
   return state();
 }
 
-// --- off: not offered on Home (a new site is asked during its setup: fresh.mjs), only on the Update page -------------
+// --- off: Home asks until they're allowed (a new site is asked during its setup: fresh.mjs), and so does the Update page -------------
 await owner.goto(`${BASE}/`);
-check("Home doesn't nag about automatic updates while they're off", !(await text()).includes("keep itself up to date"));
+check("Home asks for automatic updates while they're off", (await text("#look-after")).includes("keep itself up to date"));
 await owner.goto(`${BASE}/_admin/update`);
 check("the Update page offers them", (await text("#auto")).includes("Turn on automatic updates"));
 check("health answers: migrations done, typical reads work", await fetch(`${BASE}/_version?health=1`).then((r) => r.json()).then((h) => h.ok === true));
@@ -250,7 +250,7 @@ check("health answers: migrations done, typical reads work", await fetch(`${BASE
 // --- turning it on -----------------------------------------------------------------------------------------------
 const refusedNoBackground = await turnOn("noback.code-1");
 check("an Allow without Background Access is refused, and stays off", /Background Access/.test(refusedNoBackground ?? "") && !state().on, refusedNoBackground);
-check("the site's own page says what's asked for before Cloudflare's", before.includes("Let your site keep itself up to date?")
+check("the site's own page says what's asked for before Cloudflare's", before.includes("Let your site keep itself up to date")
   && before.includes("Background Access") && before.includes("localhost:8787"), before);
 const askedFor = allowAsks(allow, { scope: "offline_access workers-scripts.edit", to: `${BASE}/_cloudflare/auto-done` });
 check("Cloudflare is asked for background access to change Workers, and nothing else, coming back to the site's own auto-done", askedFor === "", askedFor);
@@ -471,6 +471,16 @@ ownSql(`INSERT INTO groups (name, created_at, origin, remote_id, joined_at, role
 release("99.0.10", { signedAgo: 3600 }); // signed an hour ago: by itself, it would wait three days
 const latestRow = (version) => ownSql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('latest_release', '${JSON.stringify({ version, checked: Math.floor(Date.now() / 1000),
   latest: { tag: `v${version}`, version, notes: `Release ${version}`, page: `https://github.com/afterwrd/afterwrd/releases/tag/v${version}` } })}')`);
+// A group whose Worker this site doesn't know, as after moving here (latest.js startedElsewhere): the page says it's behind,
+// and its own page how to update it. Then known again, as made from here.
+latestRow(SITE_VERSION); // nothing newer waiting: groups come after the site itself
+ownSql("UPDATE groups SET script = '' WHERE name = 'Book club'");
+await owner.goto(`${BASE}/_admin/update`);
+check("a group started from an old site is said to need updating separately", /Book club is on afterwrd 0\.1\.0/.test((await text("#moved-groups")).replace(/\s+/g, " "))
+  && !(await owner.$("#groups")), await text("#moved-groups"));
+ownSql("UPDATE groups SET script = 'localhost-grp' WHERE name = 'Book club'");
+await owner.goto(`${BASE}/_admin/update`);
+check("…but not one this site made, which it updates itself", !(await owner.$("#moved-groups")));
 latestRow("99.0.10");
 cf.versions.length = 0; cf.deployments.length = 0;
 await owner.goto(`${BASE}/_admin/update`);
@@ -557,22 +567,13 @@ check("a group updated by hand whose new version doesn't answer is put back as i
 grp.broken = false;
 const handGood = await handGroup();
 check("…and one that answers is switched to, staged first", handGood.ok === true && grp.live !== groupBefore && grp.versions.includes(grp.live), JSON.stringify([handGood, grp.live, grp.versions]));
-// Turned off while a run holds the lock: off at once, but the grant stays until the run has finished with it.
-ownSql(`INSERT OR REPLACE INTO settings (key, value) VALUES ('auto_lock', '${Math.floor(Date.now() / 1000)}:testrun')`);
-const refreshesMidRun = token.refreshes.length;
+// There's no turning them off from the site: the buttons and what they posted to are gone.
 await owner.goto(`${BASE}/_admin/update`);
-await Promise.all([owner.waitForNavigation(), owner.click("form[action='/_admin/update/auto-off'] button")]);
-check("turned off mid-run, it's off at once but the run's access isn't touched", !state().on && state().offPending === true
-  && token.refreshes.length === refreshesMidRun, JSON.stringify(state()).slice(0, 200));
-ownSql("DELETE FROM settings WHERE key = 'auto_lock'");
-await turnOn("good.code-4");
-check("(on again)", state().on === true && !state().offPending);
-const schedulesBefore = cf.schedules.length;
-await owner.goto(`${BASE}/_admin/update`);
-await Promise.all([owner.waitForNavigation(), owner.click("form[action='/_admin/update/auto-off'] button")]);
-check("turning it off clears the schedule", cf.schedules.length === schedulesBefore + 1 && Array.isArray(cf.schedules.at(-1).body) && cf.schedules.at(-1).body.length === 0);
-check("…and says how to remove it in Cloudflare too, once it's off", (await text("#auto")).includes("Keep afterwrd up to date by itself") && !state().on
-  && (await text("#auto-turned-off")).includes("Connected Applications"));
+const turnOffStatus = await owner.evaluate(() => fetch("/_admin/update/auto-off", { method: "POST" }).then((r) => r.status));
+check("automatic updates can't be turned off from the site", !(await owner.$("form[action$='auto-off']")) && !/turn automatic updates off/i.test(await text("#auto"))
+  && turnOffStatus >= 400 && state().on === true, String(turnOffStatus));
+// Off, as when they've been taken back in Cloudflare.
+ownSql("UPDATE settings SET value = json_set(value, '$.on', json('false')) WHERE key = 'auto_update'");
 const refreshesBefore = token.refreshes.length;
 s = await dailyRun();
 check("once off, the run does nothing at all", token.refreshes.length === refreshesBefore && cf.versions.length === 0);

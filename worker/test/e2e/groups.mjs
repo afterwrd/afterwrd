@@ -148,7 +148,10 @@ check("the group publishes its identity, with Ann's beside it", published.chain?
 check("…once: it can't be signed again", (await signGroup(ann, annGroup)).status === 409);
 await ann.goto(`${A}/groups/${annGroup}/members`);
 check("the group's page names it, and whose it is, without its site's address", (await ann.$eval("h1", (h) => h.textContent)) === "Book club"
-  && (await text(ann)).includes("Your group") && !(await ann.$eval("main", (m) => m.textContent)).includes("localhost:8790"));
+  && (await text(ann)).includes("Your group") && !(await ann.$eval("main", (m) => m.textContent.replace(m.querySelector("#keep-updated")?.textContent ?? "", ""))).includes("localhost:8790"));
+// This site doesn't know the group's Worker (here, as after moving: latest.js startedElsewhere), so its owner is told how to
+// update it, which takes its address.
+check("…but a group started from an old site says how to update it, by its address", (await ann.$eval("#keep-updated", (s) => s.textContent).catch(() => "")).includes("localhost:8790"));
 await ann.click("#make");
 await ann.waitForSelector("#link:not([hidden])");
 const link = await ann.$eval("#link-url", (i) => i.value);
@@ -726,7 +729,7 @@ check("…her comment names Bob by who he is, signed", Boolean(mentionFp) && sen
 check("Bob is told he's mentioned, once (the group's note and Cat's receipt are the same mention)", await waitFor(() => groupNotices(stateB, "mention") === 1)
   && await waitFor(() => n(stateB, `mention_receipts WHERE fp = '${mentionFp}' AND group_id IS NOT NULL`) === 1) && groupNotices(stateB, "mention") === 1);
 check("…and his site checks the group shows him that very comment", await waitFor(() => n(stateB, `mention_receipts WHERE fp = '${mentionFp}' AND state = 'ok'`) === 1));
-const stranger_ = `Z${annPerson.slice(1)}`;
+const stranger_ = `${annPerson[0] === "Z" ? "Y" : "Z"}${annPerson.slice(1)}`; // never Ann, whose own may start with Z
 check("Cat can't mention someone who isn't in the group", (await relaySigned(cat, catGroup, { kind: "comment", host: groupPerson, item: annPost, seen: point(annPost),
   prev: lastSent(stateC, annPost), mentions: [stranger_] }, { text: "Hi @Zed", mentions: [{ name: "Zed", person: stranger_ }] })) === 400);
 
@@ -1100,6 +1103,9 @@ await Promise.all([cat.waitForNavigation(), cat.click('form[action$="/forget"] b
 check("Cat takes it off her list, keeping her own record of what she signed there", n(stateC, "groups") === 0
   && n(stateC, "sent WHERE kind = 'comment'") > 0 && n(stateC, "copies WHERE group_id IS NOT NULL") === 0);
 await ann.goto(`${A}/groups/${annGroup}/members`);
+// This site doesn't know the group's Worker (here, as after moving): its owner is told to delete it in Cloudflare.
+const endSays = await ann.$eval("#delete", (s) => s.textContent.replace(/\s+/g, " "));
+check("a group started from an old site says how to delete its site in Cloudflare", endSays.includes("Workers & Pages") && endSays.includes("D1 SQL database"), endSays);
 await Promise.all([ann.waitForNavigation(), ann.click("#delete-go")]);
 check("Ann deletes the group's site, and her site forgets it", n(stateA, "groups") === 0 && new URL(ann.url()).pathname === "/groups");
 

@@ -43,15 +43,14 @@ const ASKING = {
     <details class="meta"><summary>What exactly does it allow?</summary>
     <p>For that hour, the site can make and change Workers (the small programs websites run on) and databases in your
     Cloudflare account. Nothing is kept afterwards.</p></details>`,
-  auto: html`<p><b>Let your site keep itself up to date?</b></p>
-    <p class="meta">New afterwrd releases will install by themselves, a few days after they come out. This stays on
-    until you turn it off, on your site's Update page. On Cloudflare's next page, leave <b>Background Access</b> ticked
-    and press <b>Allow</b>.</p>
+  auto: html`<p><b>Let your site keep itself up to date</b></p>
+    <p class="meta">New afterwrd releases will install by themselves, a few days after they come out. On Cloudflare's
+    next page, leave <b>Background Access</b> ticked and press <b>Allow</b>.</p>
     <details class="meta"><summary>What exactly does it allow?</summary>
     <p>Lasting access to change your Workers (Cloudflare calls it Workers Editor), and nothing else: it can't make or
-    read databases, read your account's settings or make tokens. You can also remove it in Cloudflare: My Profile →
-    Access Management → Connected Applications.</p></details>`,
-  both: html`<p><b>Let your site look after itself?</b></p>
+    read databases, read your account's settings or make tokens. It's yours to take back in Cloudflare (My Profile →
+    Access Management → Connected Applications), but then your site misses fixes.</p></details>`,
+  both: html`<p><b>Let your site look after itself</b></p>
     <ul class="meta">
       <li><b>Keep itself up to date.</b> New afterwrd releases install by themselves, so you get fixes without doing
         anything.</li>
@@ -59,30 +58,28 @@ const ASKING = {
         and tells you if anything's wrong. It can only look, never change anything. Without it, nobody can check your
         site.</li>
     </ul>
-    <p class="meta">Both stay on until you turn them off, on your site's Update page. On each of the next two Cloudflare
-    pages, leave <b>Background Access</b> ticked and press <b>Allow</b>.</p>
+    <p class="meta">Cloudflare asks about them one at a time. On each of its next two pages, leave <b>Background Access</b> ticked and press <b>Allow</b>.</p>
     <details class="meta"><summary>What exactly do they allow?</summary>
-    <p>Unlike the one-hour access that installed afterwrd, these last until you turn them off.</p>
+    <p>Unlike the one-hour access that installed afterwrd, these last.</p>
     <table class="grants">
-      <thead><tr><th></th><th>What it can do</th><th>How long</th></tr></thead>
+      <thead><tr><th></th><th>What it can do</th></tr></thead>
       <tbody>
         <tr><th>Automatic updates</th><td>Install each new afterwrd release, once it's signed and has been out a few days.
-          It can change your Workers, but can't read your databases or your account's settings.</td><td>Until you turn it off</td></tr>
+          It can change your Workers, but can't read your databases or your account's settings.</td></tr>
         <tr><th>Friends' checks</th><td>Let your friends' afterwrd sites read your site's code, to confirm it's the real
-          afterwrd. Read-only: it can't change anything. Each friend's site gets a one-hour pass at a time.</td><td>Until you turn it off</td></tr>
+          afterwrd. Read-only: it can't change anything. Each friend's site gets a one-hour pass at a time.</td></tr>
       </tbody>
     </table>
-    <p>Turn either off any time on your site's Update page, or in Cloudflare under My Profile → Access Management →
-    Connected Applications.</p></details>`,
-  checks: html`<p><b>Let your friends' afterwrd sites check yours?</b></p>
+    <p>They're yours to take back in Cloudflare (My Profile → Access Management → Connected Applications), but then your
+    site misses fixes, or nobody can check it.</p></details>`,
+  checks: html`<p><b>Let your friends' afterwrd sites check yours</b></p>
     <p class="meta">Now and then, a friend's afterwrd site checks yours is the genuine afterwrd, and tells you if
-    anything's wrong. It can only look, never change anything. This stays on until you turn it off, on your site's
-    Update page. On Cloudflare's next page, leave <b>Background Access</b> ticked and press <b>Allow</b>.</p>
+    anything's wrong. It can only look, never change anything. On Cloudflare's next page, leave <b>Background Access</b> ticked and press <b>Allow</b>.</p>
     <details class="meta"><summary>What exactly does it allow?</summary>
     <p>Lasting access to <b>read</b> the code of every Worker in your Cloudflare account (not only afterwrd's), and
     nothing else: it can't change anything, or read your databases or your account's settings. Your site gives a
-    friend's site that asks a one-hour, read-only pass from it. You can also remove it in Cloudflare: My Profile →
-    Access Management → Connected Applications.</p></details>`,
+    friend's site that asks a one-hour, read-only pass from it. It's yours to take back in Cloudflare (My Profile →
+    Access Management → Connected Applications), but then nobody can check your site.</p></details>`,
   recover: html`<p><b>Get back into your afterwrd site?</b></p>
     <p class="meta">Cloudflare will ask to let afterwrd change your Workers for an hour. Your site uses that once, to
     prove you're its owner, without changing anything, and keeps nothing. Then you can add the device you're on.
@@ -92,10 +89,9 @@ const ASKING = {
 /**
  * The site's own page before Cloudflare's Allow page: what's about to be asked for, and the button that goes there
  * (`link`, from allowLink). Then the way back is through afterwrd.app, which may show this site's address to check.
- * `skip`: where "Not now" goes, when there is one (a new site's setup).
- * @param {keyof typeof ASKING} kind @param {URL} link @param {string} host @param {{ skip?: string | null }} [options]
+ * @param {keyof typeof ASKING} kind @param {URL} link @param {string} host
  */
-export function allowPage(kind, link, host, { skip = null } = {}) {
+export function allowPage(kind, link, host) {
   return html`<!doctype html>
 <html lang="en-GB">
 <head>
@@ -107,10 +103,9 @@ ${CARD}
 <main>
 ${BRAND}
 ${ASKING[kind]}
-<p class="meta">Afterwards, Cloudflare sends you back here through afterwrd.app, which may ask you to check this site's
+<p class="meta">Afterwards, Cloudflare sends you back here through afterwrd.app, which might ask you to check this site's
 address: <b>${host}</b>.</p>
 <p><a class="button" href="${link.toString()}">Continue to Cloudflare</a></p>
-${skip ? html`<p class="meta"><a href="${skip}">Not now</a>: you can turn ${kind === "both" ? "them" : "it"} on later on your site's Update page.</p>` : ""}
 </main>
 </body>
 </html>`;
@@ -122,8 +117,8 @@ export const OAUTH_ERRORS = ["invalid_request", "unauthorized_client", "access_d
 
 // Back from the relay: the code and state travel in the fragment (never sent to a server or kept in a log), and this
 // page posts them to /finish, which can read the cookie the fragment can't. With `carryOn` (a new site's setup), a
-// problem, or not allowing it, still leaves a way on: setup carries on without it.
-export function donePage(finishPath, { carryOn = null } = {}) {
+// problem, or not allowing it, offers to try `again`, and still leaves a way on: Home then asks until it's done.
+export function donePage(finishPath, { carryOn = null, again = null } = {}) {
   return html`<!doctype html>
 <html lang="en-GB">
 <head>
@@ -135,7 +130,11 @@ ${CARD}
 ${BRAND}
 <p id="status">One moment…</p>
 <p id="error" role="alert"></p>
-<p id="carry-on" hidden><a href="${carryOn ?? "/"}">Carry on to your site</a>. You can turn this on later on its Update page.</p>
+<div id="carry-on" hidden>
+<p>Your site needs this to stay safe.</p>
+<p><a class="button" id="again" href="${again ?? "/"}">Try again</a></p>
+<p class="meta"><a href="${carryOn ?? "/"}">Carry on to your site</a> for now: Home will ask you to finish.</p>
+</div>
 </main>
 <script nonce="${nonce()}">
   const carryOn = () => {
@@ -154,8 +153,8 @@ ${BRAND}
       // this site's name), naming the error only if it's one of OAuth's own.
       const code = params.get("error");
       problem.textContent = code === "access_denied"
-        ? "You didn't allow it, so nothing has changed. You can go back and try again."
-        : "Cloudflare couldn't connect" + (OAUTH_ERRORS.includes(code) ? " (" + code + ")" : "") + ". You can go back and try again.";
+        ? "You didn't allow it, so nothing has changed." + (${scriptJson(Boolean(carryOn))} ? "" : " You can go back and try again.")
+        : "Cloudflare couldn't connect" + (OAUTH_ERRORS.includes(code) ? " (" + code + ")" : "") + "." + (${scriptJson(Boolean(carryOn))} ? "" : " You can go back and try again.");
       carryOn();
       return;
     }

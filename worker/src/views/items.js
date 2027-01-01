@@ -193,7 +193,7 @@ const signedCollage = (photos, { base, back }) => collage(photos, { back, href: 
  * A diary entry (static/diary.js): locked, as the site has it, until the owner's browser opens it in place. Its script
  * comes with it (a module runs once, however many entries a page has).
  */
-const sealedText = (sealed) => html`<div class="text sealed locked" data-sealed="${JSON.stringify(sealed)}">🔒 A diary entry: <a href="/diary">unlock your diary</a> to read it.</div>
+const sealedText = (sealed) => html`<div class="text sealed locked" data-sealed="${JSON.stringify(sealed)}">🔒 <a href="/diary">Unlock your diary</a> to read this.</div>
 <script type="module" src="${asset("/static/diary.js")}" integrity="${integrity("/static/diary.js")}"></script>`;
 
 /** What one of the owner's posts was for, if not every friend: "Only you", "Family · 6 friends", or "6 friends". */
@@ -501,34 +501,21 @@ export function groupItemEventForm(g, item, list) {
  */
 export function diaryPage(ctx, { entries, diary }) {
   return page(ctx, "Diary", html`
-<h1>Diary</h1>
-<p class="meta">Only you can read your diary. Each entry is locked on your device before it goes to your site, so your site,
-Cloudflare, and anyone with a copy of Download everything see only scrambled text. Your passkey unlocks it, and your
-recovery code always can.</p>
-<section class="card diary-lock" id="diary-lock">
-  <div id="diary-setup" hidden>
-    <h2>Set up your diary</h2>
-    <p class="meta">Type your recovery code: your diary is locked with it too, so you can always open it, even if you lose every device.</p>
-    <input id="setup-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" aria-label="Your recovery code">
-    <div class="actions-row"><button class="chip primary" id="setup-go">Set up my diary</button></div>
-  </div>
-  <div id="diary-unlock" hidden>
-    <p>Your diary is locked on this device.</p>
-    <div class="actions-row"><button class="chip primary" id="unlock-go">Unlock it</button></div>
-    <div id="unlock-code" hidden>
-      <p class="meta">Type your recovery code to unlock it here. Next time, your face, fingerprint or PIN will do, if this device can.</p>
-      <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" aria-label="Your recovery code">
-      <div class="actions-row"><button class="chip" id="code-go">Unlock with my recovery code</button></div>
-    </div>
-  </div>
-  <div id="diary-open" hidden>
-    <p class="meta">Your diary is open on this device until you lock it or sign out. If you lose a device with your diary open
-    on it, sign it out in Your devices, so it can't fetch your entries any more. It still holds your diary's key, though, so
-    anyone who had that device and a copy of your entries (your site's data, or Download everything) could read them.</p>
-    <div class="actions-row"><button class="chip" id="lock-go">Lock it on this device</button></div>
-  </div>
-  <p class="error" id="diary-error" role="alert"></p>
+<div class="diary-head"><h1>Diary</h1>
+<button class="chip primary" id="unlock-go" hidden>🔓 Unlock</button><button class="chip" id="lock-go" hidden>🔒 Lock</button></div>
+<p class="meta">Only you can read it. <a href="/help#diary">How it's kept private</a></p>
+<section class="card diary-code" id="diary-setup" hidden>
+  <h2>Set up your diary</h2>
+  <p class="meta">Type your recovery code, just this once. It's your way back in if you lose every device.</p>
+  <input id="setup-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" aria-label="Your recovery code">
+  <button class="chip primary" id="setup-go">Set up my diary</button>
 </section>
+<section class="card diary-code" id="unlock-code" hidden>
+  <p class="meta">Type your recovery code, just this once on this device. After that, your face, fingerprint or PIN will do.</p>
+  <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" aria-label="Your recovery code">
+  <button class="chip primary" id="code-go">Unlock</button>
+</section>
+<p class="error" id="diary-error" role="alert"></p>
 <div id="diary-write" hidden>${composer("diary", { knownLabels: [], placeholder: "Write in your diary" })}</div>
 <p class="labels diary-labels" id="diary-labels"></p>
 ${feed(entries.map((e) => itemCard(ctx, e)), (c) => c, "Nothing in your diary yet.")}

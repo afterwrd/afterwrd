@@ -19,15 +19,17 @@
   .brand { display: inline-flex; align-items: center; font: 900 1.7rem/1 var(--round); margin: 0 0 26px; letter-spacing: -0.02em; }
   .brand .o { width: 0.82em; height: 0.82em; margin: 0.08em 0.01em 0; color: var(--accent); }
   .lede { color: var(--muted); margin: 0 0 14px; font-size: 1.08rem; }
-  .how { margin: 0 0 30px; }
+  .how { margin: 24px 0 0; }
+  .need { margin-top: 26px; }
+  .need ul { margin: 0; padding-left: 1.2rem; }
+  .need li { margin: 0.3rem 0; }
+  .invited { background: var(--surface); border-radius: 22px; padding: 14px 20px; margin: 20px 0; }
+  .steps-title { margin: 28px 0 12px; }
   ol.steps { list-style: none; counter-reset: step; padding: 0; margin: 0; display: grid; gap: 14px; }
   ol.steps > li { counter-increment: step; background: var(--surface); border-radius: 22px; padding: 18px 20px 18px 64px; position: relative; }
   ol.steps > li::before { content: counter(step); position: absolute; left: 18px; top: 16px; width: 30px; height: 30px; border-radius: 50%;
     background: var(--accent); color: var(--on-accent); font: 900 0.95rem var(--round); display: grid; place-items: center; }
-  ol.steps > li.optional { background: transparent; border: 2px dashed var(--border); }
-  ol.steps > li.optional::before { content: "+"; background: var(--surface); color: var(--text); }
   h2 { font: 900 1.2rem var(--round); margin: 2px 0 6px; }
-  h2 .meta { font: 600 0.85rem system-ui, sans-serif; }
   p { margin: 6px 0; }
   .meta { color: var(--muted); font-size: 0.9rem; }
   a { color: var(--accent-strong); }
@@ -39,70 +41,71 @@
   .safe ul { margin: 0; padding-left: 1.2rem; }
   .safe li { margin: 0.4rem 0; }
   footer { margin-top: 28px; color: var(--muted); font-size: 0.85rem; }
-  code { font-size: 0.9em; }
 </style>
 </head>
 <body>
 <main>
 <p class="brand" aria-label="afterwrd">afterw<svg class="o" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-4.7 14.5L3.8 20l1.2-3.6A8 8 0 0 1 12 4z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>rd</p>
 <h1>A small social network of your own</h1>
-<p class="lede">Post, share photos and talk with friends who have their own afterwrd site, and, if you like, bring your
-Facebook years along. It runs in your own free Cloudflare account, so no one else holds your data and there's nothing
-to pay. A few minutes, on a phone or a computer.</p>
-<p class="meta how">Want the details first? <a href="/how-it-works/">How it works</a>, or
-<a href="/compared/">how afterwrd is different from Facebook</a>. Questions, or something wrong? <a href="/help/">Help</a>.</p>
+<p class="lede">Post, share photos and make plans with friends who have their own afterwrd site. It's free, with no adverts,
+and no company in the middle.</p>
 
-<ol class="steps">
-  <li>
-    <h2>Make a free Cloudflare account</h2>
-    <p>Cloudflare is where your site will run. It only needs an email address: you don't need to add a card, as
-    afterwrd fits in the free plan.</p>
-    <a class="button" href="https://install.afterwrd.app/#new">I need an account</a>
-    <p class="meta">Already have an account just for afterwrd? <a href="https://dash.cloudflare.com/login" target="_blank" rel="noopener">Sign in</a>.
-    If you use Cloudflare for other things, make a separate one for afterwrd.</p>
-  </li>
-  <li>
-    <h2>Install</h2>
-    <p>Signed in to Cloudflare in this browser? Press <b>Install</b>.</p>
-    <p>Cloudflare will ask you to <b>Allow</b> afterwrd to set up your site, which takes a few minutes. afterwrd's access
-    runs out by itself, and it keeps nothing.</p>
-    <a class="button primary" href="https://install.afterwrd.app/connect">Install</a>
-    <p class="meta">On the way you give your name. Then you make a passkey to sign in with: your face, fingerprint or
-    phone PIN, no password. Your site gives you a recovery code to keep somewhere safe. Last, it offers to keep itself
-    up to date and to let friends' sites check it's genuine. You can say yes, or turn them on later.</p>
-  </li>
-  <li class="optional">
-    <h2>Bring your Facebook years <span class="meta">(optional, any time)</span></h2>
-    <p>Ask Facebook for a copy of your things, in its <a href="https://accountscenter.facebook.com/info_and_permissions/dyi/" target="_blank" rel="noopener">Download your information</a>:
-    choose your profile, <b>All available information</b>, format <b>JSON</b> and media quality <b>High</b>. Facebook
-    emails you when it's ready (minutes, or up to a day). Then choose <b>Import</b> in afterwrd's menu (behind your
-    picture) and pick the zip file(s). What you publish appears under <b>Memories</b>, and you choose whether friends you
-    approve can see its posts and photos. Publish your Facebook friends list too, and it helps you see who to invite.</p>
-  </li>
-</ol>
-
-<section class="safe">
-  <h2>Keeping it safe</h2>
+<section class="need">
+  <h2>What you need</h2>
   <ul>
-    <li><b>Look after your Cloudflare account</b> as you would your email: your site lives there. Turn on two-step sign-in
-      (My Profile → Authentication).</li>
-    <li><b>Keep your recovery code</b> written down or in your password manager. Your site doesn't keep it, and if you
-      lose every device, it's how you show it's still you.</li>
-    <li><b>Open device links only on your own phone or computer.</b> A device link signs a new device in as you. Each
-      one works once, within an hour.</li>
-    <li><b>Say yes only to people you know.</b> Nothing is shared with anyone until you invite them or approve them as a friend.</li>
-    <li><b>Let it update itself</b>, so fixes reach your site. If you said no during setup, turn it on from the
-      <b>Update</b> page.</li>
-    <li><b>Home tells you when a new device is added.</b> If it wasn't you, remove it in <b>Your devices</b>.</li>
+    <li>A phone or a computer, and a few minutes.</li>
+    <li>An email address. You don't need a card: there's nothing to pay.</li>
+    <li>Somewhere safe to keep a code: a piece of paper, or your password manager.</li>
   </ul>
-  <p class="meta">Locations are taken out of the photos you post. More in <a href="/how-it-works/#secure">Is it secure?</a></p>
 </section>
 
+<p class="invited"><b>Has a friend sent you an invite?</b> Open it and press <b>I'm new</b> instead of starting here. Then
+you'll be friends as soon as your site is ready.</p>
+
+<h2 class="steps-title">What happens</h2>
+<ol class="steps">
+  <li>
+    <h2>Make a Cloudflare account</h2>
+    <p>Cloudflare is the company that runs your site for you, in a free account that belongs to you. Once you've signed up,
+    it shows you its own dashboard. You don't need anything there: just come back to the installer.</p>
+    <p class="meta">If you use Cloudflare for other things already, make a separate account for afterwrd.</p>
+  </li>
+  <li>
+    <h2>Give your name, and press Allow</h2>
+    <p>Your name makes your site's address. Cloudflare then asks if afterwrd can set up your site: press <b>Allow</b>, and
+    keep the page open while it works, usually a minute or two.</p>
+  </li>
+  <li>
+    <h2>Make a passkey</h2>
+    <p>This is how you sign in: with your face, your fingerprint or your phone's PIN. There's no password to remember.</p>
+  </li>
+  <li>
+    <h2>Keep your recovery code</h2>
+    <p>Your site shows you a code, once. Write it down: if you ever lose your phone, it's how you show you're still you.</p>
+  </li>
+  <li>
+    <h2>Let your site look after itself</h2>
+    <p>Press <b>Allow</b> twice more: once so it can keep itself up to date, and once so friends' sites can check it's
+    genuine. Then it's ready.</p>
+  </li>
+</ol>
+<p><a class="button primary" href="https://install.afterwrd.app/">Get my own site</a></p>
+
+<section class="safe">
+  <h2>Good to know</h2>
+  <ul>
+    <li><b>Your friends need a site too.</b> Your invite shows them how to get one.</li>
+    <li><b>Your Cloudflare account is the key to your site.</b> Look after however you sign in to it:
+      your Apple or Google account, or a strong password you use nowhere else.</li>
+    <li><b>You can bring your Facebook posts and photos</b>, now or any time later.
+      <a href="/help/#facebook">How to do it</a>.</li>
+  </ul>
+</section>
+
+<p class="meta how">Want to know more first? <a href="/compared/">How it's different from Facebook</a> ·
+<a href="/how-it-works/">How it works</a> · <a href="/how-it-works/#secure">Is it secure?</a> · <a href="/help/">Help</a></p>
+
 <footer>
-  <p>The installer downloads afterwrd __VERSION__ from its <a href="__RELEASE_PAGE__">published release</a> and checks every file
-  against the fingerprint <code>__MANIFEST_SHORT__…</code> before installing anything. Installing uses Cloudflare's own
-  sign-in for apps, for an hour; automatic updates and friends' checks last until you turn them off. What you've allowed
-  is under My Profile → Connected Applications in Cloudflare. <a href="__REPO_PAGE__">Source code</a>.</p>
   <p>afterwrd isn't affiliated with or endorsed by Meta. It only reads the "Download your information" file Facebook gives you.
   Facebook and Meta are trademarks of Meta Platforms, Inc.</p>
 </footer>

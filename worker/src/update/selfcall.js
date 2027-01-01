@@ -8,7 +8,7 @@ import { sameSecret } from "../base/util.js";
 /** Has the site's own address do one step (handleAutoStep), with the vault's key; throws with its message if it fails. */
 export async function step(env, origin, body) {
   const key = await vault(env).secret("auto_key");
-  if (!key) throw new Error("The key for automatic updates is missing. Turn them off and on again.");
+  if (!key) throw new Error("The key for automatic updates is missing. Allow them again from the Update page.");
   const response = await fetch(`${origin}/_auto/step`, {
     method: "POST", redirect: "manual",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify(body),

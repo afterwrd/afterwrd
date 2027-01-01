@@ -107,7 +107,7 @@ check("Events doesn't have the notifications switch any more", !(await ann.$("#n
 await ann.goto(`${A}/_admin`);
 const siteKey = await ann.$eval("#notify", (s) => s.dataset.key);
 check("Your devices has it, for this device", /^[\w-]{87}$/.test(siteKey) && (await ann.$eval("#notify h3", (h) => h.textContent)) === "This device");
-check("…which says they're only about events and mentions", (await mainText(ann)).includes("never for other posts, comments or anything else")
+check("…which says they're only about events and mentions", (await mainText(ann)).replace(/\s+/g, " ").includes("Never for other posts or comments")
   && (await mainText(ann)).includes("someone mentions you"));
 check("…and it checks this device", await waitFor(async () => /off for this device|can't show/.test(await ann.$eval("#notify-status", (p) => p.textContent))),
   await ann.$eval("#notify-status", (p) => p.textContent));

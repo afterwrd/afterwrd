@@ -148,7 +148,7 @@ run_feed() { EXTRA_A="--var TEST_SENT_SECONDS:8" three_sites feed.mjs; }
 run_move() { local slow="--var TEST_SLOW_SECONDS:30"; EXTRA_A="$slow" EXTRA_B="$slow" EXTRA_C="$slow" EXTRA_G="$slow" three_sites move.mjs group; }
 run_selfhosted() { # a self-hosted site (A, HOSTING=self: src/base/hosting.js) next to one on Cloudflare (B), and a group's site
   local close="--var TEST_CLOSE_SECONDS:10" # a closed group goes 10 seconds after, here (groups.js)
-  EXTRA_A="--var HOSTING:self $close" EXTRA_B="--var TEST_SELF_HOSTED:http://localhost:8787" EXTRA_G="$close" three_sites selfhosted.mjs group
+  EXTRA_A="--var HOSTING:self --var TEST_SELF_HOSTED:http://localhost:8790 $close" EXTRA_B="--var TEST_SELF_HOSTED:http://localhost:8787" EXTRA_G="$close" three_sites selfhosted.mjs group
   suite selfhosttools.mjs # the server itself (selfhost/): workerd, its router and tools, and new-group
 }
 # Notifications on the owner's devices (src/owner/push.js) and the app. Web push's encryption, like the other tests

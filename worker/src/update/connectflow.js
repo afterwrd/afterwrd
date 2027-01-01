@@ -39,23 +39,22 @@ export function connectFlow({ at, cookie, cookiePath = "/", scopes, seal = null,
 
   return {
     /**
-     * GET <at>start: `kind`, the page before Cloudflare's (views/cloudflare.js allowPage), and where its "Not now" goes
-     * (`skip`), or, `straight`, on to Cloudflare, when the page before the last Allow has already said what this is.
+     * GET <at>start: `kind`, the page before Cloudflare's (views/cloudflare.js allowPage), or, `straight`, on to Cloudflare, when the page before the last Allow has already said what this is.
      * @param {Request} request @param {any} env @param {URL} url
-     * @param {{ kind: Parameters<typeof allowPage>[0], notes?: string[], skip?: string | null, straight?: boolean }} options
+     * @param {{ kind: Parameters<typeof allowPage>[0], notes?: string[], straight?: boolean }} options
      */
-    async start(request, env, url, { kind, notes = [], skip = null, straight = false }) {
+    async start(request, env, url, { kind, notes = [], straight = false }) {
       if (!fromHere(request)) return elsewhere();
       const { verifier, state, link } = await allowLink(`${url.origin}${at}done`, scopes);
       const value = [state, verifier, ...notes].join(".");
       const started = keep(seal ? `${value}.${await macOf(env, `${seal}.${value}`)}` : value, START_SECONDS);
-      return withCookie(straight ? Response.redirect(link.toString(), 302) : htmlResponse(allowPage(kind, link, url.host, { skip })), started);
+      return withCookie(straight ? Response.redirect(link.toString(), 302) : htmlResponse(allowPage(kind, link, url.host)), started);
     },
 
     /** The notes this browser's cookie has, for the page it comes back to (nothing is checked yet). @param {Request} request */
     notes: (request) => parts(request).slice(2),
 
-    /** GET <at>done: the page that posts the code on. @param {{ carryOn?: string | null }} [options] */
+    /** GET <at>done: the page that posts the code on. @param {{ carryOn?: string | null, again?: string | null }} [options] */
     done: (options) => htmlResponse(donePage(`${at}finish`, options)),
 
     /**

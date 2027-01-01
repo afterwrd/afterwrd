@@ -148,9 +148,15 @@ const post = (page, path, body) => page.evaluate(async (p, b) => {
 }, path, body);
 
 // Real sites live at workers.dev addresses; local ones at localhost. Swapped in the page's text before each shot.
-async function shot(page, url, file, { width = 1200, height = 900, full = true } = {}) {
+async function shot(page, url, file, { width = 1200, height = 900, full = true, comments = null } = {}) {
   await page.setViewport({ width, height, deviceScaleFactor: 2 });
   await page.goto(url);
+  // `comments`: the post whose comments are opened (folded until then: ui/threads.js).
+  if (comments) {
+    await page.click(`${comments} details.comments summary`);
+    await page.waitForSelector(`${comments} form.say textarea`, { timeout: 15_000 });
+    await page.evaluate(() => { /** @type {any} */ (document.activeElement)?.blur(); scrollTo(0, 0); });
+  }
   await page.evaluate(async (hosts) => {
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) for (const [from, to] of Object.entries(hosts)) n.nodeValue = n.nodeValue.replaceAll(from, to);
@@ -179,18 +185,6 @@ await connect(ann, A, cath, C);
 await connect(ben, B, cath, C);
 step("all friends");
 
-await compose(cath, C, "Lake was like glass this morning. Worth the early start.", [photo("lake")]);
-await compose(ben, B, "Up to the ridge for sunrise with the kids. Cold hands, very happy faces.", [photo("ridge"), photo("woods"), photo("beach")]);
-await compose(ann, A, "Mum's 70th on Saturday! Thank you all for coming, and for the cake.", [photo("cake")]);
-step("posts");
-await ann.goto(`${A}/`);
-await commentOnFirst(ann, "article.from-friend", "That light! Which ridge was this?");
-await ben.goto(`${B}/`);
-await commentOnFirst(ben, "article.from-friend", "Happy birthday to your mum! 🎂");
-await cath.goto(`${C}/`);
-await commentOnFirst(cath, "article.from-friend", "Looks lovely. Say happy birthday from us.");
-step("comments");
-
 // A group, with an event.
 const group = await startSignedGroup(ann, { origin: G, setup: GROUP_KEY, name: "Book club", about: "One book a month, and cake." });
 await letInto(ann, A, group, ben, B, stateB);
@@ -216,6 +210,19 @@ for (const fields of [
 await ben.goto(`${B}${benGroupHref}/calendar?month=${nextMonth.slice(0, 7)}`);
 await Promise.all([settled(ben, { timeout: 30_000 }), ben.click(".answers button[value=going]")]);
 step("a group, with events");
+
+// The people's own posts last, so they're what's at the top of Home.
+await compose(cath, C, "Lake was like glass this morning. Worth the early start.", [photo("lake")]);
+await compose(ben, B, "Up to the ridge for sunrise with the kids. Cold hands, very happy faces.", [photo("ridge"), photo("woods"), photo("beach")]);
+await compose(ann, A, "Mum's 70th on Saturday! Thank you all for coming, and for the cake.", [photo("cake")]);
+step("posts");
+await ann.goto(`${A}/`);
+await commentOnFirst(ann, "article.from-friend", "That light! Which ridge was this?");
+await ben.goto(`${B}/`);
+await commentOnFirst(ben, "article.from-friend", "Happy birthday to your mum! 🎂");
+await cath.goto(`${C}/`);
+await commentOnFirst(cath, "article.from-friend", "Looks lovely. Say happy birthday from us.");
+step("comments");
 
 // AUDIT=1: every page Ann (owner of the group) and Ben (a member) can reach by links from Home, at phone width in the
 // dark theme, whole page, as they are (notices kept), into $OUT/audit. One page for each shape of address (numbers
@@ -262,12 +269,13 @@ if (process.env.AUDIT) {
 }
 
 // The pictures.
-await shot(ann, `${A}/`, "home-desktop.png", { height: 1250, full: false });
+await shot(ann, `${A}/`, "home-desktop.png", { height: 1250, full: false, comments: "article.own" });
 await shot(ann, `${A}/`, "home-phone.png", { width: 390, height: 844, full: false });
 await shot(ann, `${A}/posts`, "profile-desktop.png", { full: false });
 await ann.goto(`${A}/friend`);
-const benPage = await ann.$eval("a[href^='/friend/']", (a) => a.getAttribute("href"));
-await shot(ann, `${A}${benPage}`, "friend-desktop.png");
+const benPage = await ann.$$eval("main a[href^='/friend/']", (l) => l.find((a) => a.textContent.includes("Ben K.")
+  && /^\/friend\/\d+/.test(a.getAttribute("href"))).getAttribute("href"));
+await shot(ann, `${A}${benPage}`, "friend-desktop.png", { comments: "main article" });
 await shot(ann, `${A}/groups/${group}`, "group-desktop.png");
 // The month of the first event, so the grid has something on it.
 await shot(ann, `${A}/groups/${group}/calendar?month=${nextMonth.slice(0, 7)}`, "calendar-phone.png", { width: 390, height: 844 });

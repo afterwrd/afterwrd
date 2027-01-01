@@ -10,7 +10,7 @@
 //                                     `offline_access workers-scripts.content_read` only (connectflow.js, as are the next two)
 //   GET  /_cloudflare/checks-done     back through the relay: posts the code to…
 //   POST /_cloudflare/checks-finish   swaps it for a refresh token, kept in the outbox's vault (never in the site's database)
-//   (the owner's buttons, letting it off, and so on: checkadmin.js)
+//   (there's no letting it off here: the owner can take the grant back in Cloudflare, and then Home asks again)
 // Friends' sites, in signed calls (friendcalls.js):
 //   POST /_p/check-token    {type: "CheckToken"}: an access token for a check (a few a day; the same token, while it
 //                           has long enough left, so friends checking at once don't end each other's)
@@ -18,7 +18,7 @@
 //   POST /_p/checked        {type: "Checked", site, version}: it passed
 import { vault } from "../base/objects.js";
 import pkg from "../../package.json";
-import { connectFlow } from "./connectflow.js";
+import { connectFlow, SETUP_DONE } from "./connectflow.js";
 import { lastingGrant } from "./lastinggrant.js";
 import { TOLD } from "./findings.js";
 import { callFriend } from "../signed/calls.js";
@@ -56,21 +56,24 @@ export const checkGrant = (db) => jsonSetting(db, GRANT_KEY);
 export async function handleChecksConnect(request, env, url) {
   const path = url.pathname.slice("/_cloudflare".length);
   if (request.method === "GET" && path === "/checks-start") {
-    // `straight`: just after automatic updates (autoconnect.js), whose page said what both are, so on to Cloudflare.
-    return connect.start(request, env, url, { kind: "checks", straight: url.searchParams.get("straight") === "1" });
+    // `straight`: just after automatic updates (autoconnect.js), whose page said what both are, so on to Cloudflare. During
+    // a new site's setup it ends at SETUP_DONE, allowed or not.
+    return connect.start(request, env, url, { kind: "checks", straight: url.searchParams.get("straight") === "1",
+      notes: url.searchParams.get("setup") === "1" ? ["setup"] : [] });
   }
   if (request.method === "GET" && path === "/checks-done") {
-    return connect.done();
+    return connect.done(connect.notes(request).includes("setup")
+      ? { carryOn: SETUP_DONE, again: "/_cloudflare/checks-start?setup=1" } : {});
   }
   if (request.method === "POST" && path === "/checks-finish") {
-    const { refused, exchange } = await connect.back(request, env, url, await readJson(request));
+    const { refused, notes, exchange } = await connect.back(request, env, url, await readJson(request));
     if (refused) return refused;
     try {
       await letOn(env, await exchange());
     } catch (error) {
       return connect.refuse(error.message);
     }
-    return connect.cleared(json({ back: "/_admin/update#check" }));
+    return connect.cleared(json({ back: notes.includes("setup") ? SETUP_DONE : "/_admin/update#check" }));
   }
   return null;
 }
@@ -110,11 +113,8 @@ export async function checkAttempts(db) {
   return results.map((r) => ({ name: String(r.name), at: Number(tried[r.id]) })).sort((a, b) => b.at - a.at);
 }
 
-/** "Not now" on Home's offer (the Update page still has it). */
-export const laterChecks = (db) => patchSetting(db, GRANT_KEY, { later: now() }).run();
-
-/** POST /_admin/checks/let-off: forgets the grant (the owner should Revoke it in Cloudflare too). */
-export async function letOff(env) {
+/** Cloudflare refused the grant (the owner took it back there, say): it's forgotten. */
+async function letOff(env) {
   await grant.forget(env);
   await vault(env).keepSecret("check_access", null);
   await patchSetting(env.DB, GRANT_KEY, { on: false, problem: null }).run();

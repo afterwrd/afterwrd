@@ -97,6 +97,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 **`owner/`: the owner.** Signing in, devices, keys, recovery and their phone.
 - `auth.js`: passkey sign-in: the `/_auth/` routes, first-run setup, registering a passkey, signing in.
 - `session.js`: the owner's sessions: the signed-in owner, starting one, signing out.
+- `passkeycheck.js`: checking what one of the owner's passkeys here answered (signing in, and opening the diary).
 - `challenge.js`: the single-use challenge a passkey signs, in a cookie this site signs.
 - `redirects.js`: `safeNext`/`backTo`, which every redirect from something sent goes through.
 - `admin.js`: the owner's area (`/_admin`): the table of its routes.
@@ -189,7 +190,7 @@ missing (`scripts/where.mjs`), so when you add, move or rename a file, add its l
 - `update.js`: the Update page's work: installing a newer release over this one.
 - `auto.js`: automatic updates, for the site and its groups, put back if they don't work.
 - `latest.js`: which release is newest, whether this site or its groups are behind, and whether a security fix waits.
-- `autoconnect.js`: turning automatic updates on and off, and the background grant they run on.
+- `autoconnect.js`: turning automatic updates on, and the background grant they run on.
 - `autostate.js`: what automatic updates keep, the one-run-at-a-time lock, and how long a release waits.
 - `selfcall.js`: a long job's steps as requests to this site's own address, and the key they carry.
 - `switch.js`: making a new version live carefully, and the health checks it waits on.
@@ -700,6 +701,33 @@ unexpected-500 path is the one exception: the stack is the log's only copy of wh
 - `npm run check` generates row types from the migrations (`types/rows.d.ts`), so code can say
   `@type {Row<"connections">}`.
 - Every release must update existing sites. Test that with `npm run test:e2e -- upgrade <older tag>`.
+
+### The main tables
+
+What's written on afterwrd is signed records, kept in signed lists ([PROTOCOL.md](../PROTOCOL.md) says exactly how);
+your Facebook download stays as it came, in tables of its own, and an import replaces only those.
+
+| Table                    | What                                                                          |
+|--------------------------|-------------------------------------------------------------------------------|
+| `own_identity`, `delegations` | Your identity (your passkeys', recovery code's and site's keys), and the browsers that may sign for you |
+| `identities`             | Other people's identities, as checked                                         |
+| `items`, `item_photos`   | Posts, photos, polls and events: yours, or on a group's site, the group's     |
+| `lists`, `list_pages`, `checkpoints` | Each item's records (comments, edits, deletes, votes, answers) in the order its site took them, with that site's signed running fingerprint |
+| `copies`                 | Friends' and groups' items and conversations, kept as your site checked them  |
+| `sent`                   | What you've signed and sent elsewhere, with the receipt that it was taken     |
+| `connections`            | Your friends, by identity                                                     |
+| `groups`, `group_members`| Groups you're in or run; on a group's site, its members                       |
+| `notices`, `blocks`, `mutes` | Notifications, and people you've blocked or muted                         |
+| `reports`, `reports_sent`| What's been raised with you (or a group's admins), and what you've raised     |
+| `media`, `albums`        | Photos and videos (by fingerprint), and your albums                           |
+| `posts`                  | Your Facebook posts (`source` says where each came from)                      |
+| `facebook_people`        | Everyone named in the download; `friend_since` set for current friends        |
+| `facebook_post_tags`     | People tagged in your Facebook posts                                          |
+| `facebook_comments`      | Your comments and replies on Facebook, with whose thing they were on          |
+| `facebook_reactions`     | Your likes and reactions on Facebook                                          |
+| `facebook_tagged_photos` | Other people's photos you're tagged in (links only, no images)                |
+
+The rest are in [worker/migrations/0000_baseline.sql](../worker/migrations/0000_baseline.sql), and any migrations after it.
 
 ## Limits
 

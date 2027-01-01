@@ -68,13 +68,20 @@ export async function befriend(inviter, site, friend, friendSite) {
   if (approve) await Promise.all([inviter.waitForNavigation(), approve.click()]);
 }
 
-/** Sets up `page`'s owner's diary (static/diary.js) on their site, with the recovery code they were shown. */
+/** The diary's Lock button showing, so it's open. Before 3.3.2 the button itself wasn't hidden, only the box around it. */
+const DIARY_OPEN = "#lock-go:not([hidden]):not(#diary-open[hidden] *)";
+
+/**
+ * Opens `page`'s owner's diary (static/diary.js), which a new site has from its setup. On a release before 3.3.2
+ * (upgrade.mjs), sets it up with the recovery code they were shown.
+ */
 export async function setUpDiary(page, site) {
   await page.goto(`${site}/diary`);
-  await page.waitForSelector("#diary-setup:not([hidden])", { timeout: 15_000 });
+  await page.waitForSelector(`#diary-setup:not([hidden]), ${DIARY_OPEN}`, { timeout: 15_000 });
+  if (await page.$(DIARY_OPEN)) return;
   await page.type("#setup-code", /** @type {any} */ (page).recoveryCode);
   await page.click("#setup-go");
-  await page.waitForSelector("#diary-open:not([hidden])", { timeout: 20_000 }).catch(async () => {
+  await page.waitForSelector(DIARY_OPEN, { timeout: 20_000 }).catch(async () => {
     throw new Error(`The diary wasn't set up: ${await page.$eval("#diary-error", (e) => e.textContent).catch(() => "?")} (code ${/** @type {any} */ (page).recoveryCode})`);
   });
 }

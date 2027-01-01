@@ -15,7 +15,7 @@ const SECTION_CHOICES = [
 ];
 const DEFAULT_ON = new Set(["posts", "photos"]);
 
-export function importPage({ owner, me = null, friendsSee = [] }) {
+export function importPage({ me = null, friendsSee = [] }) {
   return ownerPage({ title: "Import", current: "import", me, head: html`<style>
   .pickers { display: grid; gap: 0.75rem; margin: 1rem 0; }
   .file-picker { display: block; background: var(--surface); border: 1px dashed var(--border); border-radius: 18px;
@@ -42,9 +42,15 @@ export function importPage({ owner, me = null, friendsSee = [] }) {
 </style>` },
   html`<h1>Import your Facebook archive</h1>
 <p class="meta">Moving here from another afterwrd site? <a href="/_admin/import/move">Bring everything over</a> instead.</p>
-<p class="meta">Signed in as ${owner}. Choose the download Facebook gave you, in JSON format.
-Your browser reads it on this computer and uploads only the sections you tick below. Importing replaces
-what you imported before (never what you've posted on afterwrd); the old version stays until the new one is complete.</p>
+<details class="card"><summary><strong>Don't have your Facebook download yet?</strong></summary>
+<ol>
+  <li>On Facebook, open <a href="https://accountscenter.facebook.com/info_and_permissions/dyi/" target="_blank" rel="noopener">Download your information</a>.</li>
+  <li>Choose your profile, then <strong>All available information</strong>.</li>
+  <li>Set the format to <strong>JSON</strong> (it won't work without this) and media quality to <strong>High</strong>.</li>
+  <li>Facebook emails you when it's ready: minutes, or up to a day. Download the zip file, or files, then come back here.</li>
+</ol></details>
+<p class="meta">Your browser reads the download on this computer, and uploads only what you tick. Importing again replaces
+what you imported before, never what you've posted on afterwrd.</p>
 
 <div class="pickers">
   <label class="file-picker"><strong>The zip file(s) from Facebook</strong>
@@ -59,8 +65,7 @@ what you imported before (never what you've posted on afterwrd); the old version
   ${SECTION_CHOICES.map(([key, label, about]) => html`
   <label><input type="checkbox" name="section" value="${key}" ${DEFAULT_ON.has(key) && html`checked`}>
     ${label}<span>${about}</span></label>`)}
-  <p class="meta">Comments, likes and friends are mostly about other people, so they're off by default. Whatever
-  you leave unticked stays on this computer.</p>
+  <p class="meta">Whatever you leave unticked stays on this computer.</p>
 </fieldset>
 
 <fieldset>
@@ -69,17 +74,14 @@ what you imported before (never what you've posted on afterwrd); the old version
     Your Facebook posts<span>From their own sites, all of them, if you publish Posts.</span></label>
   <label><input type="checkbox" name="friends" value="photos" ${friendsSee.includes("photos") && html`checked`}>
     Your Facebook photos and albums<span>If you publish Photos &amp; videos.</span></label>
-  <p class="meta">Facebook's privacy settings don't come across: a post you kept to yourself on Facebook would show to
-  every friend here too. Leave these unticked to keep it all to yourself; you can change them any time on Memories.
-  Your comments, likes and friends list are never shown to friends.</p>
+  <p class="meta">Facebook's privacy settings don't come across: a post only you could see on Facebook would show to every
+  friend here. You can change these any time on <strong>Memories</strong>.</p>
 </fieldset>
 
 <fieldset>
   <legend>Privacy</legend>
   <label><input type="checkbox" id="locations">
-    Photo locations<span>Where photos were taken, from the map positions your phone saved in them, and the
-    coordinates of check-ins. Off by default: they can show where you live. Place names you wrote in posts are kept
-    either way.</span></label>
+    Photo locations<span>The exact spot where photos were taken, and of check-ins. They can show where you live.</span></label>
 </fieldset>
 
 <button id="go" disabled>Import and publish</button>
@@ -172,10 +174,9 @@ ${ready && html`<section id="everything">
 </ol>
 <p class="meta">Only a new site can take a move: one with nothing posted, imported or connected yet.</p>
 <p class="meta">Groups you're in come with you, and follow you here once they see your change of address. A group you made
-stays on its own site. Your old site stays, saying where you've gone, until you delete it.</p>
-<p class="meta"><strong>Only move your own download.</strong> Whatever is in the zip becomes this site's, comments
-in friends' names included (though any signed by them must check), so a file someone sent you could put words in
-other people's mouths.</p>
+stays on its own site. Your new site can't update it, so before you delete your old site, see <strong>Members &amp; settings</strong> in
+the group. Your old site stays, saying where you've gone, until you delete it.</p>
+<p class="meta"><strong>Only move your own download.</strong> One that someone sent you could put words in your friends' mouths.</p>
 
 <label class="file-picker"><strong>Your Download everything zip</strong>
   <input type="file" id="zip" accept=".zip,application/zip"></label>

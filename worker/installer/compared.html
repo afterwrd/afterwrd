@@ -20,13 +20,11 @@
   .lede { color: var(--muted); margin: 0 0 24px; font-size: 1.08rem; }
   section { margin: 40px 0 0; }
   h2 { font: 900 1.45rem/1.2 var(--round); margin: 0 0 10px; letter-spacing: -0.01em; }
-  h3 { font: 800 1.05rem/1.3 var(--round); margin: 0 0 6px; }
   p, li { margin: 8px 0; }
   ul { padding-left: 1.2rem; }
   a { color: var(--accent-strong); }
-  .meta { color: var(--muted); font-size: 0.9rem; }
   .short { background: var(--surface); border-radius: 22px; padding: 16px 20px; margin: 0 0 8px; }
-  .short ul { margin: 6px 0 0; }
+  .short ul { margin: 0; }
   .cmp { display: grid; gap: 12px; margin: 16px 0; }
   @media (min-width: 600px) { .cmp { grid-template-columns: 1fr 1fr; } }
   .col { background: var(--surface); border-radius: 18px; padding: 14px 16px; }
@@ -46,8 +44,9 @@
   .d-hub-text { fill: var(--accent-strong); font: 800 13px system-ui, sans-serif; }
   .d-pipe { stroke: var(--accent); stroke-width: 1.5; opacity: 0.7; }
   .d-site { fill: var(--raised); stroke: var(--moss); stroke-width: 2; }
-  .d-link { stroke: var(--moss); stroke-width: 2.5; }
-  .d-empty { fill: none; stroke: var(--border); stroke-width: 1.5; stroke-dasharray: 4 4; }
+  .d-link { stroke: var(--moss); stroke-width: 2; opacity: 0.6; }
+  .d-me { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+  .d-ann { stroke: var(--accent); stroke-width: 3; }
   /* Feeds */
   .items { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
   .items li { margin: 0; border-radius: 12px; padding: 8px 10px; font-size: 0.9rem; background: var(--raised); }
@@ -56,10 +55,6 @@
   .items li.them b { color: var(--accent-strong); }
   .items li.pal b { color: var(--moss); }
   .items li.last { background: none; color: var(--muted); text-align: center; font-style: italic; }
-  .record { display: grid; gap: 10px; margin: 14px 0; }
-  .record div { background: var(--surface); border-radius: 16px; padding: 12px 16px; }
-  .record .when { font: 800 0.8rem var(--round); color: var(--accent-strong); letter-spacing: 0.04em; }
-  .record p { margin: 4px 0; }
   .fair { background: var(--accent-soft); border-radius: 22px; padding: 18px 20px; margin: 18px 0; }
   .fair h2 { color: var(--accent-strong); }
   .fair ul { margin: 0; }
@@ -72,112 +67,89 @@
 <main>
 <a class="brand" href="/" aria-label="afterwrd, install page">afterw<svg class="o" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-4.7 14.5L3.8 20l1.2-3.6A8 8 0 0 1 12 4z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>rd</a>
 <h1>How afterwrd is different from Facebook</h1>
-<p class="lede">Facebook is one company holding everyone's posts, photos and habits in one place, and deciding what
-each person sees. afterwrd has no company in the middle. This page explains the difference in plain words, no
-technical knowledge needed.</p>
+<p class="lede">Facebook is one company in the middle of everyone. afterwrd is just you and your friends.</p>
 
 <div class="short">
-  <h3>The short version</h3>
   <ul>
-    <li><b>What you post stays on your own site</b>, and only the friends you've said yes to can see it. In a group,
-    only the people in it see what's posted there.</li>
-    <li><b>Your feed is only posts from those friends</b>, newest first. No adverts, no "suggested for you", nothing chosen for you.</li>
-    <li><b>Nobody makes money from you being there</b>, so nothing is built to keep you scrolling or pull you back.</li>
+    <li><b>Your posts live on your own site.</b> Only friends you've said yes to can see them.</li>
+    <li><b>Your feed is your friends and groups</b>, newest first. No adverts, no "suggested for you".</li>
+    <li><b>Nobody makes money from your time</b>, so nothing tries to keep you scrolling.</li>
   </ul>
 </div>
 
 <section id="middle">
-  <h2>Who's in the middle</h2>
-  <p>On Facebook, everything everyone does goes through one company. Your posts, your photos, who you talk to, what you
-  stop to look at and for how long: all of it lands on Meta's computers, under Meta's rules, which Meta can change.</p>
-  <p>afterwrd works more like letters between houses. Each person has their own small site, in their own free account
-  at Cloudflare (a large company that rents out computer space). Friends' sites talk to each other directly, and only
-  once both people have agreed. There's no afterwrd company holding anything, and no central copy of anyone's posts.</p>
-
+  <h2>Nobody in the middle</h2>
+  <p>On Facebook, everything you post, like and look at goes to Meta. On afterwrd, everyone has their own small site, and
+  friends' sites talk straight to each other.</p>
   <figure>
     <div class="cmp">
     <svg viewBox="0 0 320 300" role="img" aria-labelledby="hub-a">
-      <title id="hub-a">Facebook: six people all connect to one large box labelled "one company", which holds everyone's posts, photos, messages and habits, and the advertisers.</title>
-      <!-- Left: everything goes through one company -->
+      <title id="hub-a">Facebook: six people, each joined only to one company in the middle, which holds everyone's posts, photos and habits.</title>
       <text class="d-title" x="160" y="22" text-anchor="middle">FACEBOOK</text>
-      <g>
-        <line class="d-pipe" x1="60" y1="70" x2="160" y2="160"/>
-        <line class="d-pipe" x1="160" y1="50" x2="160" y2="160"/>
-        <line class="d-pipe" x1="260" y1="70" x2="160" y2="160"/>
-        <line class="d-pipe" x1="50" y1="250" x2="160" y2="160"/>
-        <line class="d-pipe" x1="160" y1="275" x2="160" y2="160"/>
-        <line class="d-pipe" x1="270" y1="250" x2="160" y2="160"/>
-        <rect class="d-hub" x="85" y="118" width="150" height="84" rx="16"/>
-        <text class="d-hub-text" x="160" y="146" text-anchor="middle">One company</text>
-        <text class="d-small" x="160" y="166" text-anchor="middle">everyone's posts, photos,</text>
-        <text class="d-small" x="160" y="180" text-anchor="middle">messages and habits,</text>
-        <text class="d-small" x="160" y="194" text-anchor="middle">and the advertisers</text>
-        <circle class="d-person" cx="60" cy="70" r="16"/><circle class="d-person" cx="160" cy="50" r="16"/>
-        <circle class="d-person" cx="260" cy="70" r="16"/><circle class="d-person" cx="50" cy="250" r="16"/>
-        <circle class="d-person" cx="160" cy="275" r="16"/><circle class="d-person" cx="270" cy="250" r="16"/>
-      </g>
+      <line class="d-pipe" x1="160" y1="58" x2="160" y2="160"/>
+      <line class="d-pipe" x1="262" y1="108" x2="160" y2="160"/>
+      <line class="d-pipe" x1="262" y1="212" x2="160" y2="160"/>
+      <line class="d-pipe" x1="160" y1="262" x2="160" y2="160"/>
+      <line class="d-pipe" x1="58" y1="212" x2="160" y2="160"/>
+      <line class="d-pipe" x1="58" y1="108" x2="160" y2="160"/>
+      <rect class="d-person" x="135" y="40" width="50" height="36" rx="10"/><text class="d-text" x="160" y="62" text-anchor="middle">Ann</text>
+      <rect class="d-person" x="237" y="90" width="50" height="36" rx="10"/><text class="d-text" x="262" y="112" text-anchor="middle">Bob</text>
+      <rect class="d-person" x="237" y="194" width="50" height="36" rx="10"/><text class="d-text" x="262" y="216" text-anchor="middle">Cat</text>
+      <rect class="d-person" x="135" y="244" width="50" height="36" rx="10"/><text class="d-text" x="160" y="266" text-anchor="middle">Dev</text>
+      <rect class="d-person" x="33" y="194" width="50" height="36" rx="10"/><text class="d-text" x="58" y="216" text-anchor="middle">Zoe</text>
+      <rect class="d-person" x="33" y="90" width="50" height="36" rx="10"/><text class="d-text" x="58" y="112" text-anchor="middle">Sam</text>
+      <rect class="d-hub" x="92" y="126" width="136" height="68" rx="16"/>
+      <text class="d-hub-text" x="160" y="151" text-anchor="middle">One company</text>
+      <text class="d-small" x="160" y="168" text-anchor="middle">everyone's posts,</text>
+      <text class="d-small" x="160" y="182" text-anchor="middle">photos and habits</text>
     </svg>
     <svg viewBox="0 0 320 300" role="img" aria-labelledby="hub-b">
-      <title id="hub-b">afterwrd: five people each have their own site; lines join only the pairs who are friends, and the middle is empty.</title>
-      <!-- Right: sites joined only between friends -->
+      <title id="hub-b">afterwrd: the same six people, joined to each other in a web. Ann has four friends, Bob, Cat, Zoe and Sam, and they have other friends of their own. There's no company.</title>
       <text class="d-title" x="160" y="22" text-anchor="middle">AFTERWRD</text>
-      <g>
-        <circle class="d-empty" cx="160" cy="160" r="44"/>
-        <text class="d-small" x="160" y="157" text-anchor="middle">nothing in</text>
-        <text class="d-small" x="160" y="171" text-anchor="middle">the middle</text>
-        <line class="d-link" x1="80" y1="70" x2="240" y2="70"/>
-        <line class="d-link" x1="80" y1="70" x2="60" y2="240"/>
-        <line class="d-link" x1="240" y1="70" x2="270" y2="230"/>
-        <line class="d-link" x1="60" y1="240" x2="160" y2="275"/>
-        <rect class="d-site" x="54" y="48" width="52" height="44" rx="10"/><text class="d-text" x="80" y="75" text-anchor="middle">Ann</text>
-        <rect class="d-site" x="214" y="48" width="52" height="44" rx="10"/><text class="d-text" x="240" y="75" text-anchor="middle">Bob</text>
-        <rect class="d-site" x="34" y="218" width="52" height="44" rx="10"/><text class="d-text" x="60" y="245" text-anchor="middle">Cat</text>
-        <rect class="d-site" x="134" y="239" width="52" height="44" rx="10"/><text class="d-text" x="160" y="266" text-anchor="middle">Dev</text>
-        <rect class="d-site" x="244" y="208" width="52" height="44" rx="10"/><text class="d-text" x="270" y="235" text-anchor="middle">Zoe</text>
-      </g>
+      <line class="d-link" x1="262" y1="108" x2="262" y2="212"/>
+      <line class="d-link" x1="262" y1="108" x2="160" y2="262"/>
+      <line class="d-link" x1="160" y1="262" x2="58" y2="212"/>
+      <line class="d-link" x1="262" y1="212" x2="58" y2="108"/>
+      <line class="d-ann" x1="160" y1="58" x2="262" y2="108"/>
+      <line class="d-ann" x1="160" y1="58" x2="262" y2="212"/>
+      <line class="d-ann" x1="160" y1="58" x2="58" y2="212"/>
+      <line class="d-ann" x1="160" y1="58" x2="58" y2="108"/>
+      <rect class="d-me" x="135" y="40" width="50" height="36" rx="10"/><text class="d-text" x="160" y="62" text-anchor="middle">Ann</text>
+      <rect class="d-site" x="237" y="90" width="50" height="36" rx="10"/><text class="d-text" x="262" y="112" text-anchor="middle">Bob</text>
+      <rect class="d-site" x="237" y="194" width="50" height="36" rx="10"/><text class="d-text" x="262" y="216" text-anchor="middle">Cat</text>
+      <rect class="d-site" x="135" y="244" width="50" height="36" rx="10"/><text class="d-text" x="160" y="266" text-anchor="middle">Dev</text>
+      <rect class="d-site" x="33" y="194" width="50" height="36" rx="10"/><text class="d-text" x="58" y="216" text-anchor="middle">Zoe</text>
+      <rect class="d-site" x="33" y="90" width="50" height="36" rx="10"/><text class="d-text" x="58" y="112" text-anchor="middle">Sam</text>
     </svg>
     </div>
-    <figcaption>On Facebook, every person's phone talks to one company. On afterwrd, each person has their own site, and lines join only
-    people who've agreed to be friends. Dev and Zoe aren't friends, so their sites never talk.</figcaption>
+    <figcaption>Ann has four friends here, and each of them has friends of their own. Ann and Dev aren't friends, so their
+    sites never talk.</figcaption>
   </figure>
 </section>
 
 <section id="who-sees">
-  <h2>Who can see what you post</h2>
+  <h2>Who sees what you post</h2>
   <div class="cmp">
     <div class="col fb"><span class="head">Facebook</span>
-      <p>Your friends, depending on your settings, and sometimes friends of friends or anyone at all. Facebook's settings
-      have changed many times over the years.</p>
-      <p>And always Meta itself. By Meta's own privacy policy, what you post and do is used to decide which adverts to
-      show you and others.</p>
+      <p>Friends, friends of friends or anyone at all, depending on your settings.</p>
+      <p>And always Meta, which uses what you do to choose the adverts you see.</p>
     </div>
     <div class="col aw"><span class="head">afterwrd</span>
-      <p>Only friends you've invited or approved. There's no "public" setting and no "friends of friends": a site can't be seen
-      at all without being signed in or being an approved friend.</p>
-      <p>Your friends' sites ask yours for your posts when your friends look, and your site checks each one is a friend
-      before answering. What you post in a group is seen by the people in it. If you import your old Facebook posts and
-      photos, friends see them only if you say so (Facebook's own privacy settings don't come across), and only the
-      friends you've approved.</p>
+      <p>Only your friends, or just the ones you pick. There's no "public" setting to get wrong.</p>
+      <p>Post in a group, and only the people in it see it.</p>
     </div>
   </div>
-  <p class="meta">An invite you send is your yes, for one person: it works once, for a week, and your site tells you who
-  used it, with a button to remove them. Anyone who asks without one sees nothing until you press Approve.</p>
 </section>
 
 <section id="feed">
   <h2>What's in your feed</h2>
-  <p>On Facebook, what you see is chosen for you. A ranking system picks and orders posts, mixed in with adverts,
-  suggestions and posts from people and pages you never followed. Its aim is what you'll engage with, which isn't
-  always what you asked for.</p>
-  <p>On afterwrd, your feed is only posts from friends you've approved, in the order they were posted. Once you've seen
-  them, that's it.</p>
   <figure>
     <div class="cmp">
-      <div class="col fb"><span class="head">A typical feed paid for by adverts</span>
+      <div class="col fb"><span class="head">Facebook</span>
         <ul class="items">
           <li class="them"><b>Advert</b>Chosen using what you've done</li>
           <li class="them"><b>Suggested for you</b>A page you've never followed</li>
-          <li class="pal"><b>A friend</b>Picked out of order, because it's getting reactions</li>
+          <li class="pal"><b>A friend</b>From three days ago</li>
           <li class="them"><b>Video for you</b>From someone you don't know</li>
           <li class="them"><b>Advert</b>Another one</li>
           <li class="last">…and it keeps going</li>
@@ -185,88 +157,69 @@ technical knowledge needed.</p>
       </div>
       <div class="col aw"><span class="head">afterwrd</span>
         <ul class="items">
-          <li class="pal"><b>Ann · 2 hours ago</b>A friend you approved</li>
-          <li class="pal"><b>Bob · yesterday</b>A friend you approved</li>
-          <li class="pal"><b>Cat · Tuesday</b>A friend you approved</li>
+          <li class="pal"><b>Ann · 2 hours ago</b>Your friend</li>
+          <li class="pal"><b>Bob · yesterday</b>Your friend</li>
+          <li class="pal"><b>Walking club · Tuesday</b>A group you joined</li>
           <li class="last">That's everything</li>
         </ul>
       </div>
     </div>
-    <figcaption>An illustration, not a screenshot. On afterwrd, nothing gets in unless you said yes to the person.</figcaption>
+    <figcaption>An illustration, not screenshots.</figcaption>
   </figure>
 </section>
 
 <section id="money">
-  <h2>Who pays for it, and what that means</h2>
+  <h2>Who pays for it</h2>
   <div class="cmp">
     <div class="col fb"><span class="head">Facebook</span>
-      <p>Advertising. Meta's own annual reports say almost all of its money comes from adverts. Meta says it doesn't sell
-      your data; what it sells is the chance to show adverts to people, chosen using what it knows about them.</p>
-      <p>More time spent means more adverts seen, and notifications, endless scrolling and autoplaying videos
-      all bring people back and keep them there.</p>
-      <p>It doesn't stop at Facebook either. Many other websites and apps send Meta information about what their visitors
-      do, using Meta's own tools such as the <a href="https://www.facebook.com/business/tools/meta-pixel">Meta Pixel</a>.
-      You can see some of what's been sent about you in your Facebook settings, under
-      <a href="https://www.facebook.com/off_facebook_activity/">Your activity off Meta technologies</a>.</p>
+      <p><b>Advertisers.</b> Almost all of Meta's money comes from adverts. The longer you stay, the more you see.</p>
+      <p>It follows you elsewhere too: many other websites and apps
+      <a href="https://www.facebook.com/business/tools/meta-pixel">tell Meta what you do there</a>. You can
+      <a href="https://www.facebook.com/off_facebook_activity/">see some of it</a> in your Facebook settings.</p>
     </div>
     <div class="col aw"><span class="head">afterwrd</span>
-      <p>Nobody. Your site runs on Cloudflare's free plan, and the code is free and public. There are no adverts, and no
-      one earns anything from how long you stay.</p>
-      <p>So there's nothing to pull you back. afterwrd never sends emails, or notifications to tempt you in. The only
-      things it will tell your phone, if you turn it on, are that a friend has invited you to an event, that one you
-      haven't said no to has changed, or that someone has mentioned you. While you have it open, it quietly tells you when something new arrives; when you close it,
-      it leaves you alone.</p>
-      <p>No trackers, no analytics, and nothing loaded from other companies. Your site talks only to Cloudflare, to
-      GitHub (for updates), to your friends' sites and your groups', and, if you turn notifications on, to the service
-      that delivers them to your phone, which can't read them.</p>
+      <p><b>Nobody.</b> The code is free, and your site runs on Cloudflare's free plan. No adverts, and no trackers.</p>
+      <p>Nothing nags you to come back. There are no emails, and your phone buzzes only if you turn that on, for things
+      meant for you, such as an invitation or a mention.</p>
     </div>
   </div>
 </section>
 
-<section id="record">
-  <h2>A few things on the public record</h2>
-  <p>Not opinions: each of these comes from a regulator, a published paper or Meta itself.</p>
-  <div class="record">
-    <div><span class="when">2014</span>
-      <p>A scientific paper revealed that, for a week in 2012, Facebook had changed what some users saw in their feeds,
-      showing fewer happy or fewer sad posts, to see whether it changed what they posted themselves. It did. The people
-      in it weren't asked individually.
-      <a href="https://europepmc.org/articles/PMC4066473">The paper</a>.</p></div>
-    <div><span class="when">2018</span>
-      <p>Meta said the information of up to 87 million people may have been improperly shared with Cambridge Analytica, a
-      political consultancy, mostly gathered through a quiz app that collected details of the people who took it and of
-      their friends. <a href="https://about.fb.com/news/2018/04/restricting-data-access/">Meta's own announcement</a>.</p></div>
-    <div><span class="when">2019</span>
-      <p>The US Federal Trade Commission fined Facebook $5 billion for breaking an earlier promise about users' privacy.
-      <a href="https://www.ftc.gov/news-events/news/press-releases/2019/07/ftc-imposes-5-billion-penalty-sweeping-new-privacy-restrictions-facebook">The FTC's announcement</a>.</p></div>
-    <div><span class="when">2023</span>
-      <p>European regulators fined Meta €1.2 billion over how it moved European users' data to the United States.
-      <a href="https://www.edpb.europa.eu/news/news/2023/12-billion-euro-fine-facebook-result-edpb-binding-decision_en">The European Data Protection Board's announcement</a>.</p></div>
+<section id="leaving">
+  <h2>Taking everything with you</h2>
+  <div class="cmp">
+    <div class="col fb"><span class="head">Facebook</span>
+      <p>You can download your information, but it comes in pieces.</p>
+      <p>Your comments are in a list of their own, without saying which post each one was on. What friends wrote on your
+      posts isn't with them.</p>
+    </div>
+    <div class="col aw"><span class="head">afterwrd</span>
+      <p>One button downloads the lot: posts, photos, videos and albums, with your friends' comments still on the posts
+      they belong to.</p>
+      <p>What you wrote on friends' posts comes too, each with a link to the post. You can move it all to another afterwrd
+      site, or read it with other tools.</p>
+    </div>
   </div>
 </section>
 
 <section class="fair" id="fair">
   <h2>To be fair</h2>
   <ul>
-    <li><b>afterwrd is small.</b> Your friends need their own afterwrd site to be friends with you, so it's for the people
-    you actually know, not for reaching everyone.</li>
-    <li><b>It's your responsibility.</b> There's no company to recover your site if you lose access. Your Cloudflare
-    account and your recovery code are the keys, so look after them.</li>
-    <li><b>Cloudflare runs the computers.</b> Your site sits in your account under Cloudflare's terms, like a flat you
-    rent. afterwrd keeps your posts away from everyone else, but it doesn't hide them from your landlord.</li>
-    <li><b>Friends are still people.</b> Anything you share with a friend, they can save or screenshot, the same as anywhere.</li>
-    <li><b>Facebook does things afterwrd doesn't</b>: Marketplace, big public groups, finding people you've lost touch
-    with. afterwrd is for keeping up with the people you already know.</li>
+    <li><b>Your friends need a site too.</b> afterwrd is for people you actually know, not for reaching everyone.</li>
+    <li><b>You hold the keys.</b> We can't get you back in, so look after your Cloudflare account and your recovery code.</li>
+    <li><b>Cloudflare runs the computers.</b> It's like renting a flat: the place is yours, but there's still a landlord.</li>
+    <li><b>Friends are still people.</b> They can save or screenshot what you share. And a comment you leave on a friend's
+    post can be seen by everyone who can see that post.</li>
+    <li><b>Facebook does more</b>: Marketplace, big public groups, finding people you've lost touch with.</li>
   </ul>
 </section>
 
-<p>Want the details? <a href="/how-it-works/">How it works</a> explains exactly where your site runs and what it talks
-to, and you can check every word of it in the public code.</p>
+<p>Want the details? See <a href="/how-it-works/">how it works</a>.</p>
 
 <a class="back" href="/">← Back to installing</a>
 
 <footer>
-  <p>About Facebook, this page relies on Meta's own published information and public records, as of November 2026.
+  <p>About Facebook, this page relies on Meta's own published information and what's in its downloads, as of January 2027.
   afterwrd __VERSION__. Source code and releases: <a href="__REPO_PAGE__">GitHub</a>. afterwrd isn't affiliated with or
   endorsed by Meta or Cloudflare. Facebook and Meta are trademarks of Meta Platforms, Inc.</p>
 </footer>

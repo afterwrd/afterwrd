@@ -41,18 +41,21 @@ await setUpSigning(page, () => page.waitForFunction(() => document.title === "Co
 const asking = await page.$eval("main", (m) => m.textContent.replace(/\s+/g, " "));
 const continueTo = new URL(await page.$eval("a.button", (a) => a.href));
 const askedFor = allowAsks(continueTo, { scope: "offline_access workers-scripts.edit", to: `${BASE}/_cloudflare/auto-done` });
-check("straight after the passkey, a site from the installer asks for automatic updates, and only those, on its own page",
-  new URL(page.url()).pathname === "/_cloudflare/auto-start" && asking.includes("Let your site keep itself up to date?")
-  && !/friends/i.test(asking) && askedFor === "", askedFor || asking.slice(0, 300));
+check("straight after the passkey, a site from the installer asks for automatic updates and friends' checks, on its own page",
+  new URL(page.url()).pathname === "/_cloudflare/auto-start" && asking.includes("Let your site look after itself")
+  && asking.includes("Automatic updates") && asking.includes("Friends' checks") && askedFor === "", askedFor || asking.slice(0, 300));
+check("…with no \"Not now\"", !/not now/i.test(asking));
 await Promise.all([page.waitForFunction(() => document.title === "Cloudflare stand-in", { timeout: 15000 }), page.click("a.button")]);
 check("…and Continue goes straight to Cloudflare, with what the page said", allow?.href === continueTo.href, allow?.href);
-// "Not now" on the site's page: on to the end of setup, which carries on as before.
-await page.goto(`${BASE}/_cloudflare/auto-start?setup=1`);
-check("during setup it offers \"Not now\"", await page.$eval("main a[href='/_admin/setup/done']", (a) => a.textContent === "Not now").catch(() => false));
+// Not allowed on Cloudflare's page: try again, or on to the end of setup, which carries on as before.
+await page.goto(`${BASE}/_cloudflare/auto-start?then=checks&setup=1`);
+await page.goto(`${BASE}/_cloudflare/auto-done#error=access_denied`);
+await page.waitForSelector("#carry-on:not([hidden])", { timeout: 15000 });
+check("not allowed, it offers to try again", await page.$eval("#again", (a) => a.getAttribute("href")) === "/_cloudflare/auto-start?then=checks&setup=1");
 await Promise.all([page.waitForNavigation(), page.click("main a[href='/_admin/setup/done']")]);
 await page.waitForFunction(() => location.pathname !== "/_admin/setup/done", { timeout: 15000 });
 const landed = new URL(page.url());
-check("…and after them (or without them), a friend's link brought from the installer opens", landed.pathname === "/_admin/connections/new"
+check("…or to carry on without, and a friend's link brought from the installer opens", landed.pathname === "/_admin/connections/new"
   && landed.searchParams.get("link") === broughtLink, page.url());
 page.off("request", standIn);
 await page.setRequestInterception(false);
@@ -74,13 +77,17 @@ async function importZip(sections) {
 // Nothing imported yet.
 await page.goto(BASE);
 check("a new site opens on Home", new URL(page.url()).pathname === "/", page.url());
+check("…which asks them to finish setting up, straight away, with no way to put it off", await page.$eval("#look-after", (n) => n.textContent.includes("Finish setting up")
+  && !n.querySelector("button") && n.querySelector("a").getAttribute("href") === "/_cloudflare/auto-start?then=checks").catch(() => false));
 check("menu has Home, Photos, Friends, Groups, Events and Notifications before any import", (await nav()) === "Home,Photos,Friends,Groups,Events,Notifications", await nav());
 check("composer is there", Boolean(await page.$("#composer")));
-check("empty Home says so kindly", (await page.$eval("main .empty", (e) => e.textContent.trim())) === "Nothing here yet. Write your first post above.");
+check("empty Home says what to do first", (await page.$eval("main .first-steps", (e) => e.textContent)).includes("Write your first post")
+  && Boolean(await page.$('main .first-steps a[href="/_admin/connections"]')));
 await page.type("#composer textarea", "My very first post");
 await (await page.$("#composer input[type=file]")).uploadFile(`${fixtures}/photo1.jpg`);
 await Promise.all([page.waitForNavigation({ timeout: 60_000 }), page.click("#composer button.post")]);
 check("post appears", (await texts())[0] === "My very first post");
+check("…and the first steps go", !(await page.$("main .first-steps")));
 const tile = await page.$eval("main .collage a.tile", (a) => a.getAttribute("href"));
 await page.goto(BASE + tile);
 check("its photo opens, as one of the post's", (await page.$eval(".info .album-link", (a) => a.textContent)) === "Your post");

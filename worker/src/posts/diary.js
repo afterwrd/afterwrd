@@ -1,8 +1,12 @@
 // The diary (PROTOCOL.md 7.12): the owner's posts for nobody but them, locked in their browser
 // (public/static/diary.js) before they're signed, so this site keeps and passes on only what it can't read. Its key is
 // never here: only copies, each locked with something the site never has (the owner's recovery code, or a passkey's own
-// secret), for the owner's browsers to unlock it with.
-import { idOrNull, json, now, readJson } from "../base/util.js";
+// secret), for the owner's browsers to unlock it with. And for a browser that has had it open, half of what opens it there
+// again (kind `device`): the browser keeps the key locked with that half, which it's given only for a passkey's answer, so
+// neither it nor this site can open the diary alone (any passkey will do, whether or not it has a secret of its own).
+import { idOrNull, json, now, randomToken, readJson } from "../base/util.js";
+import { readChallenge, withChallenge } from "../owner/challenge.js";
+import { passkeyAnswered, storedPasskey } from "../owner/passkeycheck.js";
 import { getSetting, SETTING, setSetting } from "../base/settings.js";
 import { ownIdentity } from "../owner/owner.js";
 
@@ -14,22 +18,30 @@ const SEALED_IV_LENGTH = 16; // base64url of 12 bytes
 // Up to 5,000 characters in any script (4 bytes each at most) and labels, locked: the content's own limit (16 KiB,
 // records.js MAX_CONTENT) is what holds it.
 const MAX_SEALED = 16_000;
+/** A device's half: base64url of 32 random bytes, made in its browser. */
+const HALF_RE = /^[A-Za-z0-9_-]{43}$/;
+const MAX_DEVICES = 20; // the newest halves kept: one a browser
+const ANY_ENTRY = "SELECT 1 AS yes FROM items WHERE json_extract(content, '$.sealed') IS NOT NULL LIMIT 1";
 
 /**
  * What a page that may show or write diary entries needs: the locked copies of the key, the owner's passkeys (by id,
  * to ask the right one for its secret), and their recovery key's public half (to tell a mistyped code before it locks
- * anything with it). Plain data.
+ * anything with it). `check`: the key's fingerprint, so a browser can tell whether the one it has is still the diary's;
+ * `entries`: whether anything's in it. Plain data.
  * @param {Env} env
  */
 export async function diaryData(env) {
   const db = env.DB;
-  const [keys, credentials, own] = await Promise.all([
-    db.prepare("SELECT kind, credential, wrapped FROM diary_keys ORDER BY created_at").all(),
+  const [keys, credentials, own, check, entry] = await Promise.all([
+    db.prepare("SELECT kind, credential, wrapped FROM diary_keys WHERE kind != 'device' ORDER BY created_at").all(), // never a device's half
     db.prepare("SELECT id FROM credentials ORDER BY created_at").all(),
     ownIdentity(db), // the owner's own identity, as their site keeps it (not the identities it has learnt of others)
+    getSetting(db, SETTING.diaryCheck),
+    db.prepare(ANY_ENTRY).first(),
   ]);
   return { keys: keys.results.map((k) => ({ kind: String(k.kind), credential: String(k.credential), wrapped: String(k.wrapped) })),
-    credentials: credentials.results.map((c) => String(c.id)), recovery: own?.state?.current?.recovery ?? null };
+    credentials: credentials.results.map((c) => String(c.id)), recovery: own?.state?.current?.recovery ?? null,
+    check: check ?? null, entries: Boolean(entry) };
 }
 
 /**
@@ -54,7 +66,7 @@ export async function handleDiaryKeys(request, env) {
   if (!wrapped || !check) return json({ error: "That didn't work." }, 400);
   const [kept, entries, recovery] = await Promise.all([
     getSetting(db, SETTING.diaryCheck),
-    db.prepare("SELECT 1 FROM items WHERE json_extract(content, '$.sealed') IS NOT NULL LIMIT 1").first(),
+    db.prepare(ANY_ENTRY).first(),
     db.prepare("SELECT credential FROM diary_keys WHERE kind = 'recovery'").first(),
   ]);
   const same = kept === check;
@@ -80,6 +92,47 @@ export async function handleDiaryKeys(request, env) {
   await db.prepare(`INSERT INTO diary_keys (kind, credential, wrapped, created_at) VALUES ('passkey', ?1, ?2, ?3)
     ON CONFLICT (kind, credential) DO UPDATE SET wrapped = ?2`).bind(credential, wrapped, now()).run();
   return json({ ok: true });
+}
+
+/**
+ * A device's half (see the top), from and for the owner's browser:
+ *   POST /_admin/diary/device        {half, check} -> {id}: kept, for a browser that has the diary open
+ *   POST /_admin/diary/device/start  {} -> {challenge}: for one of the owner's passkeys to answer
+ *   POST /_admin/diary/device/open   {id, response} -> {half}: the session isn't enough; a passkey has to answer
+ * @param {Request} request @param {Env} env
+ */
+export async function handleDiaryDevice(request, env) {
+  if (request.method !== "POST") return new Response("Not found", { status: 404 });
+  const db = env.DB;
+  const url = new URL(request.url);
+  const body = await readJson(request);
+  if (url.pathname === "/_admin/diary/device") {
+    const check = idOrNull(body.check);
+    if (typeof body.half !== "string" || !HALF_RE.test(body.half) || !check || check !== (await getSetting(db, SETTING.diaryCheck))) {
+      return json({ error: "That didn't work." }, 400);
+    }
+    const id = randomToken();
+    await db.batch([
+      db.prepare("INSERT INTO diary_keys (kind, credential, wrapped, created_at) VALUES ('device', ?, ?, ?)").bind(id, body.half, now()),
+      db.prepare(`DELETE FROM diary_keys WHERE kind = 'device' AND rowid NOT IN
+        (SELECT rowid FROM diary_keys WHERE kind = 'device' ORDER BY created_at DESC, rowid DESC LIMIT ${MAX_DEVICES})`),
+    ]);
+    return json({ id });
+  }
+  if (url.pathname === "/_admin/diary/device/start") {
+    const challenge = randomToken();
+    return withChallenge(env, "diary", challenge, json({ challenge }));
+  }
+  if (url.pathname === "/_admin/diary/device/open") {
+    const challenge = await readChallenge(request, env, "diary");
+    if (!challenge) return json({ error: "The request timed out. Try again." }, 400);
+    const stored = await storedPasskey(env, body.response?.id);
+    const answered = stored && (await passkeyAnswered(env, url, { response: body.response, stored, challenge }).catch(() => false));
+    if (!answered) return json({ error: "The passkey couldn't be verified." }, 400);
+    const kept = await db.prepare("SELECT wrapped FROM diary_keys WHERE kind = 'device' AND credential = ?").bind(String(body.id ?? "")).first();
+    return json({ half: kept ? String(kept.wrapped) : null }); // null: gone, so the page asks for the recovery code
+  }
+  return new Response("Not found", { status: 404 });
 }
 
 /**

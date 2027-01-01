@@ -28,8 +28,7 @@ function birthdayForm(choice) {
   <div class="row birthday-when"><label><span>Day</span><select name="day">${Array.from({ length: 31 }, (_, i) => html`<option${c.day === i + 1 && html` selected`}>${i + 1}</option>`)}</select></label>
     <label><span>Month</span><select name="month">${MONTHS.map((m, i) => html`<option value="${i + 1}"${c.month === i + 1 && html` selected`}>${m}</option>`)}</select></label></div>
   <label class="tick"><input type="checkbox" name="post" value="1"${c.post && html` checked`}> Put up a birthday post on my page on the day, for friends to write on</label>
-  <p class="meta">Only your friends are told, and never the year. Nobody is reminded or notified: friends see the post on the day,
-    and their wishes go on it as comments, all in one place. You won't be notified of each one either.</p>
+  <p class="meta">Only your friends are told, and never the year. Friends see the post on the day, and can wish you a happy birthday in its comments.</p>
   <div class="actions-row"><button class="chip primary">Save</button></div>
 </form>`;
 }

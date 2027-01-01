@@ -32,6 +32,18 @@ function onThisDayCard(ctx, memories) {
 </section>`;
 }
 
+/** Home with nothing on it yet: what to do first. It goes as soon as there's a post to show. */
+const firstSteps = (hasFriends) => html`<section class="card first-steps">
+  <h2>Getting started</h2>
+  <ol>
+    <li><strong>Write your first post</strong> in the box above. Only your friends will see it.</li>
+    ${!hasFriends && html`<li><strong><a href="/_admin/connections">Invite a friend</a></strong>. Their posts will show here too. If they're new,
+      your invite shows them how to get a site.</li>`}
+    <li><strong><a href="/posts">Add a picture of yourself</a></strong>, so friends know it's you.</li>
+  </ol>
+  <p class="meta">Anything else? <a href="/help">Help</a> has steps for most things. It's always behind your picture, at the top right.</p>
+</section>`;
+
 const SIDE_FRIENDS = 12; // on Home; the rest are on Friends
 
 /**
@@ -67,7 +79,7 @@ export function homePage(ctx, { stream: { own, friendOwn = [], groupOwn = [], ne
   <div class="row"><button class="chip primary">Let this browser sign</button></div><p class="error" role="alert"></p></div>`)}
     <script type="module" src="${asset("/static/pages/letsign.js")}" integrity="${integrity("/static/pages/letsign.js")}"></script>
 ${homeNotices(notices)}    ${composer("own", { audience, knownLabels })}
-${friendsNotices({ unreachable, waiting, statusAway: notices.statusAway ?? "" })}    ${stream.length ? stream.map((s) => s.card) : html`<div class="empty"><p>Nothing here yet. Write your first post above.</p></div>`}
+${friendsNotices({ unreachable, waiting, statusAway: notices.statusAway ?? "" })}    ${stream.length ? stream.map((s) => s.card) : firstSteps(friends.length > 0)}
     ${next && olderLink(ctx, next, false)}
   </section>
   <aside class="side">
