@@ -570,17 +570,16 @@ await ann.waitForFunction(() => !document.getElementById("look-after"), { timeou
 await ann.goto(`${A}/`);
 check("…and after Not now, never again", !(await ann.$("#look-after")) && siteSql(stateA, "SELECT COUNT(*) AS n FROM settings WHERE key = 'look_after_reminded'")[0].n === 1);
 
-// --- a new site's setup: both Allows, one after the other, then on to the site -------------------------------------
+// --- Home's reminder when neither is on: both Allows, one after the other -------------------------------------
 siteSql(stateB, "UPDATE settings SET value = json_set(value, '$.on', json('false')) WHERE key = 'auto_update'");
 allow = null;
 let both = "";
 await continueToCloudflare(sam, async () => {
-  await sam.goto(`${B}/_cloudflare/auto-start?then=checks&setup=1`);
-  both = (await text(sam)) + (await sam.$("main a[href='/_admin/setup/done']") ? " [Not now]" : "");
+  await sam.goto(`${B}/_cloudflare/auto-start?then=checks`);
+  both = await text(sam);
 });
 const firstAsked = allowAsks(allow, { scope: "offline_access workers-scripts.edit", to: `${B}/_cloudflare/auto-done` });
-check("setup asks first for automatic updates, its page saying it's both, with Not now", firstAsked === "" && both.includes("Let your site look after itself?")
-  && both.includes("[Not now]"), firstAsked || both);
+check("asked for both, it's automatic updates first, its page saying it's both", firstAsked === "" && both.includes("Let your site look after itself?"), firstAsked || both);
 const firstAllow = allow;
 allow = null;
 await sam.goto(backThroughRelay(firstAllow, "auto.code-9"));
@@ -589,13 +588,13 @@ const secondAsked = allowAsks(allow, { scope: "offline_access workers-scripts.co
 check("…then straight on to Cloudflare for letting friends' sites check it, not asked about twice", secondAsked === ""
   && allow.searchParams.get("state") !== firstAllow.searchParams.get("state"), secondAsked);
 await sam.goto(backThroughRelay(allow, "checks.code-9"));
-await sam.waitForFunction(() => location.pathname === "/", { timeout: 15000 });
+await sam.waitForFunction(() => location.pathname === "/_admin/update", { timeout: 15000 });
 await sam.goto(`${B}/_admin/update`);
-check("…and both are on, and setup carries on to the site", (await text(sam, "#auto")).includes("Automatic updates are on") && (await text(sam, "#check")).includes("Your friends' sites check yours by themselves"));
-// Not allowing one during setup still leaves a way on.
-await sam.goto(`${B}/_cloudflare/auto-start?then=checks&setup=1`).catch(() => {});
+check("…and both are on, back on the Update page", (await text(sam, "#auto")).includes("Automatic updates are on") && (await text(sam, "#check")).includes("Your friends' sites check yours by themselves"));
+// Not allowing automatic updates during a new site's setup still leaves a way on.
+await sam.goto(`${B}/_cloudflare/auto-start?setup=1`).catch(() => {});
 await sam.goto(`${B}/_cloudflare/auto-done#error=access_denied`);
-check("…and not allowing one during setup says so, with a way on to the site", (await text(sam, "main")).includes("You didn't allow it")
+check("…and not allowing it during setup says so, with a way on to the site", (await text(sam, "main")).includes("You didn't allow it")
   && await sam.$eval("#carry-on", (p) => !p.hidden && p.querySelector("a").getAttribute("href") === "/_admin/setup/done"));
 
 // --- Sam stops checking friends' sites -------------------------------------------------------------------------------

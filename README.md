@@ -91,11 +91,11 @@ and can be done any time.
    <https://install.afterwrd.app/> connects to your Cloudflare account (you press *Allow* on Cloudflare's page; it lasts
    an hour and nothing is kept), asks your name (and makes your address from it, `afterwrd.<your-name>.workers.dev`,
    if the account hasn't one yet), and puts afterwrd there.
-3. **Make yourself the owner.** The installer sends you straight to your new site: give your name and create a
+3. **Make yourself the owner.** The installer sends you straight to your new site, with your name: create a
    passkey (your face, fingerprint or device PIN; there's no password). Next comes your recovery code: it's made in
    your browser and shown once, and your site doesn't keep it, so write it down somewhere safe. One more face,
    fingerprint or PIN then sets up your identity, the keys everything you write is signed with. It then asks whether
-   your site may keep itself up to date and let friends' sites check it's genuine. Then write a post, add photos, and connect with friends
+   your site may keep itself up to date (a few days on, Home also offers to let friends' sites check it's genuine). Then write a post, add photos, and connect with friends
    from *Friends*.
 4. **Optional: bring your Facebook years.** On Facebook's *Download your information* page, choose your
    profile, *All available information*, format **JSON**, media quality *High*. Facebook emails you when it's

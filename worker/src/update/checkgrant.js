@@ -18,7 +18,7 @@
 //   POST /_p/checked        {type: "Checked", site, version}: it passed
 import { vault } from "../base/objects.js";
 import pkg from "../../package.json";
-import { connectFlow, SETUP_DONE } from "./connectflow.js";
+import { connectFlow } from "./connectflow.js";
 import { lastingGrant } from "./lastinggrant.js";
 import { TOLD } from "./findings.js";
 import { callFriend } from "../signed/calls.js";
@@ -56,23 +56,21 @@ export const checkGrant = (db) => jsonSetting(db, GRANT_KEY);
 export async function handleChecksConnect(request, env, url) {
   const path = url.pathname.slice("/_cloudflare".length);
   if (request.method === "GET" && path === "/checks-start") {
-    // `straight`: just after automatic updates (autoconnect.js), whose page said what both are, so on to Cloudflare. During
-    // a new site's setup it ends at SETUP_DONE, allowed or not.
-    return connect.start(request, env, url, { kind: "checks", straight: url.searchParams.get("straight") === "1",
-      notes: url.searchParams.get("setup") === "1" ? ["setup"] : [] });
+    // `straight`: just after automatic updates (autoconnect.js), whose page said what both are, so on to Cloudflare.
+    return connect.start(request, env, url, { kind: "checks", straight: url.searchParams.get("straight") === "1" });
   }
   if (request.method === "GET" && path === "/checks-done") {
-    return connect.done({ carryOn: connect.notes(request).includes("setup") ? SETUP_DONE : null });
+    return connect.done();
   }
   if (request.method === "POST" && path === "/checks-finish") {
-    const { refused, notes, exchange } = await connect.back(request, env, url, await readJson(request));
+    const { refused, exchange } = await connect.back(request, env, url, await readJson(request));
     if (refused) return refused;
     try {
       await letOn(env, await exchange());
     } catch (error) {
       return connect.refuse(error.message);
     }
-    return connect.cleared(json({ back: notes.includes("setup") ? SETUP_DONE : "/_admin/update#check" }));
+    return connect.cleared(json({ back: "/_admin/update#check" }));
   }
   return null;
 }

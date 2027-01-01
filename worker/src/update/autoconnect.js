@@ -37,9 +37,9 @@ export async function handleAutoConnect(request, env, url) {
   const path = url.pathname.slice("/_cloudflare".length);
   if (request.method === "GET" && path === "/auto-start") {
     // With friends' checks next, the page says what both are before the first Allow; during a new site's setup
-    // (views/pages.js afterPasskey) it also offers to leave them for now.
+    // (views/pages.js afterPasskey), which asks for automatic updates alone, it also offers to leave them for now.
     const checks = url.searchParams.get("then") === "checks";
-    const setup = checks && url.searchParams.get("setup") === "1";
+    const setup = !checks && url.searchParams.get("setup") === "1";
     return connect.start(request, env, url, { kind: checks ? "both" : "auto", skip: setup ? SETUP_DONE : null,
       notes: [...(checks ? ["checks"] : []), ...(setup ? ["setup"] : [])] });
   }
@@ -54,13 +54,12 @@ export async function handleAutoConnect(request, env, url) {
     } catch (error) {
       return connect.refuse(error.message);
     }
-    // Asked for both at once (a new site's setup, or the Update page): on to friends' checks, one more Allow, unless
-    // they're already allowed. Setup then ends at SETUP_DONE.
+    // Asked for both at once (Home's reminder): on to friends' checks, one more Allow, unless they're already allowed.
+    // A new site's setup ends at SETUP_DONE.
     const checksNext = notes.includes("checks") && !(await checkGrant(env.DB)).on;
-    const setup = notes.includes("setup");
     // Straight on to Cloudflare (the page before the first Allow said what both are).
-    const next = checksNext ? `/_cloudflare/checks-start?straight=1${setup ? "&setup=1" : ""}`
-      : setup ? SETUP_DONE : "/_admin/update#auto";
+    const next = checksNext ? "/_cloudflare/checks-start?straight=1"
+      : notes.includes("setup") ? SETUP_DONE : "/_admin/update#auto";
     return connect.cleared(json({ back: next }));
   }
   return null;

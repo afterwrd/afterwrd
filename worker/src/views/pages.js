@@ -46,11 +46,11 @@ const CLIENT = `
     const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
     try { if (invite && INVITE_RE.test(invite)) sessionStorage.setItem("afterwrd-invite", invite); } catch {}
   };
-  // The very first passkey of a site set up from the installer (keysPage's "#setup") goes on to the site's two
-  // lasting permissions (automatic updates, then friends' checks: auto.js, friendchecks.js), which end at
-  // /_admin/setup/done (setupDonePage), which carries on as below. A link made by hand (scripts/owner.mjs) doesn't.
+  // The very first passkey of a site set up from the installer (keysPage's "#setup") goes on to ask for
+  // automatic updates (update/autoconnect.js), which ends at /_admin/setup/done (setupDonePage), which carries on as
+  // below. Letting friends' sites check it can wait: Home offers it a few days on (pages/home.js lookAfterReminder). A link made by hand (scripts/owner.mjs) doesn't.
   const afterPasskey = (first) => {
-    if (first) return location.replace("/_cloudflare/auto-start?then=checks&setup=1");
+    if (first) return location.replace("/_cloudflare/auto-start?setup=1");
     let invite = null;
     try { invite = sessionStorage.getItem("afterwrd-invite"); sessionStorage.removeItem("afterwrd-invite"); } catch {}
     location.replace(invite && INVITE_RE.test(invite) ? "/_admin/connections/new?link=" + encodeURIComponent(invite) : "/");
@@ -226,7 +226,6 @@ export function keysPage(next) {
   return page("Your recovery code", html`
 <style>.code { font: 600 1.35rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; padding: 14px 18px;
   background: var(--sunken); border: 1px solid var(--border); border-radius: 12px; word-break: break-all; }
-  .tick { display: flex; gap: 10px; align-items: flex-start; margin: 16px 0; } .tick input { width: auto; min-height: 0; margin-top: 4px; }
   .quiet { background: transparent; color: var(--text); border: 1px solid var(--border); }</style>
 <h1>Your recovery code</h1>
 <p>What you post and comment is now signed on your own devices, so nobody can change your words or put new ones in your
@@ -236,8 +235,7 @@ mouth: not other sites, and not whoever runs yours.</p>
 <p><button type="button" id="copy" class="quiet">Copy</button></p>
 <p class="small">Write it down, or keep it in your password manager. Your site doesn't keep it, so nobody can tell you
 what it was later.</p>
-<label class="tick"><input type="checkbox" id="kept"> <span>I've kept my recovery code somewhere safe</span></label>
-<button id="go" disabled>Continue</button>
+<button id="go" disabled>I've kept it somewhere safe</button>
 <p id="error" role="alert"></p>
 <p class="small" id="moving">Moving here from another afterwrd site? <a href="/_admin/import/move">Bring yourself over</a>
 instead, and keep your recovery code, friends and posts.</p>
@@ -252,7 +250,7 @@ ${dataScript("next", next)}`, `
       try { await navigator.clipboard.writeText(code); e.target.textContent = "Copied"; } catch {}
     });
     const go = document.getElementById("go");
-    document.getElementById("kept").addEventListener("change", (e) => { go.disabled = !e.target.checked; });
+    go.disabled = false; // now there's a code to keep
     run(go, async () => {
       const recovery = await S.recoveryKey(code);
       const key = await keys.newBrowserKey();

@@ -3,13 +3,14 @@ import { signCall } from "../../../src/signed/signedcalls.js";
 import { siteSql } from "./db.mjs";
 
 /**
- * After a site's first passkey comes the recovery code (src/owner/keys.js, views/pages.js keysPage): ticked as
+ * After a site's first passkey comes the recovery code (src/owner/keys.js, views/pages.js keysPage): said to be
  * kept, then one passkey prompt signs the owner's identity and this browser's key. `waitFor` is what that leads to.
  */
 export async function setUpSigning(page, waitFor = () => page.waitForNavigation({ timeout: 30_000 })) {
   await page.waitForFunction(() => /^([0-9A-Z]{5}-){4}[0-9A-Z]{5}$/.test(document.getElementById("code")?.textContent ?? ""), { timeout: 15_000 });
   const code = await page.$eval("#code", (c) => c.textContent);
-  await page.click("#kept");
+  if (await page.$("#kept")) await page.click("#kept"); // a box to tick, on a release before 3.3.1 (upgrade.mjs)
+  await page.waitForSelector("#go:not([disabled])");
   await Promise.all([waitFor(), page.click("#go")]);
   return code;
 }

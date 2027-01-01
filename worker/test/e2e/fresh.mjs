@@ -41,13 +41,13 @@ await setUpSigning(page, () => page.waitForFunction(() => document.title === "Co
 const asking = await page.$eval("main", (m) => m.textContent.replace(/\s+/g, " "));
 const continueTo = new URL(await page.$eval("a.button", (a) => a.href));
 const askedFor = allowAsks(continueTo, { scope: "offline_access workers-scripts.edit", to: `${BASE}/_cloudflare/auto-done` });
-check("straight after the passkey, a site from the installer asks for automatic updates and friends' checks together, on its own page",
-  new URL(page.url()).pathname === "/_cloudflare/auto-start" && asking.includes("Let your site look after itself?")
-  && asking.includes("Automatic updates") && asking.includes("Friends' checks") && askedFor === "", askedFor || asking.slice(0, 300));
+check("straight after the passkey, a site from the installer asks for automatic updates, and only those, on its own page",
+  new URL(page.url()).pathname === "/_cloudflare/auto-start" && asking.includes("Let your site keep itself up to date?")
+  && !/friends/i.test(asking) && askedFor === "", askedFor || asking.slice(0, 300));
 await Promise.all([page.waitForFunction(() => document.title === "Cloudflare stand-in", { timeout: 15000 }), page.click("a.button")]);
 check("…and Continue goes straight to Cloudflare, with what the page said", allow?.href === continueTo.href, allow?.href);
 // "Not now" on the site's page: on to the end of setup, which carries on as before.
-await page.goto(`${BASE}/_cloudflare/auto-start?then=checks&setup=1`);
+await page.goto(`${BASE}/_cloudflare/auto-start?setup=1`);
 check("during setup it offers \"Not now\"", await page.$eval("main a[href='/_admin/setup/done']", (a) => a.textContent === "Not now").catch(() => false));
 await Promise.all([page.waitForNavigation(), page.click("main a[href='/_admin/setup/done']")]);
 await page.waitForFunction(() => location.pathname !== "/_admin/setup/done", { timeout: 15000 });
