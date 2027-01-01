@@ -1,6 +1,6 @@
 {
   "name": "afterwrd-worker",
-  "version": "3.3.2",
+  "version": "3.3.3",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "type": "module",
@@ -11,6 +11,7 @@
     "notices": "node scripts/notices.mjs",
     "test:e2e": "test/e2e/run.sh",
     "test:quick": "test/quick.sh",
+    "test:fuzz": "test/fuzz/run.sh",
     "check": "node --no-warnings scripts/row-types.mjs && node scripts/unescaped.mjs && node scripts/where.mjs && wrangler types types/worker-configuration.d.ts > /dev/null && tsc -p tsconfig.json && tsc -p tsconfig.browser.json && tsc -p tsconfig.sw.json"
   },
   "dependencies": {
@@ -34,6 +35,6 @@
       "9a89827907d5681523b116176031302e"
     ],
     "releaseKey": "jWNP4nrIYvCKiaHm2PXOy9lx2wobn4m7FjWWZARyEK8=",
-    "securityFix": "2.13.2"
+    "securityFix": "3.3.3"
   }
 }

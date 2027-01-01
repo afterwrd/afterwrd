@@ -158,12 +158,22 @@ export function eventShown(content, tally, { viewer = null, names = new Map(), m
 // --- a record on an item, before it's taken: the checks a host makes, the same for the owner's items and a group's --
 
 /**
- * What's wrong with a record's words (`text`) on item `id` (`now_`, its content as it is now), or null: a comment's
+ * Words that aren't text (a number, a list, an object), or null: never taken, in a post, comment or edit (security review
+ * 2027-01 R4). No words at all is for each kind to judge.
+ * @param {any} content
+ */
+export const notWords = (content) => (content?.text === undefined || typeof content.text === "string" ? null : "Those words aren't text.");
+
+/**
+ * What's wrong with a record's words (`text`, from its `content`) on item `id` (`now_`, its content as it is now), or null: a comment's
  * length, an edit's (up to `maxPost` for the post's own words), and a post with no photos left with no words (a poll,
  * its question). An event's words change with the event, not here.
- * @param {any} now_ @param {any} record @param {string} id @param {string} text @param {{ maxPost: number }} limits
+ * @param {any} now_ @param {any} record @param {string} id @param {any} content @param {{ maxPost: number }} limits
  */
-export function wordsRefused(now_, record, id, text, { maxPost }) {
+export function wordsRefused(now_, record, id, content, { maxPost }) {
+  const odd = notWords(content);
+  if (odd) return odd;
+  const text = content?.text ?? "";
   if (record.kind === "comment" && (!text.trim() || text.length > MAX_COMMENT)) return `Comments need 1 to ${MAX_COMMENT} characters.`;
   if (record.kind === "edit" && text.length > (record.about === id ? maxPost : MAX_COMMENT)) return "That's too long.";
   // A post with no photos needs its words (a poll, its question); an event needn't have any.

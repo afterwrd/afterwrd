@@ -21,6 +21,7 @@ export function pollTrouble(poll, at = now()) {
   if (options.length > MAX_OPTIONS) return `A poll can have up to ${MAX_OPTIONS} options.`;
   if (options.some((o) => o.length > MAX_OPTION)) return `Options can be up to ${MAX_OPTION} characters.`;
   if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) return "Each option needs to be different.";
+  if (poll.closes_at !== null && typeof poll.closes_at === "object") return "Pick a closing date within the next year.";
   const closes = poll.closes_at === undefined || poll.closes_at === null || poll.closes_at === "" ? null : Number(poll.closes_at);
   if (closes !== null && (!Number.isSafeInteger(closes) || closes <= at || closes > at + LONGEST)) return "Pick a closing date within the next year.";
   const kept = { options, multiple: poll.multiple === true || poll.multiple === 1 ? 1 : 0, closes_at: closes };

@@ -19,7 +19,7 @@ import { OAUTH_VALUE_RE } from "./cloudflare.js";
 import { cloudflareReader, cloudflareWriter } from "./cloudflareapi.js";
 import { backgroundToken } from "./autoconnect.js";
 import { releasesBase, whichWorker } from "./deploy.js";
-import { step } from "./selfcall.js";
+import { step as ownStep } from "./selfcall.js";
 import { autoState, listForward } from "./autostate.js";
 import { triedToday, withKept, workOut } from "./fingerprints.js";
 import { findingCodes, verdictOf } from "./findings.js";
@@ -40,7 +40,11 @@ const VERSIONS_MAX = 30; // uploads looked at in one check
 const REFUSALS = 3; // checks in a row a friend's site wouldn't allow before Home says so
 const BUSY_REFUSALS = 5; // …or said it was busy, every time (all of those KEEP keeps)
 const KEEP = 5; // results kept for each friend
+const STEP_MS = 120_000; // for one part of a check, far longer than any takes
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/; // a release's version, as the steps are given one
+
+/** One part of a check, which never waits for ever (selfcall.js step). */
+const step = (env, origin, body) => ownStep(env, origin, body, { timeout: STEP_MS });
 
 /**
  * A friend's site saying it was just updated (POST /_p/check-soon). Returns [body, status].
@@ -101,8 +105,11 @@ async function whoToCheck(env, everyone) {
 async function checkFriend(env, origin, friend, list) {
   // Counted from before asking, so an upload made once their site knows a check is coming is looked at next time.
   const startedAt = now();
+  // Kept before anything's asked, and replaced by what the check finds: if the run is cut off part-way, it still counts as
+  // a check that couldn't be made, and the next run goes on to other friends (security review 2027-01 R2).
+  const begun = await begin(env.DB, friend, startedAt);
   // Whatever happens is kept: a site that keeps refusing (or keeps failing to be checked) shows on Home after a few.
-  const refused = (why, more = {}) => keep(env.DB, friend, "couldn't check", { site: friend.origin, why: String(why).slice(0, 300), startedAt, ...more });
+  const refused = (why, more = {}) => keep(env.DB, friend, "couldn't check", { site: friend.origin, why: String(why).slice(0, 300), startedAt, ...more }, begun);
   let token;
   try {
     token = (await callFriend(env, origin, friend.origin, "/_p/check-token", { body: { type: "CheckToken" } })).token;
@@ -158,7 +165,7 @@ async function checkFriend(env, origin, friend, list) {
   // couldn't look at them all, as far as it got: versions.upTo).
   result.complete = !result.problem && !result.tieFailed && Boolean(result.versions) && !result.versions.more && !result.versions.none;
   const found = verdictOf(result);
-  await keep(env.DB, friend, found, result);
+  await keep(env.DB, friend, found, result, begun);
   // Not finished, with nothing wrong in what it looked at: their site isn't told (there's nothing to say yet), and
   // theirs is checked again soon, from where this one got to (after this check: whoToCheck takes a "soon" newer than
   // the last check, and never the same friend twice in a day).
@@ -208,9 +215,20 @@ async function lastComplete(db, connectionId) {
   return Number(row?.at) || 0;
 }
 
-/** @param {D1Database} db @param {{ id: number }} friend @param {string} verdict @param {CheckResult | CheckRefusal} result */
-async function keep(db, friend, verdict, result) {
+/** Keeps that a check of `friend` has begun, as one that couldn't be made until keep() replaces it. Returns its row's id. */
+async function begin(db, friend, startedAt) {
+  const row = await db.prepare("INSERT INTO friend_checks (connection_id, checked_at, verdict, result) VALUES (?, ?, ?, ?) RETURNING id")
+    .bind(friend.id, startedAt, "couldn't check", JSON.stringify({ site: friend.origin, why: "The check was cut off before it finished.", startedAt })).first();
+  return Number(row?.id);
+}
+
+/**
+ * Keeps what a check found, in place of the row kept when it began (`begun`).
+ * @param {D1Database} db @param {{ id: number }} friend @param {string} verdict @param {CheckResult | CheckRefusal} result @param {number} begun
+ */
+async function keep(db, friend, verdict, result, begun) {
   await db.batch([
+    db.prepare("DELETE FROM friend_checks WHERE id = ?").bind(begun),
     db.prepare("INSERT INTO friend_checks (connection_id, checked_at, verdict, result) VALUES (?, ?, ?, ?)")
       .bind(friend.id, now(), verdict, JSON.stringify(result)),
     // The newest few, and always the newest check that got through and the newest that moved "since the last check"

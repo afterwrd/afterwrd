@@ -104,9 +104,9 @@ export function ownAnswerInTally(tally, record, content, receipt = null) {
 /**
  * The owner's signed record on `src`'s post `id` (a comment, edit, delete, vote, answer, end or calling off; never a
  * post), passed on to its site: kept in `sent` with the receipt, the receipt sent on to anyone it mentions, the owner's
- * own vote or answer in their copy's totals at once, and the copy asked for again soon (it no longer knows its
- * comments). Throws a Refusal. Returns {record, deleted}: `deleted` when the host says the post itself is gone (the
- * owner deleted their own post in a group), and its copy here with it.
+ * own vote, answer or comment in their copy's totals at once, and the copy asked for again soon. Throws a Refusal.
+ * Returns {record, deleted}: `deleted` when the host says the post itself is gone (the owner deleted their own post in a
+ * group), and its copy here with it.
  * @param {Env} env
  * @param {string} origin this site's
  * @param {Source} src
@@ -129,6 +129,9 @@ export async function relayRecord(env, origin, src, id, sent) {
     const tally = copy && ownAnswerInTally(JSON.parse(String(copy.tally ?? "null")), record, decode(fromB64url(ready.sent.content)), reply.receipt);
     if (tally) await db.prepare(`UPDATE copies SET tally = ? WHERE id = ? AND ${src.column} = ?`).bind(JSON.stringify(tally), id, src.id).run();
   }
+  // The owner's own comment, or one of theirs deleted, in the copy's count at once: Home draws it before asking again.
+  const more = !reply.receipt ? 0 : record.kind === "comment" ? 1 : record.kind === "delete" ? -1 : 0;
+  if (more) await db.prepare(`UPDATE copies SET comments = MAX(0, comments + ?) WHERE id = ? AND ${src.column} = ?`).bind(more, id, src.id).run();
   await db.prepare(`UPDATE ${src.kind === "friend" ? "connections" : "groups"} SET items_checked_at = 0 WHERE id = ?`).bind(src.id).run();
   return { record, deleted: false };
 }

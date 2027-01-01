@@ -75,7 +75,7 @@ export function parseIdentity(bytes) {
   if (!Array.isArray(d.passkeys) || !d.passkeys.length || d.passkeys.length > MAX_PASSKEYS) return null;
   const ids = new Set();
   for (const p of d.passkeys) {
-    if (!p || !B64URL_RE.test(p.id ?? "") || p.id.length > 512 || ids.has(p.id) || !B64URL_RE.test(p.key ?? "") || p.key.length > 1024 || !isOrigin(p.origin)) return null;
+    if (![p?.id, p?.key].every((x) => typeof x === "string") || !B64URL_RE.test(p.id) || p.id.length > 512 || ids.has(p.id) || !B64URL_RE.test(p.key) || p.key.length > 1024 || !isOrigin(p.origin)) return null;
     ids.add(p.id);
   }
   if (d.closed !== undefined && d.closed !== true) return null;

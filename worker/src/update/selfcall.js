@@ -5,15 +5,23 @@
 import { vault } from "../base/objects.js";
 import { sameSecret } from "../base/util.js";
 
-/** Has the site's own address do one step (handleAutoStep), with the vault's key; throws with its message if it fails. */
-export async function step(env, origin, body) {
+/**
+ * Has the site's own address do one step (handleAutoStep), with the vault's key; throws with its message if it fails, or
+ * if it isn't done within `timeout` ms (friends' checks give one; an update's steps are left to finish).
+ * @param {any} env @param {string} origin @param {Record<string, any> & { step: string }} body @param {{ timeout?: number }} [options]
+ */
+export async function step(env, origin, body, { timeout } = {}) {
   const key = await vault(env).secret("auto_key");
   if (!key) throw new Error("The key for automatic updates is missing. Allow them again from the Update page.");
   const response = await fetch(`${origin}/_auto/step`, {
     method: "POST", redirect: "manual",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
+    ...(timeout && { signal: AbortSignal.timeout(timeout) }),
   });
-  const data = await response.json().catch(() => ({}));
+  const data = await response.json().catch((error) => {
+    if (timeout && response.ok) throw error; // cut off part-way: never taken for an answer with nothing in it
+    return {};
+  });
   if (!response.ok) {
     throw Object.assign(new Error(data.error || `The ${body.step} step failed (${response.status}).`), { passing: data.passing === true || response.status >= 500 });
   }

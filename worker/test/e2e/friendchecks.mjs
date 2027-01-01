@@ -102,6 +102,7 @@ const server = createServer(async (req, res) => {
     const response = new Response(form);
     return send(200, Buffer.from(await response.arrayBuffer()), response.headers.get("content-type"));
   }
+  if (api === `${at}/script-settings` && cf.hold) await cf.hold;
   if (api === `${at}/script-settings`) return send(200, { success: true, result: { logpush: false, tail_consumers: [] } });
   if (api === `${at}/deployments`) {
     return send(200, { success: true, result: { deployments: [{ created_on: iso(2400), versions: [{ version_id: cf.live, percentage: 100 }] }, ...cf.past] } });
@@ -188,10 +189,11 @@ async function samsRun(ms = 40000) {
   const before = newest();
   await fetch(`${B}/__scheduled?cron=${encodeURIComponent("* * * * *")}`);
   for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) {
-    if (newest() > before) { await sleep(1500); break; }
+    if (newest() > before && !begun().length) { await sleep(1500); break; } // (a check is kept as cut off until it's done)
   }
   return siteSql(stateB, "SELECT verdict, result FROM friend_checks ORDER BY id DESC LIMIT 1")[0];
 }
+const begun = () => siteSql(stateB, "SELECT id, verdict FROM friend_checks WHERE json_extract(result, '$.why') = 'The check was cut off before it finished.'");
 // So the next run checks Ann's site again (not twice in a day), with tokens to spare.
 const again = () => {
   siteSql(stateB, `UPDATE friend_checks SET checked_at = checked_at - 2 * 86400,
@@ -299,6 +301,19 @@ await sam.goto(`${B}/_admin/update`);
 check("Sam's Update page lists the check", /Ann Example, .*: all good/.test(await text(sam, "#checking")), await text(sam, "#checking"));
 await sam.goto(`${B}/`);
 check("…and a pass says nothing on Home", !(await sam.$(".friend-check")));
+
+// --- a check cut off part-way still counts as tried, so the same friend isn't first every time (2027-01 R2) ---------------
+again();
+let letGo;
+cf.hold = new Promise((r) => { letGo = r; });
+const holding = samsRun();
+for (const end = Date.now() + 20000; Date.now() < end && !begun().length; ) await sleep(250);
+const during = begun();
+check("while Ann's site is being checked, it's already kept as tried, and not as a pass", during.length === 1 && during[0].verdict === "couldn't check", JSON.stringify(during));
+letGo();
+cf.hold = null;
+found = await holding;
+check("…and what the check finds takes its place", found?.verdict === "all good" && begun().length === 0, JSON.stringify(found).slice(0, 300));
 
 // --- something else uploaded to Ann's site since: found, and both told ------------------------------------------------
 again();

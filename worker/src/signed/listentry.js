@@ -12,7 +12,8 @@ import { checkHead, headOf, signHead } from "./lists.js";
 import { listEntries } from "./listhost.js";
 import { recordOf } from "../../public/static/records.js";
 import { checkRecord } from "./recordcheck.js";
-import { isId } from "../base/util.js";
+import { isId, now } from "../base/util.js";
+import { TAKEN_AHEAD } from "../base/limits.js";
 
 /**
  * The entry `fp` on this site's list `list`, as a note carries it for entryOnList to check: {entry: {n, fp, taken, prev,
@@ -47,7 +48,7 @@ export async function entryNote(db, host, list, fp) {
  * @returns {Promise<{ got: any, state: any, learnt: Map<string, string> } | { error: string }>}
  */
 export async function entryOnList(env, { host, list, entry, receipt, sent = entry?.sent, delegations = null, first = 2, withOwner = false, learn = null }) {
-  if (!Number.isSafeInteger(entry?.n) || entry.n < first || !Number.isSafeInteger(entry.taken) || !isId(entry.fp) || typeof entry.prev !== "string") {
+  if (!Number.isSafeInteger(entry?.n) || entry.n < first || !Number.isSafeInteger(entry.taken) || entry.taken > now() + TAKEN_AHEAD || !isId(entry.fp) || typeof entry.prev !== "string") {
     return { error: "That didn't work." };
   }
   const state = await identityState(env, host);

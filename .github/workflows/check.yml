@@ -36,3 +36,5 @@ jobs:
       - run: npm run check
 
       - run: npm run test:quick
+      # Random input, a second for each part: another starting point every time (test/fuzz/README.md).
+      - run: MS=1000 npm run test:fuzz

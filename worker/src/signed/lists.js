@@ -299,16 +299,17 @@ export class GroupRules extends Rules {
  * Checks a list as a host shows it, by `rules` (memberrules.js makeRules: the rules for this kind of list, fresh, or carried
  * on with `carryOn` from entries this reader checked before and kept). `entries` run from just after `from` (a checkpoint;
  * none for the start), or after what `rules` already worked out, to the end; `signedHead` is the host's signature on the end.
+ * `latest`: an entry taken later than this is one no honest host has (readthread.js: a little ahead of now).
  * Returns {entries: [{n, fp, taken, state, record, content}], upTo, head, problem, rules}: everything up to `upTo` checked; a
  * `problem` says why the rest isn't shown ("broken": the running fingerprint doesn't add up, or the head isn't signed;
  * "unexpected": an entry no honest host would have taken or sent: one changed on the way, an act on another record
  * without its delegation, a kind that carries words without them). Each entry's state is "ok", "deleted", "removed",
  * "left-out" (gone, with nothing signed saying why) or "failed" (its writer can't be judged here: hidden).
  */
-export async function checkList({ host, hostingKey, list, entries, signedHead, from = null, lookups, rules }) {
+export async function checkList({ host, hostingKey, list, entries, signedHead, from = null, lookups, rules, latest = Infinity }) {
   if (rules.n > 0) from = { n: rules.n, head: rules.heads.get(rules.n) };
   else if (from) rules.startAt(from.n, from.head);
-  const { shown, problem: found } = await checkEntries(rules, entries, lookups);
+  const { shown, problem: found } = await checkEntries(rules, entries, lookups, latest);
   let problem = found;
   // The end must be what the host signed.
   const end = shown.length ? { n: shown.at(-1).n, head: rules.heads.get(shown.at(-1).n) } : from;
@@ -319,7 +320,7 @@ export async function checkList({ host, hostingKey, list, entries, signedHead, f
 }
 
 /** Each entry in turn against `rules`: what's shown of them, and the problem that stopped it (null if none). */
-async function checkEntries(rules, entries, lookups) {
+async function checkEntries(rules, entries, lookups, latest) {
   const shown = [];
   let problem = null;
   // More than the list could ever hold: refused before any of it is checked, as it would be at the entry past the
@@ -328,6 +329,7 @@ async function checkEntries(rules, entries, lookups) {
   if (rules.n + entries.length > rules.most) return { shown, problem: "broken" };
   for (const e of entries) {
     if (!e || e.n !== rules.n + 1 || !isId(e.fp) || !Number.isSafeInteger(e.taken)) { problem = "broken"; break; }
+    if (e.taken > latest) { problem = "unexpected"; break; }
     // The record sent must be the one the list names, whether or not it checks: otherwise the host put another in.
     const sentBytes = e.sent && typeof e.sent.record === "string" ? fromB64url(e.sent.record) : null;
     if (e.sent && (!sentBytes || (await fingerprintOf("record", sentBytes)) !== e.fp)) { problem = "broken"; break; }

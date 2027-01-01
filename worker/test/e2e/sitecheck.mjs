@@ -4,7 +4,7 @@
 // calls them with). Each kind of account below is one way a site can be set up wrong, or tampered with.
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
-const { checkSite, siteIn, verdictOf, findingCodes, TOLD } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
+const { checkSite, siteFiles, siteIn, verdictOf, findingCodes, TOLD } = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 
 let failed = 0;
 let total = 0;
@@ -246,6 +246,26 @@ check("…and every code has words", findingCodes({ code: "different", files: [{
   .every((c) => typeof TOLD[c] === "string" && TOLD[c].length > 20));
 const crowded = await checked("crowded");
 check("an account with more Workers than a check looks at says it couldn't make sure", has(crowded, "more Workers than this check looks at (10)"), crowded.problems);
+
+// --- a site that never finishes answering, or never stops (security review 2027-01 R2) ------------------------------
+// Time limits made short here. A stream that gives `bytes` at a time for ever, until the call is given up on.
+const realTimeout = AbortSignal.timeout;
+AbortSignal.timeout = (ms) => realTimeout.call(AbortSignal, Math.min(ms, 300));
+const endless = (bytes, signal, seen) => new Response(new ReadableStream({
+  start(c) { signal?.addEventListener("abort", () => { try { c.error(signal.reason); } catch {} }); },
+  async pull(c) { await new Promise((r) => setTimeout(r, 5)); seen.bytes += bytes; try { c.enqueue(new Uint8Array(bytes).fill(32)); } catch {} },
+}));
+const withSite = (version) => { const usual = standIn(); return (input, init = {}) => (String(input) === `${SITE}/_version` ? version(init) : usual(input, init)); };
+const ends = (promise) => Promise.race([promise, new Promise((r) => setTimeout(() => r("never"), 5000))]);
+for (const [name, bytes, most] of [["slowly, a byte at a time", 1, 1000], ["as fast as it can", 1_000_000, 5_000_000]]) {
+  const seen = { bytes: 0 };
+  const r = await ends(checkSite("the-token", SITE, ENV, HERE, {}, withSite((init) => Promise.resolve(endless(bytes, init.signal, seen)))));
+  check(`a site answering /_version for ever, ${name}, doesn't hold up the check, and isn't a pass`, r !== "never" && r.problems.some((p) => p.includes("different uploads")), JSON.stringify(r).slice(0, 300));
+  check("…with no more than a little of it read", seen.bytes <= most, String(seen.bytes));
+}
+const stuck = await ends(siteFiles(SITE, JSON.parse(MANIFEST), (_, init = {}) => new Promise((_ok, no) => init.signal?.addEventListener("abort", () => no(init.signal.reason)))));
+check("a site whose files never answer is given up on, and says they couldn't be looked at", stuck !== "never" && stuck.some((p) => p.startsWith("Couldn't look at")), JSON.stringify(stuck));
+AbortSignal.timeout = realTimeout;
 
 // --- out of date ------------------------------------------------------------------------------------------------------
 const old = await checked("", { latest: { version: "10.0.0", securityFix: "10.0.0" } });

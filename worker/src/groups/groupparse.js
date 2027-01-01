@@ -51,7 +51,7 @@ export function parseGroup(g, site, n, env) {
     hereAnyone: g["afterwrd:hereAnyone"] === true,
     // Its albums (section 10.16), newest first: the group's word, like its name.
     albums: (Array.isArray(g["afterwrd:albums"]) ? g["afterwrd:albums"].slice(0, MAX_ALBUMS) : [])
-      .filter((a) => ALBUM_RE.test(a?.id ?? "") && text(a?.name, MAX_ALBUM_TITLE)?.trim())
+      .filter((a) => text(a?.id, 16) && ALBUM_RE.test(a.id) && text(a?.name, MAX_ALBUM_TITLE)?.trim())
       .map((a) => ({ id: a.id, name: a.name.trim(), by: idOrNull(a["afterwrd:by"]) })),
     // How many photos a post there may have, as the group says (never more than this site allows).
     maxPhotos: Number.isSafeInteger(g["afterwrd:maxPhotos"]) && g["afterwrd:maxPhotos"] >= 1 ? Math.min(g["afterwrd:maxPhotos"], MAX_GROUP_PHOTOS) : MAX_GROUP_PHOTOS,

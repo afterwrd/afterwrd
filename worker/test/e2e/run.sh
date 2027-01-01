@@ -195,6 +195,8 @@ run_hostile() {
   suite hostile.mjs "$PHOTOS" "$OUT/stateA" "$OUT/stateB" "$OUT/stateG"
   halt "wrangler dev --name afterwrd-87" "wrangler dev --name afterwrd-88"
 }
+# Words that aren't text, and impossible dates (oddwords.mjs; security review 2027-01 R4, R5).
+run_oddwords() { three_sites oddwords.mjs group; }
 # Hosts that misbehave (docs/signed-conversations.md step 9a): Cat's site checks what she sent with a "day" of 8 seconds.
 run_hosts() { EXTRA_C="--var TEST_SENT_SECONDS:8" three_sites hosts.mjs group; }
 # Updating from an earlier afterwrd 2 release (upgrade.mjs): Ann's site, Bob's and a group's Worker on that release's
@@ -266,13 +268,13 @@ run_forged() { # everything without a browser (test/quick.sh): logic, hostile in
   "$WORKER/test/quick.sh" || FAILED=1
 }
 
-if [ $# -eq 0 ]; then set -- core fresh albums notifications update auto friendchecks feed move groups polls mentions safety limits events audiences older-posts likes birthdays labels pinned groupphotos hostile upgrade hosts selfhosted recover central forged; fi
+if [ $# -eq 0 ]; then set -- core fresh albums notifications update auto friendchecks feed move groups polls mentions safety limits events audiences older-posts likes birthdays labels pinned groupphotos hostile oddwords upgrade hosts selfhosted recover central forged; fi
 RUN_START=$SECONDS
 while [ $# -gt 0 ]; do
   name="$1"; t0=$SECONDS
   case "$1" in
     upgrade) if [[ "${2:-}" =~ ^v[0-9] ]]; then shift; run_upgrade "$1"; else run_upgrade; fi ;;
-    core|fresh|albums|update|auto|friendchecks|feed|move|groups|recover|central|forged|screenshots|notifications|polls|mentions|safety|limits|events|audiences|older-posts|likes|birthdays|labels|pinned|groupphotos|hostile|hosts|selfhosted) "run_$1" ;;
+    core|fresh|albums|update|auto|friendchecks|feed|move|groups|recover|central|forged|screenshots|notifications|polls|mentions|safety|limits|events|audiences|older-posts|likes|birthdays|labels|pinned|groupphotos|hostile|oddwords|hosts|selfhosted) "run_$1" ;;
     *) echo "Unknown suite: $1" >&2; FAILED=1 ;;
   esac
   echo "$name: $((SECONDS - t0))s" >> "$TIMES/summary.txt"

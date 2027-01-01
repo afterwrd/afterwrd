@@ -15,7 +15,7 @@ import { backTo } from "../owner/redirects.js";
 import { messagePage } from "../views/pages.js";
 import { cleanText, htmlResponse, ID_PATTERN, json, now, Refusal, readJson } from "../base/util.js";
 import { queueChangeNotes, queueCommentNote, queueItemNote } from "../copies/notes.js";
-import { eventTrouble, kindPlan, takeRefusalSaid, wordsRefused } from "./itemkinds.js";
+import { eventTrouble, kindPlan, notWords, takeRefusalSaid, wordsRefused } from "./itemkinds.js";
 import { readEntry, refreshItem, sentRecord } from "./itemlist.js";
 import { CANT_SIGN_YET, signedForm } from "../copies/relay.js";
 import { finishedAt } from "./calendar.js";
@@ -39,7 +39,9 @@ const PHOTO_FIELDS = ["hash", "thumb_hash", "width", "height", "size"];
 async function checkNewPost(env, host, post, photos, audience = null) {
   const type = post?.content?.type;
   if (!post?.record || post.record.kind !== "item" || post.record.author !== host.person || (type !== "post" && type !== "event")) return "That isn't a post of yours.";
-  const text = typeof post.content.text === "string" ? post.content.text : "";
+  const odd = notWords(post.content);
+  if (odd) return odd;
+  const text = post.content.text ?? "";
   if (text !== cleanText(text)) return "That post's words aren't as written.";
   if (text.length > MAX_POST_TEXT) return `Posts can be up to ${MAX_POST_TEXT} characters.`;
   const listed = Array.isArray(post.content.photos) ? post.content.photos : [];
@@ -359,7 +361,7 @@ export async function recordOn(env, host, id, sent, origin = null, { guests: gue
   if (now_.sealed && record.kind !== "delete" && record.kind !== "remove") return { refused: "A diary entry can't be changed or commented on." };
   if (content !== undefined) {
     const text = typeof content?.text === "string" ? content.text : "";
-    const refused = wordsRefused(now_, record, id, text, { maxPost: MAX_POST_TEXT });
+    const refused = wordsRefused(now_, record, id, content, { maxPost: MAX_POST_TEXT });
     if (refused) return { refused };
     const wrong = await wrongMentions(env, got, text, id);
     if (wrong) return { refused: wrong };

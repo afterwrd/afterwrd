@@ -24,6 +24,9 @@ export const sentRecord = (sent) => {
   return bytes && { bytes, record: parseRecord(bytes), content: sent.content ? decode(fromB64url(sent.content)) : undefined };
 };
 
+/** A record's words, as text whatever was signed: a friend's or group's site may take what this one refuses (notWords). */
+const wordsIn = (content) => (typeof content?.text === "string" ? content.text : "");
+
 /** Who a record mentions as pages show them: its content's {name, person}, for those its signed list names. */
 export const shownMentions = (record, content) => (Array.isArray(content?.mentions) ? content.mentions : [])
   .filter((m) => typeof m?.name === "string" && (record?.mentions ?? []).includes(m.person)).slice(0, 10)
@@ -73,7 +76,7 @@ export function itemFromList(id, row, entries, guests) {
   const worked = workOut(read, { id, author, guests });
   const tally = worked.tally && { ...worked.tally, ...(worked.movedAt ? { moved_at: worked.movedAt } : {}) };
   // (A diary entry has no words beside its locked ones, and can't be edited: its content is as it was sent.)
-  let content = read[0]?.r ? (worked.content?.sealed ? worked.content : { ...worked.content, text: read[0].r.content?.text ?? "" })
+  let content = read[0]?.r ? (worked.content?.sealed ? worked.content : { ...worked.content, text: wordsIn(read[0].r.content) })
     : JSON.parse(String(row.content));
   const earlier = [];
   let editedAt = null;
@@ -87,7 +90,7 @@ export function itemFromList(id, row, entries, guests) {
     else if (!e.by_host) authorLast = e.fp;
     if (r.record.kind === "edit" && r.record.about === id && r.record.author === author) {
       earlier.push({ text: content.text, replaced_at: e.taken });
-      content = { ...content, text: r.content?.text ?? content.text };
+      content = { ...content, text: r.content?.text === undefined ? content.text : wordsIn(r.content) };
       editedAt = e.taken;
     }
     // An event's words change with its details (the owner's change), at any time.
@@ -128,14 +131,14 @@ export function thread(entries, { item }) {
     const { record, content } = r;
     if (record.kind === "comment") {
       // Its time: when first written, for one carried over from an unsigned post (records.js `before`), else when taken.
-      const c = { fp: e.fp, n: e.n, author: record.author, text: content?.text ?? "", taken: writtenAt(record, e.taken), state: "ok", earlier: [], edited_at: null, mentions: shownMentions(record, content) };
+      const c = { fp: e.fp, n: e.n, author: record.author, text: wordsIn(content), taken: writtenAt(record, e.taken), state: "ok", earlier: [], edited_at: null, mentions: shownMentions(record, content) };
       byFp.set(e.fp, c);
       comments.push(c);
     } else if (record.kind === "edit" && record.about !== item) {
       const c = byFp.get(record.about);
       if (c && c.state === "ok" && c.author === record.author) {
         c.earlier.push({ text: c.text, replaced_at: e.taken });
-        c.text = content?.text ?? c.text;
+        c.text = content?.text === undefined ? c.text : wordsIn(content);
         c.edited_at = e.taken;
       }
     } else if (record.kind === "delete" || record.kind === "remove") {

@@ -1,0 +1,24 @@
+// The src/ modules the random-input tests use, bundled first (run.sh), as test/e2e/unit-entry.js is for the quick tests.
+export * as signed from "../../public/static/signed.js";
+export * as records from "../../public/static/records.js";
+export * as chains from "../../src/signed/identitychain.js";
+export { checkCall, signCall } from "../../src/signed/signedcalls.js";
+export { checkProfile } from "../../src/signed/profiles.js";
+export { lookupsWith, parseChain } from "../../src/signed/identities.js";
+export { checkRecord, makeStamp, stampKept } from "../../src/signed/recordcheck.js";
+export { checkList, signHead, headOf } from "../../src/signed/lists.js";
+export { makeRules } from "../../src/groupsite/memberrules.js";
+export { parseGroupMembers } from "../../src/groups/groupparse.js";
+export { linkify } from "../../src/views/format.js";
+export { safeNext } from "../../src/owner/redirects.js";
+export { readInvite } from "../../src/friends/invites.js";
+export { cleanEvent, eventWhen, icsFile, occurrences, parseRule, readEventForm } from "../../src/posts/calendar.js";
+export { pollTrouble } from "../../src/posts/polls.js";
+export { fetchAnswer } from "../../src/signed/sites.js";
+export { keepFrom } from "../../src/copies/copies.js";
+export { friendSource } from "../../src/copies/sources.js";
+export { friendItems } from "../../src/friends/friendcopies.js";
+export { friendItemCard, friendItemPage } from "../../src/views/items.js";
+export { thread } from "../../src/posts/itemlist.js";
+export { ensureSchema } from "../../src/base/migrate.js";
+export { local } from "../../src/base/sqlite.js";

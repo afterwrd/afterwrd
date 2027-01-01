@@ -12,6 +12,9 @@ const URL_RE = /https?:\/\/[^\s<>"]+/g;
 
 export const EMOJI = { Like: "👍", Love: "❤️", Haha: "😆", Wow: "😮", Sad: "😢", Angry: "😠", Care: "🤗" };
 
+/** Whether `ts` is a time a calendar has: another site may send any whole number (security review 2027-01 R5). */
+const drawable = (ts) => Boolean(ts) && !Number.isNaN(new Date(ts * 1000).getTime());
+
 /** @returns {{ year: number, month: number, day: number, hour: number, minute: number, weekday: number }} */
 function local(ts) {
   const p = Object.fromEntries(LONDON.formatToParts(new Date(ts * 1000)).map(({ type, value }) => [type, Number(value)]));
@@ -21,7 +24,7 @@ function local(ts) {
 const pad = (n) => String(n).padStart(2, "0");
 
 export function fmtDatetime(ts) {
-  if (!ts) return "";
+  if (!drawable(ts)) return "";
   const t = local(ts);
   return `${WEEKDAYS[t.weekday]} ${t.day} ${MONTHS[t.month - 1]} ${t.year}, ${pad(t.hour)}:${pad(t.minute)}`;
 }
@@ -36,7 +39,7 @@ export function fmtAgo(ts) {
 }
 
 export function fmtDate(ts) {
-  if (!ts) return "";
+  if (!drawable(ts)) return "";
   const t = local(ts);
   return `${t.day} ${MONTHS[t.month - 1]} ${t.year}`;
 }
@@ -47,14 +50,14 @@ export const when = (seconds) => new Date(seconds * 1000).toLocaleString("en-GB"
 export const shortDay = (seconds) => new Date(seconds * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" });
 
 export function fmtMonth(ts) {
-  if (!ts) return "";
+  if (!drawable(ts)) return "";
   const t = local(ts);
   return `${FULL_MONTHS[t.month - 1]} ${t.year}`;
 }
 
 /** '3 – 9 Aug 2015', '28 Jul – 9 Aug 2015' or '2014 – 2016'. */
 export function dateRange(start, end) {
-  if (!start) return "";
+  if (!drawable(start) || !drawable(end || start)) return "";
   const a = local(start);
   const b = local(end || start);
   const dm = (t) => `${t.day} ${MONTHS[t.month - 1]}`;
@@ -73,7 +76,7 @@ export function dateRange(start, end) {
  * @param {{ name: string }[]} [mentions]
  */
 export function linkify(text, mentions = []) {
-  if (!text) return "";
+  if (typeof text !== "string" || !text) return ""; // (words that aren't text, kept before sites refused them, are none)
   const names = [...new Set((mentions ?? []).map((m) => m?.name).filter((n) => typeof n === "string" && n))]
     .sort((a, b) => b.length - a.length); // the longest first, so "@Ann Example" wins over "@Ann"
   const said = names.length

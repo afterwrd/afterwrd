@@ -136,7 +136,7 @@ export async function albumsOf(env, group) {
   return {
     photos: count(data?.photos),
     albums: (Array.isArray(data?.albums) ? data.albums.slice(0, MAX_ALBUMS) : [])
-      .filter((a) => ALBUM_RE.test(a?.id ?? "") && text(a?.name, MAX_ALBUM_TITLE)?.trim())
+      .filter((a) => text(a?.id, 16) && ALBUM_RE.test(a.id) && text(a?.name, MAX_ALBUM_TITLE)?.trim())
       .map((a) => ({ id: a.id, name: a.name.trim(), by: idOrNull(a.by), photos: count(a.photos),
         // Only a link to the group's own files: anything else isn't shown.
         cover: typeof a.cover === "string" && a.cover.startsWith(files) && a.cover.length < 300 ? a.cover : null })),

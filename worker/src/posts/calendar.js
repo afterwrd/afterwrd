@@ -78,7 +78,7 @@ function readTime(value) {
   return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? { hour: Number(m[1]), minute: Number(m[2]) } : null;
 }
 
-const clean = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const clean = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max).trim() : "");
 
 /** Checks an event's times and length; returns an error message, or null. */
 function trouble({ starts_at, ends_at, all_day }) {

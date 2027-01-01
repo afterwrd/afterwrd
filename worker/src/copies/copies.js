@@ -15,6 +15,7 @@ import { eventShown, pollShown } from "../posts/itemkinds.js";
 import { pollTrouble } from "../posts/polls.js";
 import { ANSWERS, cleanEvent, hasDate, MAX_REPEAT_DAYS } from "../posts/calendar.js";
 import { idOrNull, isId, now } from "../base/util.js";
+import { TAKEN_AHEAD } from "../base/limits.js";
 
 // What one friend's or group's site can make this one keep (security review 2026-11 H3, M6; 2026-12 E2): so many
 // copies a day (pulls and new-post notes together, a group's counted the same way), and their newest KEEP posts (with
@@ -27,8 +28,6 @@ const KEEP = { friend: 200, group: 50 };
 // keep any number, dated years ahead (security review 2026-12 D3, E2).
 const UPCOMING = 100;
 const HORIZON = 366 * 86400;
-// A host's "taken at" no later than this ahead of now: Home and Events sort by it (security review 2026-12 D2).
-const TAKEN_AHEAD = 86400;
 /** Likes as a group's site says them (likes.js): {count, people}, tidied, or null. */
 export const cleanLikes = (l) => (l && Number.isSafeInteger(l.count) && l.count >= 0 && Array.isArray(l.people)
   ? { count: Math.min(l.count, 1e6), people: l.people.filter(isId).slice(0, 200) } : null);
@@ -262,7 +261,7 @@ async function signedNow(env, got, item, delegations, { host, rules, site }) {
   const entries = [{ n: 1, fp: got.fp, taken: Number(item.taken), sent: item.sent }];
   // The newest 60: an event's latest change is the whole event as it is now (an owner's changes aren't capped).
   for (const x of Array.isArray(item.records) ? item.records.slice(-60) : []) {
-    if (!Number.isSafeInteger(x?.taken)) continue;
+    if (!Number.isSafeInteger(x?.taken) || x.taken > now() + TAKEN_AHEAD) continue;
     const r = await checkRecord(x.sent, { ...lookupsWith(env, delegations), at: x.taken });
     if (!r || r.record.item !== item.id || r.record.host !== host) continue;
     // One date of a repeating event called off (from that date's list): by the event's writer too.
@@ -277,10 +276,12 @@ async function signedNow(env, got, item, delegations, { host, rules, site }) {
   // are exactly its own links to those files: they end up in pages (a thumbnail even in style="…").
   const links = new Map((Array.isArray(item.content?.photos) ? item.content.photos : []).map((p) => [p?.item, p]));
   const photos = (Array.isArray(now_.photos) ? now_.photos : []).flatMap((p) => {
+    if (!p || typeof p !== "object") return [];
     const l = links.get(p.item);
     const src = l && l.hash === p.hash && l.thumb_hash === p.thumb_hash && signedLink(site, l.src, p.hash);
     const thumbSrc = src && signedLink(site, l.thumbSrc, p.thumb_hash);
-    return thumbSrc ? [{ ...p, src, thumbSrc }] : [];
+    const size = (n) => (Number.isFinite(n) && n > 0 ? n : null);
+    return thumbSrc ? [{ ...p, width: size(p.width), height: size(p.height), src, thumbSrc }] : [];
   });
   return { content: { ...now_, photos }, earlier: worked.earlier ? JSON.parse(worked.earlier) : [], edited_at: worked.edited_at };
 }

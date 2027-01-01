@@ -22,6 +22,7 @@ import { compareThread } from "../friends/sentchecks.js";
 import { namesFor } from "../signed/names.js";
 import { peopleShown } from "../signed/names.js";
 import { now } from "../base/util.js";
+import { TAKEN_AHEAD } from "../base/limits.js";
 import { ownHost } from "../owner/owner.js";
 import { attempt } from "../base/errors.js";
 
@@ -72,7 +73,7 @@ export async function readThread(env, from, src, id, { people = [] } = {}) {
   const postOwner = () => (copy ? String(copy.author) : String(data.owner ?? (src.kind === "friend" ? host : "")));
   const check = async (entries, from, kept = null) => checkList({ host, hostingKey: state.current.hosting, list: id,
     rules: await makeRules({ host, list: id, owner: postOwner(), ...(src.kind === "group" && { group: { owner, admin: (p) => admins.has(p) } }) })
-      .carryOn(kept ?? []), entries, signedHead: data.signedHead, from, lookups: lookupsWith(env, data.delegations) });
+      .carryOn(kept ?? []), entries, signedHead: data.signedHead, from, lookups: lookupsWith(env, data.delegations), latest: now() + TAKEN_AHEAD });
   // A removal by a group's admin says so, worked out from the owner's signed roles while they're at hand (and kept so).
   const flagged = (list) => (src.kind === "group"
     ? list.map((e) => (e.removedBy ? { ...e, removedByAdmin: Boolean(e.removedByAdmin || (e.removedBy !== owner && admins.has(e.removedBy))) } : e))

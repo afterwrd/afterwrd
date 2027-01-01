@@ -63,6 +63,9 @@ export const MAX_PINNED = 3;
 export const MAX_ALBUMS = 100;
 export const MAX_ALBUM_TITLE = 100;
 /** An album's id, as the group's site makes them. */
+/** Another site's "taken at", for a post, edit or comment, no later than this ahead of now: pages sort by it, and show it. */
+export const TAKEN_AHEAD = 86400;
+
 export const ALBUM_RE = /^[A-Za-z0-9_-]{16}$/;
 
 /**

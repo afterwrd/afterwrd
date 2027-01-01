@@ -242,6 +242,8 @@ await ann.type("article.from-friend .say textarea", "Looks great, Bob!");
 await ann.evaluate(() => { window.samePage = true; });
 await Promise.all([settled(ann), ann.click("article.from-friend .say button")]);
 check("…sent without a new page (Home isn't loaded again)", await ann.evaluate(() => window.samePage === true));
+// Read from her copy, before any page of hers asks Bob's site again (Home draws the count first, and asks after).
+check("…and it's counted on her copy of the post at once", siteSql(stateA, `SELECT comments FROM copies WHERE id = '${bobPostId}'`)[0]?.comments === 1);
 annFeed = await feedCards(ann);
 check("Ann's comment shows under Bob's post, deletable", annFeed[0].comments.length === 1 && annFeed[0].comments[0].name === "Ann Example"
   && annFeed[0].comments[0].canDelete, JSON.stringify(annFeed[0].comments));
@@ -361,6 +363,7 @@ check("…and with it put back, all's well again", !(await ann.$("article.from-f
 // Ann deletes her comment.
 await ann.click(`${annComment} .under details.more summary`);
 await Promise.all([settled(ann), ann.click(`${annComment} .under .delete`)]);
+check("her copy of the post counts one fewer at once", siteSql(stateA, `SELECT comments FROM copies WHERE id = '${bobPostId}'`)[0]?.comments === 1);
 check("Ann's comment deleted on Bob's site, its words gone, a marker left", (await threadOn(bob, `${B}/posts/${bobPostId}`)).comments.map((c) => c.text).join("|") === "Thanks Ann"
   && (await bob.$eval("article.card .comment.gone", (c) => c.textContent).catch(() => "")).includes("deleted")
   && !siteSql(stateB, `SELECT entries FROM list_pages WHERE list = '${bobPostId}'`)[0].entries.includes(wasContent));

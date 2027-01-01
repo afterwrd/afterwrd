@@ -1034,4 +1034,16 @@ let siteSchema = [];
   testLimits({ ALLOW_LOCAL_SITES: "1", TEST_LIMITS: `written=${was}` });
 }
 
+// An edit or comment "taken" far ahead of now (security review 2027-01 R5): no honest host has one.
+{
+  const far = new Host(ann);
+  await far.take((await makeRecord({ kind: "item", author: ann.id, host: ann.id }, { text: "x" }, ann.browser)).sent);
+  const taken = NOW + 10 * DAY;
+  await writeAndTake(bob, far, { kind: "comment" }, { text: "Hi" }, {}, taken);
+  const how = { host: ann.id, hostingKey: ann.state.current.hosting, list: far.list, signedHead: await far.signed(), lookups };
+  const rules = () => makeRules({ host: ann.id, list: far.list, owner: ann.id });
+  const answer = await checkList({ ...how, rules: await rules(), entries: structuredClone(far.entries), latest: NOW + DAY });
+  check("an entry dated far ahead stops a conversation there", far.entries.length === 2 && answer.problem === "unexpected" && answer.entries.length === 1, `${far.entries.length} ${answer.problem}`);
+}
+
 process.exit(failed ? 1 : 0);

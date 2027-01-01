@@ -413,5 +413,13 @@ let allowed = 0;
 for (let i = 0; i < 305; i++) if (await callerkeys.mayRefetch(r7, `someone-${i}`)) allowed++;
 check("…and the whole site fetches again at most 300 a day, however many people are named", allowed === 300, String(allowed));
 
+// --- a site that says 404 to its identity, then answers /_version for ever (security review 2027-01 R1) ----------------
+let read = 0;
+const streams = (body) => { globalThis.fetch = async () => body(); };
+streams(() => new Response(new ReadableStream({ pull(c) { read += 100_000; if (read > 20_000_000) c.close(); else c.enqueue(new Uint8Array(100_000).fill(32)); } })));
+check("a /_version that never stops isn't afterwrd, and isn't read past its limit", !(await identities.answersAsAfterwrd(reader(), "https://ivy.example")) && read < 1_000_000, String(read));
+streams(() => Response.json({ id: null }));
+check("…and an ordinary one still is", await identities.answersAsAfterwrd(reader(), "https://ivy.example"));
+
 console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

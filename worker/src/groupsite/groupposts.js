@@ -40,7 +40,7 @@ import { eventTrouble } from "../posts/itemkinds.js";
 import { pollTrouble } from "../posts/polls.js";
 import { deleteWithPhotos, guestsFor, itemGone } from "../posts/items.js";
 import { keepKnown, lookupsFor, withDelegation } from "../signed/delegations.js";
-import { kindPlan, takeRefusalSaid, wordsRefused } from "../posts/itemkinds.js";
+import { kindPlan, notWords, takeRefusalSaid, wordsRefused } from "../posts/itemkinds.js";
 import { refreshDate, refreshItem, sentRecord } from "../posts/itemlist.js";
 import { ALBUM_RE, MAX_GROUP_PHOTOS, rateWindow } from "../base/limits.js";
 import { dateList } from "../signed/lists.js";
@@ -296,7 +296,9 @@ function postTrouble(self, member, post, photos, files, labels) {
   if (post.content.labels !== undefined && (!labelsOk(post.content.labels) || post.content.labels.some((l) => !labels.includes(l)))) {
     return "Use the group's own labels.";
   }
-  const text = typeof post.content.text === "string" ? post.content.text : "";
+  const odd = notWords(post.content);
+  if (odd) return odd;
+  const text = post.content.text ?? "";
   if (text !== cleanText(text)) return "That post's words aren't as written.";
   if (text.length > MAX_GROUP_TEXT) return `Posts can be up to ${MAX_GROUP_TEXT} characters.`;
   const listed = Array.isArray(post.content.photos) ? post.content.photos : [];
@@ -507,7 +509,7 @@ async function memberRecord(env, url, self, member, body, { shut = false } = {})
   const now_ = JSON.parse(String(item.content));
   if (content !== undefined) {
     const text = typeof content?.text === "string" ? content.text : "";
-    const refused = wordsRefused(now_, record, id, text, { maxPost: MAX_GROUP_TEXT });
+    const refused = wordsRefused(now_, record, id, content, { maxPost: MAX_GROUP_TEXT });
     if (refused) return { error: refused, status: 400 };
     if (record.kind === "comment" || record.kind === "edit") {
       const wrong = await groupMentionsWrong(env, got, text, self);

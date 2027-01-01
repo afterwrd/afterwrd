@@ -56,7 +56,8 @@ const MAX_RECORD = 4096;
 export const MAX_CONTENT = 16 * 1024;
 /** The most people a post or comment may mention: every site checks this, so it changes only with the protocol. */
 const MAX_MENTIONS = 10;
-const ID_RE = /^[A-Za-z0-9_-]{43}$/;
+/** Text that is exactly an id: a list or object holding one would pass as it, or throw, if only the pattern were tried. */
+const ID_RE = { test: (/** @type {unknown} */ v) => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v) };
 
 /** The salted fingerprint of `content` (bytes) with `salt` (bytes). */
 const bodyOf = async (salt, content) => fingerprint(concat(salt, content));

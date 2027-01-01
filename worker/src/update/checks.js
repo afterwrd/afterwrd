@@ -22,7 +22,7 @@ import pkg from "../../package.json";
 import { FIX_SETTLED_SECONDS } from "./autostate.js";
 import { cloudflareReader } from "./cloudflareapi.js";
 import { D1_BINDING, SITE_BINDINGS, SITE_SECRETS } from "./deploy.js";
-import { siteOrigin } from "../signed/sites.js";
+import { readLimited, siteOrigin } from "../signed/sites.js";
 import { isLaterVersion } from "../base/version.js";
 import { isPublicStatic } from "../base/static.js";
 import { now, sha256Hex } from "../base/util.js";
@@ -32,6 +32,10 @@ const REPO = pkg.afterwrd.releases;
 const WORKERS_DEV = /^[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/;
 // The release the bundled code says it is (its package.json, as esbuild writes it in). Not version.js's VERSION_RE.
 const BUNDLED_VERSION_RE = /name: "afterwrd-worker",\s*version: "(\d+\.\d+\.\d+)"/;
+// How long the site checked has to answer: what it says it is, and all of its files together. A site that never finishes
+// answering mustn't hold up the check, and so the friends after it (security review 2027-01 R2).
+const SITE_MS = 8000;
+const FILES_MS = 30_000;
 const OTHER_WORKERS = 8; // other Workers looked at (two calls each, within the free plan's 50 a request)
 // The bindings afterwrd gives a personal site, and the secrets it may have (src/update/deploy.js: what a site is made with).
 const BINDINGS = [...SITE_BINDINGS, D1_BINDING];
@@ -253,7 +257,8 @@ async function readServing({ get, fetcher, site, script, signed, at, result, pro
   // Is this the Worker answering at the site's address? The site says which uploaded version it is (/_version);
   // Cloudflare says which version of this Worker is serving. A Worker of the same name in another account, or one
   // in an account that isn't the one at that address, won't match.
-  const said = await fetcher(`${site}/_version`, { redirect: "manual" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const said = await fetcher(`${site}/_version`, { redirect: "manual", signal: AbortSignal.timeout(SITE_MS) })
+    .then(async (r) => (r.ok ? JSON.parse(await readLimited(r, 1000)) : null)).catch(() => null);
   const detail = (await get(`${at}/versions/${encodeURIComponent(serving[0].version_id)}`)) ?? {};
   result.liveVersion = text(serving[0].version_id, 64);
   // Cloudflare hands over the newest upload's code, which needn't be what's serving (an upload can sit there unused
@@ -370,8 +375,9 @@ export async function siteFiles(site, manifest, fetcher = fetch, most = 25) {
     && !p.startsWith("/static/fonts/") && !isPublicStatic(p));
   const direct = [];
   let unread = 0; // couldn't be asked (out of calls, or the site away): not a pass
+  const signal = AbortSignal.timeout(FILES_MS); // once it's up, the rest count as unread
   for (const path of paths.slice(0, most)) {
-    const response = await fetcher(site + path, { method: "HEAD", redirect: "manual" }).catch(() => null);
+    const response = await fetcher(site + path, { method: "HEAD", redirect: "manual", signal }).catch(() => null);
     if (!response) unread++;
     else if (response.status === 200) direct.push(path);
   }

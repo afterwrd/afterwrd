@@ -6,7 +6,7 @@
 // sign another version of any document from its time, long after it was removed, so a fork proves nothing against the
 // owner (security review 2026-12 A4).
 import { forked, moveOf, groupOwnerOf, parseIdentity, readIdentity } from "./identitychain.js";
-import { readBytesLimited, siteOrigin } from "./sites.js";
+import { readBytesLimited, readLimited, siteOrigin } from "./sites.js";
 import { b64url, decode, fingerprintOf, fromB64url } from "../../public/static/signed.js";
 import { now } from "../base/util.js";
 import { later } from "../base/later.js";
@@ -269,8 +269,7 @@ export async function answersAsAfterwrd(env, origin) {
   if (!site) return false;
   const response = await fetch(`${site}/_version`, { redirect: "manual", signal: AbortSignal.timeout(FETCH_MS) }).catch(() => null);
   if (!response?.ok) return false;
-  const text = await response.text().catch(() => "");
-  if (text.length > 1000) return false;
+  const text = await readLimited(response, 1000).catch(() => ""); // no more than that is ever read
   try {
     const data = JSON.parse(text);
     return Boolean(data) && typeof data === "object" && !Array.isArray(data) && "id" in data;

@@ -76,7 +76,7 @@ export function edited(item) {
   if (!earlier.length) return html`<span class="edited" title="${fmtDatetime(item.edited_at)}">Edited</span>`;
   return html`<details class="edited"><summary title="${fmtDatetime(item.edited_at)}">Edited</summary>
   <ol class="versions">${earlier.map((v) => html`<li><span class="meta">Until ${fmtDatetime(v.replaced_at)}</span>
-    <span class="was">${v.text ? linkify(v.text) : html`<em>(no words)</em>`}</span></li>`)}</ol>
+    <span class="was">${linkify(v.text) || html`<em>(no words)</em>`}</span></li>`)}</ol>
 </details>`;
 }
 
