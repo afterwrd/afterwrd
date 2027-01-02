@@ -114,7 +114,7 @@ async function noteFailure(env, from, connection, error) {
  */
 async function learnFromFirstPage(env, connection, person, data, { chainLength, again }) {
   if (Number.isSafeInteger(data.identity) && data.identity > chainLength) await fetchIdentity(env, String(connection.origin)).catch(() => null);
-  if (!again) await attempt(env, "Checking what a friend says is mine", compareMine(env, { connection }, data.mine));
+  if (!again) await attempt(env, "Checking what a friend says is mine", compareMine(env, { connection }, person, data.mine));
   if (!data.profile && !data.birthday) return;
   const state = await identityState(env, person);
   const named = state && data.profile && (await checkProfile(data.profile, state));

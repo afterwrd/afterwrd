@@ -61,7 +61,8 @@ export function mediaStore(env, hash) {
   return {
     has: (hashes) => stub.has(key, hashes),
     keepOnly: (hashes) => stub.keepOnly(key, hashes),
-    remove: (hashes) => stub.remove(key, hashes),
+    mark: () => stub.mark(key),
+    remove: (hashes, mark) => stub.remove(key, hashes, mark),
     fetch: (request) => {
       const keyed = new Request(request);
       keyed.headers.set("Afterwrd-Key", key);

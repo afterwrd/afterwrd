@@ -36,10 +36,15 @@ export async function autoState(db) {
  * @param {D1Database} db @param {{ seq: number, hash: string }} list @param {any} state
  */
 export async function listForward(db, list, state) {
-  const seen = state.listSeq ?? 0;
-  if (list.seq < seen || (list.seq === seen && state.listHash && state.listHash !== list.hash)) return false;
-  if (list.seq > seen || state.listHash !== list.hash) await saveState(db, { listSeq: list.seq, listHash: list.hash });
-  return true;
+  if (state.listSeq === list.seq && state.listHash === list.hash && (await autoState(db)).listSeq === list.seq) return true;
+  // Compared with what's kept now, in the statement that changes it: `state` was read a while ago, and another run may
+  // have seen a newer list since.
+  const took = await db.prepare(`INSERT INTO settings (key, value) VALUES (?1, json_patch('{}', ?2))
+    ON CONFLICT(key) DO UPDATE SET value = json_patch(settings.value, ?2)
+    WHERE COALESCE(json_extract(settings.value, '$.listSeq'), 0) < ?3 OR (json_extract(settings.value, '$.listSeq') = ?3
+      AND COALESCE(json_extract(settings.value, '$.listHash'), ?4) = ?4)`)
+    .bind(SETTINGS_KEY, JSON.stringify({ listSeq: list.seq, listHash: list.hash }), list.seq, list.hash).run();
+  return Boolean(took.meta.changes);
 }
 
 // Merged in one statement (JSON merge patch: a null removes that field), so writes from a run, its steps and the

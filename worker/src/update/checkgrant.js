@@ -241,6 +241,10 @@ const LASTING = (c) => `EXISTS (SELECT 1 FROM json_each(${c}problems) WHERE valu
 const PASSED_SINCE = `EXISTS (SELECT 1 FROM checked p WHERE p.problems IS NULL AND p.checked_at > c.checked_at
   AND (p.connection_id = c.connection_id OR p.connection_id IS NULL))`;
 const AWAY = (key) => `COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = '${key}'), 0)`;
+// Which findings (not uploads) have been put away: their ids, as a JSON list. Before 3.3.4 it was one number, the newest.
+const PUT_AWAY = `(SELECT CASE WHEN json_type(value) = 'array' THEN value END FROM settings WHERE key = 'check_failure_away')`;
+const STILL_OUT = (c) => `(CASE WHEN ${PUT_AWAY} IS NULL THEN ${c}id > ${AWAY("check_failure_away")}
+  ELSE ${c}id NOT IN (SELECT value FROM json_each(${PUT_AWAY})) END)`;
 
 /**
  * Keeps the newest ten checks of this site (passes and findings); always the newest that found an upload; and each
@@ -265,7 +269,7 @@ export async function lastFailure(db) {
   const row = await db.prepare(`SELECT id, name, version, checked_at, problems, ${LASTING("c.")} AS lasting, ${PASSED_SINCE} AS passed
     FROM checked c WHERE problems IS NOT NULL
     AND (CASE WHEN ${LASTING("c.")} THEN c.id > ${AWAY("check_upload_away")}
-      ELSE NOT ${PASSED_SINCE} AND c.id > ${AWAY("check_failure_away")} END)
+      ELSE NOT ${PASSED_SINCE} AND ${STILL_OUT("c.")} END)
     ORDER BY id DESC LIMIT 1`).first();
   return row ? { ...row, problems: JSON.parse(String(row.problems)).map((code) => TOLD[code]).filter(Boolean), stale: Boolean(row.version) && row.version !== pkg.version,
     lasting: Boolean(row.lasting), passed: Boolean(row.passed) } : null;
@@ -273,12 +277,17 @@ export async function lastFailure(db) {
 
 /**
  * "Put it away" on Home's note of a friend's check: of an older afterwrd, or one that found an upload, once a check since
- * has passed. A current finding stays until a check passes. An upload's note has its own setting, so putting away
- * another note never hides one.
+ * has passed. A current finding stays until a check passes. It puts away that friend's findings up to this one, never
+ * another friend's; and an upload's note has its own setting, so putting away another note never hides one.
  */
 export async function failureAway(db, id) {
   const last = await lastFailure(db);
   if (!last || last.id !== id || !(last.stale || (last.lasting && last.passed))) return false;
-  await setSetting(db, last.lasting ? SETTING.checkUploadAway : SETTING.checkFailureAway, String(id)).run();
+  if (last.lasting) await setSetting(db, SETTING.checkUploadAway, String(id)).run();
+  else {
+    const { results } = await db.prepare(`SELECT c.id FROM checked c WHERE c.problems IS NOT NULL AND (NOT ${STILL_OUT("c.")}
+      OR (c.id <= ?1 AND c.connection_id IS (SELECT connection_id FROM checked WHERE id = ?1)))`).bind(id).all();
+    await setSetting(db, SETTING.checkFailureAway, JSON.stringify(results.map((r) => Number(r.id)))).run();
+  }
   return true;
 }

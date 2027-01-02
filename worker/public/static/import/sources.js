@@ -1,6 +1,8 @@
 // Read access to a Facebook export, from the zip file(s) Facebook gives you or an unzipped folder, in the shape
 // ingest.js expects: paths relative to the export's top folder.
 /* global zip */
+import { MAX_FILE } from "./schema.js";
+import { MAX_TEXT, textReader, unzipped, unzippedStart } from "./unzip.js";
 
 export async function zipSource(files) {
   zip.configure({ useWebWorkers: false }); // Facebook stores files uncompressed, so there's little to unpack
@@ -11,19 +13,23 @@ export async function zipSource(files) {
       if (!entry.directory) entries.set(entry.filename, entry);
     }
   }
+  const text = textReader();
   return wrap(entries, {
     size: (entry) => entry.uncompressedSize,
-    text: (entry) => entry.getData(new zip.TextWriter("utf-8")),
-    blob: (entry, type) => entry.getData(new zip.BlobWriter(type)),
+    text: async (entry) => text(await unzipped(entry, MAX_TEXT), entry.filename),
+    blob: (entry, type) => unzipped(entry, MAX_FILE, type),
+    head: unzippedStart,
   });
 }
 
 export function folderSource(fileList) {
   const entries = new Map([...fileList].map((file) => [file.webkitRelativePath || file.name, file]));
+  const text = textReader();
   return wrap(entries, {
     size: (file) => file.size,
-    text: (file) => file.text(),
+    text: (file) => text(file, file.name),
     blob: async (file, type) => (type ? file.slice(0, file.size, type) : file),
+    head: async (file, n) => new Uint8Array(await file.slice(0, n).arrayBuffer()),
   });
 }
 
@@ -45,6 +51,6 @@ function wrap(entries, io) {
     size: (path) => io.size(files.get(path)),
     text: (path) => io.text(files.get(path)),
     blob: (path, type) => io.blob(files.get(path), type),
-    head: async (path, n) => new Uint8Array(await (await io.blob(files.get(path))).slice(0, n).arrayBuffer()),
+    head: (path, n) => io.head(files.get(path), n),
   };
 }

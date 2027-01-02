@@ -873,7 +873,9 @@ that site's `/.well-known/afterwrd` has the same document at the same place, amo
 its cancel. It reads the chain again with that, which may confirm the next change, and so on (at most three sites
 asked, four changes, in one go). If that site doesn't answer as an afterwrd site at all (a 404 there, and no
 `/_version`: deleted after a move), the site the reader fetched from is asked instead, but only if the chain ends at
-that address. A site that can't be reached is asked again later.
+that address; and, for someone the reader already knew, only once the change has waited there 30 days (since 3.3.4:
+that site speaks only for whoever signed the move, perhaps with a recovery code since replaced). A site that can't be
+reached is asked again later.
 
 A reader asks when it fetches an identity anyway (a friend's site says its identity is longer, a group's member says
 theirs has changed, a signed call doesn't check), and also whenever it reads an identity with a change pending past its
@@ -1124,7 +1126,7 @@ any old passkey, or the recovery key, can cancel it.
 | Old site | after it signs | Keeps serving the whole chain. Its own signed calls name the old address until the move takes effect there. |
 | Old site | once in effect | Answers friends' signed calls `410 {"error":"Moved.","moved":"<to>"}`, and refuses further identity changes ("change your identity there"). Answers `POST /_p/moved` (below) from the new site. |
 | A friend's site | on any sign of a change (the chain length in `/_p/items`, or a 410) | Fetches the identity again from the old address. The fetch "fails" there (the document in effect no longer names it), but the chain is learnt, and with it where the person is moving and when. |
-| A friend's site | once in effect there | Calls the person at the new address, and takes their calls from it. Before then, a call from the new address gets `409 {"error":"Not moved here yet.","moving":true}`, which means "later", not "no". |
+| A friend's site | once in effect there | Calls the person at the new address, and takes their calls from it. Before then, a call from the new address gets `409 {"error":"Not moved here yet.","moving":true}`, which means "later", not "no" (since 3.3.4, only if it's signed with the new site's hosting key, as the move names it: anyone else gets 401). |
 | A group they're in | when told, and once in effect there | As a friend's site, told at once by the old site (`POST /_group/member/identity`, 10.5); until then their calls from the new address get 401. |
 
 Each reader switches once the old site says the move has taken effect there (4.6, "Confirming"), which it asks after its
@@ -1962,7 +1964,8 @@ no longer a friend. The host serves the file from its store under its hash, with
 item. The second is a `change` on the post whose content is `{"photos": [...]}`, listing the photos left in their
 order. The host checks that this list is exactly the post's current photo item ids with that one taken out. It refuses
 if that would leave a post with no photos and no words. A group's site refuses to delete a single photo: the whole
-post has to go.
+post has to go. A reader takes such a change only as taking photos out: it keeps the photos already in the post that the
+list names, as the post first had them, and ignores anything else in it (since 3.3.4).
 
 **Seeing a photo.** A friend may see a photo item, and read its list, exactly when they may see the post it is in.
 
@@ -2095,7 +2098,9 @@ way: an `edit` of an event is refused. The host refuses a change in these cases:
 
 A change that also changes who is invited carries a new `audience` (7.7). `cancelled: true` calls the event off for
 good. A change to an event that is off is refused. Readers show the host's taken time of that change as
-`cancelled_at`.
+`cancelled_at`. A reader keeps the `seen.n` of the last change it applied, and ignores one with a lower `seen.n`, or any
+that would bring back an event called off (since 3.3.4): an old change is still genuinely signed, and its host could send
+it again.
 
 Source: `src/posts/calendar.js` `cleanEvent`, `parseEvent`, `validZone`, `finishedAt`, `eventChanged`; `src/posts/itemkinds.js`
 `eventTrouble`, `workOut`, `eventShown`, `CHANGE_SECONDS`; `src/posts/items.js` `checkNewPost`, `createItem`, `kindPlan`,
@@ -3758,7 +3763,8 @@ A member's site checks it like this. The group's identity must be known (or fetc
 identity's `owner`. Otherwise it checks the list as section 6 `checkList` does, with the members-list rules, the
 group's current hosting key, and `owner` equal to the group identity's `owner`; any problem refuses the whole list. A
 site that has checked the list before asks only for what's after where it got to, and goes on from the rules as they
-stood. If what comes back doesn't follow on, it reads the list whole again. Replies to the members calls may be up to
+stood. If what comes back doesn't follow on, it reads the list whole again. That whole list must still hold the last entry it checked before, at the
+same place (since 3.3.4), or it's refused: an older list would bring back someone since removed. Replies to the members calls may be up to
 8 MB (others, 2 MB): a whole list at 1,000 members is about 4.6 MB.
 
 Source: `src/groupsite/groups.js` `groupObject`, `groupMembers`; `src/groupsite/groupmembers.js` `signedMembers`; `src/groups/groupjoin.js`

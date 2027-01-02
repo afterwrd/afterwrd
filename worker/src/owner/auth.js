@@ -91,7 +91,7 @@ async function setup(request, env, url, body) {
   if (!name) return json({ error: "Give your name." }, 400);
   let owner = await env.DB.prepare("SELECT id FROM users LIMIT 1").first();
   if (owner) {
-    await env.DB.prepare("UPDATE users SET name = ? WHERE id = ?").bind(name, owner.id).run();
+    await env.DB.prepare("UPDATE users SET name = ?, created_at = ? WHERE id = ?").bind(name, now(), owner.id).run();
   } else {
     // Only creates the owner while there's still no one, so two setups racing can't both succeed.
     owner = await env.DB.prepare(`INSERT INTO users (name, created_at)

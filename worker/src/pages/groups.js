@@ -23,7 +23,7 @@ import { linkInfo } from "../groups/groupjoin.js";
 
 /** The owner's groups, with comments waiting in each. (What's coming up in them is on Events.) */
 export async function groupsIndex(ctx) {
-  const list = await all(ctx.db, `SELECT g.*, (SELECT COUNT(*) FROM notices n WHERE n.group_id = g.id AND n.created_at > ?) AS notes
+  const list = await all(ctx.db, `SELECT g.*, (SELECT COUNT(*) FROM notices n WHERE n.group_id = g.id AND n.dismissed_at IS NULL AND n.created_at > ?) AS notes
     FROM groups g WHERE ${groupJoinedSql("g")} ORDER BY g.name COLLATE NOCASE`, [ctx.user.activity_seen_at ?? 0]);
   // Groups whose Worker this site made, but which it didn't finish claiming.
   const unfinished = await all(ctx.db, "SELECT id, name, origin FROM groups WHERE joined_at IS NULL AND script != '' ORDER BY created_at");

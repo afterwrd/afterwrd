@@ -3,6 +3,7 @@
 // account), check, assets, files, deploy, ready; for putting a site back as released (/repair), sites, repaircheck, assets, files, repair, ready; and finish, which index.js
 // answers itself (it drops the token). What either installs is the newest release signed with afterwrd's own key.
 import pkg from "../package.json";
+import published from "../../signatures/index.json";
 import { assetsSession, databaseToKeep, deployVersion, FILES_AT_ONCE, GROUP_SECRETS, loadRelease, SITE_SECRETS,
   turnOnAddress, uploadBucket, workerAt, workerKind, workerSettings } from "../src/update/deploy.js";
 import { signedList } from "../src/update/releases.js";
@@ -212,10 +213,18 @@ async function latestVersion(here) {
   return (await newestSigned(here)).version;
 }
 
+// The newest list of releases this installer has seen, so an older one (still genuinely signed) can't bring back a release
+// since withdrawn: at least the one it was deployed with, as it keeps nothing of its own.
+let seenSeq = published.seq;
+
 /** The newest release in the signed list: {version, manifestSha256}. */
 export async function newestSigned(here) {
   const list = await signedList(here.env, here.url.origin);
   if (!list) throw new Error("Couldn't read the list of afterwrd's signed releases. Try again in a minute.");
+  if (!here.testing) {
+    if (list.seq < seenSeq) throw new Error("The list of afterwrd's signed releases is an old one, so nothing was installed. Try again in a few minutes.");
+    seenSeq = list.seq;
+  }
   let best = null;
   for (const [version, entry] of list.releases) if (VERSION_RE.test(version) && (!best || isLaterVersion(version, best.version))) best = { version, ...entry };
   if (!best) throw new Error("There's no signed afterwrd release to install yet.");

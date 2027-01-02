@@ -1,7 +1,7 @@
 // What notes from a friend's site (notes.js) and from a group's (groups/groupnotesin.js) do alike once they're checked:
 // a post gone, and an event changed or called off. Each side checks its note first, and who may do what (a friend's
 // own post; in a group, whoever added it, the owner, or an admin), in its own file; what follows is the same.
-import { forgetCopy } from "./copies.js";
+import { changeIsNew, forgetCopy } from "./copies.js";
 import { eventWords, tellAboutEvent } from "./notices.js";
 import { cleanEvent, eventChanged, hasDate } from "../posts/calendar.js";
 import { isId, json } from "../base/util.js";
@@ -52,10 +52,13 @@ export async function applyEventChange(ctx, src, { copy, got, entry, actor }) {
   const calloff = got.record.kind === "calloff";
   const event = !was.event ? null : calloff ? { ...was.event, cancelled: true } : cleanEvent(got.content?.event, { repeats: Boolean(was.event.rrule) });
   if (!event || Boolean(event.rrule) !== Boolean(was.event.rrule)) return json({ error: "That isn't a change to an event." }, 400);
+  // One the copy here is already past: an old change, still genuinely signed, mustn't undo a newer one.
+  const seen = Number(got.record.seen?.n) || 0;
+  if (!changeIsNew(was, { seen, cancelled: Boolean(event.cancelled) })) return json({ ok: true }, 202);
   const { cancelled_at: _at, skipped: _skipped, ...plain } = event;
   const cancelled = Boolean(event.cancelled) && !was.event.cancelled;
   const moved = eventChanged(was.event, plain);
-  const now_ = { ...was, event: { ...plain, ...(event.cancelled ? { cancelled_at: was.event.cancelled_at ?? entry.taken } : {}),
+  const now_ = { ...was, event_seen: seen, event: { ...plain, ...(event.cancelled ? { cancelled_at: was.event.cancelled_at ?? entry.taken } : {}),
     ...(plain.rrule && was.event.skipped?.length ? { skipped: was.event.skipped.filter((d) => hasDate(plain, d)) } : {}) },
     ...(!calloff && typeof got.content.text === "string" ? { text: got.content.text.slice(0, 5000) } : {}) };
   await env.DB.prepare(`UPDATE copies SET content = ?, changed_at = ? WHERE id = ? AND ${src.column} = ?`).bind(JSON.stringify(now_), entry.taken, id, src.id).run();

@@ -1,6 +1,7 @@
 // The import page: read the export here, then upload the chosen sections to this site (src/move/importer.js).
 // Files go first (the slow part, and skipped when already stored), then the rows, then one swap so visitors
 // never see a half-finished import.
+import { withoutPlace } from "./place.js";
 import { ingest } from "./ingest.js";
 import { mediaType, photoInfo, sha256 } from "./images.js";
 import { ARCHIVE } from "./schema.js";
@@ -62,7 +63,7 @@ async function run() {
   if (!(await roomToGo("/check", rows, publish.media.length, "Bringing this in"))) return;
 
   step("Uploading photos and videos");
-  await uploadMedia(source, publish.media);
+  await uploadMedia(source, publish.media, { locations });
 
   step("Uploading posts, people and the rest");
   await api("/start", {});
@@ -80,12 +81,13 @@ async function run() {
 
 // Each file is fingerprinted (and photos measured and thumbnailed), then only files the site doesn't already
 // have are sent: re-importing the same archive uploads almost nothing.
-async function uploadMedia(source, media) {
+async function uploadMedia(source, media, { locations }) {
   const totalBytes = media.reduce((n, m) => n + source.size(m.file), 0);
   const sent = new Set();
   let doneBytes = 0;
   let uploadedBytes = 0;
   let unreadable = 0;
+  let unlooked = 0;
   for (let i = 0; i < media.length; i += FILE_BATCH) {
     const batch = media.slice(i, i + FILE_BATCH);
     const blobs = new Map();
@@ -97,7 +99,13 @@ async function uploadMedia(source, media) {
         note(`Left out ${m.path}: not a photo or video this site can show.`);
         return;
       }
-      const blob = await source.blob(m.file, m.type);
+      let blob = await source.blob(m.file, m.type);
+      // Without locations: not in the file itself either (place.js).
+      if (!locations) {
+        const placeless = await withoutPlace(blob, m.type);
+        blob = placeless.blob;
+        if (!placeless.looked) unlooked++;
+      }
       m.size = blob.size;
       m.hash = await sha256(blob);
       blobs.set(m.hash, blob);
@@ -124,5 +132,6 @@ async function uploadMedia(source, media) {
   }
   // Anything that couldn't be stored isn't published either.
   for (let i = media.length - 1; i >= 0; i--) if (media[i].skip) media.splice(i, 1);
+  if (unlooked) note(`${unlooked} photos or videos are of a kind that can't be checked for a location inside the file.`);
   if (unreadable) note(`${unreadable} photos couldn't be read for a thumbnail; they show full size instead.`);
 }

@@ -277,7 +277,7 @@ async function checkHost(env, from, me, host, where, rows) {
  */
 export async function compareThread(env, { where, host, list, entries, me, names = new Map(), askedAt = 0 }) {
   const db = env.DB;
-  const { results } = await db.prepare("SELECT * FROM sent WHERE item = ?").bind(list).all();
+  const { results } = await db.prepare("SELECT * FROM sent WHERE item = ? AND host = ?").bind(list, host).all(); // (never what another host has)
   const mine = new Map(results.map((r) => [String(r.fp), r]));
   for (const e of entries) {
     const row = mine.get(e.fp);
@@ -305,8 +305,8 @@ export async function compareThread(env, { where, host, list, entries, me, names
   }
 }
 
-/** Records by the owner a host says it took (a pull's `mine`), compared with what their site sent (T6). */
-export async function compareMine(env, where, mine) {
+/** Records by the owner `host` (a person id, or a group's) says it took (a pull's `mine`), compared with what their site sent (T6). */
+export async function compareMine(env, where, host, mine) {
   const records = (Array.isArray(mine?.records) ? mine.records : []).slice(0, 200)
     .filter((r) => isId(r?.fp) && typeof r.list === "string" && Number.isSafeInteger(r.taken));
   // By this site's own clock: the host's can't stretch or shorten the time a record of the owner's has to arrive in `sent`.
@@ -320,19 +320,20 @@ export async function compareMine(env, where, mine) {
   let told = 0;
   for (const r of settled) {
     if (known.has(r.fp) || told >= MAX_FORGED || !own) continue;
-    if (await signedAsOwner(env, own, r, mine.delegations)) { await forged(env, where, r.list, r.fp); told++; }
+    if (await signedAsOwner(env, own, host, r, mine.delegations)) { await forged(env, where, r.list, r.fp); told++; }
   }
 }
 
 /** Something signed as the owner that their site never sent: said on Home until they clear it. */
 const MAX_FORGED = 20; // "signed as you" notices from one pull
 
-/** Whether `r` ({fp, taken, sent: {record, sig}}) is a record signed as the owner (`own`), by a key their identity allowed. */
-async function signedAsOwner(env, own, r, delegations) {
+/** Whether `r` ({fp, taken, sent: {record, sig}}) is a record signed as the owner (`own`) for that
+ * list at `host`, by a key their identity allowed: one they wrote for somewhere else says nothing about this host. */
+async function signedAsOwner(env, own, host, r, delegations) {
   try {
     const bytes = typeof r.sent?.record === "string" ? fromB64url(r.sent.record) : null;
     const record = bytes && parseRecord(bytes);
-    if (!record || record.author !== own.person || (await fingerprintOf("record", bytes)) !== r.fp || typeof r.sent.sig !== "string") return false;
+    if (!record || record.author !== own.person || record.host !== host || listOf(record, r.fp) !== r.list || (await fingerprintOf("record", bytes)) !== r.fp || typeof r.sent.sig !== "string") return false;
     const d = (await heldDelegation(env.DB, record.key)) ?? delegations?.[record.key];
     const dBytes = typeof d?.bytes === "string" ? fromB64url(d.bytes) : null;
     if (!dBytes || (await checkDelegation(dBytes, d.proof, own.state, r.taken)) !== record.key) return false;

@@ -374,10 +374,21 @@ export function identityStatements(url, mi) {
     ["UPDATE connections SET approved_at = COALESCE(approved_at, connected_at, ?), connected_at = COALESCE(connected_at, ?)", now(), now()],
     ["DELETE FROM items WHERE id NOT IN (SELECT id FROM lists WHERE deleted_at IS NULL)"],
     ["DELETE FROM list_pages WHERE list NOT IN (SELECT id FROM lists WHERE deleted_at IS NULL)"],
-    ["DELETE FROM item_photos WHERE photo NOT IN (SELECT id FROM items) OR post NOT IN (SELECT id FROM items)"],
+    // Which post each photo is in decides who may see it: worked out from the posts as signed, never the download's word.
+    ["DELETE FROM item_photos"],
+    [`INSERT OR IGNORE INTO item_photos (photo, post, position) SELECT json_extract(p.value, '$.item'), i.id, p.key
+      FROM items i, json_each(i.content, '$.photos') p WHERE i.type = 'post' AND json_extract(p.value, '$.item') IN (SELECT id FROM items WHERE type = 'photo')`],
     ["DELETE FROM item_guests WHERE item NOT IN (SELECT id FROM items) OR connection_id NOT IN (SELECT id FROM connections)"],
+    // Each invitation opens the post to a connection: only ever the one of the person invited.
+    ["DELETE FROM item_guests WHERE NOT EXISTS (SELECT 1 FROM connections c WHERE c.id = item_guests.connection_id AND c.identity = item_guests.person)"],
     ["DELETE FROM item_uninvited WHERE item NOT IN (SELECT id FROM lists) OR connection_id NOT IN (SELECT id FROM connections)"],
-    ["UPDATE media SET item_id = NULL WHERE item_id IS NOT NULL AND item_id NOT IN (SELECT id FROM items)"],
+    // And which file is which photo's: the one whose fingerprint it signed.
+    [`UPDATE media SET item_id = NULL WHERE item_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM items i
+      WHERE i.id = media.item_id AND i.type = 'photo' AND json_extract(i.content, '$.hash') = media.hash)`],
+    [`UPDATE media SET item_id = (SELECT i.id FROM items i WHERE i.type = 'photo' AND json_extract(i.content, '$.hash') = media.hash
+        AND NOT EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id) ORDER BY i.id LIMIT 1)
+      WHERE source = 'afterwrd' AND item_id IS NULL AND hash IN (SELECT json_extract(i.content, '$.hash') FROM items i WHERE i.type = 'photo'
+        AND i.id NOT IN (SELECT item_id FROM media WHERE item_id IS NOT NULL))`],
   ];
 }
 

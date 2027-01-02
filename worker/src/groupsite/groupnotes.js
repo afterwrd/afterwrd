@@ -72,6 +72,7 @@ export async function groupNoteFor(env, note, member, shared = new Map()) {
   // Something raised with the admins (reports.js): to the owner and admins, saying only that, and whether it might be
   // illegal. What it is, and who raised it, they see on the group's Things to look at.
   if (note.kind === "report") {
+    if (member.role !== "owner" && member.role !== "admin") return null; // no longer one, since it was queued
     const row = await db.prepare("SELECT reason, handled_at FROM reports WHERE id = ?").bind(note.fp).first();
     return row && !row.handled_at ? { v: 2, kind: "report", id: note.fp, illegal: row.reason === "illegal" } : null;
   }

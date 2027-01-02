@@ -69,20 +69,21 @@ export async function reasonFor(env, origin, via) {
   // tries once more, a few seconds later).
   const cached = await db.prepare("SELECT * FROM group_member_cache WHERE group_id = ?").bind(group.id).first();
   const age = cached ? now() - cached.checked_at : Infinity;
-  if (age >= MEMBERS.refresh) later(attempt(env, "Refreshing a group's members", refreshMembers(env, group, cached)));
+  const asked = now() - Math.max(Number(cached?.asked_at ?? 0), Number(cached?.checked_at ?? 0));
+  if (asked >= MEMBERS.refresh) later(attempt(env, "Refreshing a group's members", refreshMembers(env, group, cached)));
   let listed = [];
   try { listed = JSON.parse(cached?.origins ?? "[]"); } catch {}
   return age < MEMBERS.trust && listed.includes(origin) ? { kind: "group", name: cached.name } : null;
 }
 
-/** Asks a group for its members again, for reasonFor; noted as asked even when it doesn't answer (kept as it was). */
+/** Asks a group for its members again, for reasonFor; noted as asked even when it doesn't answer (kept as it was, and no fresher). */
 async function refreshMembers(env, group, cached) {
   const db = env.DB;
-  await db.prepare(`INSERT INTO group_member_cache (group_id, name, origins, checked_at) VALUES (?, ?, ?, ?)
-    ON CONFLICT(group_id) DO UPDATE SET checked_at = excluded.checked_at`).bind(group.id, cached?.name ?? String(group.name ?? ""), cached?.origins ?? "[]", now()).run();
+  await db.prepare(`INSERT INTO group_member_cache (group_id, name, origins, checked_at, asked_at) VALUES (?, ?, ?, 0, ?)
+    ON CONFLICT(group_id) DO UPDATE SET asked_at = excluded.asked_at`).bind(group.id, cached?.name ?? String(group.name ?? ""), cached?.origins ?? "[]", now()).run();
   const { group: info, members } = await loadMembers(env, group);
   const origins = members.filter((m) => m.from && !m.waiting).map((m) => m.from);
-  await db.prepare("INSERT OR REPLACE INTO group_member_cache (group_id, name, origins, checked_at) VALUES (?, ?, ?, ?)")
+  await db.prepare("INSERT OR REPLACE INTO group_member_cache (group_id, name, origins, checked_at, asked_at) VALUES (?1, ?2, ?3, ?4, ?4)")
     .bind(group.id, info.name, JSON.stringify(origins), now()).run();
 }
 

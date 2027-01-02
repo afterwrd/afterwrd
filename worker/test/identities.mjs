@@ -311,6 +311,18 @@ served.set(ERIN2, { chain: moved, settled: 2 });
 gone.add(ERIN);
 st = await identities.fetchIdentity(reader(), ERIN2);
 check("a move whose old site has been deleted is confirmed by the site the chain ends at", st?.current.origin === ERIN2 && !st.pending);
+// Someone this reader knows already waits 30 days from when it first heard: whoever signed the move may be using a
+// recovery code they've since replaced, and the site it's to would only be speaking for itself.
+const knew = reader();
+await identities.learnIdentity(knew, erin.chain);
+const fromThere = { signed: async (state) => state.current.origin === ERIN2 };
+st = await identities.fetchIdentity(knew, ERIN2, fromThere);
+check("…but not at once for someone known here already", st === null);
+await knew.DB.prepare("UPDATE identity_seen SET first_seen = first_seen - 29 * 86400").run();
+check("…nor after 29 days", (await identities.fetchIdentity(knew, ERIN2, fromThere)) === null);
+await knew.DB.prepare("UPDATE identity_seen SET first_seen = first_seen - 2 * 86400").run();
+st = await identities.fetchIdentity(knew, ERIN2, fromThere);
+check("…after 30, it is", st?.current.origin === ERIN2 && !st.pending);
 // But while the old site is there, only it decides: a site the chain moves to can't confirm the move itself.
 gone.delete(ERIN);
 served.set(ERIN, { chain: moved, settled: 1 });

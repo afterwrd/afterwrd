@@ -70,8 +70,9 @@ const server = createServer(async (req, res) => {
   if (api === `/accounts/${ACCOUNT}/workers/scripts/samsite/schedules`) { cf.schedules++; return send(200, { success: true, result: {} }); }
   // The placeholder in Sam's own account, with his site's automatic-updates grant: made, given 9.9.9's code as a version,
   // read back, deleted. Code that isn't exactly 9.9.9's gets another fingerprint.
-  const ph = `/accounts/${ACCOUNT}/workers/scripts/afterwrd-fingerprint`;
-  if (api === ph || api.startsWith(`${ph}/`)) {
+  // (A new name each time.)
+  const ph = new RegExp(`^/accounts/${ACCOUNT}/workers/scripts/afterwrd-fingerprint-[0-9a-f]{16}`).exec(api)?.[0];
+  if (ph && (api === ph || api.startsWith(`${ph}/`))) {
     const p = cf.placeholder;
     p.tokens.push(token);
     if (!token.startsWith("tok-auto-")) return send(403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] });

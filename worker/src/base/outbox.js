@@ -17,12 +17,13 @@ import { checkKey, siteObject } from "./objects.js";
 import { measured, scaleTest } from "./timing.js";
 import { noteFor } from "../copies/notes.js";
 import { sendReceipt } from "../copies/receipts.js";
+import { followMove } from "../groupsite/groupmembers.js";
 import { groupNoteFor } from "../groupsite/groupnotes.js";
 import { signCall } from "../signed/signedcalls.js";
 import { tellGroupsAfter } from "../groups/membership.js";
 import { ownHost, ownOrigin } from "../owner/owner.js";
 import { SERVER_TOOLS } from "../owner/servertools.js";
-import { friendSql, memberSql } from "../copies/predicates.js";
+import { friendSql, memberSql, notBlockedSql } from "../copies/predicates.js";
 import { logError } from "./errors.js";
 
 const BATCH = 40;
@@ -46,8 +47,8 @@ const recipientsOn = (group) => (group ? {
   everyone: `SELECT id FROM group_members WHERE ${memberSql()} AND identity IS NOT NULL AND id > ? ORDER BY id LIMIT ?`,
   noteFor: groupNoteFor,
 } : {
-  these: `SELECT * FROM connections WHERE ${friendSql()} AND id IN (SELECT value FROM json_each(?))`,
-  everyone: `SELECT id FROM connections WHERE ${friendSql()} AND id > ? ORDER BY id LIMIT ?`,
+  these: `SELECT * FROM connections WHERE ${friendSql()} AND ${notBlockedSql()} AND id IN (SELECT value FROM json_each(?))`,
+  everyone: `SELECT id FROM connections WHERE ${friendSql()} AND ${notBlockedSql()} AND id > ? ORDER BY id LIMIT ?`,
   noteFor,
 });
 
@@ -68,11 +69,17 @@ export async function prepareNotes(env, calls, group) {
   // A group calls its members as its own address; a person's site calls friends as the address the note was made at.
   const groupOrigin = group ? await ownOrigin(db) : null;
   const shared = new Map();
+  // Members who've moved: called where they are now (groupmembers.js followMove). Asked once, for the few there are.
+  const movers = group ? new Set((await db.prepare(`SELECT m.id FROM group_members m JOIN identities i ON i.person = m.identity
+    WHERE m.id IN (SELECT value FROM json_each(?)) AND i.moving_to IS NOT NULL AND i.moving_to != m.origin`).bind(JSON.stringify(ids)).all()).results.map((r) => Number(r.id))) : new Set();
+  const followed = new Map();
+  const follow = (id, member) => followed.get(id) ?? followed.set(id, followMove(env, member)).get(id);
   return Promise.all(calls.map(async ({ note, connection }) => {
     const friend = rows.get(connection);
     if (!friend) return { known: false };
     if (!me) return { known: true, error: "Set up signing first." };
     try {
+      if (movers.has(connection) && !(await follow(connection, friend))) return { known: true, error: "They've moved, and their new site can't be confirmed just now." };
       let body = await to.noteFor(env, note, friend, shared);
       if (!body) return { known: true };
       const url = `${friend.origin}/_p/notes`;

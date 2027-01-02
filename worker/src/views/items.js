@@ -330,8 +330,8 @@ export function friendItemPhotoPage(ctx, { item, index, back, thread, list, prob
     <p class="meta"><a href="/friend/${c.id}/posts">${c.name}</a></p>
     ${postWords(item, postThread)}
     ${(postProblem ?? problem) && html`<p class="notice alert">${postProblem ?? problem}</p>`}
-    ${likeButton({ action: `/_admin/friend/${c.id}/items/${m.item}/like`, item: m.item, host: item.author, liked: photoLiked, back: `${ctx.url.pathname}${ctx.url.search}` })}
-    ${photoComments(ctx, { post: item, photo: { id: m.item }, thread, list, postThread, action: `/_admin/friend/${c.id}/items/${m.item}/records`,
+    ${likeButton({ action: `/_admin/friend/${c.id}/items/${encodeURIComponent(m.item)}/like`, item: m.item, host: item.author, liked: photoLiked, back: `${ctx.url.pathname}${ctx.url.search}` })}
+    ${photoComments(ctx, { post: item, photo: { id: m.item }, thread, list, postThread, action: `/_admin/friend/${c.id}/items/${encodeURIComponent(m.item)}/records`,
       postAction: `/_admin/friend/${c.id}/items/${item.id}/records`, opts: { owner: { name: c.name, person: item.author },
         report: { href: `/friend/${c.id}/report`, label: `Tell ${c.name}`, post: item.id } } })}
     ${!postThread && fromPost(`/friend/${c.id}/posts/${item.id}`, `${c.name}'s`, item.text)}` });
@@ -479,9 +479,9 @@ export function signedGroupPhoto(ctx, { membership: g, group: info, item, index,
     <time class="when">${fmtDatetime(item.created_at)}</time>
     ${postWords(item, postThread)}
     ${(postProblem ?? problem) && html`<p class="notice alert">${postProblem ?? problem}</p>`}
-    ${item.mine ? likesFor(photoLikes) : (list?.host ?? item.list?.host) && likeButton({ action: `/_groups/${g.id}/items/${m.item}/like`, item: m.item,
+    ${item.mine ? likesFor(photoLikes) : (list?.host ?? item.list?.host) && likeButton({ action: `/_groups/${g.id}/items/${encodeURIComponent(m.item)}/like`, item: m.item,
       host: list?.host ?? item.list?.host, liked: photoLiked, back: `${ctx.url.pathname}${ctx.url.search}` })}
-    ${photoComments(ctx, { post: item, photo: { id: m.item }, thread, list, postThread, action: `/_groups/${g.id}/items/${m.item}/records`,
+    ${photoComments(ctx, { post: item, photo: { id: m.item }, thread, list, postThread, action: `/_groups/${g.id}/items/${encodeURIComponent(m.item)}/records`,
       postAction: `/_groups/${g.id}/items/${item.id}/records`, opts: { moderate: { group: g.id, may: mayModerate(g, info?.ownerPerson ?? null, (postThread?.list ?? list)?.me) },
         report: { href: `/groups/${g.id}/report`, label: "Tell the admins", post: item.id } } })}
     ${!postThread && fromPost(`/groups/${g.id}/posts/${item.id}`, item.mine ? "your" : item.name ? `${item.name}'s` : "the", item.text)}` });

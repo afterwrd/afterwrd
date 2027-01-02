@@ -3,7 +3,8 @@
 // them all in at once, so nothing is half-moved. Before that, a site with an identity moves it (src/move/movein.js): this
 // site's passkey asks, and the owner agrees on their old site.
 /* global zip */
-import { MEDIA_TYPES } from "./schema.js";
+import { MAX_FILE, MEDIA_TYPES } from "./schema.js";
+import { MAX_TEXT, textReader, unzipped } from "./unzip.js";
 import { api, eachLimited, finished, PARALLEL, progress, roomToGo, sendRows, started, step, stopped } from "./upload.js";
 import { passkeySigns } from "../passkey.js";
 import { fingerprintOf, fromB64url } from "../signed.js";
@@ -72,7 +73,8 @@ async function readZip(file) {
   }
   const prefix = about.filename.slice(0, about.filename.length - "site/about.json".length);
   const files = new Map(entries.filter((e) => e.filename.startsWith(prefix)).map((e) => [e.filename.slice(prefix.length), e]));
-  const text = (path) => files.get(path)?.getData(new zip.TextWriter("utf-8"));
+  const read = textReader();
+  const text = async (path) => (files.has(path) ? read(await unzipped(files.get(path), MAX_TEXT), path) : undefined);
   // Photos and videos (media/) and thumbnails (site/thumbs/), by fingerprint, with the type their extension gives.
   const stored = new Map();
   for (const [path, entry] of files) {
@@ -156,7 +158,7 @@ async function sendFiles(download, data) {
       const { entry, type } = download.stored.get(hash);
       const kind = types.get(hash) ?? type;
       if (!kind) throw new Error("The download has a file this site can't store.");
-      await api(`/files/${hash}`, await entry.getData(new zip.BlobWriter(kind)), { method: "PUT", type: kind });
+      await api(`/files/${hash}`, await unzipped(entry, MAX_FILE, kind), { method: "PUT", type: kind });
     });
     const sent = Math.min(i + FILE_BATCH, hashes.length);
     progress(sent, hashes.length, `${sent.toLocaleString("en-GB")} of ${hashes.length.toLocaleString("en-GB")}`);

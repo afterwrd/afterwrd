@@ -8,11 +8,31 @@ const TARGET_KINDS = "life event|post|photo|comment|reel|link|album|note|event|v
 
 // "Ste Millington commented on Jo Bloggs's photo." / "... replied to his own comment."
 // / "... liked a post." / "... commented on St Mary's School's link in Some Group."
-const ACTION_RE = new RegExp(
-  "^(?<actor>.+?) (?<verb>commented on|replied to|liked|reacted to) "
-    + "(?:(?<own>his|her|their) own |an? |(?<owner>.+?)'s? )"
-    + `(?<kind>${TARGET_KINDS})(?: in (?<group>.+?))?\\.$`,
-);
+const VERBS_RE = /(?<= )(?:commented on|replied to|liked|reacted to)(?= )/g;
+const TARGET_RE = new RegExp(`^(?<kind>${TARGET_KINDS})(?: in (?<group>.+))?\\.$`);
+const MAX_TITLE = 1000; // no title Facebook writes is near this
+
+/**
+ * Who did what to whose, from such a title: {actor, verb, own, owner, kind, group}, or null. Read by hand, a piece at a
+ * time: as one pattern, a title made for it could keep the page busy for minutes.
+ */
+export function actionIn(title) {
+  if (title.length > MAX_TITLE) return null;
+  for (const { 0: verb, index } of title.matchAll(VERBS_RE)) {
+    const actor = title.slice(0, index - 1);
+    if (!actor) continue;
+    const rest = title.slice(index + verb.length + 1);
+    const found = (from, whose) => { const m = TARGET_RE.exec(rest.slice(from)); return m && { actor, verb, own: null, owner: null, ...whose, kind: m.groups.kind, group: m.groups.group ?? null }; };
+    const own = /^(his|her|their) own /.exec(rest);
+    const plain = (own && found(own[0].length, { own: own[1] })) || (/^an? /.test(rest) && found(rest.indexOf(" ") + 1, {}));
+    if (plain) return plain;
+    for (const { 0: s, index: at } of rest.matchAll(/'s? /g)) {
+      const theirs = at > 0 && found(at + s.length, { owner: rest.slice(0, at) });
+      if (theirs) return theirs;
+    }
+  }
+  return null;
+}
 const WALL_RE = / wrote on (?<owner>.+?)'s? (?:profile|timeline)\.$/;
 const GROUP_POST_RE = / posted in (?<group>.+?)\.$/;
 
@@ -161,10 +181,9 @@ export async function ingest(source) {
   }
 
   function parseAction(title, actorFallback) {
-    const m = ACTION_RE.exec(title);
-    if (!m) return [actorFallback, null, null, null, null];
-    const g = m.groups;
-    return [g.actor, g.verb, (g.own ? g.actor : g.owner) ?? null, g.kind, g.group ?? null];
+    const g = actionIn(String(title ?? ""));
+    if (!g) return [actorFallback, null, null, null, null];
+    return [g.actor, g.verb, g.own ? g.actor : g.owner, g.kind, g.group];
   }
 
   // --- the import ------------------------------------------------------------------

@@ -41,7 +41,8 @@ import { pollTrouble } from "../posts/polls.js";
 import { deleteWithPhotos, guestsFor, itemGone } from "../posts/items.js";
 import { keepKnown, lookupsFor, withDelegation } from "../signed/delegations.js";
 import { kindPlan, notWords, takeRefusalSaid, wordsRefused } from "../posts/itemkinds.js";
-import { refreshDate, refreshItem, sentRecord } from "../posts/itemlist.js";
+import { attempt } from "../base/errors.js";
+import { photosIn, refreshDate, refreshItem, sentRecord } from "../posts/itemlist.js";
 import { ALBUM_RE, MAX_GROUP_PHOTOS, rateWindow } from "../base/limits.js";
 import { dateList } from "../signed/lists.js";
 import { mineSince } from "../signed/hostedanswers.js";
@@ -152,7 +153,7 @@ async function report({ env, url, db, caller, body, shut }) {
       : "Only whoever wrote this runs the group, so there's nobody else to tell. If it's serious, see Staying safe, under Help.") });
   if (taken.error) return json({ error: taken.error }, taken.status);
   const recipients = await runners(taken.author);
-  if (recipients.length) await outbox(env).sendNote({ origin: url.origin, kind: "report", item: taken.item, fp: taken.id, recipients });
+  if (recipients.length && !taken.again) await outbox(env).sendNote({ origin: url.origin, kind: "report", item: taken.item, fp: taken.id, recipients });
   return json({ ok: true, id: taken.id });
 }
 
@@ -197,7 +198,8 @@ async function posts({ env, url, db, member, group, self }) {
   const rows = results.slice(0, size);
   // Photo links for this member (share.js), as a friend's site gives a friend's; and, since this site isn't the
   // writer's, the signed records that make each post what it is now (memberItem).
-  const items = await Promise.all(rows.map((r) => memberItem(env, url.origin, r, member)));
+  // (One that can't be read is left out: it mustn't stop the rest.)
+  const items = (await Promise.all(rows.map((r) => attempt(env, "Sending a group's post", memberItem(env, url.origin, r, member))))).filter(Boolean);
   const acting = [...new Set(items.flatMap((i) => i.records.map((x) => recordOf(x.sent)))
     .filter((r) => r?.kind === "calloff" && r.author !== self.owner).map((r) => r.author))];
   const roles = acting.length ? await roleProofs(env, self, acting) : {};
@@ -298,6 +300,7 @@ function postTrouble(self, member, post, photos, files, labels) {
   }
   const odd = notWords(post.content);
   if (odd) return odd;
+  if (post.content.photos !== undefined && !Array.isArray(post.content.photos)) return "That post's photos aren't a list.";
   const text = post.content.text ?? "";
   if (text !== cleanText(text)) return "That post's words aren't as written.";
   if (text.length > MAX_GROUP_TEXT) return `Posts can be up to ${MAX_GROUP_TEXT} characters.`;
@@ -507,6 +510,11 @@ async function memberRecord(env, url, self, member, body, { shut = false } = {})
   const item = await db.prepare("SELECT id, author, type, content, version, tally, audience FROM items WHERE id = ?").bind(id).first();
   if (!item) return { error: "That post isn't here any more.", status: 404 };
   const now_ = JSON.parse(String(item.content));
+  // A change to a post's photos only ever takes some out.
+  if (record.kind === "change" && content?.photos !== undefined) {
+    const there = new Set(photosIn(now_).map((p) => p.item));
+    if (!Array.isArray(content.photos) || !content.photos.every((p) => there.has(p?.item))) return { error: "Those aren't that post's photos.", status: 400 };
+  }
   if (content !== undefined) {
     const text = typeof content?.text === "string" ? content.text : "";
     const refused = wordsRefused(now_, record, id, content, { maxPost: MAX_GROUP_TEXT });

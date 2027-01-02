@@ -9,7 +9,7 @@ import { birthdayPostFits } from "../posts/birthdays.js";
 import { lookupsWith } from "../signed/identities.js";
 import { checkRecord } from "../signed/recordcheck.js";
 import { signedLink } from "../move/facebookfriends.js";
-import { DATE_RE, writtenAt } from "../../public/static/records.js";
+import { DATE_RE, recordOf, writtenAt } from "../../public/static/records.js";
 import { itemFromList, shownMentions } from "../posts/itemlist.js";
 import { eventShown, pollShown } from "../posts/itemkinds.js";
 import { pollTrouble } from "../posts/polls.js";
@@ -125,13 +125,14 @@ export async function trimCopies(db, column, id, keep, acted) {
 
 /**
  * The statements forgetting `src`'s post `id` here, for a batch: its copy, and what Notifications said about it (security
- * review 2026-11 L16), either deleted ("delete": its site said in a note that it's gone) or with its words blanked
- * ("blank": it was in a pull's list of posts gone). Only ever that source's (`src.column`: sources.js's constants).
+ * review 2026-11 L16), either put away ("delete": its site said in a note that it's gone) or with its words blanked
+ * ("blank": it was in a pull's list of posts gone). The notice's row stays either way, so a post sent, taken back and sent
+ * again is neither told of twice nor left out of the day's limits (notices.js keepNotice). Only ever that source's (`src.column`: sources.js's constants).
  * @param {D1Database} db @param {Source} src @param {string} id @param {{ notice: "delete" | "blank" }} how
  */
 export const forgetCopy = (db, src, id, { notice }) => [
   db.prepare(`DELETE FROM copies WHERE id = ? AND ${src.column} = ?`).bind(id, src.id),
-  notice === "delete" ? db.prepare(`DELETE FROM notices WHERE item = ? AND ${src.column} = ?`).bind(id, src.id)
+  notice === "delete" ? db.prepare(`UPDATE notices SET text = NULL, dismissed_at = ? WHERE item = ? AND ${src.column} = ? AND dismissed_at IS NULL`).bind(now(), id, src.id)
     : db.prepare(`UPDATE notices SET text = NULL WHERE item = ? AND ${src.column} = ? AND text IS NOT NULL`).bind(id, src.id),
 ];
 
@@ -178,8 +179,7 @@ async function keepCopy(env, { connection = null, group = null, host, author = n
     try { said = row?.birthday ? JSON.parse(String(row.birthday)) : null; } catch {}
     if (!birthdayPostFits(got.content, said, Number(item.taken))) return null;
     // One a year: another for the same year from the same friend is refused (each has its own id, so a host could make many).
-    if (await env.DB.prepare(`SELECT 1 FROM copies WHERE connection_id = ? AND id != ? AND json_extract(content, '$.type') = 'birthday'
-      AND json_extract(content, '$.year') = ?`).bind(connection, item.id, got.content.year).first()) return null;
+    if (await env.DB.prepare(`SELECT 1 FROM copies WHERE connection_id = ? AND id != ? AND json_extract(content, '$.birthday') = ?`).bind(connection, item.id, got.content.year).first()) return null;
   }
   // Its words and details as its signed records make them, never as its host says: a friend's site isn't its writer's
   // browser either, and could be taken over or run by a bad release (section 10).
@@ -217,6 +217,15 @@ async function keepCopy(env, { connection = null, group = null, host, author = n
     // What a vote or answer names now (the item, or the owner's latest change that moved their event).
     ...(isId(item.version) && { version: item.version }) };
   if (got.content?.type === "event" && !event) return null;
+  if (event) {
+    /** @type {any} */ (content).event_seen = item.eventSeen;
+    // An older version of it than the one kept here (its site left out a change it sent before): the newer one stays.
+    const before = await env.DB.prepare("SELECT content FROM copies WHERE id = ?").bind(item.id).first();
+    const kept = before ? JSON.parse(String(before.content)) : null;
+    if (kept?.event && !changeIsNew(kept, { seen: item.eventSeen, cancelled: Boolean(event.cancelled) })) {
+      Object.assign(content, { event: kept.event, text: kept.text, event_seen: kept.event_seen });
+    }
+  }
   const tally = cleanTally(item.tally);
   const list = Number.isSafeInteger(item.list?.n) && item.list.n >= 1 && isId(item.list.head) ? item.list : null;
   // The copy as it's kept: its earlier versions and when it was last edited are the signed ones (signedNow), never its
@@ -267,23 +276,28 @@ async function signedNow(env, got, item, delegations, { host, rules, site }) {
     // One date of a repeating event called off (from that date's list): by the event's writer too.
     if (r.record.date !== undefined && (r.record.kind !== "calloff" || x.date !== r.record.date)) continue;
     const runs = rules && (r.record.author === rules.owner || rules.admins.has(r.record.author));
+    // (An admin can't call off what the group's owner added: lists.js GroupRules.)
+    if (r.record.kind === "calloff" && r.record.author !== rules?.owner && got.record.author === rules?.owner) continue;
     if (r.record.kind === "calloff" ? !(runs || (r.record.date && r.record.author === got.record.author)) : r.record.author !== got.record.author) continue;
     entries.push({ n: entries.length + 1, fp: r.fp, taken: x.taken, sent: x.sent });
   }
+  // How far into the list the newest change to an event had seen, as its writer signed it (applyEventChange).
+  const eventSeen = Math.max(0, ...entries.slice(1).map((e) => recordOf(e.sent)).filter((r) => !r?.date && (r?.kind === "change" || r?.kind === "calloff"))
+    .map((r) => Number(r.seen?.n) || 0));
   const worked = itemFromList(item.id, { author: got.record.author, content: "{}", audience: "group" }, entries, null);
   const now_ = JSON.parse(worked.content);
   // Its photos as signed, each with its host's links to its files, if the host sent them for that very photo, and they
   // are exactly its own links to those files: they end up in pages (a thumbnail even in style="…").
   const links = new Map((Array.isArray(item.content?.photos) ? item.content.photos : []).map((p) => [p?.item, p]));
   const photos = (Array.isArray(now_.photos) ? now_.photos : []).flatMap((p) => {
-    if (!p || typeof p !== "object") return [];
+    if (!p || typeof p !== "object" || !isId(p.item)) return []; // (its id goes into addresses on the owner's pages)
     const l = links.get(p.item);
     const src = l && l.hash === p.hash && l.thumb_hash === p.thumb_hash && signedLink(site, l.src, p.hash);
     const thumbSrc = src && signedLink(site, l.thumbSrc, p.thumb_hash);
     const size = (n) => (Number.isFinite(n) && n > 0 ? n : null);
     return thumbSrc ? [{ ...p, width: size(p.width), height: size(p.height), src, thumbSrc }] : [];
   });
-  return { content: { ...now_, photos }, earlier: worked.earlier ? JSON.parse(worked.earlier) : [], edited_at: worked.edited_at };
+  return { content: { ...now_, photos }, eventSeen, earlier: worked.earlier ? JSON.parse(worked.earlier) : [], edited_at: worked.edited_at };
 }
 
 /**
@@ -291,6 +305,14 @@ async function signedNow(env, got, item, delegations, { host, rules, site }) {
  * and a repeating one's dates called off).
  */
 const stripCancelled = (e) => (e && typeof e === "object" ? Object.fromEntries(Object.entries(e).filter(([k]) => !["cancelled_at", "called_off_by", "skipped"].includes(k))) : null);
+
+/**
+ * Whether a change to an event may replace its copy here (`was`: the copy's content): not one whose writer had seen less
+ * of its list than the change already applied (`event_seen`, from what they signed, so its host can't say otherwise), and
+ * nothing brings back an event that's been called off.
+ * @param {any} was @param {{ seen: number, cancelled: boolean }} change
+ */
+export const changeIsNew = (was, { seen, cancelled }) => seen >= Number(was.event_seen ?? 0) && (cancelled || !was.event?.cancelled);
 
 const MAX_TALLY = 2000; // people in one poll's or event's totals
 /**

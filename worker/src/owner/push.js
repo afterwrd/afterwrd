@@ -67,14 +67,16 @@ export async function addDevice(env, body, owner, site) {
   const { endpoint, p256dh, auth } = subscription(env, body, site);
   const name = String(body.name ?? "").replace(/[^\w ()-]/g, "").slice(0, 40) || "A device";
   const db = env.DB;
-  await db.batch([
+  // Only if it's still signed in as it's kept: a request can be held open while the owner signs that device out.
+  const [kept] = await db.batch([
     db.prepare(`INSERT INTO push_devices (endpoint, p256dh, auth, name, preview, credential_id, session_hash, created_at)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM sessions WHERE token_hash = ?7 AND expires_at > ?8)
       ON CONFLICT (endpoint) DO UPDATE SET p256dh = ?2, auth = ?3, name = ?4, preview = ?5, credential_id = ?6, session_hash = ?7`)
       .bind(endpoint, p256dh, auth, name, body.preview === false ? 0 : 1, owner.session_credential, owner.session_hash ?? null, now()),
     // At most ten: the oldest go.
     db.prepare(`DELETE FROM push_devices WHERE id NOT IN (SELECT id FROM push_devices ORDER BY id DESC LIMIT ${MAX_DEVICES})`),
   ]);
+  if (!kept.meta.changes) throw new Refusal("This device has been signed out.", 401);
   return { on: true };
 }
 

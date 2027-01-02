@@ -29,6 +29,7 @@ import { takeLike } from "../posts/likes.js";
 import { birthdayPostDue, birthdaySigned } from "../posts/birthdays.js";
 import { signedFile } from "../posts/share.js";
 import { recordOf } from "../../public/static/records.js";
+import { photosIn } from "../posts/itemlist.js";
 
 import { ID_PATTERN, isId, json, now } from "../base/util.js";
 import { noticeOwn } from "../copies/notices.js";
@@ -62,7 +63,7 @@ export async function itemForCaller(env, origin, r, callerId, entries = null) {
     }
   }
   const content = JSON.parse(String(r.content));
-  const photos = await Promise.all((content.photos ?? []).map(async (p) => ({ ...p,
+  const photos = await Promise.all(photosIn(content).map(async (p) => ({ ...p,
     src: await signedFile(env, origin, p.hash, { friend: callerId }), thumbSrc: await signedFile(env, origin, p.thumb_hash, { friend: callerId }) })));
   // A poll's votes or an event's answers, as this site counts them (the reader counts again when it opens one), and how
   // many are invited to an event.
@@ -200,7 +201,7 @@ async function report({ env, url, db, caller, body, work }) {
     refuse: async (record) => (record.kind === "comment" && record.author !== owner ? null : "That can't be reported here.") });
   if (taken.error) return json({ error: taken.error }, taken.status);
   // "Might be illegal" buzzes the owner's phones, a few a day at most; anything else waits quietly on Home.
-  if (taken.reason === "illegal" && (await illegalMayBuzz(db))) {
+  if (taken.reason === "illegal" && !taken.again && (await illegalMayBuzz(db))) {
     notifyLater(env, url.origin, work, { title: "afterwrd", text: "Someone thinks a comment on your post might be illegal. Have a look.",
       hidden: "Something to look at", url: "/reports", tag: `report-${taken.id}` });
   }

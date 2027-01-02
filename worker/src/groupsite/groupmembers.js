@@ -111,24 +111,29 @@ export async function identityAgain(env, member, body) {
 
 /**
  * A member whose change of address is in effect here, called there from now on (as signedMember follows them when
- * they call): the same rules, so the group needn't wait for them to call first.
- * @param {Env} env @param {{ id: unknown, identity: unknown, origin: unknown }} member
+ * they call): the same rules, so the group needn't wait for them to call first. Returns whether `member.origin` may be
+ * called: not when they've moved and the new address can't be confirmed just now, as the old one may be anyone's. Someone
+ * just removed has no row to change: only where to tell them.
+ * @param {Env} env @param {{ id: unknown, identity: unknown, origin: unknown }} member @returns {Promise<boolean>}
  */
-async function followMove(env, member) {
-  if (!member.identity) return;
+export async function followMove(env, member) {
+  if (!member.identity) return true;
   const row = await env.DB.prepare("SELECT moving_to FROM identities WHERE person = ?").bind(member.identity).first();
   const to = row?.moving_to ? String(row.moving_to) : null;
-  if (!to || to === member.origin) return;
+  if (!to || to === member.origin) return true;
   const state = await identityState(env, String(member.identity));
-  if (!state || state.problem || state.current.origin !== to) return;
+  if (!state || state.problem || state.current.origin !== to) return true; // not in effect yet
+
   // Their identity's word for where they are isn't enough (anyone's could name any address): the site there must give it.
-  if ((await fetchIdentity(env, to).catch(() => null))?.id !== member.identity) return;
-  if (await moveRow(env, member, to)) member.origin = to;
+  if ((await fetchIdentity(env, to).catch(() => null))?.id !== member.identity) return false;
+  if (!(await moveRow(env, member, to)) && (await env.DB.prepare("SELECT 1 FROM group_members WHERE origin = ?1 OR id = ?2").bind(to, member.id).first())) return false;
+  member.origin = to;
+  return true;
 }
 
 /** A call from the group to a member's site, signed by the group (for one that joined with an identity). */
 export async function callMember(env, member, path, body) {
-  await followMove(env, member);
+  if (!(await followMove(env, member))) throw new Error("They've moved, and their new site can't be confirmed just now.");
   const self = await ownHost(env);
   const from = await ownOrigin(env.DB);
   const text = JSON.stringify(body ?? {});

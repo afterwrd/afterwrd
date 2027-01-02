@@ -163,7 +163,16 @@ check("…and a comment signed for one anyway is refused", commented === 400 && 
 
 // Locked again, a passkey opens it; on a device whose passkey has no copy, her recovery code does, and adds one.
 await ann.goto(`${A}/diary`);
+// (Home, open in another tab with her entries showing.)
+const homeTab = await ann.browserContext().newPage();
+await homeTab.goto(`${A}/`);
+const showing = () => homeTab.evaluate((id) => document.querySelector(`#i-${id}`)?.textContent.includes("Met the new manager.") ?? null, met);
+await homeTab.waitForFunction(() => document.documentElement.dataset.diary === "open", { timeout: 10_000 }).catch(() => null);
+const shownThere = await showing();
+await ann.bringToFront();
 await Promise.all([ann.waitForNavigation(), ann.click("#lock-go")]);
+check("locking the diary locks it in her other tabs too", shownThere === true && await waitFor(async () => (await showing().catch(() => null)) === false, 10_000), `${shownThere} ${await showing().catch((e) => e.message)}`);
+await homeTab.close();
 check("locked on this device, her entries are locked again", (await text(ann, "main .feed")).toLowerCase().includes("unlock your diary") && await ann.$eval("#unlock-go", (d) => !d.hidden));
 await Promise.all([ann.waitForNavigation(), ann.click("#unlock-go")]);
 await ann.waitForSelector("#lock-go:not([hidden])", { timeout: 15_000 });

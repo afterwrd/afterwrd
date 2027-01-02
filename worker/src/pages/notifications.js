@@ -15,11 +15,11 @@ import { friendSql, groupJoinedSql } from "../copies/predicates.js";
 // still here. (A friend's new
 // post is a notice too, but only for the live bar.)
 const NOTICES = `FROM notices n JOIN connections co ON co.id = n.connection_id AND ${friendSql("co")}
-  WHERE n.kind IN ('comment', 'mention', 'hidden', 'invite', 'changed', 'cancelled', 'removed', 'missing', 'reported', 'wrote')`;
+  WHERE n.kind IN ('comment', 'mention', 'hidden', 'invite', 'changed', 'cancelled', 'removed', 'missing', 'reported', 'wrote') AND n.dismissed_at IS NULL`;
 // A group's (groupcopies.js): comments, mentions, @here, changes to events, and its closing, while the owner's in it.
 // One date of a repeating event called off (6d) has its target as "<post>?date=<date>".
 const GROUP_NOTICES = `FROM notices n JOIN groups g ON g.id = n.group_id AND ${groupJoinedSql("g")}
-  WHERE n.kind IN ('comment', 'mention', 'here', 'hidden', 'changed', 'cancelled', 'closed', 'removed', 'missing', 'report', 'reported')`;
+  WHERE n.kind IN ('comment', 'mention', 'here', 'hidden', 'changed', 'cancelled', 'closed', 'removed', 'missing', 'report', 'reported') AND n.dismissed_at IS NULL`;
 const NOTIFICATIONS_SQL = `
   SELECT CASE WHEN n.own = 1 THEN 'own' ELSE 'signed' END AS source, n.id, n.target, n.text, n.created_at, n.actor AS name,
     NULL AS author_id, n.connection_id, co.name AS friend, NULL AS own_post, n.kind, NULL AS date, NULL AS mentions, n.about

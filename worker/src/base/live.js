@@ -23,8 +23,8 @@ export async function handleLive(request, env, url, user, work) {
   const [requests, posts, signed] = await db.batch([
     db.prepare(`SELECT COUNT(*) AS n FROM connections WHERE ${friendAskingSql()}`),
     db.prepare(`SELECT COUNT(*) AS n FROM notices n JOIN connections co ON co.id = n.connection_id AND ${friendSql("co")}
-      WHERE n.kind = 'post' AND n.created_at >= ?`).bind(since),
-    db.prepare(`SELECT COUNT(*) AS n FROM notices WHERE kind IN ('comment', 'mention') AND created_at >= ?
+      WHERE n.kind = 'post' AND n.dismissed_at IS NULL AND n.created_at >= ?`).bind(since),
+    db.prepare(`SELECT COUNT(*) AS n FROM notices WHERE kind IN ('comment', 'mention') AND dismissed_at IS NULL AND created_at >= ?
       AND item IN (SELECT value FROM json_each(?))`).bind(since, JSON.stringify(items)),
   ]);
   return json({

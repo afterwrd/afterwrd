@@ -144,7 +144,8 @@ export async function receiveReceipt(request, env, url, work) {
 
 /**
  * Asks the host (a friend's site or a group's: `src`) for each post a receipt here is about, and checks its list shows
- * that comment where the receipt says it took it, with the same running fingerprint: "ok". Otherwise it's "hidden",
+ * that comment where the receipt says it took it, with the same running fingerprint: "ok". The same fingerprint there but
+ * another record: the receipt isn't that comment's ("wrong"). Otherwise it's "hidden",
  * and the owner here is told that the host isn't showing them what it told the writer it took. One receipt (`only`),
  * or those from `src` not yet checked.
  * @param {Env} env @param {string} from this site's origin @param {Source} src @param {string | null} [only]
@@ -166,12 +167,17 @@ export async function checkReceiptsFrom(env, from, src, only = null) {
     // Stopped at a problem, which says so itself: asked again later.
     if (!at && thread.problem) continue;
     // Before what was read (the host started from a checkpoint after it): read again from the receipt itself.
-    const state = at ? (at.fp === r.fp && at.head === r.head ? "ok" : "hidden")
+    // The same conversation up to there, but that comment isn't where its writer said: their mistake, or a lie about the
+    // host. Nothing's said against the host, and the mention goes unless the comment's really there somewhere.
+    const state = at ? (at.head !== r.head ? "hidden" : at.fp === r.fp ? "ok" : "wrong")
       : Number(r.n) < (thread.entries[0]?.n ?? Infinity)
         ? await stillThere(env, (n) => callSource(env, from, src, `/_p/items/${item}?after=${n}`), String(thread.host), item, r)
         : "hidden";
     if (!state) continue;
     await db.prepare("UPDATE mention_receipts SET state = ?, checked_at = ? WHERE fp = ?").bind(state, now(), r.fp).run();
+    if (state === "wrong" && !thread.entries.some((e) => e.fp === r.fp)) {
+      await db.prepare(`DELETE FROM notices WHERE kind = 'mention' AND fp = ? AND ${src.column} = ?`).bind(r.fp, src.id).run();
+    }
     if (state === "hidden") {
       const said = await db.prepare("SELECT actor, target FROM notices WHERE kind = 'mention' AND fp = ?").bind(r.fp).first();
       await keepNotice(db, { kind: "hidden", fp: String(r.fp), ...holderOf(src), item, target: said ? String(said.target) : item,
