@@ -108,6 +108,8 @@ check("with hers, the diary's set up: a copy of its key locked with her code, an
   n(stateA, "diary_keys WHERE kind = 'recovery'") === 1 && n(stateA, "diary_keys WHERE kind = 'passkey'") === 1);
 check("…and its key kept on this device where not even the page can copy it out (L2)",
   (await ann.evaluate(async () => (await (await import("/static/diary.js")).diaryKey())?.extractable)) === false);
+/** Waits for `words`, in locked entries, to be showing on `page`. */
+const opened = (page, ...words) => page.waitForFunction((w) => w.every((x) => document.querySelector("main")?.textContent.includes(x)), { timeout: 10_000 }, words).catch(() => null);
 /** Writes in the diary, with `labels`: the new entry's id. */
 async function write(words, labels = "") {
   await ann.goto(`${A}/diary`);
@@ -139,14 +141,14 @@ check("…for her alone", n(stateA, `item_guests WHERE item = '${ran}'`) === 0 &
   return (await fetch(url, { headers: await signCall({ method: "GET", url, body: null, person, from: B, privateKey }) })).status;
 })()) === 404);
 await ann.goto(`${A}/diary`);
-await ann.waitForFunction(() => document.documentElement.dataset.diary === "open", { timeout: 10_000 });
+await opened(ann, "Ran five miles today.", "Met the new manager.");
 check("her Diary opens her entries in place, on this device", (await text(ann, "main .feed")).includes("Ran five miles today.")
   && (await text(ann, "main .feed")).includes("Met the new manager."));
 await ann.$$eval("#diary-labels button", (b) => b.find((x) => x.textContent === "Health")?.click());
 const shown = await ann.$$eval("main .feed > article", (a) => a.filter((x) => !x.hidden).map((x) => x.querySelector(".text")?.textContent.trim()));
 check("…and shows them by label", shown.length === 1 && shown[0] === "Ran five miles today.", shown.join("|"));
 await ann.goto(`${A}/`);
-await ann.waitForFunction(() => document.documentElement.dataset.diary === "open", { timeout: 10_000 }).catch(() => null);
+await opened(ann, "Met the new manager.");
 check("Home opens them too", (await text(ann, `#i-${met}`)).includes("Met the new manager."));
 await ann.goto(`${A}/posts/${ran}`);
 check("an entry has no comments or edit", !(await ann.$("form.say")) && !(await ann.$(`#edit-i-${ran}`)));
@@ -167,8 +169,7 @@ await ann.goto(`${A}/diary`);
 const homeTab = await ann.browserContext().newPage();
 await homeTab.goto(`${A}/`);
 const showing = () => homeTab.evaluate((id) => document.querySelector(`#i-${id}`)?.textContent.includes("Met the new manager.") ?? null, met);
-await homeTab.waitForFunction(() => document.documentElement.dataset.diary === "open", { timeout: 10_000 }).catch(() => null);
-const shownThere = await showing();
+const shownThere = await waitFor(async () => (await showing().catch(() => null)) === true, 10_000);
 await ann.bringToFront();
 await Promise.all([ann.waitForNavigation(), ann.click("#lock-go")]);
 check("locking the diary locks it in her other tabs too", shownThere === true && await waitFor(async () => (await showing().catch(() => null)) === false, 10_000), `${shownThere} ${await showing().catch((e) => e.message)}`);
@@ -242,7 +243,7 @@ await chooseAudience(ann, "me");
 await Promise.all([ann.waitForNavigation({ timeout: 20_000 }).catch(() => null), ann.click("#composer button.post")]);
 check("choosing Diary on Home while it's locked unlocks it with her passkey, and posts", await waitFor(async () => {
   await ann.goto(`${A}/diary`);
-  await ann.waitForFunction(() => document.documentElement.dataset.diary === "open", { timeout: 5000 }).catch(() => null);
+  await opened(ann, "Written while it was locked.");
   return (await text(ann, "main .feed")).includes("Written while it was locked.");
 }));
 // Set up again, as a stale tab or another device might: refused, now that there's something in it.
@@ -269,6 +270,18 @@ await ann.goto(`${A}/_admin`);
 await ann.click("#recovery summary");
 await ann.click("button[data-sign=new-code]");
 const newCode = await ann.$eval("#new-code-text", (c) => c.textContent);
+// (Locked in another tab just as the change is made: this page still has the diary to lock with the new code.)
+await ann.evaluate(() => {
+  const real = window.fetch;
+  window.fetch = async (...asked) => {
+    const answer = await real(...asked);
+    if (String(asked[0]).includes("/keys/change/finish")) {
+      new BroadcastChannel("afterwrd-diary").postMessage("locked");
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+    return answer;
+  };
+});
 await Promise.all([ann.waitForNavigation({ timeout: 30_000 }), ann.click("button[data-sign=new-code-kept]")]);
 const relocked = siteSql(stateA, "SELECT credential FROM diary_keys WHERE kind = 'recovery'")[0]?.credential;
 const newPublic = await ann.evaluate(async (c) => (await (await import("/static/signed.js")).recoveryKey(c)).publicKey, newCode);
@@ -284,7 +297,7 @@ const opens = await ann.evaluate(async (oldCode, code) => {
 check("…which opens it, and the old one doesn't", opens.now === "opened" && opens.old.includes("isn't the recovery code"), JSON.stringify(opens));
 ann.recoveryCode = newCode;
 await ann.goto(`${A}/diary`);
-await ann.waitForFunction(() => document.documentElement.dataset.diary === "open", { timeout: 10_000 }).catch(() => null);
+await opened(ann, "Ran five miles today.");
 check("…and her entries open as before", (await text(ann, "main .feed")).includes("Ran five miles today."));
 
 const exported = await ann.evaluate(() => fetch("/_admin/export/rows?table=items").then((r) => r.text()));

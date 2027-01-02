@@ -5,7 +5,7 @@
 // fork), the one its own site serves is kept, and one from anywhere else is dropped: a passkey that was ever in it can
 // sign another version of any document from its time, long after it was removed, so a fork proves nothing against the
 // owner (security review 2026-12 A4).
-import { forked, moveOf, groupOwnerOf, parseIdentity, readIdentity } from "./identitychain.js";
+import { forked, moveOf, SLOW_SECONDS, groupOwnerOf, parseIdentity, readIdentity } from "./identitychain.js";
 import { readBytesLimited, readLimited, siteOrigin } from "./sites.js";
 import { b64url, decode, fingerprintOf, fromB64url } from "../../public/static/signed.js";
 import { now } from "../base/util.js";
@@ -225,6 +225,20 @@ export async function confirmFrom(env, chain, given, { known = true } = {}) {
   return noted;
 }
 
+/**
+ * Asks whether the change waiting in `state` has taken effect: their own site, and, if that leaves it waiting after
+ * GONE_SECONDS, the site a move is to, which counts only if their own has gone (confirmFrom). Otherwise nothing would ever
+ * ask there, and a friend whose old site was deleted would be waited for for good.
+ * @param {Env} env @param {any} state as identityState gives it, with a change pending
+ */
+export async function askAboutMove(env, state) {
+  await fetchIdentity(env, state.current.origin).catch(() => null);
+  const left = await identityState(env, state.id, { confirming: false });
+  if (!left?.pending || left.problem || left.pending.origin === left.current.origin) return;
+  const firstSeen = Number(left.effectiveAt) - SLOW_SECONDS;
+  if (now() >= firstSeen + GONE_SECONDS) await fetchIdentity(env, left.pending.origin).catch(() => null);
+}
+
 const CONFIRM_SECONDS = 3600;
 /** person -> when this isolate last thought of asking about them (confirmLater). */
 const askedHere = new Map();
@@ -244,7 +258,7 @@ async function confirmLater(env, person) {
       .bind(now(), person, now() - CONFIRM_SECONDS).run();
     if (!meta?.changes) return;
     const state = await identityState(env, person, { confirming: false });
-    if (state?.pending) await fetchIdentity(env, state.current.origin);
+    if (state?.pending) await askAboutMove(env, state);
   })().catch(() => null);
   if (!later(asking)) await asking;
 }

@@ -91,6 +91,10 @@ export { nextSince } from "../../src/copies/copies.js";
 // What scan.mjs tests: the findings of the January 2027 scan.
 export { checkedMembers } from "../../src/groups/groupjoin.js";
 export { takeReport } from "../../src/groupsite/reports.js";
+export { memberItems } from "../../src/groupsite/groupposts.js";
+export { receiveReceipt } from "../../src/copies/receipts.js";
+export { SERVER_TOOLS } from "../../src/owner/servertools.js";
+export { workOut as workOutFingerprint } from "../../src/update/fingerprints.js";
 export { clearUp } from "../../src/groupsite/grouphost.js";
 export { newestSigned } from "../../central/steps.js";
 export { itemFromList, photosIn } from "../../src/posts/itemlist.js";

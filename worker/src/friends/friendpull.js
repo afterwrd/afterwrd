@@ -8,7 +8,7 @@ import { rateWindow } from "../base/limits.js";
 import { busyUntil, callFriend, friendPerson } from "../signed/calls.js";
 import { switchConnection } from "./newaddress.js";
 import { checkProfile, keepNewerProfile } from "../signed/profiles.js";
-import { fetchIdentity, identityState } from "../signed/identities.js";
+import { askAboutMove, fetchIdentity, identityState } from "../signed/identities.js";
 import { checkReceiptsFrom } from "../copies/receipts.js";
 import { compareMine } from "./sentchecks.js";
 import { friendPicture } from "../move/facebookfriends.js";
@@ -166,9 +166,9 @@ async function pullFrom(env, from, connection, { since: again = null } = {}) {
 /** Switches `connection` to where `person`'s identity says they are now, if that's in effect here; returns whether it did. */
 async function followMove(env, connection, person) {
   let state = await identityState(env, person, { confirming: false });
-  // Its 7 days are up here: it takes effect once their old site says it has there (identities.js confirmFrom).
+  // Its 7 days are up here: it takes effect once their old site says it has there (or, if that's gone, later: identities.js askAboutMove).
   if (state?.pending && now() >= state.effectiveAt) {
-    await fetchIdentity(env, state.current.origin).catch(() => null);
+    await askAboutMove(env, state);
     state = await identityState(env, person, { confirming: false });
   }
   if (!state || state.problem || state.current.origin === connection.origin) return false;

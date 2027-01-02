@@ -223,7 +223,8 @@ async function keepCopy(env, { connection = null, group = null, host, author = n
     const before = await env.DB.prepare("SELECT content FROM copies WHERE id = ?").bind(item.id).first();
     const kept = before ? JSON.parse(String(before.content)) : null;
     if (kept?.event && !changeIsNew(kept, { seen: item.eventSeen, cancelled: Boolean(event.cancelled) })) {
-      Object.assign(content, { event: kept.event, text: kept.text, event_seen: kept.event_seen });
+      // (With the version that goes with it, which an answer names: undefined, so left out, if it has none.)
+      Object.assign(content, { event: kept.event, text: kept.text, event_seen: kept.event_seen, version: kept.version });
     }
   }
   const tally = cleanTally(item.tally);

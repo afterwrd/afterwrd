@@ -104,7 +104,10 @@ export async function workOut(db, cf, account, releasesBase, version, signed) {
   // A name of its own each time, noted before it's made, so this never writes over or deletes a Worker it didn't make. One
   // left by a run that died partway goes first.
   const left = await getSetting(db, SETTING.fingerprintWorker);
-  if (left && PLACEHOLDER_RE.test(left)) await cf.send("DELETE", `${workerAt(cf, account, left).at}?force=true`).catch(() => {});
+  // (If it can't be deleted just now, nothing more is made: its name is the only way to find it again.)
+  if (left && PLACEHOLDER_RE.test(left)) {
+    await cf.send("DELETE", `${workerAt(cf, account, left).at}?force=true`).catch((error) => { if (error.status !== 404) throw error; });
+  }
   const name = `${PLACEHOLDER}-${randomHex(8)}`;
   await setSetting(db, SETTING.fingerprintWorker, name).run();
   const placeholder = workerAt(cf, account, name);

@@ -45,10 +45,15 @@ const REMOVE_TRIES = 5;
 /**
  * Deletes stored files nothing in the archive uses any more (a photo can share a file with an imported one). If anything
  * is uploaded meanwhile (the same photo, in someone else's new post), what's used is looked up again (media.js remove).
+ * Any left after REMOVE_TRIES are noted (unused_files), and go the next time something is deleted.
  */
 export async function removeUnusedFiles(env, files) {
-  files = [...new Set(files.filter(Boolean))];
+  const before = (await env.DB.prepare("SELECT hash FROM unused_files LIMIT 200").all()).results.map((r) => String(r.hash));
+  files = [...new Set([...files.filter(Boolean), ...before])];
   for (let tries = 0; files.length && tries < REMOVE_TRIES; tries++) files = await removeUnused(env, files);
+  const done = before.filter((h) => !files.includes(h));
+  if (done.length) await env.DB.prepare("DELETE FROM unused_files WHERE hash IN (SELECT value FROM json_each(?))").bind(JSON.stringify(done)).run();
+  if (files.length) await env.DB.prepare("INSERT OR IGNORE INTO unused_files (hash) SELECT value FROM json_each(?)").bind(JSON.stringify(files)).run();
 }
 
 /** One go at it: returns the files to look up again. */

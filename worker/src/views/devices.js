@@ -200,7 +200,7 @@ ${identity && html`${dataScript("signing-data", { identity, thisSigns, passkeys:
   // (The scripts' addresses are ours, written in as JSON: escaped, they wouldn't be.)
   import * as S from ${scriptJson(asset("/static/signed.js"))};
   import { passkeySigns } from ${scriptJson(asset("/static/passkey.js"))};
-  import { readyToRelock, relock } from ${scriptJson(asset("/static/diary.js"))};
+  import { notRelocking, readyToRelock, relock } from ${scriptJson(asset("/static/diary.js"))};
   const { identity, thisSigns, passkeys } = JSON.parse(document.getElementById("signing-data").textContent);
   const error = document.getElementById("error");
   async function post(path, body) {
@@ -272,7 +272,7 @@ ${identity && html`${dataScript("signing-data", { identity, thisSigns, passkeys:
         await post("/_admin/keys/recover/finish", { doc: start.doc, signature });
       }
       location.reload();
-    } catch (err) { error.textContent = cancelled(err) ? "Cancelled." : err.message; }
+    } catch (err) { notRelocking(); error.textContent = cancelled(err) ? "Cancelled." : err.message; }
   });
 </script>`}`);
 }

@@ -323,6 +323,17 @@ check("…nor after 29 days", (await identities.fetchIdentity(knew, ERIN2, fromT
 await knew.DB.prepare("UPDATE identity_seen SET first_seen = first_seen - 2 * 86400").run();
 st = await identities.fetchIdentity(knew, ERIN2, fromThere);
 check("…after 30, it is", st?.current.origin === ERIN2 && !st.pending);
+// Nobody has to ask there by hand: reading who they are does it, once the 30 days are up.
+for (const [days, moves] of /** @type {[number, boolean][]} */ ([[29, false], [31, true]])) {
+  const r = reader();
+  await identities.learnIdentity(r, erin.chain);
+  await identities.learnIdentity(r, moved);
+  await r.DB.prepare("UPDATE identity_seen SET first_seen = first_seen - ?").bind(days * 86400).run();
+  const waiting = await identities.identityState(r, erin.id, { confirming: false });
+  await identities.askAboutMove(r, waiting);
+  st = await identities.identityState(r, erin.id, { confirming: false });
+  check(`…asked by itself: ${days} days after, they ${moves ? "are" : "aren't"} followed`, Boolean(waiting.pending) && (st?.current.origin === ERIN2) === moves, JSON.stringify(st?.current.origin));
+}
 // But while the old site is there, only it decides: a site the chain moves to can't confirm the move itself.
 gone.delete(ERIN);
 served.set(ERIN, { chain: moved, settled: 1 });

@@ -31,7 +31,7 @@ export function eventTrouble(event, at, { repeats = false } = {}) {
  * Whether a change to an event moves what answers were given to (its version): anything but its words and, for one
  * that repeats, its pattern alone (a date it still has is at the same time and place, so its answers stand).
  */
-const movesAnswers = (a, b) => eventChanged({ ...a, rrule: null }, { ...b, rrule: null });
+export const movesAnswers = (a, b) => eventChanged({ ...a, rrule: null }, { ...b, rrule: null });
 
 /**
  * An item worked out from its list: `read` is its entries, each {e, r} (r: {record, content}, or null once gone), the

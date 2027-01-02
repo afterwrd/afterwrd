@@ -875,12 +875,13 @@ asked, four changes, in one go). If that site doesn't answer as an afterwrd site
 `/_version`: deleted after a move), the site the reader fetched from is asked instead, but only if the chain ends at
 that address; and, for someone the reader already knew, only once the change has waited there 30 days (since 3.3.4:
 that site speaks only for whoever signed the move, perhaps with a recovery code since replaced). A site that can't be
-reached is asked again later.
+reached is asked again later. Once those 30 days are up, the checks below also fetch the address the move is to (since
+3.3.5), so nobody has to be added again for the move to be followed.
 
 A reader asks when it fetches an identity anyway (a friend's site says its identity is longer, a group's member says
 theirs has changed, a signed call doesn't check), and also whenever it reads an identity with a change pending past its
 own `effectiveAt`: then the identity's own site is fetched after the answer has gone, at most hourly for that person
-(`confirmLater`). A friend's site following a move asks at once.
+(`confirmLater`, `askAboutMove`). A friend's site following a move asks at once.
 
 Source: `src/signed/identities.js` `fetchIdentity`, `fetchServed`, `confirmFrom`, `confirmLater`, `learnIdentity`, `learnPeopleIn`, `signersIn`, `parseChain`, `cleanest`,
 `seenTimes`; `src/signed/identitychain.js` `forked`.

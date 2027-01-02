@@ -95,6 +95,9 @@ export async function lock() {
 // again, as the site has it. Also looked at whenever this page comes back into view, for one that was asleep meanwhile.
 const tabs = typeof BroadcastChannel === "function" ? new BroadcastChannel("afterwrd-diary") : null;
 let locked = false;
+// From having the key's bytes for a new recovery code until the diary's locked with it: this page mustn't be asked for again
+// meanwhile, as they're only in its memory, and the new code would be left not opening the diary. It is straight after.
+let relocking = false;
 function lockPage() {
   if (locked || document.documentElement.dataset.diary !== "open") return;
   locked = true; // (openAll, if it's still going, opens no more)
@@ -104,7 +107,7 @@ function lockPage() {
     box.closest("article")?.removeAttribute("data-labels");
   }
   document.getElementById("diary-labels")?.replaceChildren();
-  location.reload();
+  if (!relocking) location.reload();
 }
 const lookAgain = async () => { if (document.documentElement.dataset.diary === "open" && !(await diaryKey())) lockPage(); };
 tabs?.addEventListener("message", (e) => { if (e.data === "locked") lockPage(); });
@@ -260,6 +263,7 @@ let relockFresh = false; // a new key, for a diary with nothing in it
  * it can't be opened.
  */
 export async function readyToRelock() {
+  relocking = true;
   const data = await answered(fetch("/_admin/diary/keys"));
   if (!data.keys.some((k) => k.kind === "recovery")) return false;
   relockFresh = !data.entries;
@@ -279,6 +283,12 @@ export async function readyToRelock() {
   return true;
 }
 
+/** The change to a new recovery code didn't happen: the key's bytes are forgotten. */
+export function notRelocking() {
+  relockRaw = null;
+  relocking = false;
+}
+
 /** Locks the diary with a new recovery code (`code`, whose recovery key's public half is `recovery`), once it's signed. */
 export async function relock(code, recovery) {
   const raw = relockRaw;
@@ -286,7 +296,7 @@ export async function relock(code, recovery) {
   const tidy = tidyRecoveryCode(code);
   if (!raw || !tidy) throw new Error("Your diary couldn't be locked with your new recovery code: unlock it on Diary and try again.");
   await sendRecoveryCopy(raw, tidy, recovery);
-  if (relockFresh) await keep(raw, false);
+  if (relockFresh && !locked) await keep(raw, false); // (not if it was locked in another tab meanwhile)
 }
 
 /** Locks an entry ({text, labels}) with the diary key: a post's `sealed` content. */
