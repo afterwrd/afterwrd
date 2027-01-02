@@ -65,39 +65,47 @@ export const wantAgain = (db, files, seconds) => db.prepare(`UPDATE unused_files
  * Deletes stored files nothing in the archive uses any more (a photo can share a file with an imported one). They're noted
  * first (unused_files), and each note goes only once its file has, or is found to be used: whatever's left, as storage
  * failed or uploads kept coming, goes the next time something is deleted. `done`: nothing's waiting to use them after all.
+ * `all`: every file noted before too, rather than some (the last time anything's deleted here).
  *
  * A file going into something new is safe: that notes it as wanted, then asks whether it's stored (checkPhotos), which
  * counts as an upload. So either this sees that it's wanted, or `remove` is refused and it's looked up again, or it's gone
  * already and the person's asked to try again.
  */
-export async function removeUnusedFiles(env, files, { done = false } = {}) {
+export async function removeUnusedFiles(env, files, { done = false, all = false } = {}) {
   const db = env.DB;
   const mark = randomHex(8);
   const these = files.filter(Boolean).map(String);
   if (these.length) await note(db, these, mark, done ? 0 : null).run();
-  const before = (await db.prepare("SELECT hash FROM unused_files WHERE mark != ? AND wanted <= ? LIMIT 200").bind(mark, now()).all()).results;
+  const before = (await db.prepare("SELECT hash FROM unused_files WHERE mark != ? AND wanted <= ? LIMIT ?").bind(mark, now(), all ? -1 : 200).all()).results;
   const asked = JSON.stringify([...new Set([...these, ...before.map((r) => String(r.hash))])]);
-  try {
-    for (let tries = 0; tries < REMOVE_TRIES; tries++) {
-      if (!(await removeUnused(env, asked))) return;
-    }
-  } catch (error) {
-    // (What they were in has gone, as asked: this is only tidying up, and they're noted.)
-    logError("Deleting files nothing uses", error);
+  // Storage that fails is left for the next time (its files are noted), without stopping the rest: what they were in has
+  // gone, as asked, and this is only tidying up.
+  /** @type {Set<string>} */
+  const failing = new Set();
+  for (let tries = 0; tries < REMOVE_TRIES; tries++) {
+    if (!(await removeUnused(env, asked, failing))) return;
   }
 }
 
-/** One go at it: whether any are to be looked up again. */
-async function removeUnused(env, asked) {
+/** One go at it, leaving out (and adding to) the storage that's `failing`: whether any are to be looked up again. */
+async function removeUnused(env, asked, failing) {
   const db = env.DB;
   /** @type {Map<string, string>} */
   const marks = new Map();
-  const shards = new Set(JSON.parse(asked).map((h) => h[0]));
-  await Promise.all([...shards].map(async (shard) => { marks.set(shard, await mediaStore(env, shard).mark()); }));
+  /** One storage object's part, or null if it fails. */
+  const each = async (shard, work) => {
+    try { return await work(mediaStore(env, shard)); } catch (error) {
+      failing.add(shard);
+      logError("Deleting files nothing uses", error);
+      return null;
+    }
+  };
+  const shards = [...new Set(JSON.parse(asked).map((h) => h[0]))].filter((shard) => !failing.has(shard));
+  await Promise.all(shards.map((shard) => each(shard, async (store) => { marks.set(shard, await store.mark()); })));
   // (The hashes go as one JSON list, not a ? each: SQLite here takes at most 100 bound values, and a post's 20 photos
   // and their thumbnails, looked for in each table, came to more.)
   const files = (await db.prepare("SELECT hash, mark FROM unused_files WHERE wanted <= ?2 AND hash IN (SELECT value FROM json_each(?1))")
-    .bind(asked, now()).all()).results.map((r) => ({ hash: String(r.hash), mark: String(r.mark) }));
+    .bind(asked, now()).all()).results.map((r) => ({ hash: String(r.hash), mark: String(r.mark) })).filter((f) => marks.has(f.hash[0]));
   if (!files.length) return false;
   // …including by an import under way, whose photos are waiting in media_next.
   const importing = await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'media_next'").first();
@@ -107,18 +115,15 @@ async function removeUnused(env, asked) {
     .bind(JSON.stringify(files.map((f) => f.hash))).all();
   const used = new Set(results.map((u) => String(u.hash)));
   const unused = files.filter((f) => !used.has(f.hash));
-  // Each storage object by itself, so one that fails doesn't stop the others' notes being cleared.
-  const went = await Promise.allSettled([...new Set(unused.map((f) => f.hash[0]))].map(async (shard) => {
+  const went = await Promise.all([...new Set(unused.map((f) => f.hash[0]))].map(async (shard) => {
     const these = unused.filter((f) => f.hash[0] === shard);
-    return (await mediaStore(env, shard).remove(these.map((f) => f.hash), marks.get(shard))) === null ? [] : these;
+    return (await each(shard, (store) => store.remove(these.map((f) => f.hash), marks.get(shard)))) === null ? [] : these;
   }));
-  const seen = [...files.filter((f) => used.has(f.hash)), ...went.flatMap((w) => (w.status === "fulfilled" ? w.value : []))];
+  const seen = [...files.filter((f) => used.has(f.hash)), ...went.flat()];
   // (Only the notes looked at: one made again since, as the last thing using the file went, has another mark.)
   if (seen.length) {
     await db.prepare(`DELETE FROM unused_files WHERE (hash, mark) IN
       (SELECT value ->> 'hash', value ->> 'mark' FROM json_each(?))`).bind(JSON.stringify(seen)).run();
   }
-  const failed = went.find((w) => w.status === "rejected");
-  if (failed) throw failed.reason;
-  return seen.length < files.length;
+  return files.filter((f) => !failing.has(f.hash[0])).length > seen.filter((f) => !failing.has(f.hash[0])).length;
 }

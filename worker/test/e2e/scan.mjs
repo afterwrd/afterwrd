@@ -449,7 +449,18 @@ const bob = await person("https://bob.example");
   await m.removeUnusedFiles(s.env, [hash]);
   db.prepare = prepare;
   check("…and a note made again meanwhile stays", second && notes() === 1);
-  // A group emptied with files still to be deleted.
+  // One storage object failing: the others' files still go.
+  shard.remove = real;
+  const other = s.env.MEDIA.get(`shard-${hash[0] === "0" ? "1" : "0"}`);
+  other.mark = () => { throw new Error("No."); };
+  const theirs = (hash[0] === "0" ? "1" : "0").repeat(64);
+  await m.removeUnusedFiles(s.env, [hash, theirs]);
+  check("storage that fails doesn't hold up the rest", !there() && notes() === 1 && Boolean(s.get(`SELECT 1 AS n FROM unused_files WHERE hash = '${theirs}'`)));
+  delete other.mark;
+  await upload();
+  raw.prepare("INSERT OR REPLACE INTO unused_files (hash, mark) VALUES (?, 'zz')").run(hash);
+  for (let i = 0; i < 250; i++) raw.prepare("INSERT OR REPLACE INTO unused_files (hash, mark) VALUES (?, 'a')").run(i.toString(16).padStart(64, "0"));
+  // A group emptied with files still to be deleted, more than are looked at in one go.
   shard.remove = real;
   await m.emptyGroup(s.env);
   check("a group that's emptied deletes those too", !there() && notes() === 0);
@@ -522,12 +533,16 @@ const bob = await person("https://bob.example");
   const chunk = (kind, data) => concat(be32(data.length), text(kind), data, be32(0));
   const png = await clean(new Blob([concat(text("\x89PNG\r\n\x1a\n"), chunk("IHDR", new Uint8Array(13)), chunk("eXIf", tiff), chunk("IDAT", text("pixels")), chunk("IEND", new Uint8Array(0)))]), "image/png");
   check("a PNG loses it too", !png.text.includes("SECRET") && png.text.includes("pixels"));
+  const box = (kind, ...data) => { const d = concat(...data); return concat(be32(d.length + 8), text(kind), d); };
   const after = (...rest) => new Blob([concat(text("\x89PNG\r\n\x1a\n"), chunk("IHDR", new Uint8Array(13)), chunk("IDAT", text("pixels")), chunk("IEND", new Uint8Array(0)), ...rest)]);
   check("…so does one with a place after the picture's end", !(await clean(after(chunk("tEXt", text("Location\0London"))), "image/png")).text.includes("London"));
   check("…or in another picture after it", !(await clean(after(text("\x89PNG\r\n\x1a\n"), chunk("tEXt", text("Location\0London"))), "image/png")).text.includes("London"));
+  const filmed = (words) => concat(box("ftyp", text("isom\0\0\0\0isommp41")), box("free", new Uint8Array(4)), box("moov", box("udta", words)), box("mdat", text("frames of the film")));
+  check("…or in a film after it", !(await clean(after(filmed(box("\xa9xyz", text("\0\x12\x15\xc7+51.5007-000.1246/")))), "image/png")).text.includes("51.5007"));
+  check("…whose film stays if it doesn't say where", (await clean(after(filmed(box("name", text("A day out")))), "image/png")).same);
+  check("…nor words after it that are packed", !(await clean(after(chunk("gAMA", be32(1)), chunk("iTXt", concat(text("XML:com.adobe.xmp\0"), new Uint8Array([1, 0, 0, 0]), text("PACKED")))), "image/png")).text.includes("PACKED"));
   const extra = await clean(after(chunk("tEXt", text("Title\0A nice day")), text("and something else")), "image/png");
   check("…and what's there that doesn't say where stays", extra.same && extra.looked);
-  const box = (kind, ...data) => { const d = concat(...data); return concat(be32(d.length + 8), text(kind), d); };
   const film = concat(box("ftyp", text("isom")), box("moov", box("mvhd", new Uint8Array(4)), box("udta", box("\xa9xyz", text("\0\x12\x15\xc7+51.5007-000.1246/")))), box("mdat", text("frames")));
   const mp4 = await clean(new Blob([film]), "video/mp4");
   check("a video loses it, with nothing in it moved", !mp4.text.includes("51.5007") && mp4.text.length === film.length && mp4.text.includes("frames"));
@@ -673,6 +688,30 @@ const bob = await person("https://bob.example");
   s.raw.exec("DELETE FROM notices");
   await call();
   check("a mention found false isn't brought back by sending it again", told === 1 && shown() === 0, `${told} ${shown()}`);
+  // Found false just after the one sent again was let through.
+  s.raw.exec("UPDATE mention_receipts SET state = 'unchecked'");
+  const prepare = s.env.DB.prepare.bind(s.env.DB);
+  let between = false;
+  s.env.DB.prepare = (sql) => {
+    if (/^INSERT INTO notices/.test(sql) && !between) { between = true; s.raw.exec("UPDATE mention_receipts SET state = 'wrong'"); }
+    return prepare(sql);
+  };
+  await call();
+  s.env.DB.prepare = prepare;
+  check("…even while it's being found so", between && shown() === 0, `${between} ${shown()}`);
+}
+
+// --- a friend's check, when one release's fingerprint can't be worked out ------------------------------------------------------------------------
+{
+  const said = m.servingMismatchSaid("9.9.8");
+  const found = (more) => ({ site: "https://a.example", version: "9.9.8", code: "matches", servingMismatch: true, problems: [said], complete: true,
+    versions: { checked: 1, unknown: [{ number: 3, at: 1, live: false }], more: false, from: 0 }, ...more });
+  const other = m.whatsSure(found(), ["9.9.9"]);
+  check("what's serving is still reported if it's another release's that can't be worked out", m.verdictOf(other) === "needs a look"
+    && m.findingCodes(other).join() === "serving" && !other.complete, m.findingCodes(other).join());
+  check("…but not if it's its own", m.verdictOf(m.whatsSure(found(), ["9.9.8"])) === "all good");
+  const wired = m.whatsSure(found({ versions: { checked: 1, unknown: [{ number: 3, at: 1, live: false, wired: true }], more: false, from: 0 } }), ["9.9.8"]);
+  check("…when anything else wrong still is", m.findingCodes(wired).join() === "upload", m.findingCodes(wired).join());
 }
 
 // --- the Worker a check makes for a moment ---------------------------------------------------------------------------------------------------

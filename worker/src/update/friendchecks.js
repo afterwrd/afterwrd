@@ -23,7 +23,7 @@ import { step as ownStep } from "./selfcall.js";
 import { autoState, listForward } from "./autostate.js";
 import { lastTried, noteTry, withKept, workOut } from "./fingerprints.js";
 import { findingCodes, verdictOf } from "./findings.js";
-import { checkSite, filesThroughCode, siteFiles, siteIn, storageElsewhere } from "./checks.js";
+import { checkSite, filesThroughCode, servingMismatchSaid, siteFiles, siteIn, storageElsewhere } from "./checks.js";
 import { callFriend } from "../signed/calls.js";
 import { signedList } from "./releases.js";
 import { onCloudflare } from "../base/hosting.js";
@@ -171,12 +171,19 @@ async function checkFriend(env, origin, friend, list) {
   // Only a check that looked at every upload in the right account moves "since the last check" on (and one that
   // couldn't look at them all, as far as it got: versions.upTo).
   result.complete = !result.problem && !result.tieFailed && Boolean(result.versions) && !result.versions.more && !result.versions.none;
-  const found = verdictOf(result);
-  // Nothing wrong but a fingerprint that didn't match, and trouble here (or at Cloudflare) in working it out again: nobody's
-  // told anything, and it's looked at again soon.
-  if (found === "needs a look" && unsure.length && onlyFingerprints(result)) {
-    await refused(`Cloudflare couldn't work out the fingerprint of afterwrd ${unsure.join(" or ")} just now, so it'll look again soon.`, { ours: true });
-    return again();
+  let found = verdictOf(result);
+  // What may only be trouble here (or at Cloudflare) in working a fingerprint out again isn't said yet. If nothing else is
+  // wrong, nobody's told anything, and it's looked at again soon.
+  if (found === "needs a look" && unsure.length) {
+    const sure = whatsSure(result, unsure);
+    found = verdictOf(sure);
+    if (found !== "needs a look") {
+      await refused(`Cloudflare couldn't work out the fingerprint of afterwrd ${unsure.join(" or ")} just now, so it'll look again soon.`, { ours: true });
+      return again();
+    }
+    // (The uploads left out are looked at again by the next check: this one doesn't move "since the last check" on.)
+    if (sure.versions && sure.versions !== result.versions) delete sure.versions.upTo;
+    result = sure;
   }
   await keep(env.DB, friend, found, result, begun);
   // Not finished, with nothing wrong in what it looked at: their site isn't told (there's nothing to say yet), and
@@ -220,9 +227,24 @@ async function workOutAgain(env, origin, list, versions, changed, unsure) {
   return any;
 }
 
-/** Whether all a check found is code whose fingerprint isn't a signed release's. @param {CheckResult} r */
-const onlyFingerprints = (r) => findingCodes(r).every((code) => code === "serving" || code === "upload")
-  && r.code === "matches" && !r.servingUnconfirmed && (r.versions?.unknown ?? []).every((u) => !u.files && !u.wired);
+/**
+ * What a check found, without what depends on the releases in `unsure`, whose fingerprints couldn't be worked out: what's
+ * serving not matching one of them, and uploads whose code isn't known (which any of them might be).
+ * @param {CheckResult} r @param {string[]} unsure @returns {CheckResult}
+ */
+export function whatsSure(r, unsure) {
+  const sure = { ...r };
+  if (r.servingMismatch && r.version && unsure.includes(r.version)) {
+    const said = servingMismatchSaid(r.version);
+    delete sure.servingMismatch;
+    sure.problems = r.problems.filter((p) => p !== said);
+  }
+  if (r.versions?.unknown?.some((u) => !u.files && !u.wired)) {
+    sure.versions = { ...r.versions, unknown: r.versions.unknown.filter((u) => u.files || u.wired) };
+    sure.complete = false;
+  }
+  return sure;
+}
 
 /**
  * Where this site's next check of friend `connectionId` starts looking at uploads: when its last check all the way

@@ -47,19 +47,19 @@ export async function diaryKey() {
 /**
  * Keeps the diary key here: not extractable when a passkey here can open a copy of it (see the top). With its
  * fingerprint, to tell whether it's still the diary's (usable), and on the shelf, for after it's locked. `locks`, if given:
- * how many times the diary had been locked here when this began (timesLocked); if it's been locked since, nothing's kept.
+ * how many times the diary had been locked here when this began (timesLocked); if it's been locked since, it stays
+ * locked: only the locked copy's kept.
  * (Counted and kept in one go each, in every tab, so a lock can't fall between the looking and the keeping.)
  */
 async function keep(/** @type {Uint8Array<ArrayBuffer>} */ raw, /** @type {boolean} */ byPasskey, /** @type {number | null} */ locks = null) {
   const key = await crypto.subtle.importKey("raw", raw, AES, !byPasskey, ["encrypt", "decrypt"]);
   const check = await keyCheck(raw);
-  const kept = await store("readwrite", (s) => {
+  await store("readwrite", (s) => {
     const put = () => { s.put(check, "check"); s.put(key, "diary"); };
     const asked = s.get("locks");
     asked.onsuccess = () => { if (locks === null || (asked.result ?? 0) === locks) put(); };
     return asked;
   });
-  if (locks !== null && (kept ?? 0) !== locks) return;
   // Not being able to put it there just now (no signal) is no reason not to open the diary: locking it tries again.
   if ((await shelf())?.check !== check) await shelve(raw, check).catch(() => null);
 }

@@ -94,6 +94,8 @@ export { takeReport } from "../../src/groupsite/reports.js";
 export { memberItems } from "../../src/groupsite/groupposts.js";
 export { receiveReceipt } from "../../src/copies/receipts.js";
 export { SERVER_TOOLS } from "../../src/owner/servertools.js";
+export { whatsSure } from "../../src/update/friendchecks.js";
+export { servingMismatchSaid } from "../../src/update/checks.js";
 export { workOut as workOutFingerprint } from "../../src/update/fingerprints.js";
 export { clearUp } from "../../src/groupsite/grouphost.js";
 export { newestSigned } from "../../central/steps.js";

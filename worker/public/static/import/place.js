@@ -74,8 +74,8 @@ function placeInIptc(bytes) {
 const PLACE_FIELDS = new Set([26, 27, 90, 92, 95, 100, 101]);
 
 /** Whether what comes after a picture's end (another picture, or a phone's short film of the moment) may say where. */
-const trailerSaysWhere = (bytes) => /Exif\0\0|GPS|ISO6709|\u00a9xyz|loci|gpmd|camm|mebx|ns\.adobe\.com\/xap|8BIM|eXIf|zTXt/.test(new TextDecoder("latin1").decode(bytes))
-  || (/tEXt|iTXt/.test(new TextDecoder("latin1").decode(bytes)) && saysWhere(bytes)); // (a PNG's words)
+const trailerSaysWhere = (bytes) => /Exif\0\0|GPS|ISO6709|\u00a9xyz|loci|gpmd|camm|mebx|ns\.adobe\.com\/xap|8BIM|eXIf|zTXt|iTXt[^\0]{1,79}\0[^\0]|Raw profile type/.test(new TextDecoder("latin1").decode(bytes))
+  || (/tEXt|iTXt/.test(new TextDecoder("latin1").decode(bytes)) && saysWhere(bytes)); // (a PNG's words; packed ones above)
 
 /** Parts of a file put together again without those `drop` names. */
 const without = (bytes, drop) => {
@@ -132,11 +132,11 @@ function png(bytes) {
   const drop = [];
   let changed = false;
   let looked = true;
-  let ended = false; // past the picture's end, where there may be more parts like these, or anything else
+  let ended = false; // past the picture's end, where there may be more notes like these, or anything else (a film, say)
   for (let at = 8; at < bytes.length;) {
     const end = at + 12 <= bytes.length ? at + 12 + view.getUint32(at) : Infinity;
     const kind = ascii(bytes, at + 4, 4);
-    if (ended && (end > bytes.length || !/^[A-Za-z]{4}$/.test(kind))) {
+    if (ended && (end > bytes.length || !PNG_NOTES.has(kind))) {
       if (trailerSaysWhere(bytes.subarray(at))) drop.push([at, bytes.length]);
       break;
     }
@@ -152,6 +152,8 @@ function png(bytes) {
   }
   return { parts: changed || drop.length ? without(bytes, drop) : null, looked };
 }
+
+const PNG_NOTES = new Set(["eXIf", "zTXt", "iTXt", "tEXt"]);
 
 /** Whether a PNG's text (its name, a zero, then the words) says where, or is packed so it can't be read here. */
 function textSaysWhere(kind, data) {

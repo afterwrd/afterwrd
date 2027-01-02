@@ -294,21 +294,26 @@ const apart = await ann.browserContext().newPage();
 await apart.goto(`${A}/`);
 const left = await apart.evaluate(async (code, lockMeanwhile) => {
   document.documentElement.dataset.diary = "locked"; // (so the page isn't asked for again under the test)
-  window.fetch = async (url) => Response.json(String(url).includes("/diary/keys") ? { keys: [{ kind: "recovery" }], entries: 0 } : { ok: true, id: "x" });
+  let shelved = 0;
+  window.fetch = async (url) => {
+    if (String(url).includes("/diary/device")) shelved++;
+    return Response.json(String(url).includes("/diary/keys") ? { keys: [{ kind: "recovery" }], entries: 0 } : { ok: true, id: "x" });
+  };
   const here = await import("/static/diary.js");
   const other = await import("/static/diary.js?another-tab");
   await here.readyToRelock();
   const real = crypto.subtle.importKey.bind(crypto.subtle);
   let locked = false;
   crypto.subtle.importKey = async (...a) => {
-    if (a[3] === true && !locked && lockMeanwhile) { locked = true; await other.lock(); }
+    if (a[3] === true && !locked && lockMeanwhile) { locked = true; await other.lock(); shelved = 0; }
     return real(...a);
   };
   await here.relock(code, "r");
+  const lockedCopy = shelved;
   crypto.subtle.importKey = real;
-  return { locked, key: Boolean(await here.diaryKey()) };
+  return { locked, key: Boolean(await here.diaryKey()), lockedCopy };
 }, newCode, true);
-check("an empty diary locked in another tab as its new key's being kept stays locked", left.locked && !left.key, JSON.stringify(left));
+check("an empty diary locked in another tab as its new key's being kept stays locked", left.locked && !left.key && left.lockedCopy > 0, JSON.stringify(left));
 await apart.close();
 await ann.goto(`${A}/_admin`);
 const opens = await ann.evaluate(async (oldCode, code) => {

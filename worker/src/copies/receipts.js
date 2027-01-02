@@ -131,7 +131,7 @@ export async function receiveReceipt(request, env, url, work) {
   if (!kept.meta.changes && (await env.DB.prepare("SELECT 1 FROM mention_receipts WHERE fp = ? AND state = 'wrong'").bind(got.fp).first())) return quiet();
   // The mention, whether or not the host's own note has come (the same notice either way: one per record).
   const text = got.content?.text ?? "";
-  if (await keepNotice(env.DB, { kind: "mention", fp: got.fp, ...holderOf(src), item, target, actor, text, author: record.author })) {
+  if (await keepNotice(env.DB, { kind: "mention", fp: got.fp, ...holderOf(src), item, target, actor, text, author: record.author, receipt: true })) {
     await tellMention(env, url.origin, work, { ...holderOf(src), title: src.name, actor, text, comment: true, author: record.author,
       url: `${src.page}/${target}`, tag: `mention-${src.tag}-${target}` });
   }

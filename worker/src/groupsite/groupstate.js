@@ -111,7 +111,7 @@ export async function empty(env) {
     db.prepare("DELETE FROM identities WHERE person IS NOT ?").bind(own ? groupOwnerOf(own.chain) : null),
     setSetting(db, SETTING.groupClosed, "1"),
   ]);
-  await removeUnusedFiles(env, photos.flatMap((f) => [f.hash, f.thumb_hash]));
+  await removeUnusedFiles(env, photos.flatMap((f) => [f.hash, f.thumb_hash]), { all: true });
 }
 
 /**
