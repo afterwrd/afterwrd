@@ -46,15 +46,25 @@ export async function diaryKey() {
 }
 /**
  * Keeps the diary key here: not extractable when a passkey here can open a copy of it (see the top). With its
- * fingerprint, to tell whether it's still the diary's (usable), and on the shelf, for after it's locked.
+ * fingerprint, to tell whether it's still the diary's (usable), and on the shelf, for after it's locked. `locks`, if given:
+ * how many times the diary had been locked here when this began (timesLocked); if it's been locked since, nothing's kept.
+ * (Counted and kept in one go each, in every tab, so a lock can't fall between the looking and the keeping.)
  */
-async function keep(/** @type {Uint8Array<ArrayBuffer>} */ raw, /** @type {boolean} */ byPasskey) {
+async function keep(/** @type {Uint8Array<ArrayBuffer>} */ raw, /** @type {boolean} */ byPasskey, /** @type {number | null} */ locks = null) {
   const key = await crypto.subtle.importKey("raw", raw, AES, !byPasskey, ["encrypt", "decrypt"]);
   const check = await keyCheck(raw);
-  await store("readwrite", (s) => { s.put(check, "check"); return s.put(key, "diary"); });
+  const kept = await store("readwrite", (s) => {
+    const put = () => { s.put(check, "check"); s.put(key, "diary"); };
+    const asked = s.get("locks");
+    asked.onsuccess = () => { if (locks === null || (asked.result ?? 0) === locks) put(); };
+    return asked;
+  });
+  if (locks !== null && (kept ?? 0) !== locks) return;
   // Not being able to put it there just now (no signal) is no reason not to open the diary: locking it tries again.
   if ((await shelf())?.check !== check) await shelve(raw, check).catch(() => null);
 }
+/** How many times the diary's been locked on this browser. @returns {Promise<number>} */
+const timesLocked = async () => (await store("readonly", (s) => s.get("locks"))) ?? 0;
 /** The diary key as this browser keeps it locked: {id, wrapped, check}, or null. */
 async function shelf() {
   try { return (await store("readonly", (s) => s.get("diary"), SHELF_DB)) ?? null; } catch { return null; }
@@ -87,7 +97,11 @@ export async function lock() {
     const check = await keyCheck(raw);
     if ((await shelf())?.check !== check) await shelve(raw, check);
   }
-  await store("readwrite", (s) => s.delete("diary"));
+  await store("readwrite", (s) => {
+    const asked = s.get("locks");
+    asked.onsuccess = () => { s.put((asked.result ?? 0) + 1, "locks"); };
+    return s.delete("diary");
+  });
   tabs?.postMessage("locked"); // every other tab here with it open
 }
 
@@ -255,6 +269,7 @@ export async function unlockWithCode(code, { keys, credentials }) {
 /** @type {Uint8Array<ArrayBuffer> | null} */
 let relockRaw = null;
 let relockFresh = false; // a new key, for a diary with nothing in it
+let relockLocks = 0; // timesLocked when it began
 
 /**
  * Before making a new recovery code (Your devices): if there's a diary, its key's bytes are got now, from this
@@ -264,6 +279,7 @@ let relockFresh = false; // a new key, for a diary with nothing in it
  */
 export async function readyToRelock() {
   relocking = true;
+  relockLocks = await timesLocked();
   const data = await answered(fetch("/_admin/diary/keys"));
   if (!data.keys.some((k) => k.kind === "recovery")) return false;
   relockFresh = !data.entries;
@@ -279,7 +295,7 @@ export async function readyToRelock() {
       ? "Your diary is locked with your recovery code too, and your passkey didn't open it. Try again, and choose the passkey you use on this device."
       : "Your diary is locked with your recovery code too. Unlock it first (Diary, behind your picture), so it can be locked with the new one.");
   }
-  if (!kept && opened) await keep(opened.raw, opened.byPasskey);
+  if (!kept && opened) await keep(opened.raw, opened.byPasskey, relockLocks);
   return true;
 }
 
@@ -296,7 +312,7 @@ export async function relock(code, recovery) {
   const tidy = tidyRecoveryCode(code);
   if (!raw || !tidy) throw new Error("Your diary couldn't be locked with your new recovery code: unlock it on Diary and try again.");
   await sendRecoveryCopy(raw, tidy, recovery);
-  if (relockFresh && !locked) await keep(raw, false); // (not if it was locked in another tab meanwhile)
+  if (relockFresh) await keep(raw, false, relockLocks); // (not if it was locked in another tab meanwhile)
 }
 
 /** Locks an entry ({text, labels}) with the diary key: a post's `sealed` content. */

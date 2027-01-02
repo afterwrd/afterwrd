@@ -23,6 +23,7 @@ import { selfHosted } from "../base/hosting.js";
 import { headerMe } from "../owner/ownerheader.js";
 import { FRIENDS_CAN_SEE, friendsSee, recountShared } from "../posts/share.js";
 import { SETTING, setSetting } from "../base/settings.js";
+import { wantAgain } from "../posts/photofiles.js";
 
 const SHARDS = [..."0123456789abcdef"];
 
@@ -126,6 +127,7 @@ async function missing(env, { hashes }) {
   if (!Array.isArray(hashes) || hashes.length > 1000 || !hashes.every((h) => HASH_RE.test(h))) {
     throw new Refusal("Bad hashes.");
   }
+  await wantAgain(env.DB, hashes, 86400); // (before asking: photofiles.js removeUnusedFiles)
   const found = new Set((await Promise.all(SHARDS.map((shard) => {
     const mine = hashes.filter((h) => h[0] === shard);
     return mine.length ? mediaStore(env, shard).has(mine) : [];

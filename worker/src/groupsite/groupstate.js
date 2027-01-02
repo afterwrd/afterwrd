@@ -88,8 +88,8 @@ export const pinnedQuery = (db, group) => db.prepare(`SELECT i.id FROM json_each
 
 // What an emptied group keeps, so a table added later goes with the rest unless it's put here: its settings (the closed
 // mark, its own keys), its own identity and when its documents were first seen (still served: owner/wellknown.js), and
-// the list of migrations its database has had (migrate.js).
-const STAYS = new Set(["settings", "own_identity", "identity_seen", "d1_migrations"]);
+// the list of migrations its database has had (migrate.js), and files still to be deleted (photofiles.js).
+const STAYS = new Set(["settings", "own_identity", "identity_seen", "d1_migrations", "unused_files"]);
 
 /**
  * Empties a closed group, once its 30 days are up: its posts, photos, albums, likes, lists, members, links and reports,

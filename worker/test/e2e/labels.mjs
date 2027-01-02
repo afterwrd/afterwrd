@@ -270,13 +270,15 @@ await ann.goto(`${A}/_admin`);
 await ann.click("#recovery summary");
 await ann.click("button[data-sign=new-code]");
 const newCode = await ann.$eval("#new-code-text", (c) => c.textContent);
-// (Locked in another tab just as the change is made: this page still has the diary to lock with the new code.)
+// (Locked in another tab just as the change is made: this page still has the diary to lock with the new code. And another
+// button pressed meanwhile does nothing: it would show a different code.)
 await ann.evaluate(() => {
   const real = window.fetch;
   window.fetch = async (...asked) => {
     const answer = await real(...asked);
     if (String(asked[0]).includes("/keys/change/finish")) {
       new BroadcastChannel("afterwrd-diary").postMessage("locked");
+      document.querySelector("button[data-sign=new-code]").click();
       await new Promise((done) => setTimeout(done, 1000));
     }
     return answer;
@@ -286,6 +288,29 @@ await Promise.all([ann.waitForNavigation({ timeout: 30_000 }), ann.click("button
 const relocked = siteSql(stateA, "SELECT credential FROM diary_keys WHERE kind = 'recovery'")[0]?.credential;
 const newPublic = await ann.evaluate(async (c) => (await (await import("/static/signed.js")).recoveryKey(c)).publicKey, newCode);
 check("a new recovery code locks the diary too", relocked === newPublic, `${relocked} ${newPublic}`);
+// An empty diary's new key, just being kept here as another tab locks the diary: it isn't kept. (With the
+// site's answers made up; Ann's own diary is unlocked again after.)
+const apart = await ann.browserContext().newPage();
+await apart.goto(`${A}/`);
+const left = await apart.evaluate(async (code, lockMeanwhile) => {
+  document.documentElement.dataset.diary = "locked"; // (so the page isn't asked for again under the test)
+  window.fetch = async (url) => Response.json(String(url).includes("/diary/keys") ? { keys: [{ kind: "recovery" }], entries: 0 } : { ok: true, id: "x" });
+  const here = await import("/static/diary.js");
+  const other = await import("/static/diary.js?another-tab");
+  await here.readyToRelock();
+  const real = crypto.subtle.importKey.bind(crypto.subtle);
+  let locked = false;
+  crypto.subtle.importKey = async (...a) => {
+    if (a[3] === true && !locked && lockMeanwhile) { locked = true; await other.lock(); }
+    return real(...a);
+  };
+  await here.relock(code, "r");
+  crypto.subtle.importKey = real;
+  return { locked, key: Boolean(await here.diaryKey()) };
+}, newCode, true);
+check("an empty diary locked in another tab as its new key's being kept stays locked", left.locked && !left.key, JSON.stringify(left));
+await apart.close();
+await ann.goto(`${A}/_admin`);
 const opens = await ann.evaluate(async (oldCode, code) => {
   const d = await import("/static/diary.js");
   await d.lock();

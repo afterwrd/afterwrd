@@ -242,10 +242,13 @@ ${identity && html`${dataScript("signing-data", { identity, thisSigns, passkeys:
     },
   };
   let newCode = null;
+  let busy = false; // one at a time: another failing meanwhile would forget the diary's key (notRelocking)
   document.querySelector("main").addEventListener("click", async (e) => {
     const button = e.target.closest("button[data-sign], button[data-recovery]");
     if (!button) return;
     e.preventDefault();
+    if (busy) return;
+    busy = true;
     error.textContent = "";
     try {
       if (button.dataset.sign === "new-code") {
@@ -273,6 +276,7 @@ ${identity && html`${dataScript("signing-data", { identity, thisSigns, passkeys:
       }
       location.reload();
     } catch (err) { notRelocking(); error.textContent = cancelled(err) ? "Cancelled." : err.message; }
+    finally { busy = false; }
   });
 </script>`}`);
 }

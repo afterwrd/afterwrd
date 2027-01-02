@@ -1,7 +1,8 @@
 // Photos the owner adds on afterwrd: the helpers shared by signed posts (items.js) and albums (photos.js).
 import { HASH_RE } from "../base/media.js";
 import { mediaStore } from "../base/objects.js";
-import { now } from "../base/util.js";
+import { now, randomHex } from "../base/util.js";
+import { logError } from "../base/errors.js";
 
 const MAX_PHOTOS = 20;
 const MAX_SIDE = 20_000;
@@ -21,13 +22,15 @@ export function roleAlbum(db, role) {
  * address is `postKey`, if given.
  */
 export function addPhotos(db, photos, { albumId = null, role = null }) {
-  return photos.map((f) => db.prepare(`INSERT INTO media (source, path, kind, created_at, width, height, album_id,
+  return [...photos.map((f) => db.prepare(`INSERT INTO media (source, path, kind, created_at, width, height, album_id,
       hash, thumb_hash, size, type)
     VALUES ('afterwrd', ?, 'photo', ?, ?, ?, COALESCE(?, (SELECT id FROM albums WHERE role = ?)), ?, ?, ?, 'image/jpeg')`)
-    .bind(`afterwrd/${f.hash}.jpg`, now(), f.width, f.height, albumId, role, f.hash, f.thumb_hash, f.size));
+    .bind(`afterwrd/${f.hash}.jpg`, now(), f.width, f.height, albumId, role, f.hash, f.thumb_hash, f.size)),
+  filesUsed(db, photos.flatMap((f) => [f.hash, f.thumb_hash]))];
 }
 
-/** An error message if these uploaded photos' details aren't right, or they aren't all stored yet; else null. */
+/** An error message if these uploaded photos' details aren't right, or they aren't all stored yet; else null. Until
+ * they're used (filesUsed) or WANTED_SECONDS are up, they aren't deleted. */
 export async function checkPhotos(env, photos, max = MAX_PHOTOS) {
   if (!Array.isArray(photos) || photos.length > max) return `Up to ${max} photos at a time.`;
   const side = (n) => Number.isSafeInteger(n) && n > 0 && n <= MAX_SIDE;
@@ -36,42 +39,86 @@ export async function checkPhotos(env, photos, max = MAX_PHOTOS) {
     return "Unexpected photo details.";
   }
   const hashes = [...new Set(photos.flatMap((f) => [f.hash, f.thumb_hash]))];
+  await note(env.DB, hashes, randomHex(8), now() + WANTED_SECONDS).run(); // (before asking if they're stored: removeUnusedFiles)
   const stored = (await Promise.all([...new Set(hashes.map((h) => h[0]))].map((shard) =>
     mediaStore(env, shard).has(hashes.filter((h) => h[0] === shard))))).flat();
   return stored.length === hashes.length ? null : "Some photos didn't finish uploading. Try again.";
 }
 
+// How long files are left alone for what they're going into to be kept (it's seconds).
+const WANTED_SECONDS = 300;
 const REMOVE_TRIES = 5;
+
+/** Notes files as maybe unused, with a new mark; `wanted`: not to be deleted until then (if not given, left as it was). */
+const note = (db, files, mark, wanted = null) => db.prepare(`INSERT INTO unused_files (hash, mark, wanted)
+  SELECT DISTINCT value, ?2, COALESCE(?3, 0) FROM json_each(?1) WHERE true
+  ON CONFLICT (hash) DO UPDATE SET mark = excluded.mark, wanted = COALESCE(?3, wanted)`).bind(JSON.stringify(files), mark, wanted);
+
+/** A statement for the batch that puts files in media: they're used now, so there's nothing to note. */
+export const filesUsed = (db, files) => db.prepare("DELETE FROM unused_files WHERE hash IN (SELECT value FROM json_each(?))").bind(JSON.stringify(files));
+
+/** Files noted before are left alone for `seconds`, as they may be used again (an import, which asks what's here already). */
+export const wantAgain = (db, files, seconds) => db.prepare(`UPDATE unused_files SET mark = ?2, wanted = MAX(wanted, ?3)
+  WHERE hash IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(files), randomHex(8), now() + seconds).run();
+
 /**
- * Deletes stored files nothing in the archive uses any more (a photo can share a file with an imported one). If anything
- * is uploaded meanwhile (the same photo, in someone else's new post), what's used is looked up again (media.js remove).
- * Any left after REMOVE_TRIES are noted (unused_files), and go the next time something is deleted.
+ * Deletes stored files nothing in the archive uses any more (a photo can share a file with an imported one). They're noted
+ * first (unused_files), and each note goes only once its file has, or is found to be used: whatever's left, as storage
+ * failed or uploads kept coming, goes the next time something is deleted. `done`: nothing's waiting to use them after all.
+ *
+ * A file going into something new is safe: that notes it as wanted, then asks whether it's stored (checkPhotos), which
+ * counts as an upload. So either this sees that it's wanted, or `remove` is refused and it's looked up again, or it's gone
+ * already and the person's asked to try again.
  */
-export async function removeUnusedFiles(env, files) {
-  const before = (await env.DB.prepare("SELECT hash FROM unused_files LIMIT 200").all()).results.map((r) => String(r.hash));
-  files = [...new Set([...files.filter(Boolean), ...before])];
-  for (let tries = 0; files.length && tries < REMOVE_TRIES; tries++) files = await removeUnused(env, files);
-  const done = before.filter((h) => !files.includes(h));
-  if (done.length) await env.DB.prepare("DELETE FROM unused_files WHERE hash IN (SELECT value FROM json_each(?))").bind(JSON.stringify(done)).run();
-  if (files.length) await env.DB.prepare("INSERT OR IGNORE INTO unused_files (hash) SELECT value FROM json_each(?)").bind(JSON.stringify(files)).run();
+export async function removeUnusedFiles(env, files, { done = false } = {}) {
+  const db = env.DB;
+  const mark = randomHex(8);
+  const these = files.filter(Boolean).map(String);
+  if (these.length) await note(db, these, mark, done ? 0 : null).run();
+  const before = (await db.prepare("SELECT hash FROM unused_files WHERE mark != ? AND wanted <= ? LIMIT 200").bind(mark, now()).all()).results;
+  const asked = JSON.stringify([...new Set([...these, ...before.map((r) => String(r.hash))])]);
+  try {
+    for (let tries = 0; tries < REMOVE_TRIES; tries++) {
+      if (!(await removeUnused(env, asked))) return;
+    }
+  } catch (error) {
+    // (What they were in has gone, as asked: this is only tidying up, and they're noted.)
+    logError("Deleting files nothing uses", error);
+  }
 }
 
-/** One go at it: returns the files to look up again. */
-async function removeUnused(env, files) {
+/** One go at it: whether any are to be looked up again. */
+async function removeUnused(env, asked) {
+  const db = env.DB;
   /** @type {Map<string, string>} */
   const marks = new Map();
-  await Promise.all([...new Set(files.map((h) => h[0]))].map(async (shard) => { marks.set(shard, await mediaStore(env, shard).mark()); }));
+  const shards = new Set(JSON.parse(asked).map((h) => h[0]));
+  await Promise.all([...shards].map(async (shard) => { marks.set(shard, await mediaStore(env, shard).mark()); }));
   // (The hashes go as one JSON list, not a ? each: SQLite here takes at most 100 bound values, and a post's 20 photos
   // and their thumbnails, looked for in each table, came to more.)
+  const files = (await db.prepare("SELECT hash, mark FROM unused_files WHERE wanted <= ?2 AND hash IN (SELECT value FROM json_each(?1))")
+    .bind(asked, now()).all()).results.map((r) => ({ hash: String(r.hash), mark: String(r.mark) }));
+  if (!files.length) return false;
   // …including by an import under way, whose photos are waiting in media_next.
-  const importing = await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'media_next'").first();
+  const importing = await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'media_next'").first();
   const tables = importing ? ["media", "media_next"] : ["media"];
-  const { results: used } = await env.DB.prepare(tables.map((t) => `SELECT hash FROM ${t} WHERE hash IN (SELECT value FROM json_each(?1))
+  const { results } = await db.prepare(tables.map((t) => `SELECT hash FROM ${t} WHERE hash IN (SELECT value FROM json_each(?1))
     UNION SELECT thumb_hash FROM ${t} WHERE thumb_hash IN (SELECT value FROM json_each(?1))`).join(" UNION "))
-    .bind(JSON.stringify(files)).all();
-  const unused = files.filter((h) => !used.some((u) => u.hash === h));
-  return (await Promise.all([...new Set(unused.map((h) => h[0]))].map(async (shard) => {
-    const these = unused.filter((h) => h[0] === shard);
-    return (await mediaStore(env, shard).remove(these, marks.get(shard))) === null ? these : [];
-  }))).flat();
+    .bind(JSON.stringify(files.map((f) => f.hash))).all();
+  const used = new Set(results.map((u) => String(u.hash)));
+  const unused = files.filter((f) => !used.has(f.hash));
+  // Each storage object by itself, so one that fails doesn't stop the others' notes being cleared.
+  const went = await Promise.allSettled([...new Set(unused.map((f) => f.hash[0]))].map(async (shard) => {
+    const these = unused.filter((f) => f.hash[0] === shard);
+    return (await mediaStore(env, shard).remove(these.map((f) => f.hash), marks.get(shard))) === null ? [] : these;
+  }));
+  const seen = [...files.filter((f) => used.has(f.hash)), ...went.flatMap((w) => (w.status === "fulfilled" ? w.value : []))];
+  // (Only the notes looked at: one made again since, as the last thing using the file went, has another mark.)
+  if (seen.length) {
+    await db.prepare(`DELETE FROM unused_files WHERE (hash, mark) IN
+      (SELECT value ->> 'hash', value ->> 'mark' FROM json_each(?))`).bind(JSON.stringify(seen)).run();
+  }
+  const failed = went.find((w) => w.status === "rejected");
+  if (failed) throw failed.reason;
+  return seen.length < files.length;
 }

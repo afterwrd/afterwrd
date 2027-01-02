@@ -27,9 +27,10 @@ export class MediaStore extends DurableObject {
       );`);
   }
 
-  /** Which of these hashes are stored here. */
+  /** Which of these hashes are stored here. Counts as an upload (`mark`): whoever's asking won't send those that are. */
   has(key, hashes) {
     if (!checkKey(this.env, key)) throw new Error("Not allowed.");
+    this.uses++;
     return hashes.filter((h) => this.sql.exec("SELECT 1 FROM files WHERE hash = ?", h).toArray().length);
   }
 

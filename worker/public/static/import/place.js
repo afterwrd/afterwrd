@@ -27,30 +27,35 @@ function blankGps(bytes) {
     return size > 4 && u32(e + 8) < bytes.length ? bytes.subarray(u32(e + 8), Math.min(bytes.length, u32(e + 8) + size)) : null;
   };
   let found = false;
-  const done = new Set(); // GPS parts seen to: a made-up file can point at one thousands of times
-  let blanked = 0;
+  // Notes and GPS parts seen to, by where they are in the file's notes: a made-up file can point at one thousands of times.
+  const done = new Set();
+  // How much has been looked through: far more than there is, and the file was made to keep the page busy. The notes go whole.
+  let looked = 0;
+  const tooMuch = (/** @type {number} */ more) => (looked += more) > bytes.length * 4;
   // The first two directories (the picture's, its thumbnail's).
   for (let ifd = u32(4), n = 0; n < 2 && ifd >= 8 && ifd + 2 <= bytes.length; n++) {
     const next = ifd + 2 + u16(ifd) * 12;
     for (const e of entriesAt(ifd)) {
       if (NOTES_IN_EXIF.has(u16(e))) {
         const value = valueOf(e);
-        if (!value || done.has(value.byteOffset)) continue;
-        done.add(value.byteOffset);
+        const at = value && `notes ${u32(e + 8)}`;
+        if (!value || done.has(at)) continue;
+        done.add(at);
+        if (tooMuch(value.length)) { bytes.fill(0); return true; }
         if (saysWhere(value) || placeInIptc(value)) { value.fill(0); found = true; }
         continue;
       }
       const gps = u32(e + 8);
-      if (u16(e) !== 0x8825 || done.has(gps)) continue;
-      done.add(gps);
-      for (const g of entriesAt(gps)) {
+      if (u16(e) !== 0x8825 || done.has(`gps ${gps}`)) continue;
+      done.add(`gps ${gps}`);
+      const entries = entriesAt(gps);
+      if (tooMuch(entries.length * 12)) { bytes.fill(0); return true; }
+      for (const g of entries) {
         const value = valueOf(g);
         value?.fill(0);
         bytes.fill(0, g, g + 12);
         found = true;
-        // Values said to be far longer than the notes are: made up, to keep the page busy. The notes go whole.
-        blanked += value?.length ?? 0;
-        if (blanked > bytes.length * 4) { bytes.fill(0); return true; }
+        if (tooMuch(value?.length ?? 0)) { bytes.fill(0); return true; }
       }
     }
     ifd = next + 4 <= bytes.length ? u32(next) : 0;
@@ -69,7 +74,8 @@ function placeInIptc(bytes) {
 const PLACE_FIELDS = new Set([26, 27, 90, 92, 95, 100, 101]);
 
 /** Whether what comes after a picture's end (another picture, or a phone's short film of the moment) may say where. */
-const trailerSaysWhere = (bytes) => /Exif\0\0|GPS|ISO6709|\u00a9xyz|loci|gpmd|camm|mebx|ns\.adobe\.com\/xap|8BIM/.test(new TextDecoder("latin1").decode(bytes));
+const trailerSaysWhere = (bytes) => /Exif\0\0|GPS|ISO6709|\u00a9xyz|loci|gpmd|camm|mebx|ns\.adobe\.com\/xap|8BIM|eXIf|zTXt/.test(new TextDecoder("latin1").decode(bytes))
+  || (/tEXt|iTXt/.test(new TextDecoder("latin1").decode(bytes)) && saysWhere(bytes)); // (a PNG's words)
 
 /** Parts of a file put together again without those `drop` names. */
 const without = (bytes, drop) => {
@@ -126,10 +132,15 @@ function png(bytes) {
   const drop = [];
   let changed = false;
   let looked = true;
+  let ended = false; // past the picture's end, where there may be more parts like these, or anything else
   for (let at = 8; at < bytes.length;) {
     const end = at + 12 <= bytes.length ? at + 12 + view.getUint32(at) : Infinity;
-    if (end > bytes.length) { looked = false; break; }
     const kind = ascii(bytes, at + 4, 4);
+    if (ended && (end > bytes.length || !/^[A-Za-z]{4}$/.test(kind))) {
+      if (trailerSaysWhere(bytes.subarray(at))) drop.push([at, bytes.length]);
+      break;
+    }
+    if (end > bytes.length) { looked = false; break; }
     const data = bytes.subarray(at + 8, end - 4);
     if (kind === "eXIf") {
       const was = blankGps(data);
@@ -137,10 +148,7 @@ function png(bytes) {
       else if (was) { view.setUint32(end - 4, crc32(bytes.subarray(at + 4, end - 4))); changed = true; }
     } else if (kind === "zTXt" || ((kind === "iTXt" || kind === "tEXt") && textSaysWhere(kind, data))) drop.push([at, end]);
     at = end;
-    if (kind === "IEND") {
-      if (trailerSaysWhere(bytes.subarray(end))) drop.push([end, bytes.length]);
-      break;
-    }
+    if (kind === "IEND") ended = true;
   }
   return { parts: changed || drop.length ? without(bytes, drop) : null, looked };
 }

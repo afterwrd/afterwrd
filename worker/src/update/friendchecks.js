@@ -21,7 +21,7 @@ import { backgroundToken } from "./autoconnect.js";
 import { releasesBase, whichWorker } from "./deploy.js";
 import { step as ownStep } from "./selfcall.js";
 import { autoState, listForward } from "./autostate.js";
-import { triedToday, withKept, workOut } from "./fingerprints.js";
+import { lastTried, noteTry, withKept, workOut } from "./fingerprints.js";
 import { findingCodes, verdictOf } from "./findings.js";
 import { checkSite, filesThroughCode, siteFiles, siteIn, storageElsewhere } from "./checks.js";
 import { callFriend } from "../signed/calls.js";
@@ -39,6 +39,7 @@ const SOON_DAYS = 3;
 const VERSIONS_MAX = 30; // uploads looked at in one check
 const REFUSALS = 3; // checks in a row a friend's site wouldn't allow before Home says so
 const BUSY_REFUSALS = 5; // …or said it was busy, every time (all of those KEEP keeps)
+const UNSURE_TIMES = 3; // times running a fingerprint can't be worked out here before what didn't match it is a finding all the same
 const KEEP = 5; // results kept for each friend
 const STEP_MS = 120_000; // for one part of a check, far longer than any takes
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/; // a release's version, as the steps are given one
@@ -110,6 +111,10 @@ async function checkFriend(env, origin, friend, list) {
   const begun = await begin(env.DB, friend, startedAt);
   // Whatever happens is kept: a site that keeps refusing (or keeps failing to be checked) shows on Home after a few.
   const refused = (why, more = {}) => keep(env.DB, friend, "couldn't check", { site: friend.origin, why: String(why).slice(0, 300), startedAt, ...more }, begun);
+  const again = async () => {
+    await env.DB.prepare(`INSERT INTO check_soon (connection_id, at) VALUES (?1, ?2)
+      ON CONFLICT (connection_id) DO UPDATE SET at = excluded.at`).bind(friend.id, now() + 1).run();
+  };
   let token;
   try {
     token = (await callFriend(env, origin, friend.origin, "/_p/check-token", { body: { type: "CheckToken" } })).token;
@@ -124,11 +129,13 @@ async function checkFriend(env, origin, friend, list) {
   let result;
   // Releases whose fingerprint this check worked out again and found Cloudflare now gives differently.
   const changed = [];
+  // …and those this site couldn't work out just now, so can't say that what didn't match isn't the release's.
+  const unsure = [];
   try {
     ({ result } = await step(env, origin, { step: "fc-site", token, site: friend.origin }));
     // What's serving doesn't match the release's fingerprint: Cloudflare may have changed how it works them out since
     // it was signed. Worked out again in this site's own account, and if that's new, looked at again with it.
-    if (result.servingMismatch && result.version && (await workOutAgain(env, origin, list, [result.version], changed))) {
+    if (result.servingMismatch && result.version && (await workOutAgain(env, origin, list, [result.version], changed, unsure))) {
       ({ result } = await step(env, origin, { step: "fc-site", token, site: friend.origin }));
     }
     if (!result.problem && !result.tieFailed) {
@@ -137,7 +144,7 @@ async function checkFriend(env, origin, friend, list) {
       // The same for uploads since the last check whose code isn't a signed release's as far as is known here: the
       // release it runs now and the newest are worked out again (whichever weren't today), and the uploads looked at again.
       if (result.versions.unknown?.some((u) => !u.files && !u.wired)
-        && (await workOutAgain(env, origin, list, [result.version, [...list.releases.keys()][0]], changed))) {
+        && (await workOutAgain(env, origin, list, [result.version, [...list.releases.keys()][0]], changed, unsure))) {
         result.versions = await versions();
       }
       if (result.version && result.code === "matches") {
@@ -165,15 +172,17 @@ async function checkFriend(env, origin, friend, list) {
   // couldn't look at them all, as far as it got: versions.upTo).
   result.complete = !result.problem && !result.tieFailed && Boolean(result.versions) && !result.versions.more && !result.versions.none;
   const found = verdictOf(result);
+  // Nothing wrong but a fingerprint that didn't match, and trouble here (or at Cloudflare) in working it out again: nobody's
+  // told anything, and it's looked at again soon.
+  if (found === "needs a look" && unsure.length && onlyFingerprints(result)) {
+    await refused(`Cloudflare couldn't work out the fingerprint of afterwrd ${unsure.join(" or ")} just now, so it'll look again soon.`, { ours: true });
+    return again();
+  }
   await keep(env.DB, friend, found, result, begun);
   // Not finished, with nothing wrong in what it looked at: their site isn't told (there's nothing to say yet), and
   // theirs is checked again soon, from where this one got to (after this check: whoToCheck takes a "soon" newer than
   // the last check, and never the same friend twice in a day).
-  if (found === "not finished") {
-    await env.DB.prepare(`INSERT INTO check_soon (connection_id, at) VALUES (?1, ?2)
-      ON CONFLICT (connection_id) DO UPDATE SET at = excluded.at`).bind(friend.id, now() + 1).run();
-    return;
-  }
+  if (found === "not finished") return again();
   // Their site is told either way: a pass (as for a check by link), or what was found, as codes.
   const tell = found === "all good"
     ? { path: "/_p/checked", body: { type: "Checked", site: friend.origin, version: result.version } }
@@ -184,12 +193,19 @@ async function checkFriend(env, origin, friend, list) {
 /**
  * Works out again (the fc-fingerprint step, at most once a day a release) the fingerprints of `versions` that are in the
  * signed list, noting in `changed` those Cloudflare now gives differently from the signed one. Whether any did: only
- * then is there anything new to look again with. Never in the way of the check: trouble is logged, not reported.
+ * then is there anything new to look again with. Trouble working one out is logged, and it's noted in `unsure`, unless it's
+ * been so UNSURE_TIMES running.
  */
-async function workOutAgain(env, origin, list, versions, changed) {
+async function workOutAgain(env, origin, list, versions, changed, unsure) {
   let any = false;
   for (const version of new Set(versions.filter((v) => v && list.releases.has(v)))) {
-    if (changed.includes(version) || (await triedToday(env.DB, version))) continue;
+    if (changed.includes(version) || unsure.includes(version)) continue;
+    const last = await lastTried(env.DB, version);
+    if (!last.due) {
+      if (last.failed && last.failed < UNSURE_TIMES) unsure.push(version);
+      continue;
+    }
+    await noteTry(env.DB, version, last.failed);
     try {
       const { differs } = await step(env, origin, { step: "fc-fingerprint", version });
       if (differs) {
@@ -198,10 +214,15 @@ async function workOutAgain(env, origin, list, versions, changed) {
       }
     } catch (error) {
       logError(`Working out afterwrd ${version}'s fingerprint`, error);
+      if (last.failed + 1 < UNSURE_TIMES) unsure.push(version);
     }
   }
   return any;
 }
+
+/** Whether all a check found is code whose fingerprint isn't a signed release's. @param {CheckResult} r */
+const onlyFingerprints = (r) => findingCodes(r).every((code) => code === "serving" || code === "upload")
+  && r.code === "matches" && !r.servingUnconfirmed && (r.versions?.unknown ?? []).every((u) => !u.files && !u.wired);
 
 /**
  * Where this site's next check of friend `connectionId` starts looking at uploads: when its last check all the way
@@ -259,7 +280,9 @@ export async function friendCheckResults(db) {
     let refusals = 0;
     let busy = false; // every one of them only busy (429)
     if (r.verdict === "couldn't check") {
-      const { results: recent } = await db.prepare("SELECT verdict, result FROM friend_checks WHERE connection_id = ? ORDER BY id DESC").bind(r.connection_id).all();
+      const { results: all } = await db.prepare("SELECT verdict, result FROM friend_checks WHERE connection_id = ? ORDER BY id DESC").bind(r.connection_id).all();
+      // (Not those this site couldn't finish itself: `ours`.)
+      const recent = all.filter((x) => { try { return JSON.parse(String(x.result)).ours !== true; } catch { return true; } });
       const allowedOnce = recent.some((x) => x.verdict !== "couldn't check");
       refusals = allowedOnce ? recent.findIndex((x) => x.verdict !== "couldn't check") : 0; // (the newest that got through is always kept)
       busy = recent.slice(0, refusals).every((x) => { try { return JSON.parse(String(x.result)).busy === true; } catch { return false; } });

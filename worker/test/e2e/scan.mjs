@@ -414,6 +414,45 @@ const bob = await person("https://bob.example");
   await upload();
   await m.removeUnusedFiles(s.env, [hash]);
   check("…and goes once nothing uses it", !there());
+  const notes = () => s.get("SELECT COUNT(*) AS n FROM unused_files").n;
+  const photo = { hash, thumb_hash: hash, width: 10, height: 10, size: 7 };
+  // Storage failing as it's deleted: noted already, so it goes the next time.
+  await upload();
+  shard.remove = () => { throw new Error("No."); };
+  await m.removeUnusedFiles(s.env, [hash]);
+  check("one whose storage fails is noted all the same", there() && notes() === 1);
+  // Noted from before, and being added again: kept, whatever's deleted meanwhile, until it's in its album.
+  shard.remove = real;
+  check("…and when it's added again", (await m.checkPhotos(s.env, [photo])) === null);
+  await m.removeUnusedFiles(s.env, []);
+  await m.removeUnusedFiles(s.env, [hash]);
+  check("…it isn't deleted before it's in its album", there() && notes() === 1);
+  await s.env.DB.batch(m.addPhotos(s.env.DB, [photo], {}));
+  check("…when its note goes", there() && notes() === 0);
+  raw.exec("DELETE FROM media");
+  // Added again just as it's about to be deleted: whether it's stored is asked after it was looked up.
+  let asked = false;
+  shard.remove = async (...a) => { if (!asked) { asked = true; await m.checkPhotos(s.env, [photo]); } return real(...a); };
+  await m.removeUnusedFiles(s.env, [hash]);
+  check("…nor if it's added just as it's being deleted", there() && notes() === 1);
+  raw.exec("DELETE FROM unused_files");
+  // Found to be used, then noted again by someone else as the last thing using it goes: their note stays.
+  raw.prepare("INSERT INTO media (source, path, kind, hash, thumb_hash) VALUES ('afterwrd', 'p', 'photo', ?, ?)").run(hash, hash);
+  shard.remove = () => null;
+  const db = s.env.DB;
+  const prepare = db.prepare.bind(db);
+  let second = null;
+  db.prepare = (sql) => {
+    if (sql.startsWith("DELETE FROM unused_files WHERE (hash, mark)") && !second) { raw.exec("DELETE FROM media"); raw.exec("UPDATE unused_files SET mark = 'theirs'"); second = true; }
+    return prepare(sql);
+  };
+  await m.removeUnusedFiles(s.env, [hash]);
+  db.prepare = prepare;
+  check("…and a note made again meanwhile stays", second && notes() === 1);
+  // A group emptied with files still to be deleted.
+  shard.remove = real;
+  await m.emptyGroup(s.env);
+  check("a group that's emptied deletes those too", !there() && notes() === 0);
 }
 
 // --- a download changed before it's brought over ----------------------------------------------------------------------------------------------------------------------
@@ -483,6 +522,11 @@ const bob = await person("https://bob.example");
   const chunk = (kind, data) => concat(be32(data.length), text(kind), data, be32(0));
   const png = await clean(new Blob([concat(text("\x89PNG\r\n\x1a\n"), chunk("IHDR", new Uint8Array(13)), chunk("eXIf", tiff), chunk("IDAT", text("pixels")), chunk("IEND", new Uint8Array(0)))]), "image/png");
   check("a PNG loses it too", !png.text.includes("SECRET") && png.text.includes("pixels"));
+  const after = (...rest) => new Blob([concat(text("\x89PNG\r\n\x1a\n"), chunk("IHDR", new Uint8Array(13)), chunk("IDAT", text("pixels")), chunk("IEND", new Uint8Array(0)), ...rest)]);
+  check("…so does one with a place after the picture's end", !(await clean(after(chunk("tEXt", text("Location\0London"))), "image/png")).text.includes("London"));
+  check("…or in another picture after it", !(await clean(after(text("\x89PNG\r\n\x1a\n"), chunk("tEXt", text("Location\0London"))), "image/png")).text.includes("London"));
+  const extra = await clean(after(chunk("tEXt", text("Title\0A nice day")), text("and something else")), "image/png");
+  check("…and what's there that doesn't say where stays", extra.same && extra.looked);
   const box = (kind, ...data) => { const d = concat(...data); return concat(be32(d.length + 8), text(kind), d); };
   const film = concat(box("ftyp", text("isom")), box("moov", box("mvhd", new Uint8Array(4)), box("udta", box("\xa9xyz", text("\0\x12\x15\xc7+51.5007-000.1246/")))), box("mdat", text("frames")));
   const mp4 = await clean(new Blob([film]), "video/mp4");
@@ -499,6 +543,21 @@ const bob = await person("https://bob.example");
   check("a PNG's packed notes go, as they can't be read", !(await clean(words("iTXt", concat(text("XML:com.adobe.xmp\0"), new Uint8Array([1, 0, 0, 0]), text("PACKED"))), "image/png")).text.includes("PACKED"));
   check("…its plain ones that don't say where stay", (await clean(words("iTXt", concat(text("Title\0"), new Uint8Array([0, 0, 0, 0]), text("A nice day"))), "image/png")).same);
   check("…and its camera's notes keep which way up it goes, their checksum put right", png.text.includes(String.fromCharCode(1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6)) && pngSound(new Uint8Array(await (await m.withoutPlace(words("eXIf", tiff), "image/png")).blob.arrayBuffer()), "eXIf"));
+  // XMP kept in the notes as far into the file as the GPS part is into the notes (the file's 8 + 25 + 8 bytes before them).
+  const ahead = 41;
+  const apart = 8 + 2 + 2 * 12 + 4 + 4;
+  const both = concat(text("MM"), be16(42), be32(8), be16(2), be16(0x02bc), be16(1), be32(8), be32(apart), be16(0x8825), be16(4), be32(1), be32(apart + ahead), be32(0),
+    new Uint8Array(4), text("A title!"), new Uint8Array(ahead - 8), be16(1), be16(2), be16(5), be32(3), be32(apart + ahead + 18), be32(0), text("SECRETLATITUDE0123456789"));
+  check("one whose GPS part is as far in as its XMP is in the file loses both", !(await clean(words("eXIf", both), "image/png")).text.includes("SECRET"));
+  // Thousands of long values, each starting just after the last.
+  const lots = 30_000;
+  const long = new Uint8Array(14 + lots * 12 + 1_000_000).fill(0x61);
+  const lv = new DataView(long.buffer);
+  long.set(text("MM")); lv.setUint16(2, 42); lv.setUint32(4, 8); lv.setUint16(8, lots);
+  for (let i = 0; i < lots; i++) { const e = 10 + i * 12; lv.setUint16(e, 0x02bc); lv.setUint16(e + 2, 1); lv.setUint32(e + 4, 900_000); lv.setUint32(e + 8, 14 + lots * 12 + i); }
+  const t1 = performance.now();
+  await m.withoutPlace(words("eXIf", long), "image/png");
+  check("one with thousands of long notes over each other doesn't keep the page busy", performance.now() - t1 < 2000, `${(performance.now() - t1).toFixed(0)} ms`);
   // Thousands of pointers at the same GPS part, and values said to be as long as the file.
   const many = 20_000;
   const busy = new Uint8Array(8 + 2 + many * 12 + 4 + 2 + many * 12 + 4);

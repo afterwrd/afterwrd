@@ -378,7 +378,7 @@ export async function postSigned(env, url, group, body) {
     return { id };
   } finally {
     // The group has its own copies now (or the post wasn't made): these were only uploaded to be sent.
-    await removeUnusedFiles(env, files.flatMap((f) => [f?.hash, f?.thumb_hash]).filter((h) => typeof h === "string"));
+    await removeUnusedFiles(env, files.flatMap((f) => [f?.hash, f?.thumb_hash]).filter((h) => typeof h === "string"), { done: true });
   }
 }
 
