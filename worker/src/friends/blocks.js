@@ -21,10 +21,14 @@ export const blockedList = blocks.all;
 export const handleBlocks = (request, env, url) => blocks.handle(request, env, url, async ({ person, form }) => {
   // A friend: the friendship ends first (they're told it ended, not why), under the name the owner knew them by. Someone
   // asking: their request goes, with nothing said (they see it waiting, as if declined).
-  const friend = await env.DB.prepare("SELECT id, name, origin, approved_at FROM connections WHERE identity = ?").bind(person).first();
-  const name = shownName(friend, form);
-  if (friend?.approved_at) await removeFriend(env, url.origin, Number(friend.id)).catch(() => null);
-  else if (friend) await forgetFriend(env.DB, friend, { declined: true });
-  await env.DB.prepare("INSERT OR REPLACE INTO blocks (person, name, created_at) VALUES (?, ?, ?)").bind(person, name, now()).run();
-  return friend?.approved_at ? "/friend" : null;
+  // Every connection they have: someone who moved site and was added again can have two.
+  const { results: friends } = await env.DB.prepare(`SELECT id, name, origin, approved_at FROM connections WHERE identity = ?
+    ORDER BY approved_at IS NULL, id`).bind(person).all();
+  // The block first, so they can't come back in between (predicates.js notBlockedSql).
+  await env.DB.prepare("INSERT OR REPLACE INTO blocks (person, name, created_at) VALUES (?, ?, ?)").bind(person, shownName(friends[0], form), now()).run();
+  for (const friend of friends) {
+    if (friend.approved_at) await removeFriend(env, url.origin, Number(friend.id)).catch(() => null);
+    else await forgetFriend(env.DB, friend, { declined: true });
+  }
+  return friends[0]?.approved_at ? "/friend" : null;
 });

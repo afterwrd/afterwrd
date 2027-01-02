@@ -97,7 +97,7 @@ async function tidyReports(db) {
  * A report from `reporter` (a person id; `reporterName`, as this site knows them) about record `about` on list `item`.
  * `refuse(record)`: why this host won't take a report about that record, or null (a person's site: only comments by
  * others on the owner's posts; a group's: not when there's nobody to tell but its writer). Returns {id, reason, item,
- * author} or {error, status}.
+ * author} or {error, status}; `again`: added to one already open, so nobody needs telling a second time.
  * @param {any} env @param {{ reporter: string, reporterName: string, body: any, refuse: (record: any) => Promise<string | null> }} what
  */
 export async function takeReport(env, { reporter, reporterName, body, refuse }) {
@@ -123,7 +123,7 @@ export async function takeReport(env, { reporter, reporterName, body, refuse }) 
   const author = String(record.record.author);
   // Plenty open about it already: answered with one of those, whose outcome is this one's too.
   const open = await db.prepare("SELECT id, COUNT(*) OVER () AS n FROM reports WHERE about = ? AND handled_at IS NULL ORDER BY created_at LIMIT 1").bind(about).first();
-  if (open && Number(open.n) >= PER_THING) return { id: String(open.id), reason, item, author };
+  if (open && Number(open.n) >= PER_THING) return { id: String(open.id), reason, item, author, again: true };
   const named = body?.named !== false;
   const id = randomToken();
   // What it said, kept once for each thing.

@@ -87,7 +87,7 @@ async function pullFromGroup(env, from, group, { since: again = null } = {}) {
     // busy-account warning (allowances.js). Any other group's use isn't this account's, whatever it says.
     if (page === 0 && data.usage && group.script) await attempt(env, "Keeping a group's usage", keepGroupUsage(db, Number(group.id), data.usage));
     // Anything signed as the owner here that this site never sent (sentchecks.js).
-    if (page === 0 && again === null) await attempt(env, "Checking what a group says is mine", compareMine(env, { group }, data.mine));
+    if (page === 0 && again === null) await attempt(env, "Checking what a group says is mine", compareMine(env, { group }, String(group.identity), data.mine));
     const sentKeys = await fillGaps(env, from, group, data);
     await learnPeople(env, data.people, data, group);
     await keepSentKeys(env, sentKeys);

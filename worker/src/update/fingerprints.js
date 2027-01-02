@@ -15,14 +15,15 @@
 //
 // Kept as one setting: {"<version>": {"etags": {"<etag>": {"at": …, "how": "own update" | "worked out"}}, "tried": …}}.
 import { loadRelease, workerAt } from "./deploy.js";
-import { getSetting, SETTING, setSetting } from "../base/settings.js";
-import { now } from "../base/util.js";
+import { getSetting, removeSetting, SETTING, setSetting } from "../base/settings.js";
+import { now, randomHex } from "../base/util.js";
 
 const KEY = SETTING.fingerprints;
 const SHA_RE = /^[0-9a-f]{64}$/;
 const ETAGS_A_RELEASE = 4; // kept for one release, newest first (Cloudflare's changes are months apart, if that)
 const RELEASES_KEPT = 10; // releases kept at all, newest first
 export const PLACEHOLDER = "afterwrd-fingerprint";
+const PLACEHOLDER_RE = /^afterwrd-fingerprint-[0-9a-f]{16}$/;
 
 /** What's kept. @param {D1Database} db */
 async function kept(db) {
@@ -100,11 +101,17 @@ export async function noteOwnUpload(db, worker, versionId, version) {
 export async function workOut(db, cf, account, releasesBase, version, signed) {
   await keep(db, version, null, null, { tried: true }); // once a day, whatever happens
   const release = await loadRelease(`${releasesBase}/v${version}`, signed.manifestSha256);
-  const placeholder = workerAt(cf, account, PLACEHOLDER);
+  // A name of its own each time, noted before it's made, so this never writes over or deletes a Worker it didn't make. One
+  // left by a run that died partway goes first.
+  const left = await getSetting(db, SETTING.fingerprintWorker);
+  if (left && PLACEHOLDER_RE.test(left)) await cf.send("DELETE", `${workerAt(cf, account, left).at}?force=true`).catch(() => {});
+  const name = `${PLACEHOLDER}-${randomHex(8)}`;
+  await setSetting(db, SETTING.fingerprintWorker, name).run();
+  const placeholder = workerAt(cf, account, name);
   const { at } = placeholder;
   const { manifest } = release;
   try {
-    // The placeholder: answers nothing, not on workers.dev. (One left by a run that died partway is reused.)
+    // The placeholder: answers nothing, not on workers.dev.
     const form = new FormData();
     form.append("metadata", new Blob([JSON.stringify({ main_module: "index.js", compatibility_date: manifest.compatibility_date })], { type: "application/json" }));
     form.append("index.js", new File(["export default { fetch() { return new Response(null, { status: 404 }); } };\n"], "index.js",
@@ -124,6 +131,6 @@ export async function workOut(db, cf, account, releasesBase, version, signed) {
     await keep(db, version, etag, "worked out");
     return { etag, differs: etag !== signed.etag };
   } finally {
-    await cf.send("DELETE", `${at}?force=true`).catch(() => {});
+    await cf.send("DELETE", `${at}?force=true`).then(() => removeSetting(db, SETTING.fingerprintWorker).run()).catch(() => {});
   }
 }

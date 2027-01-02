@@ -88,7 +88,28 @@ export async function lock() {
     if ((await shelf())?.check !== check) await shelve(raw, check);
   }
   await store("readwrite", (s) => s.delete("diary"));
+  tabs?.postMessage("locked"); // every other tab here with it open
 }
+
+// The diary locked in one tab is locked in them all: whatever this page has opened goes at once, then the page is asked for
+// again, as the site has it. Also looked at whenever this page comes back into view, for one that was asleep meanwhile.
+const tabs = typeof BroadcastChannel === "function" ? new BroadcastChannel("afterwrd-diary") : null;
+let locked = false;
+function lockPage() {
+  if (locked || document.documentElement.dataset.diary !== "open") return;
+  locked = true; // (openAll, if it's still going, opens no more)
+  for (const box of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("[data-opened]"))) {
+    box.textContent = "";
+    if (box.nextElementSibling?.matches("p.labels")) box.nextElementSibling.remove();
+    box.closest("article")?.removeAttribute("data-labels");
+  }
+  document.getElementById("diary-labels")?.replaceChildren();
+  location.reload();
+}
+const lookAgain = async () => { if (document.documentElement.dataset.diary === "open" && !(await diaryKey())) lockPage(); };
+tabs?.addEventListener("message", (e) => { if (e.data === "locked") lockPage(); });
+globalThis.addEventListener?.("pageshow", lookAgain);
+globalThis.document?.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") lookAgain(); });
 
 /** An AES-GCM key from 32 secret bytes (a passkey's, or the recovery code's), to lock or unlock the diary key with. */
 const lockKeyFrom = async (/** @type {Uint8Array} */ secret) => crypto.subtle.importKey("raw",
@@ -292,11 +313,13 @@ export async function openAll() {
   const key = await diaryKey();
   const boxes = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("[data-sealed]"));
   if (!key) { document.documentElement.dataset.diary = "locked"; return; }
+  document.documentElement.dataset.diary = "open"; // (said first, so locking it meanwhile is noticed)
   for (const box of boxes) {
     if (box.dataset.opened) continue;
     let sealed = null;
     try { sealed = JSON.parse(box.dataset.sealed ?? ""); } catch {}
     const entry = sealed && (await open(key, sealed));
+    if (locked) return;
     if (!entry) continue;
     box.dataset.opened = "1";
     box.classList.remove("locked");
@@ -308,7 +331,6 @@ export async function openAll() {
       box.closest("article")?.setAttribute("data-labels", JSON.stringify(entry.labels));
     }
   }
-  document.documentElement.dataset.diary = "open";
   document.dispatchEvent(new CustomEvent("afterwrd-diary"));
 }
 

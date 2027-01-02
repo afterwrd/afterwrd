@@ -14,6 +14,9 @@ export class MediaStore extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    // What `mark` answers: changed by every upload, and different each time this object starts (so never mistaken for before).
+    this.uses = 0;
+    this.started = crypto.randomUUID();
     scaleTest(this, env, `media-${ctx.id.name}`);
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS files (
@@ -45,9 +48,19 @@ export class MediaStore extends DurableObject {
     return removed;
   }
 
-  /** Delete these files (when the owner deletes a post); returns how many went. */
-  remove(key, hashes) {
+  /** Where uploads here have got to: asked before looking for what's still used, and given back to `remove`. */
+  mark(key) {
     if (!checkKey(this.env, key)) throw new Error("Not allowed.");
+    return `${this.started}:${this.uses}`;
+  }
+
+  /**
+   * Delete these files (when the owner deletes a post); returns how many went, or null, deleting nothing, if anything has
+   * been uploaded since `mark`: a file that looked unused may be in a new post by now, so it has to be looked for again.
+   */
+  remove(key, hashes, mark) {
+    if (!checkKey(this.env, key)) throw new Error("Not allowed.");
+    if (mark !== `${this.started}:${this.uses}`) return null;
     let removed = 0;
     for (const hash of hashes) {
       this.sql.exec("DELETE FROM chunks WHERE hash = ?", hash);
@@ -60,27 +73,29 @@ export class MediaStore extends DurableObject {
     if (!checkKey(this.env, request.headers.get("Afterwrd-Key"))) return new Response("Not allowed", { status: 403 });
     const hash = new URL(request.url).pathname.slice(1);
     if (!HASH_RE.test(hash)) return new Response("Bad hash", { status: 400 });
-    if (request.method === "PUT") return this.store(hash, request);
-    if (request.method === "GET" || request.method === "HEAD") return this.serve(hash, request);
+    if (request.method === "PUT") return this.#store(hash, request);
+    if (request.method === "GET" || request.method === "HEAD") return this.#serve(hash, request);
     return new Response("Method not allowed", { status: 405 });
   }
 
   // Streams the upload into chunks while hashing it; a file whose contents don't match its name is discarded.
   // A file that's already stored is left alone, so a failed or duplicate upload can never damage it.
-  async store(hash, request) {
+  // (Private, as #receive and #serve are: another Worker could call a public method without the site's key.)
+  async #store(hash, request) {
+    this.uses++;
     if (this.sql.exec("SELECT 1 FROM files WHERE hash = ?", hash).toArray().length) {
       await request.body?.cancel();
       return Response.json({ ok: true, existing: true });
     }
     try {
-      return await this.receive(hash, request);
+      return await this.#receive(hash, request);
     } catch (error) {
       this.sql.exec("DELETE FROM chunks WHERE hash = ?", hash);
       throw error;
     }
   }
 
-  async receive(hash, request) {
+  async #receive(hash, request) {
     const type = request.headers.get("Content-Type");
     const digest = new crypto.DigestStream("SHA-256");
     const hasher = digest.getWriter();
@@ -125,7 +140,7 @@ export class MediaStore extends DurableObject {
     return Response.json({ ok: true, size });
   }
 
-  serve(hash, request) {
+  #serve(hash, request) {
     const file = this.sql.exec("SELECT * FROM files WHERE hash = ?", hash).toArray()[0];
     if (!file) return new Response("Not found", { status: 404 });
     const headers = new Headers({ "Content-Type": file.type, "Accept-Ranges": "bytes", ETag: `"${hash}"` });

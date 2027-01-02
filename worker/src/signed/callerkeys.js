@@ -3,6 +3,7 @@
 import { now } from "../base/util.js";
 import { later } from "../base/later.js";
 import { dayOf } from "../base/limits.js";
+import { parseIdentity } from "./identitychain.js";
 import { fetchIdentity, parseChain, readChain, seenTimes } from "./identities.js";
 
 // Fetching someone's identity again because a call didn't check with the key known (hostingKeyFor `again`, and a
@@ -75,6 +76,17 @@ export async function hostingKeyFor(env, person, from, { again = false, verifies
 export async function knownHostingKey(env, person, from) {
   const row = await env.DB.prepare("SELECT chain FROM identities WHERE person = ?").bind(person).first();
   return row ? keyIfKnown(env.DB, row, from) : null;
+}
+
+/**
+ * The hosting key `person`'s identity gives the site they're moving to (`from`), before the move is in effect here: only to
+ * tell that site it's early (caller.js friendCalling). Fetches nothing.
+ * @param {Env} env @param {string} person @param {string} from
+ */
+export async function movingHostingKey(env, person, from) {
+  const row = await env.DB.prepare("SELECT chain FROM identities WHERE person = ? AND moving_to = ?").bind(person, from).first();
+  const docs = row ? (parseChain(JSON.parse(String(row.chain))) ?? []).map((d) => parseIdentity(d.bytes)) : [];
+  return docs.findLast((d) => d?.origin === from)?.hosting ?? null;
 }
 
 async function keyIfKnown(db, row, from) {

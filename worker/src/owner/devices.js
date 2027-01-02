@@ -35,7 +35,7 @@ export async function handleDevices(request, env, url, owner) {
         await recoveredSeen(env, owner);
         return Response.redirect(`${url.origin}/`, 303);
       case "link":
-        return json({ link: await createDeviceLink(env, url, owner.id) });
+        return json({ link: await createDeviceLink(env, url, owner.id, DEVICE_LINK_SECONDS, { session: owner.session_hash }) });
       case "cancel-links":
         await cancelDeviceLinks(env, owner);
         return json({ ok: true });
@@ -117,13 +117,14 @@ export async function deletePasskey(env, owner, credential) {
 // How long Home mentions a newly added device, unless the owner says it was them sooner.
 const NEW_DEVICE_SECONDS = 14 * 86400;
 
-// A passkey is "new" while all of these hold: it was added in the last 14 days, it isn't the first one (made when
-// the site was set up), and the owner hasn't since said it was them (settings 'devices_seen', 'devices_seen_row').
+// A passkey is "new" while all of these hold: it was added in the last 14 days, it isn't the first one, made when
+// the site was set up (the oldest, and from then: deleting older passkeys never makes a later one the first), and the owner hasn't since said it was them (settings 'devices_seen', 'devices_seen_row').
 // Which came first goes by the second it was added, then by the order it was stored: two passkeys added in the same
 // second are still told apart (a row's number alone isn't enough, as SQLite can give a deleted row's number again).
 // A 'devices_seen' without a 'devices_seen_row' counts everything in that second as seen.
 const IS_NEW = `created_at > ?2
-  AND (created_at, rowid) > (SELECT created_at, rowid FROM credentials WHERE user_id = ?1 ORDER BY created_at, rowid LIMIT 1)
+  AND (created_at > (SELECT created_at FROM users WHERE id = ?1) + ${DEVICE_LINK_SECONDS}
+    OR (created_at, rowid) > (SELECT created_at, rowid FROM credentials WHERE user_id = ?1 ORDER BY created_at, rowid LIMIT 1))
   AND (created_at, rowid) > (COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'devices_seen'), 0),
     COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'devices_seen_row'), 9223372036854775807))`;
 
@@ -145,10 +146,14 @@ export async function newDevices(db, owner) {
 }
 
 /** A link that adds a device (auth.js): only a hash is stored, so the link can be shown once and never again. */
-export async function createDeviceLink(env, url, userId, seconds = DEVICE_LINK_SECONDS) {
+export async function createDeviceLink(env, url, userId, seconds = DEVICE_LINK_SECONDS, { session = null } = {}) {
   const token = randomToken();
-  await env.DB.prepare("INSERT INTO device_links (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
-    .bind(await sha256Hex(token), userId, now() + seconds).run();
+  // Asked for by a signed-in device (`session`): only if it's still signed in as the link is made. A request can be held
+  // open while the owner signs that device out.
+  const made = await env.DB.prepare(`INSERT INTO device_links (token_hash, user_id, expires_at) SELECT ?1, ?2, ?3
+    WHERE ?4 IS NULL OR EXISTS (SELECT 1 FROM sessions WHERE token_hash = ?4 AND user_id = ?2 AND expires_at > ?5)`)
+    .bind(await sha256Hex(token), userId, now() + seconds, session, now()).run();
+  if (!made.meta.changes) throw new Refusal("This device has been signed out.", 401);
   return `${url.origin}/_auth/device/${token}`;
 }
 

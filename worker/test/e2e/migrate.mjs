@@ -77,8 +77,8 @@ check("the folded migrations are the 87 from 0001 to 0087, in order, each once",
     === JSON.stringify([{ checked_at: 100, problems: '["upload","setup"]' }, { checked_at: 200, problems: null }]),
     JSON.stringify(raw.prepare("SELECT checked_at, problems FROM checked ORDER BY id").all()));
   const names = listed(raw);
-  check("…taken on from where it is: the baseline isn't run on it, only what came after", names.length === 89 && !names.includes("0000_baseline.sql")
-    && names.at(-1) === "0089_check_codes.sql", names.slice(-2).join());
+  check("…taken on from where it is: the baseline isn't run on it, only what came after", names.length === 90 && !names.includes("0000_baseline.sql")
+    && names.at(-1) === "0090_members_asked.sql", names.slice(-2).join());
   check("…and brought up to date: its group's pinned posts and albums are lists now", JSON.stringify(raw.prepare("SELECT pinned, albums FROM groups").get())
     === JSON.stringify({ pinned: "[]", albums: "[]" }));
   check("…its version noted, as every start notes it", raw.prepare("SELECT COUNT(*) AS n FROM updates").get().n === 1);

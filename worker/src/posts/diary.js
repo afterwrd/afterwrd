@@ -74,7 +74,10 @@ export async function handleDiaryKeys(request, env) {
   if (body.kind === "recovery") {
     const own = await ownIdentity(db);
     const codes = [own?.state?.current?.recovery, own?.state?.pending?.recovery].filter(Boolean);
-    if (!codes.includes(credential)) return json({ error: "That isn't your recovery code." }, 400);
+    // Once it's locked, only forward: while a new code waits to take effect, only that one may replace what's here, so a
+    // session alone can't swap the copy back and forth.
+    const may = recovery ? codes.slice(-1) : codes;
+    if (!may.includes(credential)) return json({ error: "That isn't your recovery code." }, 400);
     if (entries && (!same || recovery?.credential === credential)) return already;
     await db.batch([
       // A new diary (nothing in it yet): any copies of an earlier key go.

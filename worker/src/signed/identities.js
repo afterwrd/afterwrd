@@ -14,6 +14,7 @@ import { later } from "../base/later.js";
 const MAX_CHAIN = 200;
 const MAX_REPLY = 512 * 1024;
 const FETCH_MS = 8000;
+const GONE_SECONDS = 30 * 86400; // how long a move by someone known here waits when their old site can't confirm it
 
 /** A chain as sent or stored ([{bytes: base64url, sig}]) decoded; null if it isn't one. */
 export function parseChain(value) {
@@ -161,16 +162,23 @@ export async function fetchIdentity(env, origin, { signed = null } = {}) {
   // Learnt only if it's that site's to give: an identity that has been at that address (now, before a move, or moving
   // there). Otherwise any site could hand this one someone else's chain, as if from them.
   const offered = await readOffered(env.DB, chain, owner);
+  const known = Boolean(offered && (await env.DB.prepare("SELECT 1 FROM identities WHERE person = ?").bind(offered.id).first()));
   if (!offered || ![...offered.history.map((h) => h.doc), offered.pending].some((d) => d?.origin === site)) return null;
   if (signed) {
     // As it would read here once learnt (with what its own site says of a change waiting), without keeping it.
     let reads = await readOffered(env.DB, chain, owner, { confirmed: true });
-    if (reads?.pending && (await confirmFrom(env, chain, answer))) reads = await readOffered(env.DB, chain, owner, { confirmed: true });
-    if (!reads || reads.problem || reads.current.origin !== site || !(await signed(reads))) return null;
+    if (reads?.pending && (await confirmFrom(env, chain, answer, { known }))) reads = await readOffered(env.DB, chain, owner, { confirmed: true });
+    if (!reads || reads.problem) return null;
+    if (reads.current.origin !== site || !(await signed(reads))) {
+      // A move there that's still waiting, and the call is signed by the site it's to: noted as first seen now, so its
+      // wait runs (confirmFrom), but it isn't in effect.
+      if (reads.pending?.origin === site && (await signed({ ...reads, current: reads.pending }))) await learnIdentity(env, chain, { owner, from: site });
+      return null;
+    }
   }
   let state = await learnIdentity(env, chain, { owner, from: site });
   // Any change waiting here that its own site has decided: read again with what it said.
-  if (state && (await confirmFrom(env, chain, answer))) state = await learnIdentity(env, chain, { owner, from: site });
+  if (state && (await confirmFrom(env, chain, answer, { known }))) state = await learnIdentity(env, chain, { owner, from: site });
   if (!state || state.current.origin !== site) return null;
   // Only the first time: fetched again with nothing new, it writes nothing.
   await env.DB.prepare("UPDATE identities SET origin_checked_at = ? WHERE person = ? AND origin_checked_at IS NULL").bind(now(), state.id).run();
@@ -182,10 +190,13 @@ export async function fetchIdentity(env, origin, { signed = null } = {}) {
  * notes as confirmed each it says has taken effect there: in its chain, among those it has decided (`settled`), and
  * not cancelled right after. Its own site is the one at the address in effect before the change, the only place the
  * owner can cancel it. If that site has gone (deleted after a move), the site `given` answered for is asked instead,
- * if the chain ends there: a person's site now. Returns whether any was noted.
+ * if the chain ends there: a person's site now. For someone this site knows already, only once the change has waited here
+ * for GONE_SECONDS: that site's word is the mover's own, and a recovery code they've since replaced could have signed it, so
+ * there's time for the real one to be heard from. Returns whether any was noted.
  * @param {Env} env @param {any[]} chain @param {Exclude<Awaited<ReturnType<typeof fetchServed>>, "gone" | null>} [given]
+ * @param {{ known?: boolean }} [options] `known`: whether this site knew them before `given` was fetched
  */
-export async function confirmFrom(env, chain, given) {
+export async function confirmFrom(env, chain, given, { known = true } = {}) {
   const db = env.DB;
   /** @type {Map<string, Awaited<ReturnType<typeof fetchServed>>>} */
   const asked = new Map(given ? [[given.origin, given]] : []);
@@ -198,7 +209,8 @@ export async function confirmFrom(env, chain, given) {
     const state = await readChain(db, chain, await seenTimes(db, chain), now());
     if (!state?.pending) break;
     let answer = await ask(state.current.origin);
-    if (answer === "gone" && given && parseIdentity(chain.at(-1).bytes)?.origin === given.origin) answer = given;
+    if (answer === "gone" && given && parseIdentity(chain.at(-1).bytes)?.origin === given.origin
+      && (!known || now() - (await seenTimes(db, chain))(state.pendingFp) >= GONE_SECONDS)) answer = given;
     if (!answer || answer === "gone") break;
     const decided = answer.settled;
     const seq = state.pending.seq;

@@ -1,6 +1,7 @@
 // Downloads the code an afterwrd site is running, from Cloudflare, and compares it file by file with a release.
 // Only reads: it needs an API token with "Workers Scripts: Read" for the account, in CF_TOKEN, and never prints it.
 // The code carries the hash of every static file the site serves (src/base/static.js), so matching code covers those too.
+// That code is the newest upload's, so it also makes sure that's the one serving visitors, or says it can't tell.
 // It doesn't look at how the Worker is set up (bindings, logging, deployments); a friend's check (src/update/checks.js) does.
 //
 //   read -rs CF_TOKEN && export CF_TOKEN                     (paste the token, press Enter; nothing shows)
@@ -75,5 +76,17 @@ for (const [name, value] of (await code.formData()).entries()) {
   console.log(`  ${verdict.padEnd(18)} ${name}`);
 }
 for (const name of expected.keys()) if (!seen.has(name)) { same = false; console.log(`  ${"MISSING".padEnd(18)} ${name}`); }
+if (same) {
+  // Cloudflare hands over the newest upload, which needn't be the one that's live.
+  const at = `/accounts/${account}/workers/scripts/${encodeURIComponent(script)}`;
+  const result = async (path) => { const r = await get(path); return r.ok ? (await r.json()).result : null; };
+  const [deployments, versions] = [await result(`${at}/deployments`), await result(`${at}/versions?per_page=1`)];
+  const live = deployments?.deployments?.[0]?.versions ?? [];
+  const newest = versions?.items?.[0]?.id;
+  if (!newest || live.length !== 1 || live[0].percentage !== 100 || live[0].version_id !== newest) {
+    console.log("\nThe newest upload is exactly this release's code, but it isn't certain that's what visitors get: Cloudflare says something else is live, or wouldn't say.");
+    process.exit(2);
+  }
+}
 console.log(same ? "\nThe site is running exactly this release's code." : "\nThe site's code is NOT this release's. See afterwrd.app/check/ for what to do.");
 process.exit(same ? 0 : 1);

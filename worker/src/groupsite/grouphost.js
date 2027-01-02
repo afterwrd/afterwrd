@@ -4,7 +4,7 @@
 // clearing up what a removed member wrote. groups.js, groupposts.js and groupnotes.js all need these, and none of them
 // needs the rest of each other.
 import { groupSelf, membersNow } from "./groupmembers.js";
-import { listEntries, takeRecord } from "../signed/listhost.js";
+import { listEntries, takeRecord, tombstoneDates } from "../signed/listhost.js";
 import { checkProfile, keepNewerProfile } from "../signed/profiles.js";
 import { identityState } from "../signed/identities.js";
 import { deleteWithPhotos } from "../posts/items.js";
@@ -58,11 +58,13 @@ export async function clearUp(env, author, { limit = 300 } = {}) {
   const key = await hostingKey(env);
   const rules = ownerOnlyRules(self);
   const lookups = lookupsFor(env);
-  const { results } = await db.prepare("SELECT DISTINCT list FROM authored WHERE author = ? LIMIT 2000").bind(author).all();
+  // Every list they wrote on that's an item's (one date's answers of a repeating event aren't words), to the end, a page
+  // at a time: it's only finished once there are none left.
+  const page = async (after) => (await db.prepare(`SELECT DISTINCT a.list, i.author, i.type FROM authored a JOIN items i ON i.id = a.list
+    WHERE a.author = ? AND a.list > ? ORDER BY a.list LIMIT 500`).bind(author, after).all()).results;
   let removed = 0;
-  for (const { list } of results) {
-    const item = await db.prepare("SELECT author, type FROM items WHERE id = ?").bind(String(list)).first();
-    if (!item) continue; // one date's answers of a repeating event: not words
+  for (let results = await page(""); results.length; results = await page(String(results.at(-1)?.list))) for (const item of results) {
+    const { list } = item;
     let targets;
     if (String(item.author) === author) {
       targets = item.type === "post" ? [String(list)] : []; // a photo goes with its post
@@ -82,7 +84,10 @@ export async function clearUp(env, author, { limit = 300 } = {}) {
       if (answer.refused) continue;
       removed += 1;
       await markRemoved(db, about, self.person);
-      if (answer.deleted) await deleteWithPhotos(env, String(list));
+      if (answer.deleted) {
+        await tombstoneDates(db, String(list)); // a repeating event's dates go with it
+        await deleteWithPhotos(env, String(list));
+      }
     }
   }
   return { removed, more: false };

@@ -41,10 +41,21 @@ export async function checkPhotos(env, photos, max = MAX_PHOTOS) {
   return stored.length === hashes.length ? null : "Some photos didn't finish uploading. Try again.";
 }
 
-/** Deletes stored files nothing in the archive uses any more (a photo can share a file with an imported one). */
+const REMOVE_TRIES = 5;
+/**
+ * Deletes stored files nothing in the archive uses any more (a photo can share a file with an imported one). If anything
+ * is uploaded meanwhile (the same photo, in someone else's new post), what's used is looked up again (media.js remove).
+ */
 export async function removeUnusedFiles(env, files) {
   files = [...new Set(files.filter(Boolean))];
-  if (!files.length) return;
+  for (let tries = 0; files.length && tries < REMOVE_TRIES; tries++) files = await removeUnused(env, files);
+}
+
+/** One go at it: returns the files to look up again. */
+async function removeUnused(env, files) {
+  /** @type {Map<string, string>} */
+  const marks = new Map();
+  await Promise.all([...new Set(files.map((h) => h[0]))].map(async (shard) => { marks.set(shard, await mediaStore(env, shard).mark()); }));
   // (The hashes go as one JSON list, not a ? each: SQLite here takes at most 100 bound values, and a post's 20 photos
   // and their thumbnails, looked for in each table, came to more.)
   // …including by an import under way, whose photos are waiting in media_next.
@@ -54,6 +65,8 @@ export async function removeUnusedFiles(env, files) {
     UNION SELECT thumb_hash FROM ${t} WHERE thumb_hash IN (SELECT value FROM json_each(?1))`).join(" UNION "))
     .bind(JSON.stringify(files)).all();
   const unused = files.filter((h) => !used.some((u) => u.hash === h));
-  await Promise.all([...new Set(unused.map((h) => h[0]))].map((shard) =>
-    mediaStore(env, shard).remove(unused.filter((h) => h[0] === shard))));
+  return (await Promise.all([...new Set(unused.map((h) => h[0]))].map(async (shard) => {
+    const these = unused.filter((h) => h[0] === shard);
+    return (await mediaStore(env, shard).remove(these, marks.get(shard))) === null ? these : [];
+  }))).flat();
 }

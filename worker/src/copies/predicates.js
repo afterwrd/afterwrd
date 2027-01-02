@@ -30,6 +30,13 @@ export const friendReachedSql = (alias) => `${friendSql(alias)} AND ${col(alias,
  */
 export const friendAskingSql = (alias) => `${col(alias, "connected_at")} IS NOT NULL AND ${col(alias, "approved_at")} IS NULL`;
 
+/**
+ * Not someone the owner has blocked (blocks.js). Blocking ends every connection they have; this is for the two places
+ * something would reach them if one were left: answering their site, and sending to it.
+ * @param {string} [alias]
+ */
+export const notBlockedSql = (alias) => `NOT EXISTS (SELECT 1 FROM blocks b WHERE b.person = ${col(alias || "connections", "identity")})`;
+
 // --- `group_members`: who is in a group, on the group's own site ------------------------------------------------------
 
 /**

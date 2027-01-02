@@ -20,6 +20,7 @@ export const SETTING = {
   // Friends' checks, and what Home has put away
   checkGrant: "check_grant", checkAttempts: "check_attempts", friendVersions: "friend_versions",
   fingerprints: "fingerprints", // fingerprints.js: releases' fingerprints this site has seen Cloudflare give in its own account
+  fingerprintWorker: "fingerprint_worker", // the placeholder Worker being used for that (fingerprints.js workOut)
   checkUploadAway: "check_upload_away", checkFailureAway: "check_failure_away",
   friendsStatusAway: "friends_status_away", sentRoundAt: "sent_round_at", devicesSeen: "devices_seen", devicesSeenRow: "devices_seen_row",
   // A group's own site

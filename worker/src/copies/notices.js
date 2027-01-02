@@ -37,6 +37,9 @@ export async function keepNotice(db, { kind, fp, connection = null, group = null
     ON CONFLICT (kind, fp) DO NOTHING RETURNING id`)
     .bind(kind, fp, group ?? connection, own, target, snippet(actor, 100) || null, snippet(text) || null, at, rateWindow(RATE.seconds), RATE.count, DAILY, item,
       author, daySecondsNow(), LIMITS.notices).first();
+  // Told of before, and put away when its site took it back (copies.js forgetCopy): shown again, where it was, but not news.
+  if (!row) await db.prepare(`UPDATE notices SET text = ?, dismissed_at = NULL WHERE kind = ? AND fp = ? AND ${by} = ? AND dismissed_at IS NOT NULL`)
+    .bind(snippet(text) || null, kind, fp, group ?? connection).run();
   // Only what's past keeping (notices_by_time).
   await db.prepare("DELETE FROM notices WHERE created_at < ?").bind(at - KEEP_SECONDS).run();
   return Boolean(row);

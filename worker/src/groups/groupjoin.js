@@ -109,6 +109,10 @@ export async function checkedMembers(env, group, fetch) {
   const checked = await checkMembers(env, group, data);
   const heads = new Map((Array.isArray(data?.entries) ? data.entries : []).map((e) => [e.n, e.head]));
   const all = checked.entries.map((e) => ({ ...e, head: heads.get(e.n) ?? null }));
+  // It must still hold what this site checked before, at the same place: a shorter list, or another one, would bring back
+  // an admin or a member since removed.
+  const last = kept?.at(-1);
+  if (last && (checked.upTo < last.n || (last.head && heads.get(last.n) !== last.head))) throw new Refusal("The group's members list isn't the one this site saw before.");
   if (all.length && all[0].n === 1 && fitToKeep(all)) await keepThread(db, person, all);
   else await db.prepare("DELETE FROM thread_cache WHERE list = ?").bind(person).run();
   return checked;

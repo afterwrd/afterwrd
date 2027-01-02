@@ -65,6 +65,9 @@ export async function refreshDate(db, id, date) {
   await db.prepare("UPDATE items SET tally = ?, changed_at = ? WHERE id = ?").bind(JSON.stringify(tally), now(), id).run();
 }
 
+/** A post's photos, as a list of things that could be one. @param {any} content @returns {any[]} */
+export const photosIn = (content) => (Array.isArray(content?.photos) ? content.photos.filter((p) => p && typeof p === "object" && !Array.isArray(p)) : []);
+
 /**
  * An item's row as its list says it should be (refreshItem; and a site taking a move, which works every row out again
  * rather than trust the download): {content, earlier, edited_at, comments, others, author_last, version, tally}, as
@@ -78,6 +81,8 @@ export function itemFromList(id, row, entries, guests) {
   // (A diary entry has no words beside its locked ones, and can't be edited: its content is as it was sent.)
   let content = read[0]?.r ? (worked.content?.sealed ? worked.content : { ...worked.content, text: wordsIn(read[0].r.content) })
     : JSON.parse(String(row.content));
+  // Only ever a list of photos, whatever was signed: one thing that isn't would stop every page it's on.
+  if (content.photos !== undefined) content = { ...content, photos: photosIn(content) };
   const earlier = [];
   let editedAt = null;
   let others = 0;
@@ -101,7 +106,10 @@ export function itemFromList(id, row, entries, guests) {
       editedAt = e.taken;
     }
     // The owner's change to what isn't words: which photos a post has (one deleted from it).
-    if (r.record.kind === "change" && r.record.author === author && Array.isArray(r.content?.photos)) content = { ...content, photos: r.content.photos };
+    if (r.record.kind === "change" && r.record.author === author && Array.isArray(r.content?.photos)) {
+      const left = new Set(photosIn(r.content).map((p) => p.item));
+      content = { ...content, photos: photosIn(content).filter((p) => left.has(p.item)) };
+    }
   }
   const comments = thread(read.map(({ e, r }) => ({ ...e, r })), { item: id }).filter((c) => c.state === "ok").length;
   if (content.type === "event") content = { ...content, event: worked.content.event };
