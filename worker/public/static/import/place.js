@@ -93,7 +93,8 @@ function jpeg(bytes) {
   const drop = [];
   let changed = false;
   let looked = bytes[0] === 0xff && bytes[1] === 0xd8;
-  for (let at = 2; looked && at < bytes.length;) {
+  // (Notes that can't be read don't stop the rest being looked at: only parts whose ends can't be told do.)
+  for (let at = looked ? 2 : bytes.length; at < bytes.length;) {
     if (bytes[at] !== 0xff) { looked = false; break; }
     let mark = at + 1;
     while (bytes[mark] === 0xff) mark++; // (any number of these may come before a marker)

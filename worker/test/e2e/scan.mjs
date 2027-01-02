@@ -552,6 +552,8 @@ const bob = await person("https://bob.example");
   check("…so does one that says so in IPTC's numbered fields", !(await clean(jpeg(iptc(92)), "image/jpeg")).text.includes("Ann St"));
   check("…whose other fields stay, as Facebook's own do", (await clean(jpeg(iptc(40)), "image/jpeg")).same);
   check("…and one with another picture, or a film, after it", !(await clean(new Blob([await jpeg(seg(0xe0, text("JFIF\0"))).arrayBuffer(), await jpeg(exif).arrayBuffer()]), "image/jpeg")).text.includes("SECRET"));
+  const bad = await clean(jpeg(seg(0xe1, text("Exif\0\0badheader")), exif), "image/jpeg");
+  check("one whose first notes can't be read loses it from the rest, and is said so", !bad.text.includes("SECRET") && !bad.looked && bad.text.includes("picture itself"));
   const cut = await clean(new Blob([concat(new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xff]), tiff)]), "image/jpeg");
   check("one that can't be read through is said so", cut.same && !cut.looked);
   const words = (kind, data) => new Blob([concat(text("\x89PNG\r\n\x1a\n"), chunk("IHDR", new Uint8Array(13)), chunk(kind, data), chunk("IDAT", text("pixels")), chunk("IEND", new Uint8Array(0)))]);
