@@ -5,7 +5,7 @@
 //   POST /_admin/items                 {sent}: a new post, made and signed by the composer (compose.js)
 //   POST /_admin/items/<id>/records    form: sent (JSON: a record signed in the browser, ui/sign.js), back: a comment,
 //                                      an edit, a delete, on one of the owner's own items; then on to `back`
-import { checkPhotos, removeUnusedFiles, roleAlbum } from "./photofiles.js";
+import { checkPhotos, filesUsed, removeUnusedFiles, roleAlbum } from "./photofiles.js";
 import { keepKnown, lookupsFor, withDelegation } from "../signed/delegations.js";
 import { listEntries, takeRecord, tombstone } from "../signed/listhost.js";
 import { audienceOf, says, WITH_CONTENT } from "../../public/static/records.js";
@@ -260,6 +260,7 @@ export async function takePost(env, host, { sent, post, photosSent, photos, gues
         VALUES ('afterwrd', ?, 'photo', ?, ?, ?, (SELECT id FROM albums WHERE role = 'posts'), ?, ?, ?, 'image/jpeg', ?)`)
         .bind(`afterwrd/${t.content.hash}.jpg`, t.at, t.content.width, t.content.height, t.content.hash, t.content.thumb_hash, t.content.size, t.id),
     ]),
+    filesUsed(db, taken.flatMap((t) => [t.content.hash, t.content.thumb_hash])),
   ]);
   return { id, photos: taken.map((t) => t.id) };
 }

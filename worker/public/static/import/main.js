@@ -132,6 +132,6 @@ async function uploadMedia(source, media, { locations }) {
   }
   // Anything that couldn't be stored isn't published either.
   for (let i = media.length - 1; i >= 0; i--) if (media[i].skip) media.splice(i, 1);
-  if (unlooked) note(`${unlooked} photos or videos are of a kind that can't be checked for a location inside the file.`);
+  if (unlooked) note(`${unlooked} photos or videos couldn't be checked for a location inside the file, so they may still have one.`);
   if (unreadable) note(`${unreadable} photos couldn't be read for a thumbnail; they show full size instead.`);
 }

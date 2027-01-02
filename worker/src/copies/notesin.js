@@ -4,6 +4,7 @@
 import { changeIsNew, forgetCopy } from "./copies.js";
 import { eventWords, tellAboutEvent } from "./notices.js";
 import { cleanEvent, eventChanged, hasDate } from "../posts/calendar.js";
+import { movesAnswers } from "../posts/itemkinds.js";
 import { isId, json } from "../base/util.js";
 
 /**
@@ -58,7 +59,9 @@ export async function applyEventChange(ctx, src, { copy, got, entry, actor }) {
   const { cancelled_at: _at, skipped: _skipped, ...plain } = event;
   const cancelled = Boolean(event.cancelled) && !was.event.cancelled;
   const moved = eventChanged(was.event, plain);
-  const now_ = { ...was, event_seen: seen, event: { ...plain, ...(event.cancelled ? { cancelled_at: was.event.cancelled_at ?? entry.taken } : {}),
+  // (What an answer to it names, from now on: itemkinds.js workOut.)
+  const version = cancelled || movesAnswers(was.event, plain) ? { version: entry.fp } : {};
+  const now_ = { ...was, ...version, event_seen: seen, event: { ...plain, ...(event.cancelled ? { cancelled_at: was.event.cancelled_at ?? entry.taken } : {}),
     ...(plain.rrule && was.event.skipped?.length ? { skipped: was.event.skipped.filter((d) => hasDate(plain, d)) } : {}) },
     ...(!calloff && typeof got.content.text === "string" ? { text: got.content.text.slice(0, 5000) } : {}) };
   await env.DB.prepare(`UPDATE copies SET content = ?, changed_at = ? WHERE id = ? AND ${src.column} = ?`).bind(JSON.stringify(now_), entry.taken, id, src.id).run();

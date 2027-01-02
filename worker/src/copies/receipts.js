@@ -126,9 +126,12 @@ export async function receiveReceipt(request, env, url, work) {
       WHERE ${src.column} = ?11 AND state = 'unchecked' AND created_at > ?9) < ?10`)
     .bind(got.fp, src.kind === "friend" ? src.id : null, src.kind === "group" ? src.id : null, item, took.n, took.head, record.author, at, at - CHECK_SECONDS,
       UNCHECKED, src.id).run();
+  // One already found not to be that comment's (checkReceiptsFrom) is never looked at again: sent again, it mustn't bring its
+  // mention back. If the comment's really there, the host's own note says so.
+  if (!kept.meta.changes && (await env.DB.prepare("SELECT 1 FROM mention_receipts WHERE fp = ? AND state = 'wrong'").bind(got.fp).first())) return quiet();
   // The mention, whether or not the host's own note has come (the same notice either way: one per record).
   const text = got.content?.text ?? "";
-  if (await keepNotice(env.DB, { kind: "mention", fp: got.fp, ...holderOf(src), item, target, actor, text, author: record.author })) {
+  if (await keepNotice(env.DB, { kind: "mention", fp: got.fp, ...holderOf(src), item, target, actor, text, author: record.author, receipt: true })) {
     await tellMention(env, url.origin, work, { ...holderOf(src), title: src.name, actor, text, comment: true, author: record.author,
       url: `${src.page}/${target}`, tag: `mention-${src.tag}-${target}` });
   }

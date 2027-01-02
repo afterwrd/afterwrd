@@ -22,6 +22,9 @@ async function owner(env, origin, { name: given }) {
     return { error: "Someone is getting back into your site without a passkey: use the link recover gave, or run recover again." };
   }
   const user = known ?? await env.DB.prepare("INSERT INTO users (name, created_at) VALUES (?, ?) RETURNING id, name").bind(name, now()).first();
+  // Setting up still, the first link not used in time: it starts again from now, as setting up on Cloudflare does (auth.js
+  // setup), so the first device counts as the first (devices.js newDevices). Never once there's a passkey.
+  if (known) await env.DB.prepare("UPDATE users SET created_at = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM credentials)").bind(now(), known.id).run();
   return { name: user.name, link: await createDeviceLink(env, { origin }, user.id), minutes: DEVICE_LINK_SECONDS / 60 };
 }
 

@@ -58,12 +58,12 @@ export async function clearUp(env, author, { limit = 300 } = {}) {
   const key = await hostingKey(env);
   const rules = ownerOnlyRules(self);
   const lookups = lookupsFor(env);
-  // Every list they wrote on that's an item's (one date's answers of a repeating event aren't words), to the end, a page
-  // at a time: it's only finished once there are none left.
-  const page = async (after) => (await db.prepare(`SELECT DISTINCT a.list, i.author, i.type FROM authored a JOIN items i ON i.id = a.list
-    WHERE a.author = ? AND a.list > ? ORDER BY a.list LIMIT 500`).bind(author, after).all()).results;
+  // Every list they wrote on that's an item's (one date's answers of a repeating event aren't words): all of them, read once,
+  // as it's only finished once there are none left.
+  const { results } = await db.prepare(`SELECT i.id AS list, i.author, i.type FROM items i
+    WHERE i.id IN (SELECT list FROM authored WHERE author = ?)`).bind(author).all();
   let removed = 0;
-  for (let results = await page(""); results.length; results = await page(String(results.at(-1)?.list))) for (const item of results) {
+  for (const item of results) {
     const { list } = item;
     let targets;
     if (String(item.author) === author) {

@@ -4,6 +4,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { crc32 as zcrc32 } from "node:zlib";
 import { freshDatabase } from "../../scripts/schema.mjs";
 const m = await import(pathToFileURL(`${process.env.OUT}/bundle.mjs`).href);
 const { b64url, encode, fingerprintOf, fromB64url, newKeyPair, publicKeyText, sha256, statementsChallenge, concat, utf8 } = m.signed;
@@ -120,7 +121,7 @@ const bob = await person("https://bob.example");
   knows(s, bob);
   s.put("connections", friend(1, bob.id, { origin: bob.origin }));
   const url = "https://me.example/_p/items?since=0";
-  const call = async () => m.friendCalling(new Request(url, { headers: await m.signCall({ method: "GET", url, body: null, person: bob.id, from: bob.origin, privateKey: bob.hosting.privateKey }) }), s.env, new URL(url));
+  const call = async () => m.friendCalling(new Request(url, { headers: await m.signCall({ method: "GET", url, body: null, person: bob.id, from: bob.origin, privateKey: bob.hosting.privateKey }) }), s.env, new URL(url), { waitUntil() {} });
   const before = await call();
   s.put("blocks", { person: bob.id, name: "Bob", created_at: 1 });
   const after = await call();
@@ -160,6 +161,19 @@ const bob = await person("https://bob.example");
   fresh.put("users", { id: 1, name: "Me", created_at: now() - 30 });
   fresh.put("credentials", { id: "first", user_id: 1, public_key: "k", counter: 0, transports: "[]", created_at: now() - 10 });
   check("…and on a site just set up, its first device isn't new", (await m.newDevices(fresh.env.DB, { id: 1, session_credential: "first" })).canConfirm);
+}
+
+{
+  // Self-hosted: the first link ran out, and `owner` gave another.
+  const s = await site();
+  s.put("users", { id: 1, name: "Me", created_at: now() - 7200 });
+  await m.SERVER_TOOLS.owner(s.env, "https://me.example", {});
+  s.put("credentials", { id: "first", user_id: 1, public_key: "k", counter: 0, transports: "[]", created_at: now() });
+  check("…nor on a self-hosted one whose first link ran out", (await m.newDevices(s.env.DB, { id: 1, session_credential: "first" })).canConfirm);
+  const at = s.get("SELECT created_at FROM users").created_at;
+  s.raw.exec("UPDATE users SET created_at = 5");
+  await m.SERVER_TOOLS.owner(s.env, "https://me.example", {});
+  check("…but a link for another device, once it has one, changes nothing", at > now() - 60 && s.get("SELECT created_at FROM users").created_at === 5);
 }
 
 // --- what the owner sent, as other hosts tell it --------------------------------------------------------------------------------
@@ -250,6 +264,7 @@ const bob = await person("https://bob.example");
   s.put("copies", { id: id("e"), connection_id: 1, author: ann.id, record: "{}", content: JSON.stringify({ text: "", event: event("One") }), created_at: 1, changed_at: 1 });
   const two = await apply("change", "Two", 4);
   const old = await apply("change", "One", 1);
+  check("…with the version answers to it name", two.version === id("4") && old.version === id("4"), `${two.version} ${old.version}`);
   check("a change to an event is taken, and an older one sent again isn't", two.event.title === "Two" && old.event.title === "Two", `${two.event.title} ${old.event.title}`);
   await apply("calloff", "", 6);
   check("…nor does any change bring back one that's off", (await apply("change", "Three", 9)).event.cancelled === true);
@@ -267,6 +282,11 @@ const bob = await person("https://bob.example");
     return m.keepFrom(s.env, { kind: "group", id: 1, host: group.id, origin: group.origin, column: "group_id" }, { id: first.fp, sent: first.sent, taken: now(), content: { type: "event", text: "", event: details },
       records: [{ n: 2, fp: off.fp, taken: now(), sent: off.sent }], changed_at: now(), comments: 0 }, { [ann.key]: ann.delegation, [admin.key]: admin.delegation }, { owner, admins: new Set([admin.id]) });
   };
+  const first = await record(ann, { kind: "item", host: group.id, seen: null, prev: null }, { type: "event", text: "", event: details });
+  s.put("copies", { id: first.fp, group_id: 1, author: ann.id, record: "{}", content: JSON.stringify({ text: "Newer", event: { ...details, title: "Newer" }, event_seen: 9, version: id("n") }), created_at: 1, changed_at: 1 });
+  const stale = await m.keepFrom(s.env, { kind: "group", id: 1, host: group.id, origin: group.origin, column: "group_id" }, { id: first.fp, sent: first.sent, taken: now(), content: { type: "event", text: "", event: details },
+    version: first.fp, records: [], changed_at: now(), comments: 0 }, { [ann.key]: ann.delegation }, { owner: ann.id, admins: new Set() });
+  check("an older copy of an event leaves the newer one, its version with it", stale?.content.event.title === "Newer" && stale.content.version === id("n"), JSON.stringify(stale?.content));
   const members = await keep(ann, id("o"));
   check("an admin can call off a member's event", members?.content.event?.cancelled === true, JSON.stringify(members?.content));
   const owners = await keep(ann, ann.id);
@@ -382,8 +402,68 @@ const bob = await person("https://bob.example");
   await m.removeUnusedFiles(s.env, [hash]);
   check("a file that's used again while it's being cleared away stays", there());
   raw.exec("DELETE FROM media");
+  // Uploads that never stop: what couldn't be deleted is noted, and goes the next time.
+  const real = shard.remove;
+  shard.remove = () => null;
+  await m.removeUnusedFiles(s.env, [hash]);
+  const noted = s.get("SELECT COUNT(*) AS n FROM unused_files").n;
+  shard.remove = real;
+  check("…one that couldn't be cleared away for other uploads is noted", there() && noted === 1);
+  await m.removeUnusedFiles(s.env, []);
+  check("…and goes the next time, its note with it", !there() && s.get("SELECT COUNT(*) AS n FROM unused_files").n === 0);
+  await upload();
   await m.removeUnusedFiles(s.env, [hash]);
   check("…and goes once nothing uses it", !there());
+  const notes = () => s.get("SELECT COUNT(*) AS n FROM unused_files").n;
+  const photo = { hash, thumb_hash: hash, width: 10, height: 10, size: 7 };
+  // Storage failing as it's deleted: noted already, so it goes the next time.
+  await upload();
+  shard.remove = () => { throw new Error("No."); };
+  await m.removeUnusedFiles(s.env, [hash]);
+  check("one whose storage fails is noted all the same", there() && notes() === 1);
+  // Noted from before, and being added again: kept, whatever's deleted meanwhile, until it's in its album.
+  shard.remove = real;
+  check("…and when it's added again", (await m.checkPhotos(s.env, [photo])) === null);
+  await m.removeUnusedFiles(s.env, []);
+  await m.removeUnusedFiles(s.env, [hash]);
+  check("…it isn't deleted before it's in its album", there() && notes() === 1);
+  await s.env.DB.batch(m.addPhotos(s.env.DB, [photo], {}));
+  check("…when its note goes", there() && notes() === 0);
+  raw.exec("DELETE FROM media");
+  // Added again just as it's about to be deleted: whether it's stored is asked after it was looked up.
+  let asked = false;
+  shard.remove = async (...a) => { if (!asked) { asked = true; await m.checkPhotos(s.env, [photo]); } return real(...a); };
+  await m.removeUnusedFiles(s.env, [hash]);
+  check("…nor if it's added just as it's being deleted", there() && notes() === 1);
+  raw.exec("DELETE FROM unused_files");
+  // Found to be used, then noted again by someone else as the last thing using it goes: their note stays.
+  raw.prepare("INSERT INTO media (source, path, kind, hash, thumb_hash) VALUES ('afterwrd', 'p', 'photo', ?, ?)").run(hash, hash);
+  shard.remove = () => null;
+  const db = s.env.DB;
+  const prepare = db.prepare.bind(db);
+  let second = null;
+  db.prepare = (sql) => {
+    if (sql.startsWith("DELETE FROM unused_files WHERE (hash, mark)") && !second) { raw.exec("DELETE FROM media"); raw.exec("UPDATE unused_files SET mark = 'theirs'"); second = true; }
+    return prepare(sql);
+  };
+  await m.removeUnusedFiles(s.env, [hash]);
+  db.prepare = prepare;
+  check("…and a note made again meanwhile stays", second && notes() === 1);
+  // One storage object failing: the others' files still go.
+  shard.remove = real;
+  const other = s.env.MEDIA.get(`shard-${hash[0] === "0" ? "1" : "0"}`);
+  other.mark = () => { throw new Error("No."); };
+  const theirs = (hash[0] === "0" ? "1" : "0").repeat(64);
+  await m.removeUnusedFiles(s.env, [hash, theirs]);
+  check("storage that fails doesn't hold up the rest", !there() && notes() === 1 && Boolean(s.get(`SELECT 1 AS n FROM unused_files WHERE hash = '${theirs}'`)));
+  delete other.mark;
+  await upload();
+  raw.prepare("INSERT OR REPLACE INTO unused_files (hash, mark) VALUES (?, 'zz')").run(hash);
+  for (let i = 0; i < 250; i++) raw.prepare("INSERT OR REPLACE INTO unused_files (hash, mark) VALUES (?, 'a')").run(i.toString(16).padStart(64, "0"));
+  // A group emptied with files still to be deleted, more than are looked at in one go.
+  shard.remove = real;
+  await m.emptyGroup(s.env);
+  check("a group that's emptied deletes those too", !there() && notes() === 0);
 }
 
 // --- a download changed before it's brought over ----------------------------------------------------------------------------------------------------------------------
@@ -431,6 +511,11 @@ const bob = await person("https://bob.example");
 // --- where a photo was taken, inside its file ------------------------------------------------------------------------------------------------------------------------------
 {
   const text = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+  /** Whether a PNG's `kind` part has the right checksum (zlib's own). */
+  const pngSound = (bytes, kind) => {
+    const at = Buffer.from(bytes).indexOf(kind), view = new DataView(bytes.buffer), size = view.getUint32(at - 4);
+    return view.getUint32(at + 4 + size) === zcrc32(bytes.subarray(at, at + 4 + size));
+  };
   const be16 = (n) => new Uint8Array([n >> 8, n & 255]), be32 = (n) => new Uint8Array([n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255]);
   // EXIF: which way up (6), then a pointer to a GPS directory holding a latitude kept further on.
   const tiff = concat(text("MM"), be16(42), be32(8), be16(2), be16(0x0112), be16(3), be32(1), be16(6), be16(0), be16(0x8825), be16(4), be32(1), be32(38), be32(0),
@@ -449,9 +534,59 @@ const bob = await person("https://bob.example");
   const png = await clean(new Blob([concat(text("\x89PNG\r\n\x1a\n"), chunk("IHDR", new Uint8Array(13)), chunk("eXIf", tiff), chunk("IDAT", text("pixels")), chunk("IEND", new Uint8Array(0)))]), "image/png");
   check("a PNG loses it too", !png.text.includes("SECRET") && png.text.includes("pixels"));
   const box = (kind, ...data) => { const d = concat(...data); return concat(be32(d.length + 8), text(kind), d); };
+  const after = (...rest) => new Blob([concat(text("\x89PNG\r\n\x1a\n"), chunk("IHDR", new Uint8Array(13)), chunk("IDAT", text("pixels")), chunk("IEND", new Uint8Array(0)), ...rest)]);
+  check("…so does one with a place after the picture's end", !(await clean(after(chunk("tEXt", text("Location\0London"))), "image/png")).text.includes("London"));
+  check("…or in another picture after it", !(await clean(after(text("\x89PNG\r\n\x1a\n"), chunk("tEXt", text("Location\0London"))), "image/png")).text.includes("London"));
+  const filmed = (words) => concat(box("ftyp", text("isom\0\0\0\0isommp41")), box("free", new Uint8Array(4)), box("moov", box("udta", words)), box("mdat", text("frames of the film")));
+  check("…or in a film after it", !(await clean(after(filmed(box("\xa9xyz", text("\0\x12\x15\xc7+51.5007-000.1246/")))), "image/png")).text.includes("51.5007"));
+  check("…whose film stays if it doesn't say where", (await clean(after(filmed(box("name", text("A day out")))), "image/png")).same);
+  check("…nor words after it that are packed", !(await clean(after(chunk("gAMA", be32(1)), chunk("iTXt", concat(text("XML:com.adobe.xmp\0"), new Uint8Array([1, 0, 0, 0]), text("PACKED")))), "image/png")).text.includes("PACKED"));
+  const extra = await clean(after(chunk("tEXt", text("Title\0A nice day")), text("and something else")), "image/png");
+  check("…and what's there that doesn't say where stays", extra.same && extra.looked);
   const film = concat(box("ftyp", text("isom")), box("moov", box("mvhd", new Uint8Array(4)), box("udta", box("\xa9xyz", text("\0\x12\x15\xc7+51.5007-000.1246/")))), box("mdat", text("frames")));
   const mp4 = await clean(new Blob([film]), "video/mp4");
   check("a video loses it, with nothing in it moved", !mp4.text.includes("51.5007") && mp4.text.length === film.length && mp4.text.includes("frames"));
+  const fill = await clean(jpeg(concat(new Uint8Array([0xff, 0xff]), exif)), "image/jpeg");
+  check("a JPEG with filling before its notes loses it too", !fill.text.includes("SECRET") && fill.looked);
+  const iptc = (field) => seg(0xed, concat(text("Photoshop 3.0\0" + "8BIM"), new Uint8Array([4, 4, 0, 0, 0, 0, 0, 14, 0x1c, 2, field, 0, 9]), text("10 Ann St")));
+  check("…so does one that says so in IPTC's numbered fields", !(await clean(jpeg(iptc(92)), "image/jpeg")).text.includes("Ann St"));
+  check("…whose other fields stay, as Facebook's own do", (await clean(jpeg(iptc(40)), "image/jpeg")).same);
+  check("…and one with another picture, or a film, after it", !(await clean(new Blob([await jpeg(seg(0xe0, text("JFIF\0"))).arrayBuffer(), await jpeg(exif).arrayBuffer()]), "image/jpeg")).text.includes("SECRET"));
+  const bad = await clean(jpeg(seg(0xe1, text("Exif\0\0badheader")), exif), "image/jpeg");
+  check("one whose first notes can't be read loses it from the rest, and is said so", !bad.text.includes("SECRET") && !bad.looked && bad.text.includes("picture itself"));
+  const cut = await clean(new Blob([concat(new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xff]), tiff)]), "image/jpeg");
+  check("one that can't be read through is said so", cut.same && !cut.looked);
+  const words = (kind, data) => new Blob([concat(text("\x89PNG\r\n\x1a\n"), chunk("IHDR", new Uint8Array(13)), chunk(kind, data), chunk("IDAT", text("pixels")), chunk("IEND", new Uint8Array(0)))]);
+  check("a PNG's packed notes go, as they can't be read", !(await clean(words("iTXt", concat(text("XML:com.adobe.xmp\0"), new Uint8Array([1, 0, 0, 0]), text("PACKED"))), "image/png")).text.includes("PACKED"));
+  check("…its plain ones that don't say where stay", (await clean(words("iTXt", concat(text("Title\0"), new Uint8Array([0, 0, 0, 0]), text("A nice day"))), "image/png")).same);
+  check("…and its camera's notes keep which way up it goes, their checksum put right", png.text.includes(String.fromCharCode(1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6)) && pngSound(new Uint8Array(await (await m.withoutPlace(words("eXIf", tiff), "image/png")).blob.arrayBuffer()), "eXIf"));
+  // XMP kept in the notes as far into the file as the GPS part is into the notes (the file's 8 + 25 + 8 bytes before them).
+  const ahead = 41;
+  const apart = 8 + 2 + 2 * 12 + 4 + 4;
+  const both = concat(text("MM"), be16(42), be32(8), be16(2), be16(0x02bc), be16(1), be32(8), be32(apart), be16(0x8825), be16(4), be32(1), be32(apart + ahead), be32(0),
+    new Uint8Array(4), text("A title!"), new Uint8Array(ahead - 8), be16(1), be16(2), be16(5), be32(3), be32(apart + ahead + 18), be32(0), text("SECRETLATITUDE0123456789"));
+  check("one whose GPS part is as far in as its XMP is in the file loses both", !(await clean(words("eXIf", both), "image/png")).text.includes("SECRET"));
+  // Thousands of long values, each starting just after the last.
+  const lots = 30_000;
+  const long = new Uint8Array(14 + lots * 12 + 1_000_000).fill(0x61);
+  const lv = new DataView(long.buffer);
+  long.set(text("MM")); lv.setUint16(2, 42); lv.setUint32(4, 8); lv.setUint16(8, lots);
+  for (let i = 0; i < lots; i++) { const e = 10 + i * 12; lv.setUint16(e, 0x02bc); lv.setUint16(e + 2, 1); lv.setUint32(e + 4, 900_000); lv.setUint32(e + 8, 14 + lots * 12 + i); }
+  const t1 = performance.now();
+  await m.withoutPlace(words("eXIf", long), "image/png");
+  check("one with thousands of long notes over each other doesn't keep the page busy", performance.now() - t1 < 2000, `${(performance.now() - t1).toFixed(0)} ms`);
+  // Thousands of pointers at the same GPS part, and values said to be as long as the file.
+  const many = 20_000;
+  const busy = new Uint8Array(8 + 2 + many * 12 + 4 + 2 + many * 12 + 4);
+  const bv = new DataView(busy.buffer);
+  busy.set(text("MM")); bv.setUint16(2, 42); bv.setUint32(4, 8); bv.setUint16(8, many);
+  const gpsAt = 8 + 2 + many * 12 + 4;
+  for (let i = 0; i < many; i++) { bv.setUint16(10 + i * 12, 0x8825); bv.setUint16(12 + i * 12, 4); bv.setUint32(14 + i * 12, 1); bv.setUint32(18 + i * 12, gpsAt); }
+  bv.setUint16(gpsAt, many);
+  for (let i = 0; i < many; i++) { const e = gpsAt + 2 + i * 12; bv.setUint16(e, 2); bv.setUint16(e + 2, 1); bv.setUint32(e + 4, 0xffffff); bv.setUint32(e + 8, 8); }
+  const t0 = performance.now();
+  await m.withoutPlace(words("eXIf", busy), "image/png");
+  check("one made to keep the page busy doesn't", performance.now() - t0 < 1000, `${(performance.now() - t0).toFixed(0)} ms`);
   check("a kind it can't look inside is said so", !(await clean(new Blob([text("GIF89a")]), "image/gif")).looked);
 }
 
@@ -517,6 +652,94 @@ const bob = await person("https://bob.example");
   const cleared = await m.clearUp(g.env, bob.id);
   const entry = (await m.listEntries(g.env.DB, post)).find((e) => e.fp === comment);
   check("clearing up after someone removed gets to everything they wrote, however much", cleared.removed === 1 && cleared.more === false && !entry.sent, JSON.stringify(cleared));
+}
+
+// --- a group's posts, when one can't be read -----------------------------------------------------------------------------------------------
+{
+  const s = await site();
+  const item = (n, tally) => ({ id: id(n), type: "post", author: ann.id, author_last: id(n), content: '{"type":"post","text":"x"}', audience: "group", created_at: 1, changed_at: 1, tally, list_n: 1, list_head: id("h") });
+  const member = { id: 1, identity: bob.id };
+  for (const n of ["a", "b"]) s.put("list_pages", { list: id(n), page: 0, entries: JSON.stringify([{ n: 1, fp: id(n), taken: 1, head: id("h"), sent: { record: "x" } }]) });
+  const good = await m.memberItems(s.env, "https://group.example", [item("a", null), item("b", "{not json")], member);
+  check("a group's post that can't be read is left out, and the rest sent", good.length === 1 && good[0].id === id("a"), JSON.stringify(good.map((g) => g.id)));
+  const away = { ...s.env, DB: { prepare() { throw new Error("The database isn't answering."); } } };
+  check("…but while the database isn't answering, nothing is, so the same posts are asked for again", Boolean(await refusal(() => m.memberItems(away, "https://group.example", [item("a", null)], member))));
+}
+
+// --- a mention found not to be what its writer said, sent again --------------------------------------------------------------------------
+{
+  const s = await site();
+  const me = await person("https://me.example");
+  for (const p of [ann, bob]) knows(s, p);
+  s.put("own_identity", { id: 1, person: me.id, chain: JSON.stringify(me.chain), created_at: 1 });
+  s.put("connections", friend(1, ann.id, { origin: ann.origin }));
+  const item = id("p");
+  const url = "https://me.example/_p/mention";
+  const send = async () => {
+    const r = await record(bob, { kind: "comment", host: ann.id, item, seen: { n: 1, h: id("h") }, prev: null, mentions: [me.id] }, { text: "Hi @Me", mentions: [{ name: "Me", person: me.id }] });
+    const receipt = await m.signHead(ann.hosting.privateKey, { host: ann.id, list: item, n: 2, head: id("z") });
+    const body = JSON.stringify({ v: 2, kind: "receipt", host: ann.id, item, sent: r.sent, receipt, delegation: bob.delegation });
+    const call = async () => m.receiveReceipt(new Request(url, { method: "POST", body, headers: await m.signCall({ method: "POST", url, body: utf8(body), person: bob.id, from: bob.origin, privateKey: bob.hosting.privateKey }) }), s.env, new URL(url), { waitUntil() {} });
+    await call();
+    return { call, fp: r.fp };
+  };
+  const shown = () => s.get("SELECT COUNT(*) AS n FROM notices WHERE kind = 'mention'").n;
+  const { call, fp } = await send();
+  const told = shown();
+  s.raw.prepare("UPDATE mention_receipts SET state = 'wrong' WHERE fp = ?").run(fp);
+  s.raw.exec("DELETE FROM notices");
+  await call();
+  check("a mention found false isn't brought back by sending it again", told === 1 && shown() === 0, `${told} ${shown()}`);
+  // Found false just after the one sent again was let through.
+  s.raw.exec("UPDATE mention_receipts SET state = 'unchecked'");
+  const prepare = s.env.DB.prepare.bind(s.env.DB);
+  let between = false;
+  s.env.DB.prepare = (sql) => {
+    if (/^INSERT INTO notices/.test(sql) && !between) { between = true; s.raw.exec("UPDATE mention_receipts SET state = 'wrong'"); }
+    return prepare(sql);
+  };
+  await call();
+  s.env.DB.prepare = prepare;
+  check("…even while it's being found so", between && shown() === 0, `${between} ${shown()}`);
+}
+
+// --- a friend's check, when one release's fingerprint can't be worked out ------------------------------------------------------------------------
+{
+  const said = m.servingMismatchSaid("9.9.8");
+  const found = (more) => ({ site: "https://a.example", version: "9.9.8", code: "matches", servingMismatch: true, problems: [said], complete: true,
+    versions: { checked: 1, unknown: [{ number: 3, at: 1, live: false }], more: false, from: 0 }, ...more });
+  const other = m.whatsSure(found(), ["9.9.9"]);
+  check("what's serving is still reported if it's another release's that can't be worked out", m.verdictOf(other) === "needs a look"
+    && m.findingCodes(other).join() === "serving" && !other.complete, m.findingCodes(other).join());
+  check("…but not if it's its own", m.verdictOf(m.whatsSure(found(), ["9.9.8"])) === "all good");
+  const wired = m.whatsSure(found({ versions: { checked: 1, unknown: [{ number: 3, at: 1, live: false, wired: true }], more: false, from: 0 } }), ["9.9.8"]);
+  check("…when anything else wrong still is", m.findingCodes(wired).join() === "upload", m.findingCodes(wired).join());
+}
+
+// --- the Worker a check makes for a moment ---------------------------------------------------------------------------------------------------
+{
+  const s = await site();
+  const left = "afterwrd-fingerprint-0123456789abcdef";
+  const note = () => s.get("SELECT value FROM settings WHERE key = 'fingerprint_worker'")?.value;
+  const manifest = utf8(JSON.stringify({ compatibility_date: "2026-10-01", compatibility_flags: [], main_module: "index.js", modules: [] }));
+  const sha = [...await sha256(manifest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const was = globalThis.fetch;
+  globalThis.fetch = async () => new Response(manifest);
+  const run = async (status) => {
+    s.raw.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('fingerprint_worker', ?)").run(left);
+    const made = [];
+    const cf = { send: async (method, path) => {
+      if (method === "DELETE" && path.includes(left) && status) throw Object.assign(new Error("No."), { status });
+      if (method === "PUT") made.push(path);
+      if (method === "POST" && path.endsWith("/versions")) throw new Error("far enough");
+      return {};
+    } };
+    await refusal(() => m.workOutFingerprint(s.env.DB, cf, "a".repeat(32), "https://releases.example", "9.9.9", { manifestSha256: sha, etag: null }));
+    return made.length;
+  };
+  check("one left behind that can't be deleted is still noted, and no other made", (await run(503)) === 0 && note() === left, String(note()));
+  check("…one that's already gone is forgotten, and the check goes on", (await run(404)) === 1 && note() === undefined, String(note()));
+  globalThis.fetch = was;
 }
 
 // --- the installer, sent an older list of releases ---------------------------------------------------------------------------------------

@@ -76,6 +76,24 @@ const PHOTO_FIELDS = ["hash", "thumb_hash", "width", "height", "size"];
 const PHOTO_TRIES = 5; // posts a day a member's photos may fail to copy for (photo_tries)
 const KINDS = new Set(["comment", "edit", "delete", "vote", "answer", "end", "change", "remove", "calloff"]);
 
+/** Whether `error` is what JavaScript says of data it can't make sense of, rather than something that may work next time. */
+const unreadable = (error) => (error instanceof TypeError || error instanceof SyntaxError || error instanceof RangeError)
+  && !(/** @type {any} */ (error).remote || /** @type {any} */ (error).retryable); // (set by Cloudflare on errors from another object)
+
+/**
+ * `rows` as `member` is sent them (memberItem). One whose own records can't be made sense of is left out: it mustn't stop the
+ * rest. Anything else that goes wrong, such as the database not answering, fails them all, so the member's site asks for the
+ * same posts again rather than going on without one.
+ * @param {Env} env @param {string} origin @param {any[]} rows @param {any} member
+ */
+export async function memberItems(env, origin, rows, member) {
+  const items = await Promise.all(rows.map((r) => memberItem(env, origin, r, member).catch((error) => {
+    if (!unreadable(error)) throw error;
+    return attempt(env, "Sending a group's post", Promise.reject(error));
+  })));
+  return items.flatMap((i) => i ? [i] : []);
+}
+
 /**
  * A member's call to /_p/…, once checked (groupmembers.js signedMember: in, and let in): who they are (`caller`; a
  * member may read everything in the group), their row, the group, this site as host (`self`), and whether the group
@@ -198,8 +216,7 @@ async function posts({ env, url, db, member, group, self }) {
   const rows = results.slice(0, size);
   // Photo links for this member (share.js), as a friend's site gives a friend's; and, since this site isn't the
   // writer's, the signed records that make each post what it is now (memberItem).
-  // (One that can't be read is left out: it mustn't stop the rest.)
-  const items = (await Promise.all(rows.map((r) => attempt(env, "Sending a group's post", memberItem(env, url.origin, r, member))))).filter(Boolean);
+  const items = await memberItems(env, url.origin, rows, member);
   const acting = [...new Set(items.flatMap((i) => i.records.map((x) => recordOf(x.sent)))
     .filter((r) => r?.kind === "calloff" && r.author !== self.owner).map((r) => r.author))];
   const roles = acting.length ? await roleProofs(env, self, acting) : {};

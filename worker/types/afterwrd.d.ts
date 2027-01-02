@@ -110,6 +110,8 @@ interface CheckRefusal {
   off?: boolean;
   /** Their site's checks for today were used up. */
   busy?: boolean;
+  /** It was this site that couldn't finish it, so it isn't counted as refused. */
+  ours?: boolean;
 }
 
 /** This site's newest check of a friend's site (friendchecks.js friendCheckResults). */

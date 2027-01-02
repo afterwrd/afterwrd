@@ -81,6 +81,7 @@ const server = createServer(async (req, res) => {
     if (api === `${ph}/subdomain`) return send(200, { success: true, result: { enabled: false } });
     if (!p.alive) return send(404, { success: false, errors: [{ code: 10007, message: "This Worker does not exist." }] });
     if (api === `${ph}/versions` && req.method === "POST") {
+      if (p.broken) return send(503, { success: false, errors: [{ code: 1, message: "Not just now." }] });
       const form = await new Response(body, { headers: { "content-type": req.headers["content-type"] } }).formData();
       const code = await form.get("index.js")?.text();
       const id = `33333333-3333-4333-8333-${String(++p.uploads).padStart(12, "0")}`;
@@ -368,10 +369,29 @@ again();
 check("an earlier unknown upload had 9.9.9's fingerprint worked out again, finding it unchanged",
   cf.placeholder.uploads === 1 && !cf.placeholder.alive && cf.placeholder.deleted === 1, JSON.stringify({ ...cf.placeholder, etags: [...cf.placeholder.etags.values()] }));
 siteSql(stateB, `UPDATE settings SET value = json_set(value, '$."9.9.9".tried', 0) WHERE key = 'fingerprints'`);
-const placed = { uploads: cf.placeholder.uploads, deleted: cf.placeholder.deleted, tokens: cf.placeholder.tokens.length };
 const annLive = cf.versions.find((v) => v.id === cf.live);
 annLive.etag = ETAG_NEW;
 cf.method = ETAG_NEW;
+// First, Cloudflare failing as it's worked out: nobody's told anything's wrong, and it's looked at again soon.
+cf.placeholder.broken = true;
+const toldSoFar = siteSql(stateA, "SELECT COUNT(*) AS n FROM checked")[0].n;
+for (let time = 1; time <= 3; time++) {
+  found = await samsRun();
+  result = JSON.parse(found?.result ?? "{}");
+  if (time === 1) {
+    check("if the fingerprint can't be worked out just now, that isn't a finding, and it's checked again soon",
+      found?.verdict === "couldn't check" && result.ours === true && siteSql(stateA, "SELECT COUNT(*) AS n FROM checked")[0].n === toldSoFar
+      && siteSql(stateB, "SELECT COUNT(*) AS n FROM check_soon")[0].n === 1, `${found?.verdict} ${JSON.stringify(result)}`);
+  }
+  if (time === 2) check("…nor the second time", found?.verdict === "couldn't check", found?.verdict);
+  if (time === 3) check("…but the third time running it is, so it can't hide anything for good", found?.verdict === "needs a look" && result.servingMismatch === true, found?.verdict);
+  again();
+  siteSql(stateB, `UPDATE settings SET value = json_set(value, '$."9.9.9".tried', 0) WHERE key = 'fingerprints'`);
+}
+cf.placeholder.broken = false;
+siteSql(stateB, "UPDATE friend_checks SET seen_at = 1");
+siteSql(stateA, "DELETE FROM checked WHERE problems IS NOT NULL");
+const placed = { uploads: cf.placeholder.uploads, deleted: cf.placeholder.deleted, tokens: cf.placeholder.tokens.length };
 cf.versions.unshift(versionItem("44444444-4444-4444-8444-444444444444", 9, 1200, ETAG_NEW));
 found = await samsRun();
 result = JSON.parse(found?.result ?? "{}");

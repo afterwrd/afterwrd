@@ -63,6 +63,10 @@ export function siteIn(text, env, here) {
 // --- the check ---------------------------------------------------------------------------------------------------
 
 const text = (value, max = 120) => (typeof value === "string" ? value.slice(0, max) : "");
+/** A check's words for what's serving not having its release's fingerprint. */
+export const servingMismatchSaid = (/** @type {string} */ version) =>
+  `The code serving visitors isn't afterwrd ${version} as signed (its fingerprint is different), whatever the code handed over says.`;
+
 /**
  * What a token allowed for someone's account shows about their site. `here` is this site's own origin; `fetcher` is for
  * tests. Friends' automatic checks (friendchecks.js) give `signed` (the signed list: the release must be in it, its manifest exactly as signed), `tie` (the
@@ -275,7 +279,7 @@ async function readServing({ get, fetcher, site, script, signed, at, result, pro
       problems.push(`The code serving visitors couldn't be confirmed: the signed list has no fingerprint for afterwrd ${version}.`);
     } else if (!known.has(etag)) {
       result.servingMismatch = true;
-      problems.push(`The code serving visitors isn't afterwrd ${version} as signed (its fingerprint is different), whatever the code handed over says.`);
+      problems.push(servingMismatchSaid(version));
     }
   }
   const own = detail.resources?.bindings ?? [];
